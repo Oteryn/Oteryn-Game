@@ -54,6 +54,14 @@ python store_census.py --reference-engine <canary@47dfd51f> --crystal <crystalse
 
 ## Product reference payload by offer_type
 
+`crystal-stack-offers.json` holds the potion and rune packs of the Crystal Store. The builder
+sells each pack as stacks of at most 100, one Platform unit per stack.
+`wiki-mount-offers.json` holds mounts of the global Store; the builder offers one as soon as the native
+cosmetics hold its look, and names the others.
+`crystal-house-offers.json` holds the House furniture, casks, upgrades and beds, and the Gold
+Pouch. An offer key that starts with `store:house:` names the finished furniture as its Platform
+grant; the Game delivers each piece inside a decoration kit (item 23398), so a bed is two kits.
+
 `catalogue_revision.py <catalogue.json>` prints the D2(b) revision: SHA-256 of compact
 JSON with recursively sorted object keys and raw UTF-8 strings. All numbers must be
 integers, including source metadata. `samples/revision-utf8.json` and its Python-generated

@@ -1,0 +1,98 @@
+//! Runs the `quest_script` rows: conditions with their own refusal, timed locks and delayed steps.
+//!
+//! Locks and waiting steps are Channel memory. A restart drops both, and the map comes back as its
+//! file shows it, so a change that a later step would have undone is gone as well. Nothing that a
+//! player keeps waits here except what a script owes, which `script_debts` settles.
+#[cfg(test)]
+use super::script_actors::roll;
+use super::*;
+#[cfg(test)]
+use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::quest_scripts;
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::quest_scripts::Check;
+use oteryn_gameplay_quests::quest::quest_scripts::Condition;
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_quests::quest::quest_scripts::LockScope;
+#[cfg(test)]
+use oteryn_gameplay_quests::quest::quest_scripts::{Action, Script};
+#[cfg(test)]
+#[allow(unused_imports)]
+use std::collections::BTreeSet;
+#[cfg(test)]
+use std::sync::Arc;
+
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
+
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::{
+    Debt, Owed,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Running;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Scripts;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::lock_key;
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::BossWaits;
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
+    Look, failing,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
+    check, elapsed, part_of, remove,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
+    inside, shows,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::{
+    place_of, spawn_on_entry,
+};
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    fn shown_track(&self, session: GameSessionId, track: &str) -> Option<i64> {
+        self.quests().shown_track(session, track)
+    }
+
+    fn world_seconds(&self) -> Option<i64> {
+        self.quests().world_seconds()
+    }
+
+    pub(in crate::gameplay_transport) fn first_failing<'a>(
+        &self,
+        map: &BundleMap,
+        (runtime, states): (&ChannelRuntimeV1, &ChannelSpellStates),
+        turn: &Turn,
+        conditions: &'a [Condition],
+        waits: &BossWaits,
+    ) -> Result<(), Option<&'a Condition>> {
+        if conditions.is_empty() {
+            return Ok(());
+        }
+        let Ok(scripts) = self.states.quest_callbacks.scripts.lock() else {
+            return Err(None);
+        };
+        let look = Look {
+            map,
+            runtime,
+            states,
+            scripts: &scripts,
+            track: &|track| self.shown_track(turn.session?, track),
+            clock_s: self.world_seconds(),
+            now_us: self.owner_now().get(),
+            waits,
+            worn: &|| self.worn_now(turn.session?),
+            room: self.rooms().gate_monster_ai(),
+        };
+        failing(&look, turn, conditions).map_or(Ok(()), |condition| Err(Some(condition)))
+    }
+}
+
+#[cfg(test)]
+#[path = "scripts_tests.rs"]
+mod tests;

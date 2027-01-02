@@ -1,4 +1,4 @@
-//! Closed progress payload wire objects (accepted revision 3).
+//! Closed progress payload wire objects (revision 5).
 use super::*;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +78,7 @@ pub struct DeathRecap {
 pub struct Loss {
     pub loss_index: u32,
     pub item_key: String,
+    pub item_definition_revision: String,
     pub quantity: u32,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -429,13 +430,39 @@ mod tests {
         for invalid in mutations(bytes)? {
             assert!(ProgressPayload::decode("skill_history", &invalid).is_err());
         }
-        let bytes=br#"{"death_occurrence_id":"01934f10-7c04-7001-805b-3b1122334412","level_before":20,"level_after":19,"experience_lost":"1000","blessings_before":["blessing/example"],"blessings_after":[],"lost_items":[{"loss_index":0,"item_key":"item/example","quantity":1}],"recap_state":"UNAVAILABLE","window_ms":0,"actions":[]}"#;
+        let bytes=br#"{"death_occurrence_id":"01934f10-7c04-7001-805b-3b1122334412","level_before":20,"level_after":19,"experience_lost":"1000","blessings_before":["blessing/example"],"blessings_after":[],"lost_items":[{"loss_index":0,"item_key":"item/example","item_definition_revision":"r1","quantity":1}],"recap_state":"UNAVAILABLE","window_ms":0,"actions":[]}"#;
         assert_eq!(
             ProgressPayload::decode("death_recap", bytes)?.encode()?,
             bytes
         );
         for invalid in mutations(bytes)? {
             assert!(ProgressPayload::decode("death_recap", &invalid).is_err());
+        }
+        let loss = std::str::from_utf8(bytes)?;
+        let revision = |to: &str| loss.replacen(r#""item_definition_revision":"r1","#, to, 1);
+        let sized = |n| {
+            revision(&format!(
+                r#""item_definition_revision":"{}","#,
+                "r".repeat(n)
+            ))
+        };
+        assert!(ProgressPayload::decode("death_recap", sized(128).as_bytes()).is_ok());
+        for invalid in [
+            revision(""),
+            revision(r#""item_definition_revision":null,"#),
+            revision(r#""item_definition_revision":"","#),
+            sized(129),
+            // The member belongs between the key and the quantity.
+            revision("").replacen(
+                r#""quantity":1"#,
+                r#""quantity":1,"item_definition_revision":"r1""#,
+                1,
+            ),
+        ] {
+            assert!(
+                ProgressPayload::decode("death_recap", invalid.as_bytes()).is_err(),
+                "{invalid}"
+            );
         }
         let bytes=br#"{"death_occurrence_id":"01934f10-7c04-7001-805b-3b1122334412","role":"VICTIM","counterpart_character_id":null,"justification":"UNKNOWN","points_milli":null}"#;
         assert_eq!(ProgressPayload::decode("pvp", bytes)?.encode()?, bytes);
@@ -604,6 +631,90 @@ impl PublishGameJournalProgressV1Response {
             return Err(SourceError::InvalidInput);
         }
         Ok(v)
+    }
+}
+/// The closed list of reasons which end a record for good (revision 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProgressRefusal {
+    #[serde(rename = "CHARACTER_SCOPE_DELETED")]
+    CharacterScopeDeleted,
+}
+/// Platform consumed the revision and stored nothing of the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishGameJournalProgressV1Refused {
+    pub contract_version: u8,
+    pub result: String,
+    pub record_id: String,
+    pub consumed_source_revision: String,
+    pub reason: ProgressRefusal,
+}
+impl PublishGameJournalProgressV1Refused {
+    pub fn encode(&self) -> Result<Vec<u8>, SourceError> {
+        if self.contract_version != 1
+            || !(self.result == "refused"
+                && uuid_v7(&self.record_id)
+                && counter(&self.consumed_source_revision).is_some())
+        {
+            return Err(SourceError::InvalidInput);
+        }
+        let b = serde_json::to_vec(self).map_err(|_| SourceError::InvalidInput)?;
+        if b.len() > 256 {
+            return Err(SourceError::CapacityExceeded);
+        }
+        Ok(b)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, SourceError> {
+        if bytes.len() > 256 {
+            return Err(SourceError::CapacityExceeded);
+        }
+        let v: Self = serde_json::from_slice(bytes).map_err(|_| SourceError::InvalidInput)?;
+        if v.encode()? != bytes {
+            return Err(SourceError::InvalidInput);
+        }
+        Ok(v)
+    }
+}
+/// How a 200 answer settles one record. Both end its delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgressSettlement {
+    Accepted,
+    Refused(ProgressRefusal),
+}
+impl ProgressSettlement {
+    /// Read a 200 answer to `record`; an answer that names another record settles nothing.
+    pub fn read(bytes: &[u8], record: &PublishGameJournalProgressV1) -> Result<Self, SourceError> {
+        #[derive(Deserialize)]
+        struct Kind {
+            result: String,
+        }
+        if bytes.len() > 256 {
+            return Err(SourceError::CapacityExceeded);
+        }
+        let kind: Kind = serde_json::from_slice(bytes).map_err(|_| SourceError::InvalidInput)?;
+        let (record_id, source_revision, settlement) = match kind.result.as_str() {
+            "accepted" => {
+                let v = PublishGameJournalProgressV1Response::decode(bytes)?;
+                (v.record_id, v.accepted_source_revision, Self::Accepted)
+            }
+            "refused" => {
+                let v = PublishGameJournalProgressV1Refused::decode(bytes)?;
+                (
+                    v.record_id,
+                    v.consumed_source_revision,
+                    Self::Refused(v.reason),
+                )
+            }
+            _ => return Err(SourceError::InvalidInput),
+        };
+        if record_id != record.record_id || source_revision != record.source_revision {
+            return Err(SourceError::InvalidInput);
+        }
+        // Only a record inside a character scope can lose that scope.
+        if matches!(settlement, Self::Refused(_)) && record.character_id.is_none() {
+            return Err(SourceError::InvalidInput);
+        }
+        Ok(settlement)
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -910,5 +1021,49 @@ fn journal_progress_remove_identity_and_changed_skills() -> Result<(), Box<dyn s
         history.cause = cause.into();
         assert!(ProgressPayload::SkillHistory(history).encode().is_err());
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_200_answer_settles_only_the_record_it_names() -> Result<(), Box<dyn std::error::Error>> {
+    let mut record = PublishGameJournalProgressV1::decode(
+        br#"{"contract_version":1,"operation":"PublishGameJournalProgressV1","source_authority":"oteryn:journal:primary","account_id":"0190f2a1-3b4c-7d5e-8f60-718293a4b5c6","character_id":"01934f10-7c04-7001-805b-3b1122334401","world_id":"01934f10-7c04-7001-805b-3b1122334402","projection_revision":"12","projection_epoch":"1","recovery_generation":"3","family":"stamina","source_revision":"1","record_id":"01934f10-7c04-7001-805b-3b1122334403","entity_key":"stamina","character_revision":"9","occurred_at_unix_ms":"1790000000000","record_kind":"UPSERT","payload":{"stamina_minutes":2400,"content_revision":"9","build_occurrence_id":"01934f10-7c04-7001-805b-3b1122334411"}}"#,
+    )?;
+    let accepted = r#"{"contract_version":1,"result":"accepted","record_id":"01934f10-7c04-7001-805b-3b1122334403","accepted_source_revision":"1"}"#;
+    let refused = r#"{"contract_version":1,"result":"refused","record_id":"01934f10-7c04-7001-805b-3b1122334403","consumed_source_revision":"1","reason":"CHARACTER_SCOPE_DELETED"}"#;
+    let read = |text: &str, record: &PublishGameJournalProgressV1| {
+        ProgressSettlement::read(text.as_bytes(), record)
+    };
+    assert_eq!(read(accepted, &record)?, ProgressSettlement::Accepted);
+    assert_eq!(
+        read(refused, &record)?,
+        ProgressSettlement::Refused(ProgressRefusal::CharacterScopeDeleted)
+    );
+    assert_eq!(
+        PublishGameJournalProgressV1Refused::decode(refused.as_bytes())?.encode()?,
+        refused.as_bytes()
+    );
+    for (from, to) in [
+        ("CHARACTER_SCOPE_DELETED", "ACCOUNT_DELETED"),
+        (",\"reason\":\"CHARACTER_SCOPE_DELETED\"", ""),
+        ("consumed_source_revision", "accepted_source_revision"),
+        ("\"refused\"", "\"accepted\""),
+        ("\"refused\"", "\"ignored\""),
+        ("334403", "334404"),
+        ("\"1\"", "\"2\""),
+        ("\"1\"", "1"),
+        ("{", "{\"extra\":0,"),
+        ("}", "}\n"),
+    ] {
+        assert!(
+            read(&refused.replacen(from, to, 1), &record).is_err(),
+            "{to}"
+        );
+    }
+    assert!(read(&accepted.replace("334403", "334404"), &record).is_err());
+    record.character_id = None;
+    assert!(read(refused, &record).is_err());
+    assert!(read(accepted, &record).is_ok());
     Ok(())
 }

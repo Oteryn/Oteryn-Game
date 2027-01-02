@@ -2,6 +2,7 @@
 use oteryn_client::combat_input::{CombatCommand, CombatReport};
 use oteryn_client::play::Stepper;
 use oteryn_client::play::{PlayView, play_channel, run_session};
+use oteryn_client_ui::world_weather::Sky;
 use oteryn_renderer::TileCoord;
 use oteryn_session::{
     ActorPosition, AppliedDelta, SessionEvent, WorldSpatialObservation, world_weather::WorldWeather,
@@ -73,11 +74,11 @@ fn native_weather_update_reaches_scene_and_clears()
                     ));
                     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
                     let original = view.scene().atlas().clone();
-                    let initial = oteryn_renderer::weather_atlas(&original, [65, 105, 155], 48);
+                    let initial = Some((Sky::Rain, 2));
                     tokio::time::timeout(Duration::from_secs(5), async {
                         loop {
                             view.tick(&link).map_err(|e| format!("{e:?}"))?;
-                            if view.scene().atlas() == &initial {
+                            if view.sky() == initial {
                                 break;
                             }
                             tokio::task::yield_now().await;
@@ -97,11 +98,11 @@ fn native_weather_update_reaches_scene_and_clears()
                                 actor_position: ActorPosition { x: 0, y: 0, floor },
                             },
                         }))?;
-                        let expected = if floor == 8 { &original } else { &initial };
+                        let expected = if floor == 8 { None } else { initial };
                         tokio::time::timeout(Duration::from_secs(5), async {
                             loop {
                                 view.tick(&link).map_err(|e| format!("{e:?}"))?;
-                                if view.scene().atlas() == expected {
+                                if view.sky() == expected {
                                     break;
                                 }
                                 tokio::task::yield_now().await;
@@ -109,7 +110,7 @@ fn native_weather_update_reaches_scene_and_clears()
                             Ok::<_, String>(())
                         })
                         .await??;
-                        assert_eq!(view.scene().atlas(), expected);
+                        assert_eq!(view.sky(), expected);
                     }
                     for (revision, intensity) in [(1, 1), (2, 3), (3, 0)] {
                         send.send(SessionEvent::WorldWeather(AppliedDelta {
@@ -127,19 +128,11 @@ fn native_weather_update_reaches_scene_and_clears()
                                 }
                             },
                         }))?;
-                        let expected = if intensity == 0 {
-                            original.clone()
-                        } else {
-                            oteryn_renderer::weather_atlas(
-                                &original,
-                                [65, 105, 155],
-                                intensity * 24,
-                            )
-                        };
+                        let expected = (intensity != 0).then_some((Sky::Rain, intensity));
                         tokio::time::timeout(std::time::Duration::from_secs(5), async {
                             loop {
                                 view.tick(&link).map_err(|e| format!("{e:?}"))?;
-                                if view.scene().atlas() == &expected {
+                                if view.sky() == expected {
                                     break;
                                 }
                                 tokio::task::yield_now().await;
@@ -147,7 +140,9 @@ fn native_weather_update_reaches_scene_and_clears()
                             Ok::<_, String>(())
                         })
                         .await??;
-                        assert_eq!(view.scene().atlas(), &expected);
+                        assert_eq!(view.sky(), expected);
+                        // The weather is a layer over the map: the sprites keep their colours.
+                        assert_eq!(view.scene().atlas(), &original);
                     }
                     task.abort();
                     Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())

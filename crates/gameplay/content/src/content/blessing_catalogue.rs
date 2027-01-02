@@ -25,17 +25,14 @@ impl Blessing {
     /// Interprets the owner-selected price curve at the transaction's locked level.
     pub fn price(&self, level: u32) -> u64 {
         let level = u64::from(level);
-        match self.price_family {
-            PriceFamily::Regular if level <= 30 => 2_000,
-            PriceFamily::Regular if level < 120 => 2_000 + 200 * (level - 30),
-            PriceFamily::Regular => 20_000 + 75 * (level - 120),
-            PriceFamily::Enhanced if level <= 30 => 2_600,
-            PriceFamily::Enhanced if level < 120 => 2_600 + 260 * (level - 30),
-            PriceFamily::Enhanced => 26_000 + 100 * (level - 120),
-            PriceFamily::Twist if level <= 30 => 2_000,
-            PriceFamily::Twist if level < 270 => 2_000 + 200 * (level - 30),
-            PriceFamily::Twist => 50_000,
-        }
+        // Each price band starts at the listed level and grows by its per-level rate.
+        let [first, second] = match self.price_family {
+            PriceFamily::Regular => prices::REGULAR,
+            PriceFamily::Enhanced => prices::ENHANCED,
+            PriceFamily::Twist => prices::TWIST,
+        };
+        let (start, base, rate) = if level < second.0 { first } else { second };
+        base + rate * level.saturating_sub(start)
     }
 }
 
@@ -96,7 +93,7 @@ impl BlessingCatalogue {
     pub fn regular_blessings(&self) -> impl Iterator<Item = &Blessing> {
         self.blessings
             .iter()
-            .filter(|blessing| blessing.storage_key != "oteryn:blessing.twist_of_fate")
+            .filter(|blessing| blessing.storage_key != prices::PVP_PROTECTION)
     }
 
     /// Price the five regular Pilgrimage blessings with Henricus' 10% surcharge.
@@ -112,9 +109,35 @@ impl BlessingCatalogue {
         }
         let base: u64 = missing.iter().map(|blessing| blessing.price(level)).sum();
         // Integer gold units: apply the multiplier once to the complete quote.
-        let price = base * 11 / 10;
+        let price = base * prices::HENRICUS_MULTIPLIER.0 / prices::HENRICUS_MULTIPLIER.1;
         Some((price, missing))
     }
+}
+
+mod prices {
+    oteryn_gameplay_domain::content_profile!(
+        include_str!("../../../../../content/npcs/blessing-prices.json"),
+        regular: [(u64, u64, u64); 2],
+        enhanced: [(u64, u64, u64); 2],
+        twist: [(u64, u64, u64); 2],
+        henricus_multiplier: (u64, u64),
+        pvp_protection: Key,
+    );
+    pub const REGULAR: [(u64, u64, u64); 2] = PROFILE.regular;
+    pub const ENHANCED: [(u64, u64, u64); 2] = PROFILE.enhanced;
+    pub const TWIST: [(u64, u64, u64); 2] = PROFILE.twist;
+    pub const HENRICUS_MULTIPLIER: (u64, u64) = PROFILE.henricus_multiplier;
+    pub const PVP_PROTECTION: &str = PROFILE.pvp_protection;
+}
+#[test]
+fn prices_loads() {
+    for [(start, base, rate), (threshold, price, _)] in
+        [prices::REGULAR, prices::ENHANCED, prices::TWIST]
+    {
+        assert!(start < threshold);
+        assert_eq!(base + (threshold - start) * rate, price);
+    }
+    assert_ne!(prices::HENRICUS_MULTIPLIER.1, 0);
 }
 
 #[cfg(test)]

@@ -41,7 +41,7 @@ pub async fn with_house_wrap_stalled_commit_response<F: std::future::Future>(
 }
 
 mod purchased_kit;
-pub(crate) use purchased_kit::record_purchased_kit;
+pub(crate) use purchased_kit::{record_purchased_kit, record_shop_kits};
 mod catalogue;
 pub use catalogue::{HouseFurnitureCandidate, HouseFurnitureCatalogue};
 
@@ -221,7 +221,11 @@ impl DurabilityRoot {
             let key: Option<String> = sqlx::query_scalar("SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid")
                 .bind(request.item.as_slice()).bind(house.world_id().as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let after = key.as_deref().and_then(conversion).unwrap_or_default();
-            let unwraps_snowman = request.action == Action::Unwrap && after == "oteryn:item.tibia.i10208";
+            let unwraps_snowman = request.action == Action::Unwrap && after == WRAP_RULES.snowman;
+            // Crystal construction_kits.lua:122-131 counts a construction kit that is built.
+            // The common decoration kit 23398 only unwraps finished furniture.
+            let builds_kit = request.action == Action::Unwrap
+                && key.as_deref() != Some(crate::durability::store::FURNITURE_KIT);
             let backpack: Option<String> = sqlx::query_scalar("SELECT i.definition_production_key FROM game_item_container_slots b JOIN game_item_instances i USING(item_instance_id,world_id) WHERE b.character_id=encode($1,'hex')::uuid AND b.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1'")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(house.world_id().as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let capacity = backpack.as_deref().and_then(capacity).map(i32::from);
@@ -284,6 +288,28 @@ impl DurabilityRoot {
                     .await?;
                 }
             }
+            if builds_kit {
+                // An oven can be wrapped into its kit again; only the first build counts.
+                let event: Option<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT uuid_send(built.transaction_id) FROM game_house_furniture_wrap_evidence built \
+                     WHERE built.game_session_id=encode($1,'hex')::uuid AND built.command_id=$2::text::numeric \
+                       AND built.created_xact_id=pg_current_xact_id_if_assigned() \
+                       AND NOT EXISTS(SELECT 1 FROM game_house_furniture_wrap_evidence earlier \
+                         WHERE earlier.item_instance_id=built.item_instance_id \
+                           AND earlier.transaction_id<>built.transaction_id)",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(command.to_string())
+                .fetch_optional(&mut *tx)
+                .await?;
+                if let Some(event) = event {
+                    let rule = oteryn_gameplay_progression::achievement_granters::INTERIOR_DECORATOR;
+                    super::account_achievement::add_progress(
+                        &mut tx, fence.character_id, rule.key, rule.total, "oteryn:house-wrap", &event,
+                    )
+                    .await?;
+                }
+            }
             let commit = commit_semantic_transaction(tx, deadline);
             #[cfg(any(test, feature = "test-support"))]
             let commit = async {
@@ -301,4 +327,22 @@ impl DurabilityRoot {
             Ok(Reply::Committed(revision))
         })).await
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrapRules {
+    snowman: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static WRAP_RULES: std::sync::LazyLock<WrapRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/house-wrap.json"))
+        .expect("invalid items/house-wrap.json")
+});
+
+#[test]
+fn loads_wrap_rules() {
+    assert!(WRAP_RULES.snowman.starts_with("oteryn:item."));
 }

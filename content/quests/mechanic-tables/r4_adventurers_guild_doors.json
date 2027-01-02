@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/adventurers-guild/magic-door-cross",
+      "on": {
+        "callback": "oteryn:quest-callback/adventurers-guild/magic-door-cross"
+      },
+      "then": [
+        {
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32293,
+                    "y": 32292,
+                    "floor": -7
+                  },
+                  "to": {
+                    "x": 32293,
+                    "y": 32294,
+                    "floor": -7
+                  }
+                }
+              },
+              "not": true
+            }
+          ],
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "on_player": true
+              }
+            },
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32292,
+                    "y": 32293,
+                    "floor": -7
+                  }
+                },
+                "effect": 11
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "inside": {
+                  "from": {
+                    "x": 32293,
+                    "y": 32292,
+                    "floor": -7
+                  },
+                  "to": {
+                    "x": 32293,
+                    "y": 32294,
+                    "floor": -7
+                  }
+                }
+              },
+              "not": false
+            }
+          ],
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "on_player": true
+              }
+            },
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32297,
+                    "y": 32293,
+                    "floor": -7
+                  }
+                },
+                "effect": 11
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/adventurers_guild/magic_door.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1967-1970",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    }
+  ]
+}

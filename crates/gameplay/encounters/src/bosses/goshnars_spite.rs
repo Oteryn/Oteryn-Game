@@ -1,13 +1,21 @@
 //! Crystal201189f soul_war_mechanics.lua364-480; lib/quests/soul_war.lua602-643.
 //! Map items, durable player cooldowns and HP remain owned by their canonical callers.
-pub const FIRE_ITEM: u32 = 33877;
-pub const WEEPING_CORPSE: u32 = 33876;
-pub const FIRE_POSITIONS: [(u16, u16, u8); 4] = [
-    (33743, 31628, 14),
-    (33736, 31632, 14),
-    (33750, 31632, 14),
-    (33742, 31637, 14),
-];
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../content/encounters/soul-war-spite/mechanics.json",
+    fire_item: u32,
+    weeping_corpse: u32,
+    fire_positions: [(u16, u16, u8); 4],
+    outfit: (u16,u64),
+    tick_ms: u64,
+    expiry_ms: u64,
+    heal_chance: u8,
+    heal_divisor: u64,
+    empower: u32,
+}
+
+pub const FIRE_ITEM: u32 = FACTS.fire_item;
+pub const WEEPING_CORPSE: u32 = FACTS.weeping_corpse;
+pub const FIRE_POSITIONS: [(u16, u16, u8); 4] = FACTS.fire_positions;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CorpseStep {
     pub consume: bool,
@@ -27,9 +35,9 @@ pub fn corpse_step(has_outfit: bool, boss_max: Option<u64>, draw: u8) -> Option<
     }
     Some(CorpseStep {
         consume: true,
-        outfit: Some((286, 14_000)),
-        heal: if draw <= 10 {
-            boss_max.unwrap_or(0) / 10
+        outfit: Some(FACTS.outfit),
+        heal: if draw <= FACTS.heal_chance {
+            boss_max.unwrap_or(0) / FACTS.heal_divisor
         } else {
             0
         },
@@ -67,7 +75,7 @@ pub fn fire_expired(item_still_present: bool, boss_present: bool) -> (bool, u32)
     (
         item_still_present,
         if item_still_present && boss_present {
-            10
+            FACTS.empower
         } else {
             0
         },
@@ -83,7 +91,7 @@ pub struct FireClock {
 impl FireClock {
     pub fn at_registration(now_ms: u64) -> Option<Self> {
         Some(Self {
-            next_tick: now_ms.checked_add(14_000)?,
+            next_tick: now_ms.checked_add(FACTS.tick_ms)?,
             delayed: Vec::new(),
         })
     }
@@ -98,7 +106,7 @@ impl FireClock {
         if now_ms < self.next_tick {
             return false;
         }
-        let Some(next) = now_ms.checked_add(14_000) else {
+        let Some(next) = now_ms.checked_add(FACTS.tick_ms) else {
             return false;
         };
         self.next_tick = next;
@@ -108,7 +116,8 @@ impl FireClock {
         if index >= 4 || self.delayed.len() >= 4 {
             return None;
         }
-        self.delayed.push((index, now_ms.checked_add(5_000)?));
+        self.delayed
+            .push((index, now_ms.checked_add(FACTS.expiry_ms)?));
         Some(())
     }
     pub fn expiries(&mut self, now_ms: u64) -> Vec<u8> {

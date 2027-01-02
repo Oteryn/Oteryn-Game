@@ -277,7 +277,7 @@ fn full_options_bounds_win_over_legacy_graphics_and_hide_legacy_footer() -> Test
         fullscreen[0]["bounds_physical"],
         serde_json::json!([240., 140., 20., 20.])
     );
-    app.insert_resource(crate::bevy_shell::game_ui::options::Installed);
+    app.insert_resource(crate::bevy_shell::game_ui::OptionsInstalled);
     let snapshot = read(&mut app, &path)?;
     let controls = snapshot["controls"].as_array().ok_or("controls")?;
     assert!(controls.iter().all(|entry| entry["id"] != "graphics.apply"));
@@ -387,6 +387,7 @@ fn step_receipt_requires_an_actual_reply_and_resets_with_the_play_view() -> Test
             },
         );
         app.world_mut().non_send_mut::<HostOwner>().poll([720, 528]);
+        let disposition = ["rejected", "blocked", "moved"][index];
         let snapshot = read(&mut app, &path)?;
         assert_eq!(
             snapshot["play_observation"]["last_step"],
@@ -396,6 +397,7 @@ fn step_receipt_requires_an_actual_reply_and_resets_with_the_play_view() -> Test
                 "result_server_sequence": 50 + index,
                 "accepted": accepted,
                 "moved": moved,
+                "disposition": disposition,
             })
         );
     }

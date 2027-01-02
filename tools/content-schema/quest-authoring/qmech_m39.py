@@ -2,11 +2,12 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
-NPCS = ("cael", "curos", "zalamon", "muriel")
+NPCS = ("cael", "swolt", "curos", "zalamon", "muriel")
 ITEMS = {131, 4852}
 SHARD = "content/quests/npc-callbacks/m39-stories.json"
 WORLD_SHARD = "content/quests/world-callbacks/m39-stories.json"
@@ -33,6 +34,12 @@ def append(add, callbacks, offers, declarations, inputs, pin):
     def witness(path, lines):
         return f"crystal:{pin}:{path}:{lines}:sha256:{hashlib.sha256(inputs[path]).hexdigest()}"
 
+    capture = ROOT / "content/dialogues/quests-2/emperor-donor-dialogues.json"
+    curos = next(n for n in json.loads(capture.read_text())["npcs"] if n["npc"] == "curos")
+    if hashlib.sha256(inputs[curos["path"]]).hexdigest() != curos["blob_sha256"]:
+        raise ValueError("Curos transcript differs from the retained NPC source")
+    replies = {row["line"]: row["literal_messages"] for row in curos["replies"]}
+    transcript = "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
     alliance = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/"
     curos_source = (
         "https://github.com/zimbadev/crystalserver/blob/"
@@ -47,10 +54,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         requires=[{"track": frontier + "mission06", "minimum": 5, "maximum": 5}],
     )
     callbacks[-1].update(
-        sources=[curos_source + "#L70-L82"],
-        reply=[
-            "A rebel commander is hiding in the mountains northwest of here. Kill him and return to me."
-        ],
+        sources=[curos_source + "#L70-L82", transcript],
+        reply=replies[71],
     )
     add(
         "l2-alliance-report-rebel",
@@ -61,8 +66,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         requires=[{"track": alliance + "quest_door", "minimum": 1, "maximum": 1}],
     )
     callbacks[-1].update(
-        sources=[curos_source + "#L83-L85"],
-        reply=["The rebels are returning to camp now that their commander is dead."],
+        sources=[curos_source + "#L83-L85", transcript],
+        reply=replies[84],
     )
     add(
         "l2-alliance-tower",
@@ -72,13 +77,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         [state(alliance + "questline", 2, 3)],
     )
     callbacks[-1].update(
-        sources=[curos_source + "#L86-L94"],
-        reply=[
-            (
-                "The lizards spy on us from a tower in the Dragonblaze Mountains. Enter through their "
-                "underground fortress and destroy the scrying device."
-            )
-        ],
+        sources=[curos_source + "#L86-L94", transcript],
+        reply=replies[87],
     )
     add(
         "l2-alliance-finish",
@@ -90,10 +90,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
     )
     callbacks[-1].update(
         completes=True,
-        sources=[witness("data-global/npc/curos.lua", "95-101")],
-        reply=[
-            "Here is a reward. It's a strange tome that we've found in the lizard ruins. Maybe it is of some value for you or your allies."
-        ],
+        sources=[curos_source + "#L95-L101", transcript],
+        reply=replies[96],
     )
     # Cael owns New Frontier's existing counter, rather than a parallel quest flag.
     cael = "data-global/npc/cael.lua"
@@ -110,6 +108,13 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             "sources": ["https://www.tibiawiki.com.br/wiki/Tomes_of_Knowledge_Quest"],
         }
     )
+    wiki = "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
+    crystal = "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/"
+    lines = inputs[cael].decode().splitlines()
+
+    def speech(n):
+        return lines[n - 1].split('"')[1].replace("{", "").replace("}", "")
+
     for number in range(1, 14):
         before = min(number - 1, 12)
         states = [
@@ -129,7 +134,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             name, _initial = unlocks[number]
             states.append(state(frontier + name, -1, 1, 1))
         requires = [{"track": frontier + "mission08", "minimum": 2, "maximum": 2}]
-        if 7 <= number <= 12:
+        if number >= 7:
             requires.append(
                 {"track": frontier + "mission10_1", "minimum": 2, "maximum": 2}
             )
@@ -151,7 +156,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "effect": {"kind": "set_now"},
             }
         ]
-        callbacks[-1]["sources"] = [witness(cael, "84-128")]
+        callbacks[-1]["sources"] = [witness(cael, "84-128"), wiki]
         callbacks[-1]["reply"] = [
             "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
         ]
@@ -166,7 +171,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             failure_reply=["You dont have one!"],
         )
         if number == 13:
-            callbacks[-1].update(repeatable=True, experience=5000)
+            callbacks[-1].update(repeatable=True, experience=5000, reply=[speech(127)])
             callbacks[-1]["storage"][0]["preserve"] = True
         offers.append(
             {
@@ -189,9 +194,74 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "failure_reply": [
                     "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
                 ],
-                "reply": ["Have you found a Tome of Knowledge for me to read?"],
+                "reply": [speech(88 if number == 1 else 102 if number == 13 else 91)],
             }
         )
+    tome_offers = []
+    # Follow the topic set by the successful delivery, including the extra book.
+    stories = re.findall(
+        r'MsgContains\(message, "([a-z]+)"\) then --tome\d+.*?npcHandler:say\(\{(.*?)\}, npc',
+        "\n".join(lines[174:312]), re.S,
+    )
+    if len(stories) != 12:
+        raise ValueError("Cael source topics changed")
+    for index in range(13):
+        count = min(index + 1, 12)
+        guard = [state(counter, count, count, preserve=True)]
+        tome_offers.append({
+            "npc": "oteryn:npc.cael", "keywords": ["zao"],
+            "topic": 21 + index, "next_topic": 40 + index if index < 12 else 0,
+            "storage": guard, "reply": [speech(136 + 3 * index)],
+        })
+        if index < 12:
+            keyword, story = stories[index]
+            tome_offers.append({
+                "npc": "oteryn:npc.cael", "keywords": [keyword],
+                "topic": 40 + index, "next_topic": 0, "storage": guard,
+                "reply": re.findall(r'"([^"]+)"', story),
+            })
+
+    throne_clock = frontier + "last_dragon_throne"
+    declarations.append({
+        "key": throne_clock, "quest": "oteryn:quest.the_new_frontier_quest",
+        "initial": 0, "min": 0, "max": 9223372036854775807,
+        "writable": True, "sources": [wiki],
+    })
+    # Portable kits are the items in cael-shop.json, not the placed furniture.
+    for word, npc, count, topic, cost, reward, prompt, success, failure, source in [
+        ("rice", "swolt", 4, 1, 10328, (10329, 10),
+         inputs["data-global/npc/swolt.lua"].decode().splitlines()[62].split('"')[1],
+         "Here you go. 10 rice balls. Hope you buy a beer with them at least.",
+         "You don't have a ripe rice plant. Thank fire and earth I was spared.", "swolt.lua#L62-L72"),
+        ("lantern", "cael", 11, 65, 10289, (10216, 1),
+         speech(315), speech(321), speech(324), "cael.lua#L313-L326"),
+        ("cloth", "cael", 12, 66, 5911, (10288, 1),
+         speech(329), speech(335), speech(338), "cael.lua#L327-L340"),
+    ]:
+        guard = [state(counter, count, count, 12, preserve=True)]
+        add("l2-tomes-" + word, "the_new_frontier_quest", npc, ["yes"], guard,
+            take=[(cost, 1)], give=reward, topic=topic)
+        callback = callbacks[-1]
+        callback.update(sources=[wiki, crystal + source], reply=[success],
+                        failure_reply=[failure], inventory=[{
+                            "item": callback["take"][0]["item"], "minimum": 1, "maximum": 4294967295,
+                        }])
+        if word == "cloth":
+            callback.update(per_occurrence_mint=True, state_ops=[{
+                "track": throne_clock,
+                "from": {"kind": "elapsed_at_least", "seconds": 35 * 86400},
+                "effect": {"kind": "set_now"},
+            }])
+        else:
+            callback["repeatable"] = True
+        tome_offers.append({
+            "npc": callback["npc"],
+            # Exact transcript phrases keep these turns disjoint from the
+            # any-topic Tome prompt (including the Dragon Throne Kit alias).
+            "keywords": [word, "red piece of cloth"] if word == "cloth" else [word],
+            "topic": 0, "any_topic": True,
+            "next_topic": topic, "storage": guard, "reply": [prompt],
+        })
     declarations.append(
         {
             "writable": True,
@@ -214,6 +284,9 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         topic=12,
     )
     callbacks[-1]["sources"] = [witness("data-global/npc/zalamon.lua", "325-335")]
+    callbacks[-1]["reply"] = [
+        line.split('"')[1] for line in inputs["data-global/npc/zalamon.lua"].decode().splitlines()[328:331]
+    ]
     offers.append(
         {
             "npc": "oteryn:npc.zalamon",
@@ -557,6 +630,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         if experience is not None:
             callbacks[-1]["experience"] = experience
 
+
+    return sorted(tome_offers, key=lambda row: (row["npc"], row["topic"], row["keywords"]))
 
 def shops(inputs, pin):
     path = "data-global/npc/cael.lua"

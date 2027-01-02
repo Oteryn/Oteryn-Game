@@ -685,6 +685,78 @@ fn the_database_refuses_an_unproven_trade() -> TestResult {
     })
 }
 
+// Crystal 201189f8 npc_functions.cpp 636-676 creates one item for each unit bought.
+#[test]
+fn several_items_that_do_not_stack_are_bought_and_sold_in_one_trade() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let harness = Harness::create(admin, "npcseveral").await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let backpack = equip(&harness, &authority).await?;
+        give(&harness, &authority, Coin::Gold.production_key(), 20, 201).await?;
+        let several = |seed: u8, side, quantity| -> TestResult<NpcTradeRequest> {
+            let mut request = trade(seed, side, quantity, 10)?;
+            request.item.stack = ItemStackClass::NonStackable;
+            Ok(request)
+        };
+
+        // The coins pay for two, so three are refused and nothing is written.
+        let before = footprint(&harness).await?;
+        match commit(&harness, &authority, several(40, NpcTradeSide::Buy, 3)?).await {
+            Err(NpcTradeError::InsufficientFunds) => {}
+            other => return Err(format!("expected InsufficientFunds, got {other:?}").into()),
+        }
+        assert_eq!(footprint(&harness).await?, before);
+
+        let bought = committed(&harness, &authority, several(10, NpcTradeSide::Buy, 2)?).await?;
+        assert_eq!(bought.total_gold_units, 20);
+        let held = entries(&harness, backpack).await?;
+        assert_eq!(held.len(), 2);
+        assert!(
+            held.iter()
+                .all(|(_, _, key, quantity)| key == SWORD && *quantity == 1)
+        );
+        assert_ne!(held[0].0, held[1].0);
+
+        // The same command again, with new identities of its own, mints nothing.
+        let after = footprint(&harness).await?;
+        let mut retry = several(10, NpcTradeSide::Buy, 2)?;
+        retry.transaction_id = id(150);
+        retry.event_id = id(151);
+        retry.output_item_instance_ids = [id(152), id(153), id(154)];
+        match commit(&harness, &authority, retry).await.map_err(debug)? {
+            NpcTradeOutcome::AlreadyCommitted(first) => assert_eq!(first, bought),
+            other => return Err(format!("expected a replay, got {other:?}").into()),
+        }
+        assert_eq!(footprint(&harness).await?, after);
+
+        let sold = committed(&harness, &authority, several(20, NpcTradeSide::Sell, 2)?).await?;
+        assert_eq!(sold.total_gold_units, 20);
+        for (item, ..) in &held {
+            assert_eq!(harness.item_state(*item).await?, (0, 2));
+        }
+        assert_eq!(
+            entries(&harness, backpack)
+                .await?
+                .iter()
+                .map(|(_, _, key, quantity)| (key.as_str(), *quantity))
+                .collect::<Vec<_>>(),
+            [(Coin::Gold.production_key(), 20)]
+        );
+
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
 // Crystal 201189f8 npc.cpp skips an item with a forge tier when it sells to an NPC.
 #[test]
 fn a_forged_item_in_the_backpack_is_never_sold() -> TestResult {

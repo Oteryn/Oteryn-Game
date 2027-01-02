@@ -33,6 +33,22 @@ impl DurabilityRoot {
                     ).await? {
                         return Err(DurabilityError::Unavailable);
                     }
+                    let retired: Option<String> = sqlx::query_scalar(
+                        "SELECT game_house_sale_retire_due(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4)",
+                    )
+                    .bind(world_id.as_bytes().as_slice())
+                    .bind(node.fact().node_id().as_bytes().as_slice())
+                    .bind(node.fact().registration_revision().to_string())
+                    .bind(node.sql_possession_secret())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if let Some(event) = retired {
+                        let p = super::house_disposition::scope_payload(scope, generation)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        super::house_sale::audit::write(&mut tx, &node, &p, &event).await?;
+                        commit_semantic_transaction(tx, deadline).await?;
+                        return Ok(true);
+                    }
                     let (changed, operation, cancelled_operation): (bool, Option<String>, Option<String>) = sqlx::query_as(
                         "SELECT r.changed,r.operation,to_jsonb(r)->>'cancelled_operation' FROM game_house_rent_tick(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4) r",
                     )

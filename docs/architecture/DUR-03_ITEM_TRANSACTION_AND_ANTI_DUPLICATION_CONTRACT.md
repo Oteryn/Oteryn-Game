@@ -1409,6 +1409,14 @@ conservation) is unchanged.
   `OneItemCorpseSourceV1 { corpse_item_instance_id, placement_ordinal, corpse_ground }`), exactly one
   of `source`/`corpse_source` present, no existing field changed; the MINT `destination` widening and
   `DECAY_RETIRE` stay with D3-6.
+- **Amendment (2026-12-25, migration 5273): `COMBAT01-CORPSES-PER-SCOPE` is 8,192, not 64**,
+  because 500 players of a Channel kill about 150 monsters a second and a looted body lies for some
+  minutes. The next point keeps its rule, lock and refusal with the new number. The recount is
+  replaced by a credit of free places per Channel (`game_corpse_ground_credits`): every corpse MINT
+  and every drop of a corpse takes one, a corpse that leaves gives none back, and an exact recount
+  runs when the credit falls by an eighth or is used up. For the writers that take a
+  place the credit is never higher than the free places, and they hold the lock, so two commits
+  still never share the last one. Instances are counted as before.
 - **`COMBAT01-CORPSES-PER-SCOPE` (already accepted at 64,
   `reviews/OTERYN_GAME_VSL_COMBAT_RESOURCE_ROWS_DECISION_2026-09-28.md` §4.1 row 6, "reject the
   projection; the death still commits and loot follows D52") is the one bound on concurrent

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn twisted_waters_wire_debits_corpse_and_replays_one_contribution() -> TestResult {
     run_gathering(4178, LakeState::Clean.water(), None, None, true)
@@ -39,7 +41,7 @@ fn twisted_waters_wire_spent_water_refuses_a_cast() -> TestResult {
     run_gathering(3483, spent, Some(spent), None, false)
 }
 
-async fn seed_day(
+pub(super) async fn seed_day(
     h: &Harness,
     world: crate::foundation::WorldId,
     water: u16,
@@ -69,21 +71,21 @@ async fn seed_day(
     Ok(())
 }
 
-async fn assert_deposit(h: &Harness) -> TestResult {
+pub(super) async fn assert_deposit(h: &Harness) -> TestResult {
     let (quantity, lifecycle): (i64, i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i4178'").fetch_one(&h.pool).await?;
     assert_eq!((quantity, lifecycle), (0, 2));
     let (count, tally): (i64, i64) = sqlx::query_as(
         "SELECT count(*),max(resulting_tally)::bigint FROM game_world_change_contributions WHERE resource='corpses'",
     ).fetch_one(&h.pool).await?;
     assert_eq!((count, u64::try_from(tally)?), (1, CORPSE_POLLUTION));
-    let world = crate::foundation::WorldId::decode(&super::fixture::id(42))
-        .map_err(super::fixture::debug)?;
+    let world = crate::foundation::WorldId::decode(&id(42))
+        .map_err(debug)?;
     let day = h.root.world_changes(world, 0).await?.ok_or("current day")?;
     assert_eq!(day.lake_state, LakeState::Clean);
     Ok(())
 }
 
-async fn assert_catch(h: &Harness, legacy_receipt: bool) -> TestResult {
+pub(super) async fn assert_catch(h: &Harness, legacy_receipt: bool) -> TestResult {
     let recorded: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_twisted_water_catches c JOIN game_item_craft_records r USING(transaction_id) WHERE c.character_id=r.character_id AND r.outputs->0->>'key'='oteryn:item.tibia.i12557')",
     ).fetch_one(&h.pool).await?;
@@ -101,7 +103,7 @@ async fn assert_catch(h: &Harness, legacy_receipt: bool) -> TestResult {
     Ok(())
 }
 
-async fn assert_next_save(h: &Harness, world: crate::foundation::WorldId) -> TestResult {
+pub(super) async fn assert_next_save(h: &Harness, world: crate::foundation::WorldId) -> TestResult {
     for (epoch, expected) in [(1_i64, LakeState::Dirty), (2, LakeState::Clean)] {
         sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT world_id,$2,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at+($2 * interval '1 day'),reset_month FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
             .bind(world.as_bytes().as_slice()).bind(epoch).execute(&h.pool).await?;
@@ -117,7 +119,7 @@ async fn assert_next_save(h: &Harness, world: crate::foundation::WorldId) -> Tes
     Ok(())
 }
 
-async fn river_reset(
+pub(super) async fn river_reset(
     h: &Harness,
     world: crate::foundation::WorldId,
     first: u64,
@@ -183,7 +185,7 @@ fn daily_variant_river_fishing_refuses_a_mechanical_cast_after_reset() -> TestRe
 fn daily_variant_river_fishing_refuses_a_cast_on_spent_projected_water() -> TestResult {
     run_gathering_at(3483, 13988, Some(13988), None, false, false, SculptureSetup::Base)
 }
-async fn fish_corpse(
+pub(super) async fn fish_corpse(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     actor: crate::foundation::ExactActorRef,
@@ -198,7 +200,7 @@ async fn fish_corpse(
     use crate::gameplay_transport::item_view::ItemKey;
     use std::num::NonZeroU64;
 
-    super::maintain_ready(owner.root).await?;
+    super::super::maintain_ready(owner.root).await?;
     let inventory = owner
         .root
         .read_item_use_inventory(owner.character, owner.holder, fence)

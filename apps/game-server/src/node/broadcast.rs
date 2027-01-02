@@ -1,7 +1,7 @@
 //! Shared GameNode effect for publishing to the current Channel's recipients.
 
-use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
-use crate::gameplay_transport::{ChannelBroadcastRefusal, ComposedFreshAdmission};
+use crate::foundation::ChannelRuntimeV1;
+use crate::gameplay_transport::{ChannelBroadcastRefusal, ChannelMessages, ChannelNotice};
 
 /// Publish an authorized Channel stage using the live notification owner.
 ///
@@ -11,11 +11,10 @@ use crate::gameplay_transport::{ChannelBroadcastRefusal, ComposedFreshAdmission}
 /// evidence, with replay suppression in this live owner. The caller owns the
 /// durable outcome, including reconciliation if the live owner is lost.
 pub fn publish_channel_broadcast(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    scope: RuntimeScopeRefV1,
-    generation: ScopeOwnershipGeneration,
-    publication_id: [u8; 16],
-    text: &str,
+    owner: &ChannelMessages,
+    runtime: &tokio::sync::Mutex<ChannelRuntimeV1>,
+    notice: &ChannelNotice<'_>,
+    recipients: u32,
 ) -> Result<(), ChannelBroadcastRefusal> {
-    owner.enqueue_channel_broadcast(scope, generation, publication_id, text)
+    owner.publish(runtime, notice, recipients)
 }

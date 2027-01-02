@@ -1,6 +1,7 @@
 use super::{ActorPosition, WalkResponse};
 
-/// Re-requests of one click or minimap walk after a blocked step or a server cancel.
+/// Re-requests of one click or minimap walk, since its last step, after a blocked step or a
+/// server cancel.
 pub const MAX_WALK_RETRIES: u8 = 3;
 /// An accepted walk with no own step for this long beyond its slowest step time was dropped by
 /// the server.

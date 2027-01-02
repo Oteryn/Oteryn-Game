@@ -108,6 +108,7 @@ const ENTITY_CAPABILITIES: &[u32] = &[
     actor_motion::CAPABILITY_ACTOR_MOTION_V1,
     inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
     guild_emblem::CAPABILITY_GUILD_EMBLEM_V1,
+    world_spatial_entities::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
 ];
 
 struct ReplayContext<'a> {

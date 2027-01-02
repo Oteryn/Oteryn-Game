@@ -32,6 +32,7 @@ message HighscoresQueryV1 {
   bytes world_id = 5;
   // Opt in to fields 8/9 in the reply; legacy requests retain legacy reply bytes.
   bool details = 6;
+  bool page_count = 7;
 }
 
 // One persisted row. At most 190 encoded bytes.
@@ -69,4 +70,6 @@ message HighscoresResultV1 {
   uint32 own_page = 8;
   // T143 opt-in: selected UUID-v7 WorldId.
   bytes world_id = 9;
+  // When requested, count visible pages in the selected World and filter. Empty list = 1.
+  uint32 total_pages = 10;
 }

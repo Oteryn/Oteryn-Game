@@ -48,10 +48,21 @@ impl ChannelRuntimeV1 {
         actor: ExactActorRef,
         key: &str,
     ) -> Result<(), CarrierError> {
+        self.check_quest_capture_subject(actor, key, false)
+    }
+
+    /// The same subject for a quest tool. With `summoned` it may serve a monster, because the
+    /// source removes such a creature without asking for its master; a player's never qualifies.
+    pub fn check_quest_capture_subject(
+        &self,
+        actor: ExactActorRef,
+        key: &str,
+        summoned: bool,
+    ) -> Result<(), CarrierError> {
         self.owner_fence()?;
         if self.operator_spawn_id(actor).is_some()
             || !self.matches_live_creature_identity(actor, key.as_bytes())
-            || self.native_summon_master(actor).is_some()
+            || (!summoned && self.native_summon_master(actor).is_some())
             || self
                 .companion_snapshot(actor)
                 .is_ok_and(|s| s.state.master.is_some())
@@ -68,34 +79,18 @@ impl ChannelRuntimeV1 {
         actor: ExactActorRef,
         key: &str,
     ) -> Result<(), CarrierError> {
-        self.check_mount_taming_subject(actor, key)?;
-        self.carrier.remove(&self.continuity, actor.0).map(|_| ())
+        self.remove_quest_capture_subject(actor, key, false)
     }
 
-    /// Realize one domestic Horse Station actor during Channel boot. A
-    /// one-shot source has no native home-spawn or automatic respawn entry.
-    pub fn place_horse_station_boot_creature(
+    /// Removes a subject of [`Self::check_quest_capture_subject`] and its link to a master.
+    pub fn remove_quest_capture_subject(
         &mut self,
-        creature: &str,
-        at: MovementLocalPosition,
-        map_admits: impl FnOnce(&ChannelRuntimeV1, MovementLocalPosition) -> Option<bool>,
-    ) -> Result<ExactActorRef, EncounterSpawnError> {
-        use EncounterSpawnError as E;
-        self.owner_fence().map_err(E::Native)?;
-        if !matches!(
-            creature,
-            "oteryn:creature.horse" | "oteryn:creature.grey_horse" | "oteryn:creature.brown_horse"
-        ) {
-            return Err(E::Native(CarrierError::InvalidSpawnDefinition));
-        }
-        let policy = self.companion_policy(creature).map_err(E::Native)?;
-        self.admit_native_masterless_at(
-            creature,
-            policy.definition_revision.as_str(),
-            self.content_pin().server_artifact_digest(),
-            at,
-            map_admits,
-        )
+        actor: ExactActorRef,
+        key: &str,
+        summoned: bool,
+    ) -> Result<(), CarrierError> {
+        self.check_quest_capture_subject(actor, key, summoned)?;
+        self.carrier.remove(&self.continuity, actor.0).map(|_| ())
     }
 
     /// Immediate masterless source spawn, through the same physical admission/position/policy

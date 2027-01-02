@@ -1,0 +1,118 @@
+{
+  "grid": [
+    20,
+    2
+  ],
+  "rules": [
+    {
+      "names": [
+        "Skills",
+        "VIP",
+        "Battle List",
+        "Containers"
+      ],
+      "style": {
+        "padding": [
+          0,
+          2,
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "names": [
+        "window.reward_wall"
+      ],
+      "style": {
+        "width": 538,
+        "height": 522
+      }
+    },
+    {
+      "names": [
+        "window.highscores"
+      ],
+      "style": {
+        "width": 698,
+        "height": 590
+      }
+    },
+    {
+      "names": [
+        "window.prey"
+      ],
+      "style": {
+        "width": 688,
+        "height": 520
+      }
+    },
+    {
+      "names": [
+        "prey.details"
+      ],
+      "style": {
+        "background": [
+          73,
+          73,
+          73,
+          255
+        ]
+      }
+    },
+    {
+      "names": [
+        "Skills"
+      ],
+      "style": {
+        "height": 348
+      }
+    },
+    {
+      "names": [
+        "VIP"
+      ],
+      "style": {
+        "height": 172
+      }
+    },
+    {
+      "names": [
+        "Containers"
+      ],
+      "style": {
+        "height": 153
+      }
+    },
+    {
+      "names": [
+        "quest.tracker.0"
+      ],
+      "style": {
+        "height": 128
+      }
+    },
+    {
+      "names": [
+        "prey.tracker"
+      ],
+      "style": {
+        "height": 113,
+        "background": [
+          71,
+          71,
+          71,
+          255
+        ]
+      }
+    },
+    {
+      "names": [
+        "imbuement_tracker.window"
+      ],
+      "style": {
+        "height": 204
+      }
+    }
+  ]
+}

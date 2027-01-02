@@ -1,7 +1,7 @@
 //! Read-only advisory view over the exact Forge custody/rule readers; no reservation or rolls.
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::domain::{currency::Coin, item_definition::ItemDefinitionFacts};
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_content::content::{ReferenceItemField, item_ref::ItemDefinitionIndex};
 use oteryn_protocol_oteryn::forge_preview::{Cost, Resources};
 #[derive(Debug, Clone, Copy)]
@@ -19,6 +19,7 @@ pub struct ForgePreviewItem {
     pub tier: u8,
     pub maximum_tier: u8,
     pub container: bool,
+    pub slot: Option<crate::domain::death::EquipmentSlot>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ForgePreviewQuote {
@@ -60,10 +61,8 @@ fn display(
             item.tier.get(),
             item.profile.max_tier,
         )
-    } else if container {
-        (0, 0, 0)
     } else {
-        return None;
+        container.then_some((0, 0, 0))?
     };
     Some(ForgePreviewItem {
         instance: id,
@@ -80,6 +79,7 @@ fn display(
         tier,
         maximum_tier,
         container: forge.is_none() && container,
+        slot: forge.map(|item| item.slot),
     })
 }
 impl DurabilityRoot {
@@ -131,7 +131,8 @@ impl DurabilityRoot {
                 let quote=selection.and_then(|selection|{
                     let target=inventory.items.iter().find(|item|item.id==selection.items.first)?;
                     let source=inventory.items.iter().find(|item|item.id==selection.items.second)?;
-                    let quote=ForgeQuote::try_from(ForgeRequest {operation:selection.operation,target:target.forge(native)?,source:source.forge(native)?}).ok()?;
+                    let quote=ForgeQuote::try_from(ForgeRequest {operation:selection.operation,target:target.forge(native)?,source:source.forge(native)?}).ok()?
+                        .under_event(oteryn_gameplay_foundation::scheduled_events::current_rates().forge_chance);
                     let (cost,success_percent,target_tier)=quote.preview();
                     Some(ForgePreviewQuote {cost:Cost {gold:cost.gold,dust:cost.dust,cores:cost.cores},target_tier,success_percent,protection_percent:if matches!(selection.operation,ForgeOperation::Fusion {protect:true,..}){oteryn_gameplay_items::forge::FORGE_PROTECTION_PERCENT}else{0}})
                 });

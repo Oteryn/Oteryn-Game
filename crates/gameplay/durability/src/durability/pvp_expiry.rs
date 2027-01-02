@@ -5,6 +5,26 @@ use super::spell_item_transaction::{
 };
 use oteryn_protocol_oteryn::character_info::PVP_KILL_HISTORY_WINDOW_MS;
 
+/// Whether World `$1` has a row [`cleanup_pvp_rows_in_transaction`] would change. The job asks
+/// this first and the cleanup proves each row again under its lock.
+pub(super) const EXPIRED_PVP_ROWS: &str = "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state \
+        WHERE world_id = encode($1,'hex')::uuid AND skull > 0 AND skull_until <= clock_timestamp()) \
+     OR EXISTS(SELECT 1 FROM game_character_pvp_ledger l \
+        JOIN game_character_pvp_state s ON s.character_id = l.victim_character_id \
+        WHERE s.world_id = encode($1,'hex')::uuid \
+          AND l.last_at < clock_timestamp() - interval '5 minutes') \
+     OR EXISTS(SELECT 1 FROM game_character_unjustified_points p \
+        JOIN game_character_roots r ON r.character_id = p.character_id \
+        WHERE r.world_id = encode($1,'hex')::uuid \
+          AND p.committed_at < clock_timestamp() - interval '1680 hours') \
+     OR EXISTS(SELECT 1 FROM game_character_revenge_marks m \
+        JOIN game_character_roots r ON r.character_id = m.victim_character_id \
+        WHERE r.world_id = encode($1,'hex')::uuid AND m.expires_at <= clock_timestamp())";
+const _: () = assert!(
+    PVP_KILL_HISTORY_WINDOW_MS == 1_680 * 60 * 60 * 1_000,
+    "EXPIRED_PVP_ROWS names the window in hours"
+);
+
 pub async fn cleanup_pvp_rows_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     authority: &SpellItemScopeAuthority,

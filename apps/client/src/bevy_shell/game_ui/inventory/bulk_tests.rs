@@ -41,7 +41,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
-    Ok((inventory_app(link)?, commands, outbox))
+    Ok((tests::quiet(inventory_app(link)?), commands, outbox))
 }
 
 fn inventory_app(link: PlayLink) -> Result<App> {
@@ -86,10 +86,50 @@ fn click(app: &mut App, name: &str) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
+/// Opens the menu of this window and chooses the entry `name`.
+fn menu_click(app: &mut App, view: u8, name: &str) -> Result {
+    click(app, &format!("inventory.container.{view}.menu"))?;
+    app.update();
+    click(app, name)
+}
+/// Switches "Move Nested Containers" on in every open window.
+pub(super) fn move_nested(app: &mut App) {
+    for window in app
+        .world_mut()
+        .resource_mut::<InventoryUi>()
+        .windows
+        .values_mut()
+    {
+        window.move_nested = true;
+    }
+}
+#[test]
+fn the_only_open_bag_says_that_its_contents_have_nowhere_to_go() -> Result {
+    let (link, _commands, outbox) = play_channel();
+    let mut one = views()?;
+    one.views.truncate(1);
+    PlayLink::bevy_items_fixture(&outbox, Some(Default::default()), Some(one), true, true);
+    let mut app = tests::quiet(inventory_app(link)?);
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
+    let notices = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .take_window_notices();
+    assert_eq!(
+        notices.back().map(|notice| notice.text.as_str()),
+        Some("Open another container first.")
+    );
+    Ok(())
+}
 #[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
     let (mut app, mut commands, outbox) = app()?;
-    click(&mut app, "inventory.bulk.open")?;
+    move_nested(&mut app);
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     assert!(
         app.world()
@@ -132,7 +172,8 @@ fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() 
 fn changed_source_or_destination_snapshot_never_uses_recycled_open_view() -> Result {
     for source in [true, false] {
         let (mut app, mut commands, outbox) = app()?;
-        click(&mut app, "inventory.bulk.open")?;
+        move_nested(&mut app);
+        menu_click(&mut app, 0, "inventory.bulk.open")?;
         app.update();
         let mut changed = views()?;
         if source {
@@ -168,7 +209,8 @@ fn changed_source_or_destination_snapshot_never_uses_recycled_open_view() -> Res
 fn higher_modal_pending_container_and_expired_session_block_real_destination_choice() -> Result {
     for mode in 0..3 {
         let (mut app, mut commands, _) = app()?;
-        click(&mut app, "inventory.bulk.open")?;
+        move_nested(&mut app);
+        menu_click(&mut app, 0, "inventory.bulk.open")?;
         app.update();
         match mode {
             0 => {
@@ -227,75 +269,27 @@ fn bound_owner_rejects_actual_server_modal_and_closed_command_channel() -> Resul
     Ok(())
 }
 
+/// Whether the player reads `text` in a window, or the last container action ended with it.
 fn has_text(app: &mut App, text: &str) -> bool {
-    app.world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .any(|value| value.0 == text)
+    let answered = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .is_some_and(|play| {
+            play.link.container_panel().feedback == Some(text)
+                || play.link.browse_field_panel().feedback.as_deref() == Some(text)
+        });
+    answered
+        || app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|value| value.0 == text)
 }
 
 fn replace_views(outbox: &crate::play::Outbox, views: ContainerViews) {
     PlayLink::bevy_items_fixture(outbox, Some(Default::default()), Some(views), true, true);
-}
-
-#[test]
-fn container_windows_minimize_and_resize_independently_without_closing() -> Result {
-    let (mut app, mut commands, _) = app()?;
-    assert!(has_text(&mut app, "Container #1 (2/20)"));
-    let body = |app: &mut App, id: u8| -> Result<(Display, Val)> {
-        let name = format!("inventory.container.{id}.body");
-        app.world_mut()
-            .query::<(&Name, &Node)>()
-            .iter(app.world())
-            .find(|(value, _)| value.as_str() == name)
-            .map(|(_, node)| (node.display, node.height))
-            .ok_or_else(|| name.into())
-    };
-    assert_eq!(body(&mut app, 0)?.1, px(182.));
-    click(&mut app, "inventory.container.0.shrink")?;
-    app.update();
-    assert_eq!(body(&mut app, 0)?.1, px(145.));
-    assert_eq!(body(&mut app, 1)?.1, px(182.));
-    click(&mut app, "inventory.container.0.minimize")?;
-    app.update();
-    assert_eq!(body(&mut app, 0)?.0, Display::None);
-    assert_eq!(body(&mut app, 1)?.0, Display::Flex);
-    click(&mut app, "inventory.container.0.minimize")?;
-    app.update();
-    assert_eq!(body(&mut app, 0)?, (Display::Flex, px(145.)));
-    assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
-#[test]
-fn container_geometry_rejects_recycled_views_and_bounds_row_controls() -> Result {
-    let (mut app, mut commands, outbox) = app()?;
-    let original = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find(|(_, name)| name.as_str() == "inventory.container.0.minimize")
-        .map(|(entity, _)| entity)
-        .ok_or("minimize")?;
-    let mut replacement = views()?;
-    replacement.views[0].container_handle = 99.try_into()?;
-    replace_views(&outbox, replacement);
-    app.world_mut().trigger(Activate { entity: original });
-    app.update();
-    for _ in 0..4 {
-        click(&mut app, "inventory.container.0.shrink")?;
-        app.update();
-    }
-    assert!(click(&mut app, "inventory.container.0.shrink").is_err());
-    assert!(click(&mut app, "inventory.container.0.grow").is_ok());
-    app.update();
-    for _ in 0..3 {
-        click(&mut app, "inventory.container.0.grow")?;
-        app.update();
-    }
-    assert!(click(&mut app, "inventory.container.0.grow").is_err());
-    assert!(commands.try_recv().is_err());
-    Ok(())
 }
 
 #[test]
@@ -361,7 +355,7 @@ fn container_names_resolve_live_inspection_handles_without_opening_or_stealing_i
     link.bevy_item_details_response(&reply("Leather backpack")?);
     link.inspection_set_open(true);
     app.update();
-    assert!(has_text(&mut app, "Leather backpack (2/20)"));
+    assert!(has_text(&mut app, "Leather backpa..."));
     assert!(
         commands.try_recv().is_err(),
         "active inspector owns its request slot"
@@ -380,9 +374,9 @@ fn container_names_resolve_live_inspection_handles_without_opening_or_stealing_i
     replace_views(&outbox, replacement);
     link.bevy_item_details_response(&reply("Stale bag")?);
     app.update();
-    assert!(has_text(&mut app, "Container #2 (0/20)"));
-    assert!(!has_text(&mut app, "Stale bag (0/20)"));
-    assert!(has_text(&mut app, "Leather backpack (2/20)"));
+    assert!(has_text(&mut app, "Container #2"));
+    assert!(!has_text(&mut app, "Stale bag"));
+    assert!(has_text(&mut app, "Leather backpa..."));
     Ok(())
 }
 
@@ -459,7 +453,7 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         value: field,
     })]);
     app.update();
-    assert!(has_text(&mut app, "Browse Field (2/2)"));
+    assert!(has_text(&mut app, "Browse Field"));
     assert!(ground_up(&mut app, 0).is_none(), "a browse field has no Up");
     let owner = app.world().non_send::<HostOwner>();
     let panel = owner.play.as_ref().ok_or("play")?.link.browse_field_panel();
@@ -514,8 +508,8 @@ fn item_menu(app: &mut App, handle: u64, write: bool) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
-impl PlayLink {
-    pub(crate) fn click_bevy_timed_item(self, target: oteryn_session::ItemHandle) -> Result {
+impl crate::window_tests::TimedItemFixture for PlayLink {
+    fn click_bevy_timed_item(self, target: oteryn_session::ItemHandle) -> Result {
         item_menu(&mut inventory_app(self)?, target.get(), false)
     }
 }
@@ -530,9 +524,13 @@ fn property_form(link: &PlayLink, title: &str) -> Result<crate::play::FeatureFor
 fn property_command(
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
 ) -> Result<oteryn_client_runtime::raw_feature::FeatureCommand> {
-    match commands.try_recv()? {
-        PlayCommand::Feature(command) => Ok(command),
-        _ => Err("feature command".into()),
+    loop {
+        match commands.try_recv()? {
+            PlayCommand::Feature(command) => return Ok(command),
+            // The main backpack opens its own window first.
+            PlayCommand::ContainerView(_) => {}
+            _ => return Err("feature command".into()),
+        }
     }
 }
 fn property_reply(payload: Vec<u8>) -> oteryn_client_runtime::raw_feature::GatedCommandResult {
@@ -914,11 +912,11 @@ fn item_context_menu_near_the_bottom_keeps_every_row_inside_the_viewport() -> Re
         })
         .count();
     assert_eq!(
-        rows, 7,
-        "Write ... and Timed item ... are shown; Tibia has no Cancel row"
+        rows, 5,
+        "Look, Use, Open, Write ... and Timed item ...; Tibia has no Cancel row"
     );
-    // Seven 16-pixel entries, six 3-pixel gaps and 4-pixel popup padding on both edges.
-    let bottom = position.y + 7. * 16. + 6. * 3. + 8.;
+    // With Open in New Window six 16-pixel entries, a line, six 3-pixel gaps and the padding.
+    let bottom = position.y + 6. * 16. + 1. + 6. * 3. + 8.;
     assert!(bottom <= height, "menu ends at {bottom}, viewport {height}");
     Ok(())
 }
@@ -937,36 +935,8 @@ mod inscription_attribution;
 #[path = "bulk_tests/browse_feedback.rs"]
 mod browse_feedback;
 
-fn body_scroll(app: &mut App, view: u8) -> Result<Entity> {
-    let name = format!("inventory.container.{view}.body");
-    app.world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(entity, value)| (value.as_str() == name).then_some(entity))
-        .ok_or_else(|| name.into())
-}
-
-#[test]
-fn a_rebuild_keeps_the_scroll_offset_of_a_container_window() -> Result {
-    let (mut app, _commands, outbox) = app()?;
-    let old = body_scroll(&mut app, 0)?;
-    app.world_mut()
-        .entity_mut(old)
-        .insert(ScrollPosition(Vec2::new(0., 30.)));
-    let mut changed = views()?;
-    changed.views[1].entries = vec![tests::entry(21, 1)?];
-    replace_views(&outbox, changed);
-    app.update();
-    let new = body_scroll(&mut app, 0)?;
-    assert_ne!(old, new, "the window was rebuilt");
-    assert_eq!(
-        app.world()
-            .get::<ScrollPosition>(new)
-            .map(|scroll| scroll.0),
-        Some(Vec2::new(0., 30.))
-    );
-    Ok(())
-}
+#[path = "bulk_tests/body_scroll.rs"]
+mod body_scroll;
 
 #[test]
 fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {
@@ -984,7 +954,8 @@ fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {
     }
     replace_views(&outbox, nested);
     app.update();
-    click(&mut app, "inventory.bulk.open")?;
+    move_nested(&mut app);
+    menu_click(&mut app, 0, "inventory.bulk.open")?;
     app.update();
     let captions: Vec<String> = app
         .world_mut()

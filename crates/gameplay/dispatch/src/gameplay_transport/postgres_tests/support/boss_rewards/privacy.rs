@@ -425,7 +425,7 @@ pub(in super::super) async fn seed_peer_creation(h: &Harness, member: u8) -> Tes
     let revision: i64 = sqlx::query_scalar("SELECT COALESCE(max(source_revision),0)+1 FROM game_character_bootstrap_intent_floors WHERE issuer_scope=1")
         .fetch_one(&h.pool).await?;
     let wire = serde_json::to_vec(&serde_json::json!({
-        "contract_version": bootstrap::CONTRACT_VERSION,
+        "contract_version": bootstrap::BootstrapVersion::WithVocation.number(),
         "variant": bootstrap::VARIANT,
         "issuer_authority": bootstrap::ISSUER_AUTHORITY,
         "issuer_decision_id": decision_text,

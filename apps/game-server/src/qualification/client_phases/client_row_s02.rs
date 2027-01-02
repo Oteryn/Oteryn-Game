@@ -43,7 +43,7 @@ async fn party(client: &mut DevClientSession, intent: Option<PartyIntent>) -> Te
 async fn icon(client: &mut DevClientSession, target: EntityRef) -> TestResult<(Vec<u8>, u8, u8)> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             party_skull::CAPABILITY_PARTY_SKULL_V1,
             party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
             &[],

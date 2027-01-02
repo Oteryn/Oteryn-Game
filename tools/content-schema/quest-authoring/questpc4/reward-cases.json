@@ -292,14 +292,14 @@
         ],
         "unique": 6078,
         "appearance": 2472,
-        "root": "oteryn:item.tibia.i12510",
+        "root": "oteryn:item.tibia.i3208",
         "quantity": 1,
         "children": [],
         "charges": [],
         "key_number": null,
         "root_text": null,
         "achievement": null,
-        "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1179; https://github.com/Oteryn/Oteryn-Game/pull/2770#issuecomment-6542716086 Q5=A (donor3208, accepted12510)"
+        "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:1179"
       },
       {
         "claim": "oteryn:reward-claim.quest.u7_6.explorer_society.giant_smith_hammer.talon",

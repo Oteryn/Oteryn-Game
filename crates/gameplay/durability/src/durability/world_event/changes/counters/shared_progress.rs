@@ -6,6 +6,7 @@ use oteryn_gameplay_quests::quest::{
     QuestTrackChange,
     shared_world_progress::{self, SharedAction},
 };
+use oteryn_gameplay_world_change::counter::hive_task_counts;
 use sqlx::{Postgres, Transaction};
 
 /// Resolve the current source cycle under its counter lock. Call only after
@@ -93,15 +94,13 @@ pub(crate) async fn credit_completed(
             return Ok(CreditOutcome::Refused);
         };
         let stage = day.counter_stages[CounterKind::HiveBorn.index()];
-        return Ok(
-            if stage == 3 || (task < 4 && stage == 1) || (task >= 4 && stage == 2) {
-                CreditOutcome::Applied {
-                    phase_changed: false,
-                }
-            } else {
-                CreditOutcome::Refused
-            },
-        );
+        return Ok(if hive_task_counts(stage, task) {
+            CreditOutcome::Applied {
+                phase_changed: false,
+            }
+        } else {
+            CreditOutcome::Refused
+        });
     }
     let Some(action) = shared_world_progress::completed_action(key, changes) else {
         return Ok(CreditOutcome::Refused);
@@ -130,15 +129,7 @@ pub(crate) async fn credit_completed(
     // Reject ineligible stage instead of consuming personal objective progress.
     let stage = day.counter_stages[kind.index()];
     let eligible = match action {
-        SharedAction::HiveTask(task) => {
-            if stage == 3 {
-                true
-            } else if task < 4 {
-                stage == 1
-            } else {
-                stage == 2
-            }
-        }
+        SharedAction::HiveTask(task) => hive_task_counts(stage, task),
         SharedAction::HeartDestroyed | SharedAction::SoulNetDestroyed => stage == 1,
         SharedAction::CoralPathCompleted | SharedAction::StairPathCompleted => stage == 2,
     };

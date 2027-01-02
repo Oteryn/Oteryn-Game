@@ -1,0 +1,706 @@
+{
+  "schema": 1,
+  "classification": "OTS_HYPOTHESIS_ONLY",
+  "repository": "zimbadev/crystalserver",
+  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+  "table": "data-global/startup/tables/chest.lua",
+  "table_sha256": "7c3ac1280196923e0bf5ca6f2ea932c19065bb9ac22d1559150a184f3cf06df4",
+  "startup": "data-global/startup/others/functions.lua:97-115",
+  "bindings": [
+    {
+      "claim": "oteryn:reward-claim.kv.bloodkiss_flower",
+      "position": [
+        33038,
+        32185,
+        9
+      ],
+      "appearance": 3634,
+      "unique": 6336,
+      "source_line": 3124
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.rookgaard05_brown_mushrooms",
+      "position": [
+        32138,
+        32171,
+        3
+      ],
+      "appearance": 2472,
+      "unique": 6301,
+      "source_line": 2846
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.shadow_orb",
+      "position": [
+        32629,
+        32446,
+        10
+      ],
+      "appearance": 2469,
+      "unique": 5027,
+      "source_line": 579
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_50.dark_trails.reward05_gloth_and_belongings",
+      "position": [
+        33468,
+        32083,
+        8
+      ],
+      "appearance": 2478,
+      "unique": 6303,
+      "source_line": 2861
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_50.dark_trails.reward10_gloth_and_belongings",
+      "position": [
+        33487,
+        32085,
+        9
+      ],
+      "appearance": 2478,
+      "unique": 6304,
+      "source_line": 2869
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_50.dark_trails.reward_small_notebook",
+      "position": [
+        33457,
+        32073,
+        8
+      ],
+      "appearance": 2469,
+      "unique": 6302,
+      "source_line": 2854
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_90.ferumbras_ascension.stone_coffins_bones",
+      "position": [
+        33393,
+        32373,
+        11
+      ],
+      "appearance": 1986,
+      "unique": 6307,
+      "source_line": 2894
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_90.ferumbras_ascension.the_rite_of_eternal_night",
+      "position": [
+        33384,
+        32323,
+        12
+      ],
+      "appearance": 1983,
+      "unique": 6306,
+      "source_line": 2887
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u10_90.ferumbras_ascension.vampire_teeth",
+      "position": [
+        33408,
+        32396,
+        11
+      ],
+      "appearance": 21818,
+      "unique": 6309,
+      "source_line": 2908
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_40.threatened_dreams.mission01.poacher_chest",
+      "position": [
+        32787,
+        31975,
+        11
+      ],
+      "appearance": 12764,
+      "unique": 6100,
+      "source_line": 1347
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment02",
+      "position": [
+        33031,
+        32050,
+        13
+      ],
+      "appearance": 2469,
+      "unique": 6096,
+      "source_line": 1316
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.metal_file",
+      "position": [
+        33078,
+        31980,
+        13
+      ],
+      "appearance": 2469,
+      "unique": 6094,
+      "source_line": 1302
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.eye_key",
+      "position": [
+        32836,
+        32820,
+        10
+      ],
+      "appearance": 27490,
+      "unique": 6320,
+      "source_line": 2992
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.lotus_key",
+      "position": [
+        32874,
+        32760,
+        10
+      ],
+      "appearance": 1992,
+      "unique": 6319,
+      "source_line": 2985
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.peacock_ballad",
+      "position": [
+        32833,
+        32759,
+        11
+      ],
+      "appearance": 23741,
+      "unique": 6323,
+      "source_line": 3013
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.scribbled_notes",
+      "position": [
+        32872,
+        32817,
+        10
+      ],
+      "appearance": 6560,
+      "unique": 6321,
+      "source_line": 2999
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.silver_chimes",
+      "position": [
+        32890,
+        32768,
+        9
+      ],
+      "appearance": 9794,
+      "unique": 6324,
+      "source_line": 3020
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.skeleton_notes",
+      "position": [
+        32826,
+        32772,
+        10
+      ],
+      "appearance": 28517,
+      "unique": 6317,
+      "source_line": 2971
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.strand_hair",
+      "position": [
+        32828,
+        32772,
+        10
+      ],
+      "appearance": 28522,
+      "unique": 6318,
+      "source_line": 2978
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.coast",
+      "position": [
+        33352,
+        31318,
+        7
+      ],
+      "appearance": 23741,
+      "unique": 6105,
+      "source_line": 1383
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.island",
+      "position": [
+        33384,
+        31285,
+        7
+      ],
+      "appearance": 23740,
+      "unique": 6106,
+      "source_line": 1391
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.lower_bastion",
+      "position": [
+        33324,
+        31268,
+        8
+      ],
+      "appearance": 23740,
+      "unique": 6109,
+      "source_line": 1415
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.shortcut",
+      "position": [
+        33374,
+        31340,
+        4
+      ],
+      "appearance": 23741,
+      "unique": 6108,
+      "source_line": 1407
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.throne_hall",
+      "position": [
+        33366,
+        31323,
+        5
+      ],
+      "appearance": 23741,
+      "unique": 6107,
+      "source_line": 1399
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer.underground_bastion",
+      "position": [
+        33308,
+        31304,
+        9
+      ],
+      "appearance": 23740,
+      "unique": 6110,
+      "source_line": 1423
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.fishing",
+      "position": [
+        32460,
+        32934,
+        8
+      ],
+      "appearance": 4242,
+      "unique": 6328,
+      "source_line": 3048
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.sapphire",
+      "position": [
+        32096,
+        31757,
+        8
+      ],
+      "appearance": 2523,
+      "unique": 6327,
+      "source_line": 3041
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.shovel",
+      "position": [
+        32460,
+        32940,
+        7
+      ],
+      "appearance": 6560,
+      "unique": 6329,
+      "source_line": 3055
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u6_4.demon_helmet.rewards.demon_helmet",
+      "position": [
+        33313,
+        31575,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6030,
+      "source_line": 806
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u6_4.demon_helmet.rewards.demon_shield",
+      "position": [
+        33313,
+        31576,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6031,
+      "source_line": 813
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u6_4.demon_helmet.rewards.steel_boots",
+      "position": [
+        33313,
+        31574,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6029,
+      "source_line": 799
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.boots_of_haste",
+      "position": [
+        32218,
+        31912,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6060,
+      "source_line": 1028
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.giant_sword",
+      "position": [
+        32226,
+        31910,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6059,
+      "source_line": 1021
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.platinum_coin",
+      "position": [
+        32220,
+        31912,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6061,
+      "source_line": 1035
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stealth_ring",
+      "position": [
+        32226,
+        31896,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6057,
+      "source_line": 1007
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.stone_skin_amulet",
+      "position": [
+        32212,
+        31896,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6056,
+      "source_line": 1000
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_2.the_queen_of_the_banshees.reward.tower_shield",
+      "position": [
+        32212,
+        31910,
+        15
+      ],
+      "appearance": 2472,
+      "unique": 6058,
+      "source_line": 1014
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_6.explorer_society.books.cyclops",
+      "position": [
+        32770,
+        32245,
+        8
+      ],
+      "appearance": 2434,
+      "unique": 6186,
+      "source_line": 2042
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_6.explorer_society.books.hengis",
+      "position": [
+        32786,
+        32254,
+        8
+      ],
+      "appearance": 2523,
+      "unique": 6187,
+      "source_line": 2049
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests3_small_diamond",
+      "position": [
+        32835,
+        32223,
+        14
+      ],
+      "appearance": 2469,
+      "unique": 6201,
+      "source_line": 2163
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_frozen_starlight",
+      "position": [
+        32819,
+        32232,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6207,
+      "source_line": 2208
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_platinum_coins",
+      "position": [
+        32824,
+        32232,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6206,
+      "source_line": 2201
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_soft_boots",
+      "position": [
+        32812,
+        32232,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6209,
+      "source_line": 2222
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_staff_avenger_arbalest",
+      "position": [
+        32804,
+        32229,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6210,
+      "source_line": 2229
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_staff_avenger_arbalest",
+      "position": [
+        32806,
+        32229,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6211,
+      "source_line": 2236
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_staff_avenger_arbalest",
+      "position": [
+        32808,
+        32229,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6212,
+      "source_line": 2243
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_stuffed",
+      "position": [
+        32814,
+        32232,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6208,
+      "source_line": 2215
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_chest",
+      "position": [
+        32027,
+        31104,
+        11
+      ],
+      "appearance": 2472,
+      "unique": 6214,
+      "source_line": 2259
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_skeleton",
+      "position": [
+        32121,
+        31106,
+        12
+      ],
+      "appearance": 4024,
+      "unique": 6213,
+      "source_line": 2251
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.ahx17_l89",
+      "position": [
+        32311,
+        32177,
+        5
+      ],
+      "appearance": 2433,
+      "unique": 6243,
+      "source_line": 2481
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.book",
+      "position": [
+        32180,
+        31930,
+        11
+      ],
+      "appearance": 2473,
+      "unique": 6248,
+      "source_line": 2516
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.building_plans",
+      "position": [
+        32907,
+        32012,
+        6
+      ],
+      "appearance": 2473,
+      "unique": 6246,
+      "source_line": 2502
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.family_signet_ring",
+      "position": [
+        32156,
+        31954,
+        13
+      ],
+      "appearance": 1983,
+      "unique": 6244,
+      "source_line": 2488
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.magic_spellbook",
+      "position": [
+        33271,
+        31839,
+        3
+      ],
+      "appearance": 2433,
+      "unique": 6245,
+      "source_line": 2495
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.rotten_heart_of_tree",
+      "position": [
+        32876,
+        31958,
+        11
+      ],
+      "appearance": 3634,
+      "unique": 6249,
+      "source_line": 2523
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.secret_service.suspicious_documents",
+      "position": [
+        32598,
+        32380,
+        10
+      ],
+      "appearance": 2433,
+      "unique": 6247,
+      "source_line": 2509
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_2.the_inquisition_quest.reward_room_text",
+      "position": [
+        32316,
+        32260,
+        8
+      ],
+      "appearance": 2472,
+      "unique": 6500,
+      "source_line": 3167
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_book",
+      "position": [
+        32367,
+        31781,
+        8
+      ],
+      "appearance": 2473,
+      "unique": 6272,
+      "source_line": 2630
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_end",
+      "position": [
+        32309,
+        32209,
+        8
+      ],
+      "appearance": 2434,
+      "unique": 6275,
+      "source_line": 2651
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_end",
+      "position": [
+        32309,
+        32211,
+        8
+      ],
+      "appearance": 2434,
+      "unique": 6276,
+      "source_line": 2658
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_2.the_thieves_guild_quest.reward_end",
+      "position": [
+        32309,
+        32213,
+        8
+      ],
+      "appearance": 2434,
+      "unique": 6277,
+      "source_line": 2665
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_6.wrath_of_the_emperor.chest100_platinum_coins",
+      "position": [
+        33073,
+        31169,
+        8
+      ],
+      "appearance": 2469,
+      "unique": 6297,
+      "source_line": 2815
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_6.wrath_of_the_emperor.chest_bag",
+      "position": [
+        33074,
+        31169,
+        8
+      ],
+      "appearance": 2472,
+      "unique": 6298,
+      "source_line": 2822
+    }
+  ],
+  "level_source_sha256": "d8868f675aae7c541ddc3e76b3648b6a886e0ae31a4a614747d17e1784d234fc",
+  "level_access": []
+}

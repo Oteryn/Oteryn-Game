@@ -19,7 +19,7 @@ async fn unlock(h: &Harness, family: u8) -> TestResult {
     let (quest, key) = if family == 26 {
         (
             "oteryn:quest.the_dream_courts_quest",
-            "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline".to_owned(),
+            "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported".to_owned(),
         )
     } else {
         let boss = match family {
@@ -203,7 +203,8 @@ async fn basic_scroll_receipt(
     let target = index
         .definition_ref("Item", SWORD, "definition-r1")
         .ok_or("sword")?;
-    let (admitted, status, result) = exchange_item_use(owner, target, source, admitted, command).await?;
+    let (admitted, status, result) =
+        exchange_item_use(owner, target, source, admitted, command).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         result,
@@ -238,7 +239,16 @@ async fn basic_scroll_receipt(
     let boots = index
         .definition_ref("Item", boots_key, "definition-r1")
         .ok_or("steel boots")?;
-    let (_, status, result) = exchange_item_use(owner, boots, scroll, admitted, command + 1).await?;
+    let (admitted, status, result) =
+        exchange_item_use(owner, boots, scroll, admitted, command + 1).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        result,
+        oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    );
+    // The boots now hold this imbuement: the second scroll is refused and kept.
+    let (_, status, result) =
+        exchange_item_use(owner, boots, scroll, admitted, command + 2).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         result,
@@ -250,7 +260,7 @@ async fn basic_scroll_receipt(
     .bind(scroll_key)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(remaining, 2);
+    assert_eq!(remaining, 1);
     let (receipts, imbuements): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_item_imbuement_item_records WHERE source_production_key=$1),
                 (SELECT count(*) FROM game_item_imbuements JOIN game_item_instances USING(item_instance_id)
@@ -260,6 +270,6 @@ async fn basic_scroll_receipt(
     .bind(boots_key)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!((receipts, imbuements), (0, 0));
+    assert_eq!((receipts, imbuements), (1, 1));
     Ok(())
 }

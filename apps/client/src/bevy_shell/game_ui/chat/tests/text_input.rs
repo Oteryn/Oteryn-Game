@@ -64,6 +64,7 @@ fn app() -> Result<Fixture, Box<dyn std::error::Error>> {
     )
     .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
     install_history(&mut app);
+    crate::bevy_shell::pending_text::install(&mut app);
     let font = app
         .world_mut()
         .resource_mut::<Assets<Font>>()
@@ -173,6 +174,44 @@ fn enter_waits_for_async_paste_without_sending_the_old_draft() -> TestResult {
         matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "pasted message")
     );
     assert!(commands.try_recv().is_err());
+    Ok(())
+}
+/// The clipboard refuses while Enter waits for it: neither the old line nor a part goes out.
+#[test]
+fn a_failed_paste_sends_nothing_and_says_so() -> TestResult {
+    use std::sync::{Arc, Mutex};
+    let (mut app, editor, mut commands) = app()?;
+    let pending = Arc::new(Mutex::new(None));
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .pending_paste = Some(bevy::clipboard::ClipboardRead::Pending(Arc::clone(
+        &pending,
+    )));
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    *pending.lock().map_err(|_| "clipboard lock")? =
+        Some(Err(bevy::clipboard::ClipboardError::ContentNotAvailable));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(sent(&mut commands).is_none(), "the old draft was sent");
+    let text = app.world().get::<EditableText>(editor).ok_or("editor")?;
+    assert_eq!(text.value().to_string(), "hell");
+    let feedback = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .feedback;
+    assert!(feedback.is_some_and(|text| text.contains("Could not paste")));
+    // The next Enter sends the text the player now sees.
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hell"));
     Ok(())
 }
 #[test]
@@ -365,7 +404,7 @@ fn copy_then_insert_and_enter_wait_for_the_new_draft() -> TestResult {
 }
 
 #[test]
-fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestResult {
+fn lane03_refused_chat_returns_to_the_empty_field_and_stays_in_the_history() -> TestResult {
     let (mut app, editor, mut commands) = app()?;
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
@@ -376,7 +415,7 @@ fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestRes
             .get::<EditableText>(editor)
             .ok_or("editor")?
             .value(),
-        "hell"
+        ""
     );
     super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Rejected)?;
     app.update();
@@ -387,7 +426,7 @@ fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestRes
             .value(),
         "hell"
     );
-    assert!(app.world().resource::<ChatState>().history.lines.is_empty());
+    assert_eq!(app.world().resource::<ChatState>().history.lines, ["hell"]);
     Ok(())
 }
 
@@ -434,11 +473,7 @@ fn composer_history_uses_its_own_reply_when_a_text_hotkey_also_completes() -> Te
         app.update();
         let draft = app.world().get::<EditableText>(editor).ok_or("editor")?;
         assert_eq!(draft.value(), if accepted { "" } else { "hell" });
-        let history = &app.world().resource::<ChatState>().history.lines;
-        assert_eq!(history.len(), usize::from(accepted));
-        if accepted {
-            assert_eq!(history.front().map(String::as_str), Some("hell"));
-        }
+        assert_eq!(app.world().resource::<ChatState>().history.lines, ["hell"]);
     }
     Ok(())
 }
@@ -496,5 +531,167 @@ fn enter_while_composing_does_not_send() -> TestResult {
     app.update();
     app.update();
     assert!(sent(&mut commands).is_none());
+    Ok(())
+}
+/// The Server Log takes no text: the line is said aloud in the chosen voice, once.
+#[test]
+fn a_whisper_from_the_server_log_is_whispered_once() -> TestResult {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, Mode};
+    let (mut app, _editor, mut commands) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+    app.world_mut().resource_mut::<ChatState>().mode = Mode::Whisper;
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    let sent = sent(&mut commands).ok_or("speech")?;
+    assert!(
+        matches!(
+            &sent,
+            ChatIntent::Say { mode: oteryn_session::ChatSpeechMode::Whisper, text } if text == "hell"
+        ),
+        "{sent:?}"
+    );
+    assert_eq!(app.world().resource::<ChatState>().mode, Mode::Say);
+    Ok(())
+}
+
+/// The field refuses a text that is too long for it and keeps the line as it was: one that the
+/// paste should have replaced, and one that it should have followed with the same text again.
+#[test]
+fn a_paste_that_is_too_long_does_not_send_the_old_draft() -> TestResult {
+    let long = "x".repeat(128);
+    for (draft, select, pasted) in [
+        ("hell", true, "x".repeat(256)),
+        (long.as_str(), false, long.clone()),
+    ] {
+        let (mut app, editor, mut commands) = app()?;
+        {
+            let mut text = app
+                .world_mut()
+                .get_mut::<EditableText>(editor)
+                .ok_or("editor")?;
+            text.editor_mut().set_text(draft);
+            text.max_characters = Some(255);
+            text.queue_edit(if select {
+                bevy::text::TextEdit::SelectAll
+            } else {
+                bevy::text::TextEdit::TextEnd(false)
+            });
+        }
+        app.update();
+        app.world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?
+            .pending_paste = Some(bevy::clipboard::ClipboardRead::Ready(Ok(pasted)));
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(sent(&mut commands).is_none(), "the old draft was sent");
+        let text = app.world().get::<EditableText>(editor).ok_or("editor")?;
+        assert_eq!(text.value().to_string(), draft);
+        let owner = app.world().non_send::<HostOwner>();
+        let feedback = owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .chat_panel()
+            .feedback;
+        assert!(feedback.is_some_and(|text| text.contains("Could not paste")));
+    }
+    Ok(())
+}
+
+/// Ctrl+V twice in one slow frame: the field has room for the first paste only. The clipboard of
+/// a machine without a screen refuses both.
+#[test]
+fn a_second_paste_that_is_refused_in_one_frame_sends_nothing() -> TestResult {
+    use bevy::text::TextEdit;
+    let (mut app, editor, mut commands) = app()?;
+    {
+        let mut text = app
+            .world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?;
+        text.editor_mut().set_text(&"x".repeat(100));
+        text.max_characters = Some(255);
+        for edit in [
+            TextEdit::SelectAll,
+            TextEdit::Copy,
+            TextEdit::TextEnd(false),
+            TextEdit::Paste,
+            TextEdit::Paste,
+        ] {
+            text.queue_edit(edit);
+        }
+    }
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        sent(&mut commands).is_none(),
+        "a text without the paste was sent"
+    );
+    let owner = app.world().non_send::<HostOwner>();
+    let feedback = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .feedback;
+    assert!(feedback.is_some_and(|text| text.contains("Could not paste")));
+    Ok(())
+}
+
+/// Typing in the frame of a paste does not hide whether the field took it: a refused text that
+/// the line already has, and a taken one that loses its last letter again.
+#[test]
+fn a_paste_with_other_edits_in_its_frame_is_judged_by_itself() -> TestResult {
+    use bevy::text::TextEdit;
+    let long = "x".repeat(128);
+    for (draft, pasted, edit, expected) in [
+        (
+            long.as_str(),
+            long.as_str(),
+            TextEdit::Insert("y".into()),
+            None,
+        ),
+        ("hell", "o you", TextEdit::Backspace, Some("hello yo")),
+    ] {
+        let (mut app, editor, mut commands) = app()?;
+        {
+            let mut text = app
+                .world_mut()
+                .get_mut::<EditableText>(editor)
+                .ok_or("editor")?;
+            text.editor_mut().set_text(draft);
+            text.max_characters = Some(255);
+            text.queue_edit(TextEdit::TextEnd(false));
+        }
+        app.update();
+        let mut text = app
+            .world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?;
+        text.pending_paste = Some(bevy::clipboard::ClipboardRead::Ready(Ok(pasted.into())));
+        text.queue_edit(edit);
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        for _ in 0..3 {
+            app.update();
+        }
+        let said = sent(&mut commands).and_then(|intent| match intent {
+            ChatIntent::Say { text, .. } => Some(text),
+            _ => None,
+        });
+        assert_eq!(said.as_deref(), expected);
+    }
     Ok(())
 }

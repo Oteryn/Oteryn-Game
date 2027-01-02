@@ -1,26 +1,17 @@
-use oteryn_gameplay_world::map::view::MapFacts;
 use super::fixture::{Harness, debug, id};
+use oteryn_gameplay_world::map::view::MapFacts;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-
-use crate::foundation::{CommandId, CommandRef};
-
 use crate::map::overlay::TilePos;
 
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
-    world_callbacks::{Offering, Position},
-};
+use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
-
-use std::sync::Arc;
 
 const QUEST: &str = "oteryn:quest.wrath_of_the_emperor_quest";
 
@@ -73,8 +64,10 @@ pub(super) fn require_bindings() -> TestResult {
 
 pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, _) =
-        super::death_ml_loss_composed_fixtures::production_generation_with_pin(world_id, "content-1")?;
+    let (controller, _) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        world_id,
+        "content-1",
+    )?;
     let native = controller
         .active()
         .and_then(|g| g.native_gameplay())
@@ -140,53 +133,14 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
     owner.admit_premium(id(40), admitted.game_session_id);
-    let setup = "oteryn:quest-transition/questpc8-fixture-crystals-ready";
-    let catalogue = Arc::new(
-        owner
-            .quest_catalogue
-            .as_ref()
-            .ok_or("catalogue")?
-            .with_fixture_transition(QuestTransition {
-                world_change: None,
-                key: setup.into(),
-                quest: QUEST.into(),
-                effects: vec![QuestEffect {
-                    track: STAGE.into(),
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(7),
-                }],
-                completes: false,
-                experience: None,
-            })
-            .map_err(debug)?,
-    );
-    owner.quest_catalogue = Some(catalogue.clone());
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    {
-        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        let result = slot
-            .commit_quest_transition(
-                owner.root,
-                owner.character,
-                owner.holder,
-                fence,
-                QuestTransitionRequest {
-                    transition_key: setup.into(),
-                    cause: QuestCause::Command(CommandRef::new(
-                        admitted.game_session_id,
-                        CommandId::new(9000).map_err(debug)?,
-                    )),
-                },
-                catalogue,
-            )
-            .await
-            .map_err(debug)?;
-        assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
-    }
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(STAGE.to_owned(), 7)],
+        202,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

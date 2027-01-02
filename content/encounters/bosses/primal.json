@@ -1,0 +1,18 @@
+{
+  "primal_creature": "oteryn:creature.the_primal_menace",
+  "primal_pod": "oteryn:item.tibia.i39176",
+  "primal_corpse": "oteryn:item.tibia.i39530",
+  "primal_loot": "oteryn:loot.creature.the_primal_menace",
+  "boss_key": "oteryn:boss.the_primal_menace",
+  "template_key": "oteryn:room.primal-source",
+  "minimum_level": 500,
+  "fungus_floor": 15,
+  "fungus_x": [
+    33547,
+    33570
+  ],
+  "fungus_y": [
+    32749,
+    32769
+  ]
+}

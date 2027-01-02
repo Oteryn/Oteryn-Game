@@ -3,35 +3,36 @@
 //! that real source state; after this receipt mission=5 and the mount is owned.
 use super::world_callbacks::Callback;
 
-pub const KEY: &str = "oteryn:quest-callback/srv7-reliable-ram";
-pub const QUEST: &str = "oteryn:quest.targuna_quest";
-pub const TURNIPS: &str =
-    "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward";
-pub const MISSION: &str =
-    "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission";
-pub const RAM: &str = "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/reliable_ram";
+use crate::quest::native_facts::facts;
+
+facts! {
+    "../../../../../content/quests/native-facts/targuna-ram.json",
+    pub KEY: text,
+    pub QUEST: text,
+    pub TURNIPS: text,
+    pub MISSION: text,
+    pub RAM: text,
+}
 
 pub fn callback() -> Result<Callback, String> {
-    let value = serde_json::json!({"schema":1,"callbacks":[{
-        "key":KEY,"quest":QUEST,"trigger":"use",
-        "selector":{"position":{"x":31926,"y":31896,"floor":-7},"unique":null,"action":null,"appearance":53439,"native":{"position":{"x":31926,"y":31896,"floor":-7},"ordinal":2,"appearance":53439}},
-        "lever":null,"reversible":false,"requires_world_admission":true,"passages":[],"teleport":null,
-        "storage":[
-            {"track":TURNIPS,"minimum":1,"maximum":1,"set":1,"preserve":true},
-            {"track":MISSION,"minimum":4,"maximum":4,"set":5},
-            {"track":RAM,"minimum":0,"maximum":0,"set":1}
-        ],
-        "offerings":[],"item_on_target":{"selected_instance":true,"item":"oteryn:item.tibia.i53073","count":1,"replacement":null,"target_replacement":null},
-        "effects":{"magic":{"position":{"x":31926,"y":31896,"floor":-7},"effect":36},"mount_reward":{"mount":"oteryn:content.mount.reliable_ram","achievement":"oteryn:achievement/a_reliable_friend"}},
-        "return_on_failure":false,"failure_message":null,
-        "success_message":"The hungry ram enjoyed your gift and is willing to join and assist you on your journey. Take good care of it!",
-        "sources":["canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:src/utils/utils_definitions.hpp:96",
-                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_reliable_ram.lua:20-50",
-                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/emiliana.lua:169-182"]
-    }]});
-    super::world_callbacks::parse(&value.to_string())?
-        .pop()
-        .ok_or_else(|| "missing Reliable Ram callback".into())
+    let callbacks = super::world_callbacks::parse(include_str!(
+        "../../../../../content/quests/targuna-ram-callback.json"
+    ))?;
+    let [callback]: [Callback; 1] = callbacks
+        .try_into()
+        .map_err(|_| "expected one Reliable Ram callback")?;
+    // These identifiers are also used by the mount and arrival owners.
+    if callback.key != KEY
+        || callback.quest != QUEST
+        || !callback
+            .storage
+            .iter()
+            .map(|entry| entry.track.as_str())
+            .eq([TURNIPS, MISSION, RAM])
+    {
+        return Err("Reliable Ram callback identity or track order mismatch".into());
+    }
+    Ok(callback)
 }
 
 #[cfg(test)]

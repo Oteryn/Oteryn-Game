@@ -688,6 +688,18 @@ async fn refused_takes(
         shared.lock().map_err(|_| "coin peer")?.unavailable.clear();
         sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE operation_id=$1::uuid")
             .bind(uuid(&id(121))).execute(&h.pool).await?;
+        // The scheduling COMMIT succeeds without an answer: that attempt never goes to
+        // Platform, so it cannot keep the later final refusal from returning the fee. The
+        // first COMMIT is the read that asks whether an operation is due.
+        let (lost, reached) =
+            crate::durability::with_single_stalled_commit_response(1, worker.pending()).await;
+        assert!(reached && lost.is_err(), "{lost:?}");
+        h.root.await_ready().await?;
+        let open: i32 = sqlx::query_scalar(
+            "SELECT cardinality(reservation_attempts) FROM game_coin_operations WHERE operation_id=$1::uuid",
+        ).bind(uuid(&id(121))).fetch_one(&h.pool).await?;
+        assert_eq!(open, 1, "the unanswered schedule was committed");
+        retry_now(h, id(121)).await?;
         let pending = worker.pending().await?.ok_or("sell reservation")?;
         let code = client.receipt(&pending.request).await?.err().ok_or("expected refusal")?;
         assert_eq!(code, "insufficient_transferable");

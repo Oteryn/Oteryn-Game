@@ -67,7 +67,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "I went inside my house just for a second. When I came back, I saw that masked guy jumping on the wagon over there, and from there up on the roof with my chest under his arm. All my earnings are in there. Please help me to get it back!",
+                "I went inside my house just for a second. When I came back, I saw that masked guy jumping on the wagon over there, and from there up on the roof with my chest under his arm. All my earnings are in there. Please help me to get it back! Will you?",
                 "All right, hopefully you get this mean guy. Come back and tell me about your quest when you know something about the whereabouts of this thief, or even better when you got my chest back."
               ],
               "sources": [
@@ -854,9 +854,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "<sighs> I had no other choice. I already have a bad conscience about this. You must know I only do this as I don't see any other options for me and my people to survive.",
-                "Hey! I've got an idea. If you help me gather some food, you get... err... a part of Iriana's gold back.",
-                "Do you know the tavern near the harbour? Its owner surely has some really delicious things in his cellar. Get me a crate of food out of his stock and bring it to me. Ask me about the quest when you have it."
+                "<sighs> I had no other choice. I already have a bad conscience about this. You must know I only do this as I don't see any other options for me and my people to survive. ...",
+                "The Yalahari don't care about the inhabitants of the city and the trade baron... he's not really bad but he can't feed everybody here in this quarter. ...",
+                "Hey! I've got an idea. If you help me gather some food, you get... err... a part of Iriana's gold back. Word?",
+                "As you are allowed to enter the inner circle, an idea came to my mind. Do you know the tavern near the harbour? Its owner surely has some really delicious things in his cellar. ...",
+                "It might be a bit difficult to get in there, but I'm sure you'll find a way. Get me a crate of food out of his stock and bring it to me. Ask me about the quest when you have it."
               ],
               "sources": [
                 "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/44/definition/recipe:sha256:5e42c5103118db5b38307d2da4afa360b2b3f06b5a4dbd57e783d1ad570431fc",
@@ -1010,7 +1012,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Good job my friend, and thank you for your help. Here, take Iriana's chest. Maybe we'll meet again."
+                "Good job my friend, and thank you for your help. Here, take Iriana's chest. Maybe we'll meet again. Good bye."
               ],
               "sources": [
                 "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/44/definition/recipe:sha256:5e42c5103118db5b38307d2da4afa360b2b3f06b5a4dbd57e783d1ad570431fc",

@@ -361,8 +361,7 @@ impl CurrentOwnerCombatDeath<'_> {
         }
         self.carrier
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .ok_or(CarrierError::CommittedLethalUnavailable)
             .and_then(|projection| Ok((projection.occurrence.death_key()?, projection.position())))
     }
@@ -374,8 +373,7 @@ impl CurrentOwnerCombatDeath<'_> {
         self.carrier.validate_ref(self.continuity, actor.0)?;
         self.carrier
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .map(|projection| projection.death_at_ms)
             .ok_or(CarrierError::CommittedLethalUnavailable)
     }
@@ -449,6 +447,15 @@ impl CurrentOwnerExactActorLookup<'_> {
 }
 
 impl ChannelRuntimeV1 {
+    /// [`CurrentOwnerCombatDeath::top_damage_contributor`] for a caller that only looks.
+    pub fn top_damage_contributor(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<TopDamagePrincipal, CarrierError> {
+        self.carrier
+            .top_damage_contributor_inner(&self.continuity, actor.0)
+    }
+
     /// The live creatures of [`Self::visible_entities`] whose definition identity
     /// `selects`, in the same order.
     pub fn visible_creatures_identified_by(
@@ -707,10 +714,7 @@ impl ChannelRuntimeV1 {
                             .native_deaths
                             .iter()
                             .any(|death| death.actor() == exact.actor)
-                            || !carrier
-                                .corpse_projections
-                                .iter()
-                                .any(|projection| projection.occurrence.actor == exact.actor))
+                            || !carrier.corpse_projections.contains(exact.actor))
                     {
                         visible.settling_creatures.push(exact);
                     }

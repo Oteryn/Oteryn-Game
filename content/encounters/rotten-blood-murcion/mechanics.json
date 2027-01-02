@@ -1,0 +1,13 @@
+{
+  "murcion_key": "oteryn:creature.murcion",
+  "mushroom_key": "oteryn:creature.mushroom",
+  "elder_bloodjaw_key": "oteryn:creature.elder_bloodjaw",
+  "mushroom_floor": 4,
+  "mushroom_count_range_tiles": 16,
+  "bloodjaw_count_range_tiles": 15,
+  "summon_1_tiles": 1,
+  "bloodjaw_1_tiles": 2,
+  "wave_mushrooms": 3,
+  "wave_interval_min_ms": 8000,
+  "wave_interval_max_ms": 9000
+}

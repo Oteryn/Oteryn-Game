@@ -64,6 +64,10 @@ EXPLORER_SAMPLE_WEIGHTS = {
     )
 }
 MOLTEN_GOLD = "oteryn:item.tibia.i12804"
+# Crystal 201189f data-global/scripts/quests/the_dream_courts/actions_strange_bucket.lua:20-24,32-47.
+# Cyclopedia items.jsonl:3697-3699 and Crystal data/items/items.xml:55486-55500
+# agree on the three fill levels' weights and terminal expiry times.
+ECTOPLASM_BUCKETS = frozenset(f"oteryn:item.tibia.i{n}" for n in (29307, 29308, 29309))
 ICE_SAMPLE = "oteryn:item.tibia.i4837"
 EXPLORER_TRACING_SHEETS = {"oteryn:item.tibia.i4842", "oteryn:item.tibia.i4843"}
 # Orc powder already uses the world-change Item owner, later in native composition.
@@ -476,9 +480,16 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     )
     # Crystal actions_old_desk.lua grants the old silver key used by the lantern.
     authored_keys.add("oteryn:item.tibia.i23733")
+    # Quest parchment: the Explorer Society Bonelord Secret mission takes its own Item
+    # (4846), so no callback requests this source-qualified profile any more.
+    authored_keys.add("oteryn:item.tibia.i173")
     # Crystal 201189f: quest_system2.lua and Lazaran both grant the same skull.
     authored_keys.add("oteryn:item.tibia.i10159")
     authored_keys.add(MOLTEN_GOLD)
+    authored_keys.update(ECTOPLASM_BUCKETS)
+    # Put-out torches (Crystal 201189f data/items/items.xml:6323-6339). Lighting a
+    # torch is refused until every one of its stages 2920-2926 has a native profile.
+    authored_keys.update(("oteryn:item.tibia.i2922", "oteryn:item.tibia.i2924"))
     # The Chyllfroest recipe joins the tinder box and the fireproof horn into this
     # portable melting horn (Crystal 201189f data/items/items.xml:41285-41289).
     authored_keys.add("oteryn:item.tibia.i20355")
@@ -527,6 +538,16 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
         if itemcap_packet.is_file()
         else set()
     )
+    # A ware the Global client trades in Market is qualified by that packet's owner.
+    market_wares = {
+        row["production_definition"]["production_key"]
+        for row in json.loads(
+            (
+                root
+                / "tools/content-schema/native-gameplay/market-ware-item-profiles.json"
+            ).read_bytes()
+        )["records"]
+    }
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
@@ -566,6 +587,7 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
             # The closed ITEMCAP cohort owns these Items' headers and typed
             # custody facts; a callback that names one uses that owner.
             items.difference_update(itemcap_cohort)
+            items.difference_update(market_wares)
             authored_keys.update(items)
             keys.update(items)
     # Feyrist uses the exact qualified custody owner for Fairy Treasure and
@@ -791,6 +813,13 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
             for task in grizzly["tasks"]
             if task.get("item")
         )
+    # questpc7_smith_item_profile.py owns the giant smithhammer's complete weapon
+    # profile and its Global stack header; the Cyclops chest that also grants it
+    # adds no second owner.
+    keys.discard("oteryn:item.tibia.i3208")
+    authored_keys.discard("oteryn:item.tibia.i3208")
+    # world_change_profiles.py owns the Heart of the Sea made by the Deepling vortex.
+    keys.discard("oteryn:item.tibia.i14018")
     if not native_profile_admission:
         # Header lowering leaves the ITEMCAP cohort to its own registrar.
         # Native callbacks still need their source-qualified custody profiles.
@@ -1026,7 +1055,12 @@ def admit(
         for key in authored_keys & EXPLORER_TRACING_SHEETS & present.keys()
         if not present[key]["admission"]["materializable"]
     }
-    require_custody = (authored_keys - present.keys()) | tracing_ground_only | {text_carrier}
+    require_custody = (
+        (authored_keys - present.keys())
+        | tracing_ground_only
+        | {text_carrier}
+        | ECTOPLASM_BUCKETS
+    )
     missing_authored = [
         definitions[key] for key in sorted(require_custody) if key in definitions
     ]
@@ -1093,6 +1127,20 @@ def admit(
                 definition, present.get(key)
             )
         identity = definition["identity"]
+        if key in ECTOPLASM_BUCKETS:
+            # The captured buckets expire without a decay target. Check the
+            # same source deadline on first admission and on provider replay.
+            profile = authored_quest_item_custody.qualify(
+                root, definition, raw, terminal_expiry=True, _inputs=custody_inputs
+            )
+            if key in present:
+                record = present[key]
+                authored_quest_item_custody.reuse_existing(definition, record, bindings)
+                if record["semantics"]["temporal"] != profile["semantics"]["temporal"]:
+                    raise ValueError(f"DREAM_COURTS_BUCKET_EXPIRY_DRIFT:{key}")
+            else:
+                document["records"].append(profile)
+            continue
         if key == MOLTEN_GOLD:
             # The exchange starts the absolute deadline at mint, like the ice sample.
             node = next(item for item in source_items if item.get("id") == "12804")

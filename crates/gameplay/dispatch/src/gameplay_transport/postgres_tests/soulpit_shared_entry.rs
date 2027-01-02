@@ -62,6 +62,19 @@ fn soulpit_shared_entry_preserves_level_one_without_staff_postgres() -> TestResu
                 .fetch_one(&h.pool)
                 .await?;
                 assert_eq!(level, 1, "ordinary Core-funded entry must preserve the starting level");
+                // Every join asks for the World's type, also the one into the Instance.
+                sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')").bind(id(42).as_slice()).execute(&h.pool).await?;
+                sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'soulpit-entry-fixture')").bind(id(42).as_slice()).execute(&h.pool).await?;
+                let mut tx = h.pool.begin().await?;
+                let world = crate::durability::spell_field_policy::read_world_combat_type_in_transaction(
+                    &mut tx,
+                    &h.root,
+                    admitted.destination.runtime_scope,
+                    admitted.destination.scope_ownership_generation.get(),
+                )
+                .await
+                .map_err(debug)?;
+                assert_eq!(world, Some(oteryn_gameplay_combat_rules::pvp::WorldPvpType::Open));
                 Ok(())
             }).await
         })

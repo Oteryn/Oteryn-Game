@@ -302,6 +302,15 @@ impl Harness {
     ) -> TestResult<Self> {
         Self::create_fixture(admin, tag, initialized, seed_session, None).await
     }
+    /// An offline character with progression that chose `vocation` when it was created. Without
+    /// one it still has to choose in the game, so it cannot move to another World.
+    pub(crate) async fn create_offline_with_vocation(
+        admin: String,
+        tag: &str,
+        vocation: &'static str,
+    ) -> TestResult<Self> {
+        Self::create_fixture(admin, tag, true, false, Some(vocation)).await
+    }
 
     #[cfg(test)]
     #[allow(
@@ -555,6 +564,15 @@ impl Harness {
             .cleanup()
             .await
             .and(remove_fence(&self.retained))
+    }
+
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "only a case that boots a whole node opens it again"
+    )]
+    pub(crate) fn recovery_directory(&self) -> &std::path::Path {
+        &self.retained
     }
 }
 

@@ -52,7 +52,7 @@ async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[1, 0, 0, 1],
@@ -88,7 +88,7 @@ async fn vocation(client: &mut DevClientSession) -> TestResult<String> {
     .map_err(|error| format!("P20 self LOOK encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("P20 look capability absent")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("P20 look command absent")?,
             &payload,
@@ -141,23 +141,9 @@ pub(super) async fn approach_npc(
     })
     .ok_or_else(|| format!("step=npc-approach no legitimate walking route to {key}"))?;
     walk_town_actions(client, world, &path).await?;
-    client
-        .world_entities()
-        .and_then(|view| {
-            view.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entry.position
-                            == ActorPosition {
-                                x: i32::from(place.x),
-                                y: i32::from(place.y),
-                                floor: -i16::from(place.floor),
-                            }
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("step=npc-approach actor {key} absent after walking").into())
+    npc_lookup::live_npc(client, world, npc)
+        .await
+        .map_err(|error| format!("step=npc-approach {error}").into())
 }
 
 async fn talk_with(
@@ -174,18 +160,23 @@ async fn talk_with(
     .map_err(|error| format!("step-3 {text} encode: {error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
+        let reply = character_prep::command_unless_busy(
+            client,
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
         let disposition = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("NPC {text} reply decode: {error:?}"))?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("NPC {text} command status={:?}", reply.status).into());
+            .map_err(|error| format!("NPC {text} reply decode: {error:?} {reply:?}"))?;
+        // The server sends the disposition Rejected with the command status Rejected.
+        let status = if disposition == wire::NpcIntentDisposition::Rejected {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        };
+        if reply.status != status {
+            return Err(format!("NPC {text} status and disposition differ: {reply:?}").into());
         }
         if disposition == wire::NpcIntentDisposition::RateLimited
             && tokio::time::Instant::now() < deadline
@@ -253,7 +244,7 @@ async fn check_vocation(client: &mut DevClientSession, level: u32, name: &str) -
     let observed = vocation(client).await?;
     let expected = format!("You see yourself (Level {level}, {name}).");
     if observed != expected {
-        return Err(format!("step=served-vocation observed={observed:?} expected={expected:?}; source:crates/gameplay/dispatch/src/gameplay_transport/item_look.rs:975").into());
+        return Err(format!("step=served-vocation observed={observed:?} expected={expected:?}; source:crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:836").into());
     }
     Ok(())
 }
@@ -445,7 +436,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     return Err("step=promotion-premium observed=NPC-premium-refusal-without-state-change need=current-Premium; source:crates/gameplay/durability/src/durability/npc_purchase.rs:128".into());
                 }
                 if earned_prerequisites || !matches!(confirmation.as_slice(), [reason] if reason == "You are not eligible for this service yet." || reason == "You do not have enough gold for this service.") {
-                    return Err(format!("step=promotion-confirmation observed={confirmation:?} level={}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:238", current.1).into());
+                    return Err(format!("step=promotion-confirmation observed={confirmation:?} level={}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:238", current.1).into());
                 }
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
                 while current.1 < 20 {
@@ -455,13 +446,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     };
                     match verdict::indexed_timeout(deadline.saturating_duration_since(tokio::time::Instant::now()), hunting).await {
                         Ok(Ok(())) => {}
-                        Ok(Err(error)) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt={error}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
-                        Err(_) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt=deadline; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
+                        Ok(Err(error)) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt={error}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
+                        Err(_) => return Err(format!("step=promotion-level need=20 observed={current:?} rat-hunt=deadline; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:241").into()),
                     }
                     current = progress(&mut client).await?;
                 }
                 super::full_e2ef7::earn_gold(&mut client, world, 20_000).await
-                    .map_err(|error| format!("step=promotion-payment required=20000 observed={error}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:249"))?;
+                    .map_err(|error| format!("step=promotion-payment required=20000 observed={error}; source:crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/premium_purchase.rs:249"))?;
                 current = progress(&mut client).await?;
                 earned_prerequisites = true;
             };
@@ -527,7 +518,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     return Err(format!("step=paid-region-expiry unexpected move {before:?}->{after:?} hometown={hometown_before:?}").into());
                 }
                 row.complete("step-5", (old_session, fresh_build, &fresh_promotion));
-                return Err(format!("step=paid-region-expiry observed=hometown-{hometown_before:?} need=Premium-area-hometown-and-authoritatively-ended-entitlement; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:60").into());
+                return Err(format!("step=paid-region-expiry observed=hometown-{hometown_before:?} need=Premium-area-hometown-and-authoritatively-ended-entitlement; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:20").into());
             };
             let ended = relocation_receipt(clients, client.join_snapshot().game_session_id, premium_home).await?;
             check_vocation(&mut client, fresh_build.1, if ended { "knight" } else { "elite knight" }).await?;
@@ -538,7 +529,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                 floor: spatial_basis::current(&mut client)?.floor(temple.floor) };
             let hometown_after = home_town(clients, towns.default_town).await?;
             if !relocation_position(ended, before, after, expected) || hometown_after != Some(THAIS) {
-                return Err(format!("step=paid-region-expiry admission-receipt={ended} hometown={hometown_before:?}->{hometown_after:?} observed={before:?}->{after:?} expected={expected:?}; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:60").into());
+                return Err(format!("step=paid-region-expiry admission-receipt={ended} hometown={hometown_before:?}->{hometown_after:?} observed={before:?}->{after:?} expected={expected:?}; source:crates/gameplay/dispatch/src/gameplay_transport/character_home_town.rs:20").into());
             }
             row.complete("step-6", (before, after, hometown_after));
             Ok(())

@@ -1,0 +1,8 @@
+{
+  "spawn_ms": 23000,
+  "cycle_ms": 40000,
+  "white_ms": 3000,
+  "radius": 7,
+  "groups": 4,
+  "steps": 2
+}

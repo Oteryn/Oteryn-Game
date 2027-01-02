@@ -1,0 +1,20 @@
+{
+  "herald_position": [
+    32435,
+    32653,
+    -15
+  ],
+  "herald_appearance": 8911,
+  "drume": "oteryn:quest-callback/lion-drume-entry",
+  "faceless_bane": "oteryn:quest-callback/dream-courts/faceless-bane",
+  "nightmare_beast": "oteryn:quest-callback/dream-courts/the-nightmare-beast",
+  "arbaziloth": "oteryn:quest-callback/nrwicked/arbaziloth",
+  "dread_maiden": "oteryn:quest-callback/q115-feaster-dread-maiden",
+  "fear_feaster": "oteryn:quest-callback/q115-feaster-fear-feaster",
+  "pale_worm": "oteryn:quest-callback/q115-feaster-pale-worm",
+  "unwelcome": "oteryn:quest-callback/q115-feaster-unwelcome",
+  "duke_krule": "oteryn:quest-callback/questpc7-grave-krule-lever",
+  "earl_osam": "oteryn:quest-callback/questpc7-grave-osam-lever",
+  "lord_azaram": "oteryn:quest-callback/questpc7-grave-azaram-lever",
+  "scarlett_etzel": "oteryn:quest-callback/questpc7-grave-scarlett-lever"
+}

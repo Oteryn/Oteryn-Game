@@ -6,6 +6,30 @@ use bevy::picking::{
     pointer::{Location, PointerButton, PointerId},
 };
 
+/// The caption's button in the window that is open.
+fn captioned(app: &mut App, caption: &str) -> Option<Entity> {
+    let world = app.world_mut();
+    let buttons: Vec<Entity> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == caption)
+        .map(|(_, parent)| parent.parent())
+        .collect();
+    buttons.into_iter().find(|button| {
+        let mut current = Some(*button);
+        while let Some(entity) = current {
+            if world
+                .get::<Node>(entity)
+                .is_some_and(|node| node.display == Display::None)
+            {
+                return false;
+            }
+            current = world.get::<ChildOf>(entity).map(ChildOf::parent);
+        }
+        true
+    })
+}
+
 #[test]
 fn inventory_drop_assigns_current_item_without_move_and_rejects_stale_source()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -123,6 +147,24 @@ fn inventory_drop_assigns_current_item_without_move_and_rejects_stale_source()
         })
     );
     app.world_mut().trigger(drop());
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(link.item_movement().dragged.is_none());
+    settings.sync_bar_actions(link);
+    assert!(
+        settings.preferences.bar_actions.0.is_empty(),
+        "the player has not chosen how to use the item"
+    );
+    app.update();
+    let crosshair = captioned(&mut app, "With crosshair").ok_or("With crosshair")?;
+    app.world_mut().trigger(Activate { entity: crosshair });
+    let ok = captioned(&mut app, "Ok").ok_or("Ok")?;
+    app.world_mut().trigger(Activate { entity: ok });
     let link = &app
         .world()
         .non_send::<HostOwner>()

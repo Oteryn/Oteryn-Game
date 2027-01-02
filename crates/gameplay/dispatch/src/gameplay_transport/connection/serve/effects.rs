@@ -49,7 +49,7 @@ pub(super) async fn publish_position<S: AsyncWrite + Unpin, A: FreshAdmissionAut
     session: &mut ServeState,
     observation: WorldSpatialObservation,
 ) -> Result<(), ServeEnd> {
-    if moved_step_frames(
+    moved_step_frames(
         stream,
         authority,
         session.actor,
@@ -65,10 +65,7 @@ pub(super) async fn publish_position<S: AsyncWrite + Unpin, A: FreshAdmissionAut
         observation,
     )
     .await
-    .is_none()
-    {
-        return Err(command::disconnected("effects.step.spatial", "none"));
-    }
+    .map_err(|cause| command::disconnected("effects.step.spatial", cause))?;
     session.own_spatial = observation;
     Ok(())
 }
@@ -285,16 +282,15 @@ where
     let previous_sequence = session.sequence;
     let Some(update_frames) = npc_update_frames(
         authority,
-        (
-            session.admitted.game_session_id,
-            session.selected_capabilities,
-        ),
+        (session.admitted, session.selected_capabilities),
         session.generation,
         &mut session.sequence,
         &mut session.admitted.continuity.npc,
         &update,
         &mut session.npc_shown,
-    ) else {
+    )
+    .await
+    else {
         return Err(command::disconnected("effects.npc.npc_update", "none"));
     };
     session.admitted.continuity.server_sequence = session.sequence;

@@ -5,7 +5,7 @@ pub(super) async fn player_trade(
     use oteryn_dev_client::{client_runtime::player_trade, client_ui::player_trade as ui};
     if !client.selected_capabilities().contains(&60) {
         evidence(
-            "mechanic=player_trade skipped=capability_60_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=player_trade skipped=capability_60_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }
@@ -35,7 +35,7 @@ pub(super) async fn pair(
         .copied()
     else {
         evidence(
-            "mechanic=player_trade skipped=no_carried_offer_item_in_platform_created_character source=crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs:373",
+            "mechanic=player_trade skipped=no_carried_offer_item_in_platform_created_character source=crates/gameplay/dispatch-items/src/gameplay_transport/item_ref_admission.rs:305",
         );
         return Ok(());
     };
@@ -51,7 +51,7 @@ pub(super) async fn pair(
             return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }
         evidence(
-            "mechanic=player_trade skipped=second_platform_created_character_has_no_carried_offer_item source=crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs:373",
+            "mechanic=player_trade skipped=second_platform_created_character_has_no_carried_offer_item source=crates/gameplay/dispatch-items/src/gameplay_transport/item_ref_admission.rs:305",
         );
         return Ok(());
     };

@@ -56,6 +56,27 @@ fn page_request() -> TestResult<(u32, Vec<u8>)> {
     ))
 }
 
+/// A Platform that answers every request with `Retry-After: 30` and counts them.
+#[derive(Clone, Default)]
+struct RateLimited(Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::native_admission_source::store::StoreTransport for RateLimited {
+    fn exchange<'a>(
+        &'a mut self,
+        _: crate::native_admission_source::descriptor::Operation,
+        _: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<
+        Output = Result<Vec<u8>, crate::native_admission_source::store::TransportFailure>,
+    > + Send + 'a>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async {
+            Err(crate::native_admission_source::store::TransportFailure::RateLimited(
+                std::time::Duration::from_secs(30),
+            ))
+        })
+    }
+}
+
 async fn count(harness: &Harness, sql: &'static str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(sql).fetch_one(&harness.pool).await?)
 }
@@ -1004,9 +1025,26 @@ fn scenario_with_answer(case: Case) -> TestResult {
             ledger.lock().expect("ledger").fail_receipt = true;
             let result = purchase(&owner, &mut admitted, purchase_request(80, "store:exercise-wraps", 25)?).await?;
             assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
-            let pending = owner.root.list_unacknowledged_store_receipts(1).await.map_err(debug)?;
-            assert_eq!(pending.len(), 1);
+            let result = purchase(&owner, &mut admitted, purchase_request(81, "store:exercise-wraps", 25)?).await?;
+            assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
+            let pending = owner.root.list_unacknowledged_store_receipts(2).await.map_err(debug)?;
+            assert_eq!(pending.len(), 2);
             ledger.lock().expect("ledger").fail_receipt = false;
+            // A rate limit on the first intent read stops the page: no further receipt asks,
+            // and none counts a failed attempt.
+            const ATTEMPTS: &str = "SELECT sum(publish_attempts)::bigint FROM store_receipt_outbox";
+            let attempts = count(&harness, ATTEMPTS).await?;
+            let limited = RateLimited::default();
+            let mut limited_client = StoreClient::new(
+                Box::new(limited.clone()),
+                "oteryn-game/store-consumer".into(),
+            );
+            crate::gameplay_transport::store::receipt_outbox::publish_pending(
+                owner.root, &mut limited_client,
+            ).await;
+            assert_eq!(limited.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(limited_client.take_rate_limit(), Some(std::time::Duration::from_secs(30)));
+            assert_eq!(count(&harness, ATTEMPTS).await?, attempts);
             let mut restarted_client = StoreClient::new(
                 Box::new(FakePlatform(ledger.clone())),
                 "oteryn-game/store-consumer".into(),
@@ -1014,7 +1052,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
             crate::gameplay_transport::store::receipt_outbox::publish_pending(
                 owner.root, &mut restarted_client,
             ).await;
-            assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+            assert_eq!(ledger.lock().map_err(|_| "ledger")?.receipts, 2);
             assert!(owner.root.list_unacknowledged_store_receipts(1).await.map_err(debug)?.is_empty());
             drop(owner);
             drop(authority);
@@ -1046,8 +1084,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
         if matches!(case, Case::LegacyUnpaidFullInbox) {
             ledger.lock().expect("ledger").balance = 2_000;
             retained_purchase(&owner, admitted, include_bytes!(
-                "../../../../../../rulesets/economy/store/predecessors/charged-catalogue.json"
-            ), "store:ultimate-health-keg", RetainedAnswer::Unsent).await?;
+                "support/store_retired_catalogue.json"
+            ), "store:retired-health-keg", RetainedAnswer::Unsent).await?;
             assert!(ledger.lock().expect("ledger").debits.is_empty());
             for seed in 60..80 {
                 assert_eq!(
@@ -1077,8 +1115,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
             let below_capacity = matches!(case, Case::RemovedOfferBelowCapacity);
             ledger.lock().expect("ledger").balance = 2_000;
             let request = retained_purchase(&owner, admitted, include_bytes!(
-                "../../../../../../rulesets/economy/store/predecessors/charged-catalogue.json"
-            ), "store:ultimate-health-keg", if history {
+                "support/store_retired_catalogue.json"
+            ), "store:retired-health-keg", if history {
                 RetainedAnswer::History
             } else if below_capacity {
                 // Legacy Sent first-debit finding: bypass capacity only with a retained Platform answer.
@@ -1322,6 +1360,42 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 .iter()
                 .all(|look| *look > 0)
         );
+        // A keg is offered to the vocations that can drink its potion, whatever their level.
+        let vocation = {
+            let (runtime, states) = owner.runtime_with_spell_states().await;
+            states
+                .get(&runtime, admitted.runtime_actor.ok_or("Store actor")?, admitted.game_session_id)
+                .ok_or("Store spell state")?
+                .character_facts()
+                .vocation
+        };
+        let kegs = wire::browse::Query {
+            category: "consumables.kegs".into(),
+            ..browse.clone()
+        };
+        let rows = serve(
+            &owner,
+            &mut admitted,
+            &[(wire::browse::COMMAND_TYPE, kegs.encode().map_err(debug)?)],
+        )
+        .await?;
+        let kegs = wire::browse::Page::decode(&rows[0].1).map_err(debug)?;
+        use crate::spell::Vocation as V;
+        for (keg, offered) in [
+            ("store:mana-keg", true),
+            ("store:great-mana-keg", true),
+            ("store:great-health-keg", matches!(vocation, V::Knight | V::EliteKnight)),
+            (
+                "store:ultimate-mana-keg",
+                matches!(vocation, V::Druid | V::ElderDruid | V::Sorcerer | V::MasterSorcerer),
+            ),
+        ] {
+            assert_eq!(
+                kegs.products.iter().any(|product| product.offer.offer_key == keg),
+                offered,
+                "{keg} for {vocation:?}"
+            );
+        }
         assert_eq!(swords(&harness).await?, 1);
         assert_eq!(ledger.lock().expect("ledger").purchases, 1);
         // A retry of the same request id replays the saved answer: no second debit or mint.
@@ -1701,6 +1775,7 @@ async fn verify_crystal_charge_purchases(
                 ("strong-health-keg", 25904, 53),
                 ("strong-mana-keg", 25909, 43),
                 ("supreme-health-keg", 25907, 288),
+                ("ultimate-health-keg", 25906, 175),
                 ("ultimate-mana-keg", 25911, 202),
                 ("ultimate-spirit-keg", 25914, 202),
             ][..],
@@ -1730,18 +1805,19 @@ async fn verify_crystal_charge_purchases(
         let page = wire::decode_catalogue_page(&rows[0].1).map_err(debug)?;
         for &(slug, item_id, price) in offers {
             let key = format!("store:{slug}");
-            let card = page
-                .offers
-                .iter()
-                .find(|card| card.offer_key == key)
-                .ok_or_else(|| format!("missing card {key}"))?;
-            assert_eq!((card.price, card.currency.as_str()), (price, "TIBIA_COIN"));
+            // The list hides a keg from a vocation that cannot drink it; a gift stays buyable.
+            let card = page.offers.iter().find(|card| card.offer_key == key);
+            if let Some(card) = card {
+                assert_eq!((card.price, card.currency.as_str()), (price, "TIBIA_COIN"));
+            } else {
+                assert_eq!(category, "consumables.kegs", "missing card {key}");
+            }
             let request = wire::StorePurchaseRequest {
                 purchase_request_id: id(seed),
                 offer_key: key.clone(),
                 catalog_revision: page.catalog_revision.clone(),
                 price,
-                currency: card.currency.clone(),
+                currency: "TIBIA_COIN".into(),
                 requested_name: None,
             };
             seed += 1;
@@ -1790,9 +1866,103 @@ async fn verify_crystal_charge_purchases(
             );
         }
     }
-    assert_eq!(count(harness, inbox_count).await? - initial, 13);
-    let unavailable = purchase(owner, admitted, purchase_request(seed, "store:ultimate-health-keg", 175)?).await?;
+    assert_eq!(count(harness, inbox_count).await? - initial, 14);
+    let unavailable = purchase(owner, admitted, purchase_request(seed, "store:not-for-sale", 175)?).await?;
     assert_eq!(unavailable.code, wire::StorePurchaseCode::OfferUnavailable);
-    assert_eq!(ledger.lock().expect("ledger").purchases, 13);
+    assert_eq!(ledger.lock().expect("ledger").purchases, 14);
+
+    // A pack over one stack is paid once and arrives as full stacks. Platform loses the
+    // receipt of the first stack, which the outbox keeps: the repeat mints nothing further.
+    let pack = purchase_request(seed + 1, "store:health-potion-125", 6)?;
+    ledger.lock().expect("ledger").lose_next_delivery_receipt_ack = true;
+    for _ in 0..2 {
+        let result = purchase(owner, admitted, pack.clone()).await?;
+        assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
+        let stacks: Vec<i64> = sqlx::query_scalar(
+            "SELECT i.quantity::bigint FROM game_item_instances i
+             JOIN game_item_character_inbox_locations l USING(item_instance_id,world_id)
+             WHERE i.definition_production_key='oteryn:item.tibia.i266' AND i.lifecycle=1
+             ORDER BY 1 DESC",
+        )
+        .fetch_all(&harness.pool)
+        .await?;
+        assert_eq!(stacks, [100, 25]);
+    }
+    let (purchases, debit) = {
+        let platform = ledger.lock().expect("ledger");
+        (platform.purchases, platform.debits.last().copied())
+    };
+    assert_eq!((purchases, debit), (15, Some(6)));
+    verify_furniture_and_pouch(harness, owner, admitted, ledger, seed + 2).await
+}
+
+/// Furniture comes as one decoration kit per piece and the Gold Pouch is sold once.
+async fn verify_furniture_and_pouch(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    ledger: &SyncMutex<Ledger>,
+    seed: u8,
+) -> TestResult {
+    ledger.lock().expect("ledger").balance = 5_000;
+    for (request, offer, price, code) in [
+        (seed, "store:house:artist-chair", 50, wire::StorePurchaseCode::Accepted),
+        (seed + 1, "store:house:flower-bed", 150, wire::StorePurchaseCode::Accepted),
+        (seed + 2, "store:gold-pouch", 900, wire::StorePurchaseCode::Accepted),
+        (seed + 3, "store:gold-pouch", 900, wire::StorePurchaseCode::OfferUnavailable),
+    ] {
+        let result = purchase(owner, admitted, purchase_request(request, offer, price)?).await?;
+        assert_eq!(result.code, code, "{offer}");
+    }
+    let kits: Vec<String> = sqlx::query_scalar(
+        "SELECT k.target_key FROM game_house_store_kits k
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_character_inbox_locations l USING(item_instance_id)
+         JOIN store_delivery_receipts r USING(operation_id)
+         WHERE i.definition_production_key='oteryn:item.tibia.i23398' AND i.lifecycle=1
+         ORDER BY 1",
+    )
+    .fetch_all(&harness.pool)
+    .await?;
+    assert_eq!(kits, [34036, 39788, 39789].map(|id| format!("oteryn:item.tibia.i{id}")));
+    let pouches = count(harness,
+        "SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i23721'",
+    ).await?;
+    assert_eq!(pouches, 1);
+    // Compare the same summary on both wire versions. The chair and the two flower-bed
+    // pieces count, while the pouch and other non-furniture purchases do not.
+    use crate::gameplay_transport::capabilities::OfferedCapability;
+    use oteryn_protocol_oteryn::cyclopedia_character as cyclo;
+    let previous = admitted.continuity.selected_capabilities;
+    let capabilities = [
+        OfferedCapability { id: 199, requires: &[] },
+        OfferedCapability { id: cyclo::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1, requires: &[199] },
+    ];
+    let query = [(cyclo::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, vec![6, 0, 0, 20])];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&capabilities, &[199]).ok_or("legacy summary")?;
+    let mut legacy = serve(owner, admitted, &query).await?;
+    let (status, mut expected) = legacy.pop().ok_or("legacy Store summary")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    expected.extend_from_slice(&3_u32.to_le_bytes());
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&capabilities, &[199, 808]).ok_or("furniture summary")?;
+    let extended = serve(owner, admitted, &query).await?;
+    assert_eq!(extended, [(CommandStatus::Accepted, expected)]);
+    admitted.continuity.selected_capabilities = previous;
+    assert_eq!(ledger.lock().expect("ledger").purchases, 18);
+    // The kits wait for a claim; the pouch stays in the inbox and is not offered.
+    let mut claims = Vec::new();
+    let mut after = None;
+    loop {
+        let query = (wire::COMMAND_TYPE_STORE_INBOX_CLAIM, wire::encode_inbox_query(after));
+        let replies = serve(owner, admitted, &[query]).await?;
+        let page = wire::decode_inbox_page(&replies.first().ok_or("inbox page")?.1).map_err(debug)?;
+        claims.extend(page.entries.iter().map(|entry| entry.item_id));
+        let Some(next) = page.next else { break };
+        after = Some(next);
+    }
+    assert_eq!(claims.iter().filter(|item| **item == 23_398).count(), 3);
+    assert!(!claims.contains(&23_721));
     Ok(())
 }

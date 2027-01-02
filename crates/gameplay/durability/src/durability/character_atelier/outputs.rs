@@ -158,7 +158,7 @@ pub(super) async fn plan(
          SELECT b.item_instance_id::text,b.parent_item_instance_id::text,b.placement_ordinal::text,b.surface,b.depth,
            i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,to_jsonb(i) AS before,
            (NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id)
-            AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+            AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id)
             AND NOT EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id)
             AND NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id)
             AND NOT EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)

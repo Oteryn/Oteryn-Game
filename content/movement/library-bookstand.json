@@ -1,0 +1,19 @@
+{
+  "scenery": [
+    "oteryn:item.tibia.i19957",
+    "oteryn:item.tibia.i28144",
+    "oteryn:item.tibia.i28891"
+  ],
+  "floors": [
+    "oteryn:item.tibia.i11422",
+    "oteryn:item.tibia.i11423",
+    "oteryn:item.tibia.i11424",
+    "oteryn:item.tibia.i11425",
+    "oteryn:item.tibia.i28284",
+    "oteryn:item.tibia.i28285",
+    "oteryn:item.tibia.i28286",
+    "oteryn:item.tibia.i28287",
+    "oteryn:item.tibia.i28288",
+    "oteryn:item.tibia.i28289"
+  ]
+}

@@ -138,8 +138,8 @@ async fn exercise(
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(fixture::id(fixture::CHARACTER).as_slice()).execute(&mut *tx).await?;
     // The right Item in a different equipped slot must not qualify.
-    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,2,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-        .bind(fixture::id(fixture::CHARACTER).as_slice()).bind(fixture::id(91).as_slice()).bind(fixture::id(fixture::WORLD).as_slice()).bind(fixture::id(93).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$5,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+        .bind(fixture::id(fixture::CHARACTER).as_slice()).bind(fixture::id(91).as_slice()).bind(fixture::id(fixture::WORLD).as_slice()).bind(fixture::id(93).as_slice()).bind(if slot == 2 { 1_i16 } else { 2 }).execute(&mut *tx).await?;
     tx.commit().await?;
     let seal = h.recovery.seal_current().map_err(fixture::debug)?;
     let authority = h

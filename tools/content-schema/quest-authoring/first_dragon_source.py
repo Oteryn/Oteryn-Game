@@ -51,6 +51,51 @@ def callback(name, position, ordinal, appearance, sources):
     }
 
 
+def dead_explorer():
+    # The book's mapper pin is the approach. The only Dead Explorer on this
+    # floor in region-z09-x125-y125.b3 is one tile north, above two entries.
+    explorer = callback("dead-explorer", at(32245, 32132, -9), 2, 21412, [
+        f"crystal:{REVISION}:data/items/items.xml:42651-42653",
+        f"crystal:{REVISION}:data/items/items.xml:47920-47923",
+        WIKI,
+        "https://tibia.fandom.com/wiki/Dead_Explorer",
+        "https://tibia.fandom.com/wiki/Blurred_Transcript",
+        "https://tibia.fandom.com/wiki/First_Dragon_(Book)",
+    ])
+    transcript = (
+        'The First Dragon ... Many call it a myth, a legend, a fairy tale. And yet I was always'
+        ' convinced that the stories could be true. I indeed believe there was once a powerful lone'
+        ' dragon who was the first of all. He wandered our world thousands of years ago and then'
+        ' disappeared. Was it Garsharak himself? Or was it his first child? Has this ancient creature'
+        ' really left this world or is it still there, hiding somewhere, perhaps sleeping, perhaps'
+        ' waiting? These questions preyed on my mind for many a year. Finally, when I joined the'
+        ' Explorer Society, I decided to do my own research. I visited many libraries all over Tibia'
+        ' and studied many books. I travelled to remote and dangerous places to do excavations. But I'
+        ' never found the smallest hint that the First Dragon ever existed. I was ready to give up, I'
+        ' just wanted to visit just one last site. And incredibly, I discovered something! An ancient'
+        ' inscription, nearly invisible, buried in the walls of this small cave underneath Thais. I'
+        ' uncovered it and began to translate the old runes which had been used centuries ago. Only'
+        ' single fragments are still readable:\n"... First Dragon ... thousands ... ago. ... four'
+        ' descendants ... different kinds of dragons. ... Gelidrazah, Taz... disappeared. ...'
+        ' cemetery? Or ... Yal...? ... trials ... incitements in order to find the lairs of ..."\nIt is'
+        ' very hard to translate the heavily weathered inscription. I feel I should hurry because more'
+        " and more frequently I'm hearing scratching steps and a roaring from afar. There could be a"
+        ' dragon living down here and that would be my perdition for sure.'
+    )
+    track = PREFIX + "transcript_claimed_at"
+    explorer["requires_world_admission"] = True
+    explorer["state_operations"] = [{
+        "track": track,
+        "from": {"kind": "new_annual_window", "start": [1, 1], "end": [1, 31]},
+        "effect": {"kind": "set_now"},
+    }]
+    explorer["effects"] = {
+        "item_reward": {**item(24873), "contents": [], "text": transcript},
+        "item_reward_cycle": track,
+    }
+    return explorer
+
+
 def descendant_portals():
     # The four gemstone objects are still present on both ends of the route.
     # Use their retained top-level ordinals because the donor UIDs were stripped.
@@ -299,7 +344,7 @@ def build():
             {"monsters": [monster("the_first_dragon", 33617, 31023)]},
         ]}},
     }}
-    callbacks = [*descendant_portals(), *lair_access(), *seasonal_passages(), *trials(), entry]
+    callbacks = [dead_explorer(), *descendant_portals(), *lair_access(), *seasonal_passages(), *trials(), entry]
 
     # The donor UIDs are stripped in the retained map. Use the three
     # existing reward alcove objects in west-to-east UID order.

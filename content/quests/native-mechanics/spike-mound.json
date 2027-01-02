@@ -1,0 +1,32 @@
+{
+  "quest": "oteryn:quest.spike_task",
+  "track": "oteryn:quest-progress/spike/release/progress",
+  "tool": "oteryn:item.tibia.i19203",
+  "mound_prefix": "oteryn:quest-callback/spike/mound-",
+  "lowest": -10,
+  "highest": -8,
+  "mound": 19211,
+  "dug": 19212,
+  "active": 1,
+  "released": 2,
+  "tool_count": 1,
+  "reset_ms": 120000,
+  "spawn_ms": 1,
+  "level": 1,
+  "sites": 29,
+  "transforms": 2,
+  "outcomes": [
+    "empty",
+    "zombie",
+    "demon_skeleton",
+    "ghost",
+    "enraged_soul"
+  ],
+  "upper": [
+    49,
+    69,
+    79,
+    89,
+    100
+  ]
+}

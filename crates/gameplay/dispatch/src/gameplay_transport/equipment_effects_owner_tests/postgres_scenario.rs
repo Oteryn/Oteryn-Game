@@ -18,7 +18,7 @@ async fn equipment_dispatch_scenario(
 ) -> TestResult {
     use crate::durability::item_transfer::ItemTransferOutcome;
     use crate::foundation::{ChannelId, ChannelRuntimeV1, GameSessionId, NodeId, WorldId};
-    use crate::gameplay_transport::ComposedFreshAdmission;
+    use crate::gameplay_transport::{AdmissionOwners, ComposedFreshAdmission};
     use oteryn_gameplay_domain::domain::condition::{ConditionValues, StatusKind};
     use oteryn_gameplay_foundation::foundation::condition::{
         ApplicationFacts, ConditionDefinition,
@@ -285,13 +285,16 @@ async fn equipment_dispatch_scenario(
     );
     let runtime = Mutex::new(runtime);
     let owner = ComposedFreshAdmission {
+        owners: AdmissionOwners {
+            server_motd: "",
+            runtime: (&runtime).into(),
+            movement_cells: room.movement_cells().into(),
+            door: (&door).into(),
+            chest: room.door(),
+            active_generation: Some(active),
+            ..supplied.owners
+        },
         analytics_spool: None,
-        server_motd: "",
-        runtime: (&runtime).into(),
-        movement_cells: room.movement_cells().into(),
-        door: (&door).into(),
-        chest: room.door(),
-        active_generation: Some(active),
         // W02: this fixture owns a different activated generation and runtime.
         activity_runtimes: Default::default(),
         ..supplied

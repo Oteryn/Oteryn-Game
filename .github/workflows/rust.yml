@@ -364,8 +364,10 @@ jobs:
           OTERYN_DISPATCH_TEST_ARCHIVE: dedicated
           OTERYN_DISPATCH_PG_SHARD: "1/6"
         run: |
-          cargo +1.100.1 test --locked --workspace --features oteryn-gameplay-dispatch/test-support \
-            --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 --test oteryn-gameplay-dispatch \
+          cargo +1.100.1 test --locked --workspace --features oteryn-gameplay-dispatch-scenarios/scenarios \
+            --config profile.dev.package.oteryn-gameplay-dispatch-open.debug=0 \
+            --config profile.dev.package.oteryn-gameplay-dispatch-scenarios.debug=0 \
+            --test oteryn-gameplay-dispatch-scenarios \
             --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/dispatch-cache-units.jsonl"
 
       # Only protected-main source may produce the shared compilation cache.

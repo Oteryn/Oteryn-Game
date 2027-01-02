@@ -428,7 +428,10 @@ def test_the_committed_content_binds_exact_source_chest_transitions() -> None:
                        "quest/u8_1/koshei_the_deathless/koshei_the_deathless_legs",
                        "quest/u8_1/koshei_the_deathless/koshei_the_deathless_platinum",
                        "quest/u7_6/explorer_society/skull_of_ratha/bag1",
-                       "quest/u7_6/explorer_society/skull_of_ratha/bag2")
+                       "quest/u7_6/explorer_society/skull_of_ratha/bag2",
+                       # The outfit stories read both tracks after the chest is taken.
+                       "quest/u6_4/demon_helmet/rewards/demon_helmet",
+                       "quest/u7_24/the_annihilator/reward")
     })
     # M35 routes these exact groups through native mint receipts, not the
     # legacy chest-transition owner (test_engclaim_m35.py verifies that split).

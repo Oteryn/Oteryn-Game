@@ -225,6 +225,12 @@ impl HostAction {
             | Self::ClearReconciliation(_) => HostRisk::R4,
         }
     }
+
+    /// Stop and restart are R4 transitions that one admin may run alone. Every
+    /// other R4 command needs an approval by another admin.
+    fn one_admin(&self) -> bool {
+        matches!(self, Self::Stop(_) | Self::Restart(_))
+    }
 }
 closed!(HostApproval {
     admin_id: HostId,
@@ -291,13 +297,58 @@ pub enum HostContractVersion {
     #[serde(rename = "oteryn.admin-host-lifecycle.v1")]
     V1,
 }
-closed!(HostReceipt {
-    contract: HostContractVersion, command_id: HostId, host_id: HostId, node_id: HostId,
-    seq: HostNumber, request_digest: HostHash, status: HostReceiptStatus,
-    state: HostState, safe_point: HostSafePoint, error: Option<HostError>,
-    audit_id: HostId, impact: Option<HostImpact>, recorded_at: HostNumber, signer_key_id: HostId,
-    signature: HostSignature
-});
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+// Explicit nulls, as in every closed object. `last_consumed_seq` is never null:
+// a rejected receipt carries it and every other receipt omits it.
+#[schemars(extend("required" = [
+    "contract", "command_id", "host_id", "node_id", "seq", "request_digest", "status", "state",
+    "safe_point", "error", "audit_id", "impact", "recorded_at", "signer_key_id", "signature"
+]))]
+pub struct HostReceipt {
+    pub contract: HostContractVersion,
+    pub command_id: HostId,
+    pub host_id: HostId,
+    pub node_id: HostId,
+    pub seq: HostNumber,
+    pub request_digest: HostHash,
+    pub status: HostReceiptStatus,
+    pub state: HostState,
+    pub safe_point: HostSafePoint,
+    pub error: Option<HostError>,
+    pub audit_id: HostId,
+    pub impact: Option<HostImpact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "HostNumber")]
+    pub last_consumed_seq: Option<HostNumber>,
+    pub recorded_at: HostNumber,
+    pub signer_key_id: HostId,
+    pub signature: HostSignature,
+}
+
+impl HostReceipt {
+    /// A rejected receipt proves that nothing ran and names the last sequence
+    /// the host consumed. No other receipt carries that number.
+    pub fn check_rejection(&self) -> Result<(), HostError> {
+        let valid = match (self.status, self.last_consumed_seq) {
+            (HostReceiptStatus::Rejected, Some(last)) => {
+                self.state == HostState::Unknown
+                    && self.safe_point == HostSafePoint::BeforeEffect
+                    && self.impact.is_none()
+                    && match self.error {
+                        None => false,
+                        Some(HostError::Replay) => self.seq.0 <= last.0,
+                        Some(HostError::OutOfOrder) => self.seq.0 > last.0 + 1,
+                        Some(error) => !error.retryable(),
+                    }
+            }
+            (HostReceiptStatus::Rejected, None) | (_, Some(_)) => false,
+            (_, None) => true,
+        };
+        valid.then_some(()).ok_or(HostError::InvalidParams)
+    }
+}
+
 closed!(HostImpact {
     command_id: HostId, host_id: HostId, node_id: HostId, action: HostAction,
     delegation: Option<HostDelegation>,
@@ -405,15 +456,20 @@ pub fn verify_host_command(e: &HostEnvelope, c: &HostVerification<'_>) -> Result
     {
         return Err(HostError::ControlMissing);
     }
+    let one_admin = e.action.one_admin();
+    // An approval that no rule reads must not look like one that was checked.
+    if one_admin && !controls.approvals.0.is_empty() {
+        return Err(HostError::InvalidParams);
+    }
     if risk == HostRisk::R4 && !e.dry_run {
-        if controls.approvals.0.len() != 1
-            || !controls.approvals.0.iter().all(|a| {
-                a.admin_id != controls.requester
-                    && a.approved_at.0 <= e.not_before.0
-                    && e.not_before.0 - a.approved_at.0 <= 1800
-            })
-            || controls.target_confirmation.as_ref() != Some(&e.node_id)
-        {
+        let approved = one_admin
+            || (controls.approvals.0.len() == 1
+                && controls.approvals.0.iter().all(|a| {
+                    a.admin_id != controls.requester
+                        && a.approved_at.0 <= e.not_before.0
+                        && e.not_before.0 - a.approved_at.0 <= 1800
+                }));
+        if !approved || controls.target_confirmation.as_ref() != Some(&e.node_id) {
             return Err(HostError::ControlMissing);
         }
         if c.preview_digest.is_none() || controls.preview_digest.as_ref() != c.preview_digest {

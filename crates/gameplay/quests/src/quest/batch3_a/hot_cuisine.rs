@@ -18,8 +18,24 @@ use crate::quest::npc_rules::{
 pub use calendar::YearMonth;
 use calendar::{can_cook, spends_bonus};
 
-pub const QUEST: &str = "oteryn:quest.hot_cuisine_quest";
-pub const NPC: &str = "oteryn:npc.jean_pierre";
+crate::quest::native_facts::objects::facts!("hot-cuisine.json",
+    quest: &'static str => text,
+    npc: &'static str => text,
+    recipe_count: usize => usize,
+    level: u32 => u32,
+    completed: i64 => i64,
+    master_count: i64 => i64,
+    menu_count: i64 => i64,
+    bonus_used: i64 => i64,
+    door_open: i64 => i64,
+    achievement: &'static str => text,
+    confirmation: &'static str => text,
+    excluded: [&'static str; 4] => texts,
+    rule_prefix: &'static str => text,
+);
+
+pub const QUEST: &str = FACTS.quest;
+pub const NPC: &str = FACTS.npc;
 pub const EMBEDDED: &str = include_str!("../../../../../../content/quests/hot-cuisine-batch3.json");
 
 #[derive(Clone, Debug, Deserialize)]
@@ -75,7 +91,7 @@ pub struct HotCuisineProgram {
 #[derive(Clone, Debug)]
 pub struct HotCuisineCalendar {
     pub current: YearMonth,
-    pub last: [Option<YearMonth>; 15],
+    pub last: [Option<YearMonth>; FACTS.recipe_count],
 }
 
 impl HotCuisineProgram {
@@ -132,7 +148,7 @@ impl HotCuisineProgram {
         if program.schema != 1
             || program.quest != QUEST
             || program.calendar != "UTC"
-            || program.recipes.len() != 15
+            || program.recipes.len() != FACTS.recipe_count
             || program.sources.is_empty()
         {
             return Err(NpcRuleError::Invalid("Hot Cuisine document".into()));
@@ -191,10 +207,10 @@ impl HotCuisineProgram {
         let current = decode(input.now_epoch_seconds)
             .filter(|date| date.is_valid())
             .ok_or_else(|| NpcRuleError::Invalid("Hot Cuisine world calendar".into()))?;
-        let mut last = [None; 15];
+        let mut last = [None; FACTS.recipe_count];
         for (index, recipe) in self.recipes.iter().enumerate() {
             let timestamp = input.tracks.get(&recipe.last_track).copied().unwrap_or(-1);
-            if timestamp != -1 {
+            if !matches!(timestamp, -1 | 0) {
                 last[index] = Some(
                     decode(timestamp)
                         .filter(|date| date.is_valid())
@@ -217,7 +233,7 @@ impl HotCuisineProgram {
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         if input.npc != NPC
             || input.trigger != NpcRuleTrigger::Say
-            || input.level < 35
+            || input.level < FACTS.level
             || !input.premium_current
         {
             return Ok(None);
@@ -241,10 +257,16 @@ impl HotCuisineProgram {
         {
             return Err(NpcRuleError::Invalid("Hot Cuisine snapshot".into()));
         }
+        // Native bounds can exclude the source's absent sentinel. The temporary
+        // confirmation document must accept that initial value when revalidated.
+        // Preserve the original observation for the equality guards and receipt.
+        let mut document = generic.document.clone();
+        for track in &mut document.tracks {
+            track.min = track.min.min(track.initial);
+        }
         let mut observed = BTreeMap::new();
         let mut read = |key: &str| -> Result<i64, NpcRuleError> {
-            let definition = generic
-                .document
+            let definition = document
                 .tracks
                 .iter()
                 .find(|track| track.key == key)
@@ -260,7 +282,7 @@ impl HotCuisineProgram {
         let bonus_year = read(&self.bonus_year_track)?;
         let bonus_used = read(&recipe.bonus_used_track)? > 0;
         let last_date = calendar.last[usize::from(recipe.index - 1)];
-        if (last_timestamp == -1) != last_date.is_none() {
+        if matches!(last_timestamp, -1 | 0) != last_date.is_none() {
             return Err(NpcRuleError::Invalid(
                 "Hot Cuisine timestamp/date mismatch".into(),
             ));
@@ -299,7 +321,7 @@ impl HotCuisineProgram {
                     effects.push(ingredient.clone());
                 }
             }
-            let first_completion = read(&self.quest_start_track)? < 2;
+            let first_completion = read(&self.quest_start_track)? < FACTS.completed;
             let cooked_before = read(&recipe.cook_count_track)?;
             let cooked_after = cooked_before
                 .checked_add(1)
@@ -312,25 +334,25 @@ impl HotCuisineProgram {
                 } else {
                     read(&candidate.cook_count_track)?
                 };
-                all_twice &= count >= 2;
-                all_once &= count >= 1;
+                all_twice &= count >= FACTS.master_count;
+                all_once &= count >= FACTS.menu_count;
             }
             completes = first_completion && recipe.completes_menu && all_once;
             effects.push(set(&recipe.last_track, input.now_epoch_seconds));
             effects.push(set(&recipe.cook_count_track, cooked_after));
             if spends_bonus(calendar.current, last_date) {
-                effects.push(set(&recipe.bonus_used_track, 1));
+                effects.push(set(&recipe.bonus_used_track, FACTS.bonus_used));
             }
             if all_twice {
                 effects.push(NpcRuleEffect::Achievement {
-                    name: "Culinary Master".into(),
+                    name: FACTS.achievement.into(),
                 });
             }
             effects.push(set(&self.current_dish_track, recipe.next_dish));
             if first_completion {
                 effects.push(set(&self.quest_log_track, recipe.quest_log));
                 if recipe.completes_menu {
-                    effects.push(set(&self.quest_start_track, 2));
+                    effects.push(set(&self.quest_start_track, FACTS.completed));
                     effects.push(set(
                         &self.bonus_year_track,
                         i64::from(calendar.current.year),
@@ -338,7 +360,7 @@ impl HotCuisineProgram {
                 }
             }
             if recipe.opens_cookbook_door {
-                effects.push(set(&self.cookbook_door_track, 1));
+                effects.push(set(&self.cookbook_door_track, FACTS.door_open));
             }
             effects.push(recipe.reward.clone());
         }
@@ -353,7 +375,6 @@ impl HotCuisineProgram {
                 maximum: None,
             })
             .collect();
-        let mut document = generic.document.clone();
         let mut selected = native_rule(recipe, guards.clone());
         if permitted {
             selected.guards.extend(inventory_guards);
@@ -393,18 +414,13 @@ fn set(track: &str, value: i64) -> NpcRuleEffect {
 
 fn native_rule(recipe: &Recipe, guards: Vec<NpcRuleGuard>) -> NpcRule {
     NpcRule {
-        key: format!(
-            "oteryn:quest-npc/hot_cuisine_quest/jean_pierre/native-cook-{}",
-            recipe.index
-        ),
+        key: format!("{}{}", FACTS.rule_prefix, recipe.index),
         quest: QUEST.into(),
         npc: NPC.into(),
         trigger: NpcRuleTrigger::Say,
-        keywords: vec!["yes".into()],
+        keywords: vec![FACTS.confirmation.into()],
         match_player_name: false,
-        exclude_keywords: ["cook", "recipe", "menu", "apprentice"]
-            .map(String::from)
-            .to_vec(),
+        exclude_keywords: FACTS.excluded.map(String::from).to_vec(),
         keyword_mode: NpcKeywordMode::MsgContains,
         any_message: false,
         topics: Some(vec![recipe.topic]),

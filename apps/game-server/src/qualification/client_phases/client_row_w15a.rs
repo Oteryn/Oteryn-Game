@@ -122,7 +122,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("step=refusal encode={error:?}"))?;
     let refused = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             journal::CAPABILITY_QUEST_LOG_V1,
             journal::COMMAND_TYPE_QUEST_LOG_QUERY,
             &payload,

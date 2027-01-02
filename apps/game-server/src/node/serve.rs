@@ -17,6 +17,8 @@ use super::{
 
 mod audit_collector;
 mod channel_boot;
+mod channel_set;
+mod content_preload;
 mod house_auctions;
 mod journal_worker;
 mod public_house_catalogue;
@@ -34,6 +36,9 @@ mod readiness_postgres_tests;
 mod recovery_locator;
 mod supervision;
 mod t94;
+#[cfg(test)]
+#[path = "serve/postgres_tests/two_channel_boot.rs"]
+mod two_channel_boot_postgres_tests;
 pub mod world_cutover;
 mod world_reset;
 #[cfg(test)]
@@ -47,7 +52,9 @@ use super::operator_files::{
 };
 use super::secure_file::{self, FileClass, FileError, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
-use crate::character_bootstrap_intent::{IntentReadError, read_authenticated_intent};
+use crate::character_bootstrap_intent::{
+    BootstrapVersion, IntentReadError, read_authenticated_intent,
+};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::content::native_gameplay::NativeGameplayInput;
 use crate::content::{
@@ -584,6 +591,8 @@ pub type CommandTransportMaterial = (
     bool,
     bool,
     bool,
+    bool,
+    bool,
     Option<ServiceProjectionMaterial>,
 );
 
@@ -667,6 +676,8 @@ struct Material {
     s2: Option<S2AuthorizationFile>,
     world: WorldId,
     channel: ChannelId,
+    /// Further Channels of this World (`[[channels]]`).
+    further: Vec<channel_set::FurtherChannel>,
 }
 
 fn private_key(key: &'static str, pem: &[u8]) -> Result<PrivateKeyDer<'static>, BootError> {
@@ -795,6 +806,47 @@ fn projection_descriptor(
         .map_err(|_| invalid("platform.account_characters"))
 }
 
+/// Reads one listener identity: the certificate chain and the key that belongs to it.
+fn listener_pair(
+    (chain_key, chain_path): (&'static str, &Path),
+    (key_key, key_path): (&'static str, &Path),
+    owner: u32,
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), BootError> {
+    let pair_directory = chain_path
+        .parent()
+        .filter(|parent| Some(*parent) == key_path.parent())
+        .map(|parent| {
+            secure_file::open_listener_pair_directory(parent, owner).map_err(|error| {
+                StartupError::File {
+                    key: chain_key,
+                    error,
+                }
+            })
+        })
+        .transpose()?;
+    let listener_secret = |key: &'static str, path: &Path, max: usize| {
+        let Some(directory) = &pair_directory else {
+            return read_file(key, path, FileClass::Secret, owner, max);
+        };
+        path.file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .ok_or(FileError::InvalidPath)
+            .and_then(|name| secure_file::read_in(directory, name, FileClass::Secret, owner, max))
+            .map_err(|error| StartupError::File { key, error })
+    };
+    let gameplay_chain = certificates(&listener_secret(chain_key, chain_path, MAX_PEM_BYTES)?)
+        .map_err(|_| invalid(chain_key))?;
+    let gameplay_key = private_key(
+        key_key,
+        &listener_secret(key_key, key_path, MAX_GAMEPLAY_KEY_BYTES)?,
+    )?;
+    // The pair must form the served TLS configuration (D3 step 1), so a
+    // mismatched chain and key fail before registration or readiness.
+    crate::gameplay_transport::validate_gameplay_tls(&gameplay_chain, &gameplay_key)
+        .map_err(|_| invalid(key_key))?;
+    Ok((gameplay_chain, gameplay_key))
+}
+
 fn load(config_path: &Path) -> Result<Material, BootError> {
     let owner = effective_uid();
     let document = read_file(
@@ -824,48 +876,17 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
     let secret = |key: &'static str, path: &Path, max: usize| {
         read_file(key, path, FileClass::Secret, owner, max)
     };
-    let chain_path = &config.listener.certificate_chain_file;
-    let key_path = &config.listener.private_key_file;
-    let pair_directory = chain_path
-        .parent()
-        .filter(|parent| Some(*parent) == key_path.parent())
-        .map(|parent| {
-            secure_file::open_listener_pair_directory(parent, owner).map_err(|error| {
-                StartupError::File {
-                    key: "listener.certificate_chain_file",
-                    error,
-                }
-            })
-        })
-        .transpose()?;
-    let listener_secret = |key: &'static str, path: &Path, max: usize| {
-        let Some(directory) = &pair_directory else {
-            return secret(key, path, max);
-        };
-        path.file_name()
-            .and_then(std::ffi::OsStr::to_str)
-            .ok_or(FileError::InvalidPath)
-            .and_then(|name| secure_file::read_in(directory, name, FileClass::Secret, owner, max))
-            .map_err(|error| StartupError::File { key, error })
-    };
-    let gameplay_chain = certificates(&listener_secret(
-        "listener.certificate_chain_file",
-        chain_path,
-        MAX_PEM_BYTES,
-    )?)
-    .map_err(|_| invalid("listener.certificate_chain_file"))?;
-    let gameplay_key = private_key(
-        "listener.private_key_file",
-        &listener_secret(
+    let (gameplay_chain, gameplay_key) = listener_pair(
+        (
+            "listener.certificate_chain_file",
+            &config.listener.certificate_chain_file,
+        ),
+        (
             "listener.private_key_file",
-            key_path,
-            MAX_GAMEPLAY_KEY_BYTES,
-        )?,
+            &config.listener.private_key_file,
+        ),
+        owner,
     )?;
-    // The pair must form the served TLS configuration (D3 step 1), so a
-    // mismatched chain and key fail before registration or readiness.
-    crate::gameplay_transport::validate_gameplay_tls(&gameplay_chain, &gameplay_key)
-        .map_err(|_| invalid("listener.private_key_file"))?;
     let platform = &config.platform;
     let roots = certificates(&secret(
         "platform.trust_roots_file",
@@ -1120,7 +1141,9 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 commands.account_deletion.clone(),
                 platform.services_v2_enabled,
                 platform.world_transfer_receipts_enabled,
+                platform.world_transfer_enabled,
                 platform.world_transfer_recovery_enabled,
+                platform.world_creation_policy_enabled,
                 services,
             ))
         }
@@ -1259,6 +1282,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
 
                     character_online_sessions: public.character_online_sessions_enabled,
                     world_daily_kills: public.world_daily_kills_enabled,
+                    world_daily: public.world_daily_enabled,
                 },
             ))
         }
@@ -1348,6 +1372,34 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             Err(_) => log_locator_identity_error(&config, started),
         }
     }
+    let further = {
+        let locator = runtime_status.as_mut().and_then(|reporting| {
+            reporting
+                .recovery_locator
+                .get_mut()
+                .ok()
+                .and_then(|prepared| prepared.as_ref())
+                .map(|prepared| &prepared.leaf)
+        });
+        let leaves: Vec<_> = platform_client_leaves
+            .iter()
+            .chain(locator)
+            .chain(coins.as_ref().and_then(|[client, _]| client.client_leaf()))
+            .collect();
+        config
+            .channels
+            .iter()
+            .map(|channel| {
+                channel_set::load(
+                    &config,
+                    channel,
+                    (&gameplay_chain, &gameplay_key),
+                    &leaves,
+                    owner,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    };
 
     let intents = ProducerDescriptor::new(
         CHARACTER_BOOTSTRAP_INTENT_ISSUER.into(),
@@ -1416,6 +1468,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         s2,
         world,
         channel,
+        further,
     })
 }
 
@@ -1980,6 +2033,41 @@ impl Decider for CommandDecider<'_, '_, '_> {
             .map_err(|_| crate::native_admission_source::SourceError::Unavailable)
     }
 
+    async fn decide_world_transfer(
+        &mut self,
+        key: &crate::native_admission_source::character_commands::Key,
+        input: Input<'_>,
+    ) -> Decision {
+        let account = match input {
+            Input::Intent(raw) => {
+                crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::binding(raw)
+                    .ok()
+                    .and_then(|binding| binding.account_id)
+            }
+            _ => None,
+        };
+        let Some(account) = account else {
+            return Decision::Transient;
+        };
+        if self
+            .evidence
+            .refresh_account(self.root, self.proof, &account)
+            .await
+            .is_err()
+        {
+            return Decision::Transient;
+        }
+        self.root
+            .decide_world_transfer(
+                self.authority,
+                self.proof,
+                &self.source_authority,
+                (&key.operation_id, key.source_revision),
+                input,
+            )
+            .await
+    }
+
     async fn decide_services(
         &mut self,
         command: &str,
@@ -2163,6 +2251,42 @@ impl Decider for CommandDecider<'_, '_, '_> {
     }
 }
 
+/// The World creation policies that Game holds, as the publisher reads them.
+struct CreationPolicies<'a> {
+    root: &'a DurabilityRoot,
+}
+
+impl crate::native_admission_source::creation_policy::Policies for CreationPolicies<'_> {
+    async fn current(
+        &mut self,
+    ) -> Option<Vec<crate::native_admission_source::creation_policy::Policy>> {
+        let held = self.root.world_creation_policies().await.ok()?;
+        Some(
+            held.into_iter()
+                .map(
+                    |policy| crate::native_admission_source::creation_policy::Policy {
+                        world_id: super::uuid_text(policy.world_id.as_bytes()),
+                        vocation_at_creation: policy.vocation_at_creation.token(),
+                        policy_revision: policy.policy_revision,
+                    },
+                )
+                .collect(),
+        )
+    }
+
+    async fn raise(&mut self, world_id: &str, held: u64) -> bool {
+        let Some(world) = super::uuid_bytes(world_id)
+            .and_then(|bytes| crate::domain::WorldId::from_bytes(bytes).ok())
+        else {
+            return false;
+        };
+        self.root
+            .raise_world_creation_policy(world, held)
+            .await
+            .is_ok()
+    }
+}
+
 /// The character-command consumer until `stop`; configured only by an explicit
 /// `[platform.character_commands]` section, so disabled by default.
 #[doc(hidden)]
@@ -2180,7 +2304,9 @@ pub async fn character_commands_loop(
         deletion,
         services_enabled,
         world_transfer_receipts_enabled,
+        world_transfer_enabled,
         world_transfer_recovery_enabled,
+        world_creation_policy_enabled,
         services,
     )) = commands
     else {
@@ -2205,6 +2331,19 @@ pub async fn character_commands_loop(
             make_decider(),
             event,
         );
+    let descriptor_for_policies = descriptor.clone();
+    let creation_policy_publisher = async {
+        if world_creation_policy_enabled {
+            crate::native_admission_source::creation_policy::run_publications(
+                SystemClock::default(),
+                MtlsSource::new(descriptor_for_policies),
+                CreationPolicies { root },
+                &source_authority,
+                event,
+            )
+            .await;
+        }
+    };
     let descriptor_for_retained = descriptor.clone();
     let retained_create_publisher = async {
         match RetainedCreatePublisherStore::new(root, authority, proof, &source_authority) {
@@ -2228,6 +2367,7 @@ pub async fn character_commands_loop(
     )
     .with_services(services_enabled)
     .with_world_transfer_receipts(world_transfer_receipts_enabled)
+    .with_world_transfer(world_transfer_enabled)
     .with_world_transfer_recovery(world_transfer_recovery_enabled);
     let delivery = async {
         if let Some((descriptor, source, fence)) = services {
@@ -2252,7 +2392,10 @@ pub async fn character_commands_loop(
     first(
         both(
             both(consumer.run(), publisher),
-            both(delivery, retained_create_publisher),
+            both(
+                delivery,
+                both(retained_create_publisher, creation_policy_publisher),
+            ),
         ),
         stop.cancelled(),
     )
@@ -2859,6 +3002,54 @@ pub(crate) async fn activate_content_with_gameplay_input(
     channel: ChannelId,
     gameplay: impl FnOnce() -> Result<Option<NativeGameplayInput>, BootError>,
 ) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
+    activate_issued(root, world, channel, |controller, quiescence, issuance| {
+        Ok(match &gameplay()? {
+            Some(input) => crate::content::activate_native_entry_room_with_gameplay(
+                controller, quiescence, world, issuance, input,
+            ),
+            None => activate_native_entry_room(controller, quiescence, world, issuance),
+        })
+    })
+    .await
+}
+
+/// Activates a further Channel with the content that the first one of this boot read, checked and
+/// compiled, under the issuance of its own scope.
+async fn activate_further_content(
+    root: &DurabilityRoot,
+    world: WorldId,
+    channel: ChannelId,
+    first: &channel_boot::PreparedChannel,
+) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
+    let active = first
+        .active_content
+        .active()
+        .ok_or(BootError::ContentActivation("active generation"))?;
+    activate_issued(root, world, channel, |controller, quiescence, issuance| {
+        Ok(crate::content::activate_further_native_entry_room(
+            controller,
+            quiescence,
+            issuance,
+            &first.qualified_room,
+            active,
+        ))
+    })
+    .await
+}
+
+async fn activate_issued(
+    root: &DurabilityRoot,
+    world: WorldId,
+    channel: ChannelId,
+    activate: impl FnOnce(
+        &mut ContentActivationController,
+        &NodeBootQuiescence,
+        &NativeEntryActivationIssuance,
+    ) -> Result<
+        Result<NativeEntryContentPin, NativeEntryActivationError>,
+        BootError,
+    >,
+) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
     let record = root
         .read_current_content_activation(world, channel)
         .await
@@ -2872,19 +3063,8 @@ pub(crate) async fn activate_content_with_gameplay_input(
         frame_binding_digest: record.frame_binding_digest,
     };
     let mut controller = ContentActivationController::new();
-    let gameplay = gameplay()?;
     let quiescence = NodeBootQuiescence::before_channel_runtime();
-    let pin = match &gameplay {
-        Some(input) => crate::content::activate_native_entry_room_with_gameplay(
-            &mut controller,
-            &quiescence,
-            world,
-            &issuance,
-            input,
-        ),
-        None => activate_native_entry_room(&mut controller, &quiescence, world, &issuance),
-    }
-    .map_err(|error| {
+    let pin = activate(&mut controller, &quiescence, &issuance)?.map_err(|error| {
         BootError::ContentActivation(match error {
             NativeEntryActivationError::Qualification(_) => "qualification",
             NativeEntryActivationError::Activation(_) => "activation",
@@ -3296,18 +3476,22 @@ async fn bootstrap_one(
     evidence: &FreshEvidenceSource,
     intents: &ProducerDescriptor,
     capacity: &TransientCapacity,
-    operation_id: [u8; 16],
+    (operation_id, version): ([u8; 16], BootstrapVersion),
 ) -> &'static str {
     let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     // A committed result is answered without any external read.
     match retry_busy(Some(root), budget, holder_busy, async || {
-        root.reconcile_character_bootstrap(authority, operation_id)
+        root.reconcile_character_bootstrap_version(authority, operation_id, version)
             .await
     })
     .await
     {
         Ok(Some(_)) => return "committed",
         Ok(None) => {}
+        // The operation is already committed in the other contract version.
+        Err(crate::durability::character_authority::CharacterAuthorityError::Conflict) => {
+            return "rejected";
+        }
         Err(_) => return bootstrap_unavailable("reconcile", "durability"),
     }
     let mut attempt = 0;
@@ -3321,7 +3505,7 @@ async fn bootstrap_one(
             }
             tokio::time::timeout_at(
                 budget,
-                read_authenticated_intent(intents, operation_id, &mut permit),
+                read_authenticated_intent(intents, operation_id, version, &mut permit),
             )
             .await
         };
@@ -3489,6 +3673,16 @@ fn parse_operation_id(request: &[u8]) -> Option<[u8; 16]> {
     let text = std::str::from_utf8(request).ok()?.trim_end_matches('\n');
     let bytes = super::uuid_bytes(text)?;
     (bytes[6] >> 4 == 7 && bytes[8] & 0xc0 == 0x80).then_some(bytes)
+}
+
+/// A bootstrap request: the operation id alone reads the version 4 intent, and
+/// `vocationless <operation id>` the version 5 one.
+fn parse_bootstrap(request: &[u8]) -> Option<([u8; 16], BootstrapVersion)> {
+    let (operation, version) = match request.strip_prefix(b"vocationless ") {
+        Some(operation) => (operation, BootstrapVersion::WithoutVocation),
+        None => (request, BootstrapVersion::WithVocation),
+    };
+    Some((parse_operation_id(operation)?, version))
 }
 
 async fn handle_control(stream: &mut UnixStream) -> Option<Vec<u8>> {
@@ -3660,8 +3854,8 @@ async fn control_loop(
                     .await,
                     "character_bootstrap",
                 ),
-                (_, Some(request)) if parse_operation_id(&request).is_some() => {
-                    let Some(operation) = parse_operation_id(&request) else {
+                (_, Some(request)) if parse_bootstrap(&request).is_some() => {
+                    let Some(operation) = parse_bootstrap(&request) else {
                         return;
                     };
                     (
@@ -3826,6 +4020,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
     // D3 step 1: everything is read and checked before a socket is bound.
     boot_report::start(Step::Configuration);
     let material = boot_report::complete(Step::Configuration, load(config_path))?;
+    let preload = content_preload::start();
     if material.store.is_none() {
         use oteryn_error_codes::{FieldValue, Level, Line};
         emit(
@@ -3856,6 +4051,12 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
         "event=configuration_accepted world_id={} channel_id={}",
         config.scope.world_id, config.scope.channel_id
     ));
+    for channel in &config.channels {
+        event(&format!(
+            "event=configuration_accepted world_id={} channel_id={}",
+            config.scope.world_id, channel.channel_id
+        ));
+    }
     // MAP-CUTOVER-1a: a bundle World is checked before any durable or fixture step.
     let mut npc_frame = None;
     boot_report::start(Step::Bundle);
@@ -3883,6 +4084,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             .is_some_and(|bundle| bundle.production),
     );
     let npc_boot = boot_report::complete_detailed(Step::NpcBinding, npc_boot)?;
+    preload.finish()?;
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();
@@ -3995,7 +4197,26 @@ pub(crate) fn boot_bundle_world(
     channel: ChannelId,
     gameplay: Option<&crate::content::native_gameplay::NativeGameplayState>,
 ) -> Result<crate::map::boot::BundleWorld, BootError> {
-    let booted = boot_bundle_items(checked, world, channel, gameplay)?;
+    playable_bundle_world(boot_bundle_items(checked, world, channel, gameplay)?)
+}
+
+/// The booted World of a further Channel. The first Channel read and checked it for the same
+/// item definitions and the same reset day, so only what play changes starts anew.
+fn further_bundle_world(
+    first: &crate::map::boot::BundleWorld,
+    world: WorldId,
+    channel: ChannelId,
+) -> Result<crate::map::boot::BundleWorld, BootError> {
+    playable_bundle_world(
+        first
+            .for_channel(world, channel)
+            .map_err(BootError::WorldBundle)?,
+    )
+}
+
+fn playable_bundle_world(
+    booted: crate::map::boot::BundleWorld,
+) -> Result<crate::map::boot::BundleWorld, BootError> {
     // MAP-DOOR-1: a bundle without a usable door is not a playable preprod World.
     let doors = booted.facts().doors();
     if doors.is_empty() {
@@ -4106,6 +4327,81 @@ fn realize_fixture_spawns(
         .map_err(|_| BootError::Readiness("creature spawn realization"))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BootRaids {
+    #[serde(rename = "post_save")]
+    _post_save: serde::de::IgnoredAny,
+    voice: [String; 4],
+    #[serde(rename = "tower")]
+    _tower: serde::de::IgnoredAny,
+    #[serde(rename = "tower_stage")]
+    _tower_stage: serde::de::IgnoredAny,
+    #[serde(rename = "mage_stage")]
+    _mage_stage: serde::de::IgnoredAny,
+    #[serde(rename = "servant_stage")]
+    _servant_stage: serde::de::IgnoredAny,
+    #[serde(rename = "snow_stage")]
+    _snow_stage: serde::de::IgnoredAny,
+    #[serde(rename = "claim_stage")]
+    _claim_stage: serde::de::IgnoredAny,
+    #[serde(rename = "destruction_stage")]
+    _destruction_stage: serde::de::IgnoredAny,
+    #[serde(rename = "path_stage")]
+    _path_stage: serde::de::IgnoredAny,
+    #[serde(rename = "deepling_boss_stage")]
+    _deepling_boss_stage: serde::de::IgnoredAny,
+    #[serde(rename = "serpent_stage")]
+    _serpent_stage: serde::de::IgnoredAny,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static BOOT_RAIDS: std::sync::LazyLock<BootRaids> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/raids/boot-projection.json"
+    ))
+    .expect("invalid embedded encounters/raids/boot-projection.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_boot_raids() {
+    assert!(BOOT_RAIDS.voice.iter().all(|key| !key.is_empty()));
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorldSpawns {
+    #[serde(rename = "voice_prefix")]
+    _voice_prefix: String,
+    #[serde(rename = "wave_prefix")]
+    _wave_prefix: String,
+    #[serde(rename = "thornfire_prefix")]
+    _thornfire_prefix: String,
+    #[serde(rename = "waves")]
+    _waves: [u8; 2],
+    servant: String,
+    mage: String,
+    voice_respawn_ms: u64,
+    mummy_respawn_ms: u64,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static WORLD_SPAWNS: std::sync::LazyLock<WorldSpawns> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/raids/world-change-spawns.json"
+    ))
+    .expect("invalid embedded encounters/raids/world-change-spawns.json")
+});
+
+#[cfg(test)]
+#[test]
+fn loads_world_spawns() {
+    assert!(WORLD_SPAWNS.voice_respawn_ms > 0 && WORLD_SPAWNS.mummy_respawn_ms > 0);
+}
+
 /// The Channel owner window an activation realizes at most one spawn window in
 /// (`CREATUREAI0-RL-14`; the carrier's `spawn::OWNER_WINDOW_MICROS`).
 const SPAWN_ACTIVATION_WINDOW_MICROS: u64 = 50_000;
@@ -4143,21 +4439,22 @@ pub(crate) async fn realize_bundle_spawns(
         .ok_or_else(refuse)?;
     let mut encounter_sources = Vec::new();
     if let Some(epoch) = world.base().layer_epoch() {
+        if let Some((encounter, layer)) = world.broken_encounter() {
+            use oteryn_error_codes::{FieldValue, Level, Line};
+            emit(
+                PROCESS,
+                &Line::new(Level::Error, "node", "world_encounter_geometry")
+                    .field("reset_epoch", FieldValue::U64(epoch))
+                    .field("encounter", FieldValue::Token(encounter))
+                    .field("layer", FieldValue::Token(layer)),
+            );
+            return Err(BootError::Readiness("world-change encounter geometry"));
+        }
         let layers = world.base().active_layers();
         for encounter in oteryn_gameplay_world_change::owner::encounters::definitions() {
             let open = layers.contains(&encounter.open_layer);
             if !open && !layers.contains(&encounter.sealed_layer) {
                 continue;
-            }
-            let enterable = |(x, y, z): (u16, u16, i8)| {
-                world.enterable(crate::map::overlay::TilePos { x, y, floor: -z })
-            };
-            if !enterable(encounter.exit.0)
-                || !enterable(encounter.exit.1)
-                || enterable(encounter.entry.0) != open
-                || open && (!enterable(encounter.home) || !enterable(encounter.entry.1))
-            {
-                return Err(BootError::Readiness("world-change encounter geometry"));
             }
             let (x, y, z) = encounter.home;
             let home = (i32::from(x), i32::from(y), i16::from(z));
@@ -4247,13 +4544,13 @@ pub(crate) async fn realize_bundle_spawns(
         for (homes, key, cohort) in [
             (
                 VOICE_SERVANT_HOMES.as_slice(),
-                "oteryn:creature.iron_servant",
-                "their_masters_voice.wave.0",
+                BOOT_RAIDS.voice[2].as_str(),
+                WORLD_SPAWNS.servant.as_str(),
             ),
             (
                 VOICE_MAGE_HOMES.as_slice(),
-                "oteryn:creature.mad_mage",
-                "their_masters_voice.mage",
+                BOOT_RAIDS.voice[3].as_str(),
+                WORLD_SPAWNS.mage.as_str(),
             ),
         ] {
             let policy = runtime.companion_policy(key).map_err(|_| refuse())?;
@@ -4263,7 +4560,7 @@ pub(crate) async fn realize_bundle_spawns(
                 sources.push((
                     vec![ActivationSpawnPoint::from((
                         (x, y, z),
-                        86_400_000,
+                        WORLD_SPAWNS.voice_respawn_ms,
                         key.to_owned(),
                         u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
                         policy.blocked_by_nearby_players,
@@ -4293,7 +4590,7 @@ pub(crate) async fn realize_bundle_spawns(
             sources.push((
                 vec![ActivationSpawnPoint::from((
                     (x, y, floor),
-                    86_400_000,
+                    WORLD_SPAWNS.mummy_respawn_ms,
                     creature.to_owned(),
                     u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
                     false,
@@ -4493,6 +4790,39 @@ fn enforcement_startup(
             .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
     }
     Ok(clients)
+}
+
+/// The IP ban clients, when their switch is on.
+fn ip_ban_startup(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    other_identities: impl FnOnce() -> Result<Vec<(&'static str, Vec<u8>)>, BootError>,
+) -> Result<
+    Option<oteryn_gameplay_social::platform_streams::enforcement::transport::Clients>,
+    BootError,
+> {
+    let clients = oteryn_gameplay_social::platform_streams::ip_ban::clients(lookup)
+        .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    if let Some(clients) = &clients {
+        clients
+            .check_other_identities(&other_identities()?)
+            .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    }
+    Ok(clients)
+}
+
+/// The Premium scroll publisher's client, when its switch is on.
+fn premium_scroll_startup(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    other_identities: impl FnOnce() -> Result<Vec<(&'static str, Vec<u8>)>, BootError>,
+) -> Result<Option<crate::premium::scroll_grants::Client>, BootError> {
+    let client = crate::premium::scroll_grants::Client::from_lookup(lookup)
+        .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    if let Some(client) = &client {
+        client
+            .check_other_identities(&other_identities()?)
+            .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    }
+    Ok(client)
 }
 
 fn log_locator_identity_error(config: &NodeConfig, started: tokio::time::Instant) {
@@ -4718,7 +5048,8 @@ pub(crate) fn security_stream_startup<'leaf>(
     native: impl IntoIterator<Item = &'leaf CertificateDer<'static>>,
 ) -> Result<Vec<oteryn_gameplay_social::platform_streams::StreamPuller>, BootError> {
     use oteryn_gameplay_social::platform_streams::{
-        SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR, StreamPuller, enabled,
+        NAME_LOCKS_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
+        StreamPuller, enabled,
     };
     let sanctions = enabled(SANCTIONS_ENABLED_VAR, lookup(SANCTIONS_ENABLED_VAR))
         .map_err(|_| invalid(SANCTIONS_ENABLED_VAR))?;
@@ -4727,6 +5058,8 @@ pub(crate) fn security_stream_startup<'leaf>(
         lookup(SECURITY_REVOCATIONS_ENABLED_VAR),
     )
     .map_err(|_| invalid(SECURITY_REVOCATIONS_ENABLED_VAR))?;
+    let name_locks = enabled(NAME_LOCKS_ENABLED_VAR, lookup(NAME_LOCKS_ENABLED_VAR))
+        .map_err(|_| invalid(NAME_LOCKS_ENABLED_VAR))?;
     match StreamPuller::from_startup_lookup_with_native(
         lookup,
         |error| {
@@ -4740,7 +5073,7 @@ pub(crate) fn security_stream_startup<'leaf>(
     ) {
         Ok(pullers) => Ok(pullers),
         Err(crate::premium::client::ClientConfigError::Invalid(key))
-            if sanctions || revocations =>
+            if sanctions || revocations || name_locks =>
         {
             Err(invalid(key))
         }
@@ -4850,6 +5183,14 @@ async fn boot_and_serve(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
     )?;
+    let ip_ban_clients = ip_ban_startup(
+        |key| std::env::var_os(key),
+        || platform_client_identities(config),
+    )?;
+    let premium_scroll_client = premium_scroll_startup(
+        |key| std::env::var_os(key),
+        || platform_client_identities(config),
+    )?;
     let bulletin_source = std::env::var_os("OTERYN_BULLETIN_FILE").and_then(|path| {
         match crate::gameplay_transport::bulletin::BulletinSource::new(path.into()) {
             Ok(source) => Some(std::sync::Arc::new(source)),
@@ -4868,7 +5209,7 @@ async fn boot_and_serve(
         }
     });
     boot_report::ok(Step::Platform);
-    let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    let parts = channel_set::parts(material);
     boot_report::start(Step::ResetRecord);
     let Some(epoch) = first(
         world_cutover::check_epoch(root, config, material.world, bundle.as_ref()),
@@ -4898,6 +5239,8 @@ async fn boot_and_serve(
     let (coins, worker_coins) = coins.map_or((None, None), |[gameplay, worker]| {
         (Some(gameplay), Some(worker))
     });
+    let mut channel_coins = vec![coins];
+    channel_coins.extend(channel_set::take_coins(material)?);
     let locator_material = material.runtime_status.as_ref().and_then(|reporting| {
         let prepared = reporting.recovery_locator.lock().ok()?.take()?;
         let peers = premium_client
@@ -4911,6 +5254,7 @@ async fn boot_and_serve(
             .chain(
                 enforcement_clients
                     .iter()
+                    .chain(&ip_ban_clients)
                     .flat_map(|clients| clients.serving_leaves()),
             )
             .chain(
@@ -4927,6 +5271,10 @@ async fn boot_and_serve(
             }
         }
     });
+    // One client identity reports the locators of every Channel, one exchange at a time.
+    let locator_material =
+        locator_material.map(|descriptor| std::sync::Arc::new(tokio::sync::Mutex::new(descriptor)));
+    let casts = channel_set::share_cast(cast, parts.len());
     boot_report::ok(Step::ServingConfig);
     with_retries(
         root,
@@ -4990,24 +5338,61 @@ async fn boot_and_serve(
         .await
     })
     .await?;
-
-    boot_report::start(Step::Assignment);
-    let Some(generation) = first(
-        await_assignment(
+    if ip_ban_clients.is_some() {
+        // An enabled profile without its reviewed policy row would close admission silently.
+        with_retries(
             root,
-            &proof,
-            scope,
-            Duration::from_millis(config.scope.assignment_wait_ms),
-        ),
-        signalled.cancelled(),
-    )
-    .await
-    else {
-        stopped_before_ready();
-        return Ok(());
+            (Step::Enforcement, BootErrorKind::ServeConfigRejected),
+            config.boot_pass_deadline(),
+            boot_step_retryable,
+            root_busy,
+            || {
+                root.platform_ip_ban(
+                    &authority,
+                    &proof,
+                    oteryn_gameplay_social::platform_streams::ip_ban::Action::Cursor {
+                        reconcile: false,
+                    },
+                )
+            },
+        )
+        .await
+        .map_err(|_| invalid("game_platform_ip_ban_configuration"))?;
+    }
+
+    // Every Channel is assigned before the World reset retires the old epoch, because that
+    // step waits for the whole World. They share the one wait.
+    let mut assignment_wait = Duration::from_millis(config.scope.assignment_wait_ms);
+    let assignments_until = tokio::time::Instant::now() + assignment_wait;
+    let mut assignments = Vec::with_capacity(parts.len());
+    let name_channel = |channel: ChannelId| {
+        if parts.len() > 1 {
+            boot_report::channel(Some(uuid_text(channel.as_bytes())));
+        }
     };
-    let assignment = boot_report::complete(Step::Assignment, generation)?;
-    let generation = assignment.ownership_generation;
+    for part in &parts {
+        name_channel(part.channel);
+        boot_report::start(Step::Assignment);
+        let Some(assignment) = first(
+            await_assignment(
+                root,
+                &proof,
+                RuntimeScopeRefV1::channel(material.world, part.channel),
+                assignment_wait,
+            ),
+            signalled.cancelled(),
+        )
+        .await
+        else {
+            stopped_before_ready();
+            return Ok(());
+        };
+        assignments.push(boot_report::complete(Step::Assignment, assignment)?);
+        assignment_wait = assignments_until
+            .saturating_duration_since(tokio::time::Instant::now())
+            .max(ASSIGNMENT_POLL);
+    }
+    boot_report::channel(None);
     let fact = proof.fact();
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
@@ -5033,42 +5418,33 @@ async fn boot_and_serve(
     };
     let reset_epoch = boot_report::complete(Step::Reset, reset_recovery)?;
     boot_report::start(Step::Channel);
-    let channel = channel_boot::prepare_channel(channel_boot::ChannelBoot {
-        root,
-        material,
-        proof: &proof,
-        assignment: &assignment,
-        bundle,
-        npc_boot: npc_boot.as_ref(),
-        reset_epoch,
-        signalled,
-    })
-    .await;
-    let Some(channel) = channel? else {
-        return Ok(());
-    };
+    let mut channels = Vec::with_capacity(parts.len());
+    let mut timed_npcs = Vec::with_capacity(parts.len());
+    let mut bundle = bundle;
+    for (part, assignment) in parts.iter().zip(&assignments) {
+        name_channel(part.channel);
+        let channel = channel_boot::prepare_channel(channel_boot::ChannelBoot {
+            root,
+            material,
+            part,
+            proof: &proof,
+            assignment,
+            bundle: bundle.take(),
+            first: channels.first(),
+            npc_boot: npc_boot.as_ref(),
+            reset_epoch,
+            signalled,
+        })
+        .await;
+        let Some((channel, timed)) = channel? else {
+            return Ok(());
+        };
+        channels.push(channel);
+        timed_npcs.push(timed);
+    }
+    boot_report::channel(None);
     boot_report::ok(Step::Channel);
-    let channel_boot::PreparedChannel {
-        activity_templates,
-        soulpit_template,
-        active_content,
-        qualified_room,
-        movement_cells,
-        bundle,
-        house_catalogue,
-        combat_room,
-        spells,
-        imported_charms,
-        _wheel_gem_data,
-        achievements,
-        quest_catalogue,
-        quest_log_content,
-        door,
-        chest,
-        runtime,
-        timed_npcs,
-        required_capabilities,
-    } = channel;
+    let first_channel = channels.first().ok_or(BootError::Serve)?;
     if signalled.is_cancelled() {
         stopped_before_ready();
         return Ok(());
@@ -5083,7 +5459,7 @@ async fn boot_and_serve(
                 .and_then(super::uuid_bytes)
                 .and_then(|id| RuntimeScopeRefV1::instance(material.world, id).ok())
                 .ok_or(BootError::Readiness("invalid activity instance id"))?;
-            if soulpit_template.is_none() {
+            if first_channel.soulpit_template.is_none() {
                 return Err(BootError::Readiness("Soulpit template unavailable"));
             }
             let Some(allocation) = first(
@@ -5105,7 +5481,8 @@ async fn boot_and_serve(
                 proof: &proof,
                 scope: instance,
                 generation: allocation?.ownership_generation,
-                activation_sequence: active_content
+                activation_sequence: first_channel
+                    .active_content
                     .active()
                     .ok_or(BootError::ContentActivation("active generation"))?
                     .activation_sequence(),
@@ -5123,10 +5500,14 @@ async fn boot_and_serve(
         ),
         None => None,
     };
-    let runtime = std::sync::Arc::new(runtime);
-    let listener = TcpListener::bind(config.listener.address)
-        .await
-        .map_err(|_| BootError::Bind("gameplay listener"))?;
+    let mut listeners = Vec::with_capacity(parts.len());
+    for part in &parts {
+        listeners.push(
+            TcpListener::bind(part.config.listener.address)
+                .await
+                .map_err(|_| BootError::Bind("gameplay listener"))?,
+        );
+    }
     prepare_control_socket(&config.control.socket_path)?;
     let control = UnixListener::bind(&config.control.socket_path)
         .map_err(|_| BootError::Bind("control socket"))?;
@@ -5138,25 +5519,33 @@ async fn boot_and_serve(
         )
         .map_err(|_| BootError::Bind("control socket mode"))?;
     }
-    let bound_address = listener
-        .local_addr()
-        .map_err(|_| BootError::Bind("gameplay listener address"))?;
-    event(&format!("event=listener_bound address={bound_address}"));
+    for listener in &listeners {
+        let bound_address = listener
+            .local_addr()
+            .map_err(|_| BootError::Bind("gameplay listener address"))?;
+        event(&format!("event=listener_bound address={bound_address}"));
+    }
     boot_report::ok(Step::Bind);
-    let readiness = BootReadiness {
-        channel: Readiness {
-            root,
-            proof: &proof,
-            scope,
-            generation,
-            activation_sequence: active_content
-                .active()
-                .ok_or(BootError::ContentActivation("active generation"))?
-                .activation_sequence(),
-            config,
-        },
-        activity: activity_readiness,
-    };
+    // The activity instance stands beside the first Channel.
+    let mut activity_readiness = activity_readiness;
+    let mut readiness = Vec::with_capacity(parts.len());
+    for ((part, assignment), channel) in parts.iter().zip(&assignments).zip(&channels) {
+        readiness.push(BootReadiness {
+            channel: Readiness {
+                root,
+                proof: &proof,
+                scope: RuntimeScopeRefV1::channel(material.world, part.channel),
+                generation: assignment.ownership_generation,
+                activation_sequence: channel
+                    .active_content
+                    .active()
+                    .ok_or(BootError::ContentActivation("active generation"))?
+                    .activation_sequence(),
+                config: part.config,
+            },
+            activity: activity_readiness.take(),
+        });
+    }
     // A signal while binding: never publish ready after shutdown was requested.
     if signalled.is_cancelled() {
         let _ = std::fs::remove_file(&config.control.socket_path);
@@ -5164,17 +5553,35 @@ async fn boot_and_serve(
         return Ok(());
     }
     boot_report::start(Step::Readiness);
-    let committed = match first(readiness.publish(), signalled.cancelled()).await {
-        Some(Ok(publication)) => publication,
+    // Every Channel is published or none: `attempted` counts those a withdrawal has to cover.
+    let attempted = std::cell::Cell::new(0);
+    let committed = match first(
+        async {
+            let mut publications = Vec::with_capacity(readiness.len());
+            for readiness in &readiness {
+                attempted.set(attempted.get() + 1);
+                publications.push(readiness.publish().await?);
+            }
+            Ok::<_, BootError>(publications)
+        },
+        signalled.cancelled(),
+    )
+    .await
+    {
+        Some(Ok(publications)) => publications,
         failure => {
             // Cancellation or a lost response can follow a committed ready=true.
             // Withdraw even when the publication's outcome is still unknown.
-            let (channel, activity) = readiness
-                .withdraw(tokio::time::Instant::now() + SHUTDOWN_BUDGET)
-                .await;
+            let withdrawn = channel_set::withdraw(
+                readiness.iter().take(attempted.get()),
+                tokio::time::Instant::now() + SHUTDOWN_BUDGET,
+            )
+            .await;
             let _ = std::fs::remove_file(&config.control.socket_path);
-            channel?;
-            activity?;
+            for (channel, activity) in withdrawn {
+                channel?;
+                activity?;
+            }
             if let Some(Err(error)) = failure {
                 return Err(error);
             }
@@ -5185,16 +5592,19 @@ async fn boot_and_serve(
     boot_report::ok(Step::Readiness);
     // Claim/restore the World occurrence at native boot after the same
     // readiness fence used by live scheduler ticks becomes current.
-    if bundle.is_some() {
+    for (part, channel) in parts.iter().zip(&channels) {
+        if channel.bundle.is_none() {
+            continue;
+        }
         use oteryn_error_codes::{FieldValue, Level, Line};
         use oteryn_gameplay_world::bank_robbery;
-        let scope_generation = runtime.lock().await.binding().scope_generation();
-        let projection = match bank_robbery::loaded(&movement_cells) {
+        let scope_generation = channel.runtime.lock().await.binding().scope_generation();
+        let projection = match bank_robbery::loaded(&channel.movement_cells) {
             Ok(sites) => {
                 root.poll_bank_robbery(
                     &authority,
                     &proof,
-                    scope,
+                    RuntimeScopeRefV1::channel(material.world, part.channel),
                     scope_generation,
                     reset_epoch,
                     sites,
@@ -5206,9 +5616,9 @@ async fn boot_and_serve(
         match projection {
             Ok(robbery) => {
                 if let Some(robbery) = robbery {
-                    let mut channel = runtime.lock().await;
+                    let mut runtime = channel.runtime.lock().await;
                     if let Err(error) =
-                        bank_robbery::project(&mut channel, &movement_cells, robbery)
+                        bank_robbery::project(&mut runtime, &channel.movement_cells, robbery)
                     {
                         emit(
                             PROCESS,
@@ -5230,80 +5640,98 @@ async fn boot_and_serve(
         }
     }
     // Contract §8.1: report the committed publication; never gates serving.
-    let reporter = material.runtime_status.as_ref().map(|reporting| {
-        super::runtime_status::start_platform(
-            reporting.status.clone(),
-            super::runtime_status::Reported {
-                world_id: config.scope.world_id.clone(),
-                channel_id: config.scope.channel_id.clone(),
-                node_id: uuid_text(fact.node_id().as_bytes()),
-                epoch: reporting.epoch,
-            },
-            root.clone(),
-            scope,
-            fact,
-            generation,
-            &committed,
-            config
-                .platform
-                .runtime_status
-                .as_ref()
-                .filter(|status| status.event_instances_enabled)
-                .map(|_| proof.clone()),
-        )
-    });
-    let locator_started = tokio::time::Instant::now();
-    let recovery_locator = material.runtime_status.as_ref().and_then(|reporting| {
-        let descriptor = locator_material?;
-        let epoch = i64::try_from(reporting.epoch)
-            .ok()
-            .filter(|epoch| (1..=MAX_COUNTER).contains(epoch))?;
-        recovery_locator::start(
-            root,
-            assignment.clone(),
-            fact,
-            epoch,
-            config.readiness.source_authority.clone(),
-            descriptor,
-            signalled.clone(),
-        )
-    });
-    if recovery_locator.is_none() {
-        use crate::native_admission_source::recovery_locator::OPERATION;
-        event_traced(
-            &format!(
-                "event={OPERATION} world_id={} channel_id={} result=delivery_disabled elapsed_ms={}",
-                config.scope.world_id,
-                config.scope.channel_id,
-                locator_started.elapsed().as_millis(),
-            ),
-            None,
-        );
+    let reporters: Vec<_> = parts
+        .iter()
+        .zip(&assignments)
+        .zip(&committed)
+        .map(|((part, assignment), committed)| {
+            material.runtime_status.as_ref().map(|reporting| {
+                super::runtime_status::start_platform(
+                    reporting.status.clone(),
+                    super::runtime_status::Reported {
+                        world_id: part.config.scope.world_id.clone(),
+                        channel_id: part.config.scope.channel_id.clone(),
+                        node_id: uuid_text(fact.node_id().as_bytes()),
+                        epoch: reporting.epoch,
+                    },
+                    root.clone(),
+                    assignment.scope,
+                    fact,
+                    assignment.ownership_generation,
+                    committed,
+                    config
+                        .platform
+                        .runtime_status
+                        .as_ref()
+                        .filter(|status| status.event_instances_enabled)
+                        .map(|_| proof.clone()),
+                )
+            })
+        })
+        .collect();
+    let mut _recovery_locators = Vec::with_capacity(parts.len());
+    for (part, assignment) in parts.iter().zip(&assignments) {
+        let locator_started = tokio::time::Instant::now();
+        let recovery_locator = material.runtime_status.as_ref().and_then(|reporting| {
+            let descriptor = locator_material.clone()?;
+            let epoch = i64::try_from(reporting.epoch)
+                .ok()
+                .filter(|epoch| (1..=MAX_COUNTER).contains(epoch))?;
+            recovery_locator::start(
+                root,
+                assignment.clone(),
+                fact,
+                epoch,
+                config.readiness.source_authority.clone(),
+                descriptor,
+                signalled.clone(),
+            )
+        });
+        if recovery_locator.is_none() {
+            use crate::native_admission_source::recovery_locator::OPERATION;
+            event_traced(
+                &format!(
+                    "event={OPERATION} world_id={} channel_id={} result=delivery_disabled elapsed_ms={}",
+                    part.config.scope.world_id,
+                    part.config.scope.channel_id,
+                    locator_started.elapsed().as_millis(),
+                ),
+                None,
+            );
+        }
+        _recovery_locators.push(recovery_locator);
     }
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
     crate::gameplay_transport::set_monster_planning(
         config.scope.monster_planning().ok_or(BootError::Serve)?,
     );
-    let listener_config = GameplayListenerConfig {
-        bulletin_source,
-        server_motd: config.server_motd.clone(),
-        certificates: material.gameplay_chain.clone(),
-        private_key: material.gameplay_key.clone_key(),
-        max_connections: usize::try_from(config.listener.max_connections)
-            .map_err(|_| BootError::Serve)?,
-        max_players: config
-            .scope
-            .max_players
-            .map(usize::try_from)
-            .transpose()
-            .map_err(|_| BootError::Serve)?,
-        max_handshake_units: usize::try_from(config.listener.max_handshake_units)
-            .map_err(|_| BootError::Serve)?,
-        entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),
-        handshake_deadline: Duration::from_millis(config.listener.handshake_deadline_ms),
-    };
-    let last_position_flush = crate::gameplay_transport::LastPositionFlush::default();
+    let mut listener_configs = Vec::with_capacity(parts.len());
+    for part in &parts {
+        listener_configs.push(GameplayListenerConfig {
+            bulletin_source: bulletin_source.clone(),
+            server_motd: config.server_motd.clone(),
+            certificates: part.gameplay_chain.to_vec(),
+            private_key: part.gameplay_key.clone_key(),
+            max_connections: usize::try_from(config.listener.max_connections)
+                .map_err(|_| BootError::Serve)?,
+            max_players: part
+                .config
+                .scope
+                .max_players
+                .map(usize::try_from)
+                .transpose()
+                .map_err(|_| BootError::Serve)?,
+            max_handshake_units: usize::try_from(config.listener.max_handshake_units)
+                .map_err(|_| BootError::Serve)?,
+            entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),
+            handshake_deadline: Duration::from_millis(config.listener.handshake_deadline_ms),
+        });
+    }
+    let last_position_flushes: Vec<_> = parts
+        .iter()
+        .map(|_| crate::gameplay_transport::LastPositionFlush::default())
+        .collect();
     // PREM-WIRE-1: the one Premium fence every Premium gate reads, the system trusted clock
     // (PREMIUM-ACTIVATION-0 §1.1), durable latch and optional activation record (§1.2).
     // The serving path pulls into this coordinator's consumer using the existing client gate.
@@ -5321,17 +5749,22 @@ async fn boot_and_serve(
         "event=store_configuration store_purchases={}",
         config.store_purchases.as_str()
     );
-    let (analytics_spool, analytics_publisher) = analytics_spool::start(
-        root,
-        crate::gameplay_transport::analytics_spool::StreamScope {
-            node_id: proof.fact().node_id(),
-            world_id: material.world,
-            channel_id: material.channel,
-        },
-    )
-    .map_or((None, None), |(spool, publisher)| {
-        (Some(spool), Some(publisher))
-    });
+    let (analytics_spools, analytics_publishers): (Vec<_>, Vec<_>) = parts
+        .iter()
+        .map(|part| {
+            analytics_spool::start(
+                root,
+                crate::gameplay_transport::analytics_spool::StreamScope {
+                    node_id: proof.fact().node_id(),
+                    world_id: material.world,
+                    channel_id: part.channel,
+                },
+            )
+            .map_or((None, None), |(spool, publisher)| {
+                (Some(spool), Some(publisher))
+            })
+        })
+        .unzip();
     let prey_store = || {
         let descriptor = material.prey_store_v2.as_ref()?;
         let prey = config.platform.prey_store_v2.as_ref()?;
@@ -5344,53 +5777,94 @@ async fn boot_and_serve(
             prey.sales_enabled && prey.peer_selected,
         ))
     };
-    let owners = GameplaySeamOwners {
-        analytics_spool,
-        platform_enforcement_enabled: enforcement_clients.is_some(),
-        chat_relay_keys_file: config
-            .chat_relay
-            .as_ref()
-            .map(|relay| relay.keys_file.as_path()),
-        premium_client,
-        cast,
-        activity_templates: &activity_templates,
-        soulpit_template: soulpit_template.as_ref(),
-        gameplay_idle_policy: config.gameplay_idle,
-        store_purchases: config.store_purchases,
-        store: material
-            .store
-            .as_ref()
-            .map(|store| store_client(store).with_prey_v2(prey_store())),
-        coins,
-        emit,
-        root,
-        character: &authority,
-        holder: &proof,
-        evidence,
-        world_id: material.world,
-        channel_id: material.channel,
-        premium_only: config.scope.premium_only,
-        required_capabilities: required_capabilities.clone(),
-        runtime: &runtime,
-        revision_sequencer: Default::default(),
-        movement_cells: &movement_cells,
-        door: &door,
-        chest: &chest,
-        spells: &spells,
-        active_generation: active_content.active(),
-        premium_coordinator: Some(&premium_reads),
-        rooms: crate::gameplay_transport::SeamRooms::new(
-            bundle.is_none().then_some(&qualified_room),
-            combat_room.as_ref(),
+    let npc_talk = bundle_npcs::talk_book(npc_boot.as_ref());
+    let mut serving_channels = Vec::with_capacity(parts.len());
+    for (
+        (((part, channel), assignment), (listener, listener_config)),
+        (
+            ((last_position_flush, readiness), (reporter, timed_npcs)),
+            ((analytics_spool, cast), coins),
         ),
-        achievements: &achievements,
-        imported_charms: &imported_charms,
-        npc_talk: bundle_npcs::talk_book(npc_boot.as_ref()),
-        quest_catalogue: &quest_catalogue,
-        quest_log_content: &quest_log_content,
-        last_position_flush: Some(&last_position_flush),
-        background_save: config.database.background_save,
-    };
+    ) in parts
+        .iter()
+        .zip(&channels)
+        .zip(&assignments)
+        .zip(listeners.iter().zip(listener_configs))
+        .zip(
+            last_position_flushes
+                .iter()
+                .zip(&readiness)
+                .zip(reporters.into_iter().zip(timed_npcs))
+                .zip(analytics_spools.into_iter().zip(casts).zip(channel_coins)),
+        )
+    {
+        let (bundle, qualified_room) = (&channel.bundle, &channel.qualified_room);
+        // `a_bundle_world_seam_has_no_qualified_room` reads this construction as it is written.
+        #[allow(clippy::needless_borrow)]
+        let rooms = crate::gameplay_transport::SeamRooms::new(
+            bundle.is_none().then_some(&qualified_room),
+            channel.combat_room.as_ref(),
+        );
+        let owners = GameplaySeamOwners {
+            analytics_spool,
+            platform_enforcement_enabled: enforcement_clients.is_some(),
+            chat_relay_keys_file: config
+                .chat_relay
+                .as_ref()
+                .map(|relay| relay.keys_file.as_path()),
+            premium_client: premium_client.clone(),
+            cast,
+            activity_templates: &channel.activity_templates,
+            soulpit_template: channel.soulpit_template.as_ref(),
+            gameplay_idle_policy: config.gameplay_idle,
+            store_purchases: config.store_purchases,
+            store: material
+                .store
+                .as_ref()
+                .map(|store| store_client(store).with_prey_v2(prey_store())),
+            coins,
+            emit,
+            root,
+            character: &authority,
+            holder: &proof,
+            evidence,
+            world_id: material.world,
+            channel_id: part.channel,
+            premium_only: part.config.scope.premium_only,
+            required_capabilities: channel.required_capabilities.clone(),
+            runtime: &channel.runtime,
+            revision_sequencer: Default::default(),
+            movement_cells: &channel.movement_cells,
+            door: &channel.door,
+            chest: &channel.chest,
+            spells: &channel.spells,
+            active_generation: channel.active_content.active(),
+            premium_coordinator: Some(&premium_reads),
+            rooms,
+            achievements: &channel.achievements,
+            imported_charms: &channel.imported_charms,
+            npc_talk: npc_talk.clone(),
+            quest_catalogue: &channel.quest_catalogue,
+            quest_log_content: &channel.quest_log_content,
+            last_position_flush: Some(last_position_flush),
+            background_save: config.database.background_save,
+        };
+        serving_channels.push(supervision::ServingChannel {
+            channel: part.channel,
+            listener,
+            listener_config,
+            owners,
+            readiness,
+            reporter,
+            last_position_flush,
+            generation: assignment.ownership_generation,
+            timed_npcs,
+            spawn_room: channel
+                .combat_room
+                .as_ref()
+                .unwrap_or(&channel.qualified_room),
+        });
+    }
     // The long-lived supervisor owns its child jobs on the heap. Keep its state out of
     // the boot future too; boxing only the outer node leaves stacked poll temporaries.
     use oteryn_gameplay_social::platform_streams::enforcement::worker::{Tasks, store_channel};
@@ -5401,8 +5875,12 @@ async fn boot_and_serve(
         super::metrics_exporter::ExporterTask::start(
             listener,
             root.clone(),
-            std::sync::Arc::clone(&runtime),
-            (material.world, material.channel),
+            material.world,
+            parts
+                .iter()
+                .zip(&channels)
+                .map(|(part, channel)| (part.channel, std::sync::Arc::clone(&channel.runtime)))
+                .collect(),
             requests.queue_depth_probe(),
         )
     });
@@ -5429,51 +5907,57 @@ async fn boot_and_serve(
         },
     ));
     let serving = Box::pin(supervision::supervise(supervision::Serving {
-        listener: &listener,
         control: &control,
-        listener_config,
-        owners,
+        channels: serving_channels,
         material,
         journal,
         worker_coins,
-        readiness: &readiness,
-        reporter,
         shutdown: &shutdown,
-        last_position_flush: &last_position_flush,
         reset_epoch,
-        generation,
         signalled,
-        timed_npcs,
-        spawn_room: combat_room.as_ref().unwrap_or(&qualified_room),
     }));
     let catalogue = async {
-        public_house_catalogue::capture(
-            root,
-            authority,
-            proof,
-            material,
-            &assignment,
-            reset_epoch,
-            house_catalogue.as_ref(),
+        channel_set::every(
+            channels
+                .iter()
+                .zip(&assignments)
+                .map(|(channel, assignment)| {
+                    Box::pin(public_house_catalogue::capture(
+                        root,
+                        authority,
+                        proof,
+                        material,
+                        assignment,
+                        reset_epoch,
+                        channel.house_catalogue.as_ref(),
+                    ))
+                })
+                .collect(),
         )
         .await;
         // Successful capture is no reason to end serving; keep the original
         // enforcement-owner exit authoritative while this auxiliary worker is idle.
         std::future::pending::<()>().await;
     };
+    // Auctions belong to the World (`game_house_auctions` has no Channel); the first Channel
+    // only fences their settlement.
     let auctions = async {
-        if let Some(houses) = house_catalogue.as_ref() {
+        if let Some((houses, assignment)) = first_channel
+            .house_catalogue
+            .as_ref()
+            .zip(assignments.first())
+        {
             house_auctions::HouseAuctions {
                 root,
                 authority,
                 node: proof,
                 premium: &premium_reads,
                 catalogue: crate::durability::house_ownership::HouseAuctionCatalogue {
-                    scope: RuntimeScopeRefV1::channel(material.world, material.channel),
-                    generation,
+                    scope: assignment.scope,
+                    generation: assignment.ownership_generation,
                     reset_epoch,
                     map_revision: houses.map_revision(),
-                    content_digest: qualified_room.compiled().server_digest(),
+                    content_digest: first_channel.qualified_room.compiled().server_digest(),
                 },
             }
             .run(houses, &shutdown)
@@ -5504,6 +5988,19 @@ async fn boot_and_serve(
         }
         std::future::pending::<()>().await;
     };
+    let premium_scrolls = async {
+        if let Some(client) = premium_scroll_client {
+            crate::gameplay_transport::run_premium_scroll_grants(root, authority, client).await;
+        }
+        std::future::pending::<()>().await;
+    };
+    let ip_bans = Box::pin(async {
+        if let Some(clients) = ip_ban_clients {
+            oteryn_gameplay_social::platform_streams::ip_ban::run(root, authority, proof, &clients)
+                .await;
+        }
+        std::future::pending::<()>().await;
+    });
     let result = first(
         first(
             first(
@@ -5514,14 +6011,16 @@ async fn boot_and_serve(
             ),
             Box::pin(receipts),
         ),
-        Box::pin(delivery_status),
+        Box::pin(async {
+            first(first(delivery_status, premium_scrolls), ip_bans).await;
+        }),
     )
     .await
     .flatten()
     .flatten()
     .flatten()
     .unwrap_or(Err(BootError::Serve));
-    if let Some(publisher) = analytics_publisher {
+    for publisher in analytics_publishers.into_iter().flatten() {
         analytics_spool::finish(publisher).await;
     }
     if let Some(metrics) = metrics {
@@ -6044,7 +6543,8 @@ mod tests {
     #[test]
     fn enabled_security_streams_must_validate_before_readiness() {
         use oteryn_gameplay_social::platform_streams::{
-            LOYALTY_ENABLED_VAR, SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
+            LOYALTY_ENABLED_VAR, NAME_LOCKS_ENABLED_VAR, SANCTIONS_ENABLED_VAR,
+            SECURITY_REVOCATIONS_ENABLED_VAR,
         };
         assert!(security_stream_startup(|_| None, None, []).is_ok());
         assert!(
@@ -6055,15 +6555,21 @@ mod tests {
             )
             .is_ok()
         );
-        for enabled in [SANCTIONS_ENABLED_VAR, SECURITY_REVOCATIONS_ENABLED_VAR] {
-            assert!(
-                security_stream_startup(
-                    |key| { (key == enabled).then(|| std::ffi::OsString::from("true")) },
-                    None,
-                    []
-                )
-                .is_err()
-            );
+        for enabled in [
+            SANCTIONS_ENABLED_VAR,
+            SECURITY_REVOCATIONS_ENABLED_VAR,
+            NAME_LOCKS_ENABLED_VAR,
+        ] {
+            for value in ["true", "yes"] {
+                assert!(
+                    security_stream_startup(
+                        |key| { (key == enabled).then(|| std::ffi::OsString::from(value)) },
+                        None,
+                        []
+                    )
+                    .is_err()
+                );
+            }
         }
     }
 
@@ -6630,6 +7136,16 @@ source_authority = "OTERYN_GAME_JOURNAL"
         assert!(parse_operation_id(b"01890f4c-3b2a-4c01-8d11-9a321b7c0004").is_none());
         assert!(parse_operation_id(b"bootstrap everything").is_none());
         assert!(parse_operation_id(b"01890F4C-3B2A-7C01-8D11-9A321B7C0004").is_none());
+        let version = |request: &[u8]| parse_bootstrap(request).map(|(_, version)| version);
+        assert_eq!(
+            version(b"01890f4c-3b2a-7c01-8d11-9a321b7c0004\n"),
+            Some(BootstrapVersion::WithVocation)
+        );
+        assert_eq!(
+            version(b"vocationless 01890f4c-3b2a-7c01-8d11-9a321b7c0004\n"),
+            Some(BootstrapVersion::WithoutVocation)
+        );
+        assert_eq!(version(b"vocationless everything"), None);
     }
 
     #[test]
@@ -6731,6 +7247,11 @@ source_authority = "OTERYN_GAME_JOURNAL"
                 .and_then(|status| status.recovery_locator.lock().ok())
                 .is_some_and(|locator| locator.is_some());
             assert!(locator, "disabled Journal suppressed locator loading");
+            // Without `[[channels]]` the node serves its one Channel on its one address.
+            let parts = channel_set::parts(&material);
+            assert_eq!(parts.len(), 1);
+            assert_eq!(parts[0].channel, material.channel);
+            assert_eq!(parts[0].config, &material.config);
 
             // Cancel at registration after the real Platform startup checks.
             let stop = CancellationToken::new();

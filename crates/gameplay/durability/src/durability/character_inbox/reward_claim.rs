@@ -19,6 +19,7 @@
 //! this path. The existing CHEST backpack commit must never be followed by a
 //! separate Inbox commit and described as an atomic reward delivery.
 
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::db::{
@@ -473,7 +474,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimInboxError::AuthorityRejected)?;
         let plan = plan.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(plan.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

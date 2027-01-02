@@ -92,13 +92,20 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node).await? {return Ok(Err(error));}
-            let stored:Option<(bool,i64)>=sqlx::query_as("SELECT allowed,revision FROM game_character_cast_consent WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+            let stored:Option<(bool,i64,bool)>=sqlx::query_as(
+                "SELECT c.allowed,c.revision,(c.allowed AND c.revision>=COALESCE(f.minimum_revision,0))
+                 FROM game_character_cast_consent c
+                 LEFT JOIN game_cast_consent_floors f USING(character_id)
+                 WHERE c.character_id=encode($1,'hex')::uuid FOR UPDATE OF c")
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let stored=stored.map_or_else(CastConsent::default,|(allowed,revision)|CastConsent{allowed,revision});
+            let (allowed,revision,effective_allowed)=stored.unwrap_or_default();
+            let effective=CastConsent{allowed:effective_allowed,revision};
             let outcome=match change {
-                None=>PassOutcome::Complete(CastConsentOutcome::Read(stored)),
-                Some((expected,_)) if expected!=stored.revision=>PassOutcome::Complete(CastConsentOutcome::Conflict(stored)),
-                Some((_,allowed)) if allowed==stored.allowed=>PassOutcome::Complete(CastConsentOutcome::Unchanged(stored)),
+                None=>PassOutcome::Complete(CastConsentOutcome::Read(effective)),
+                Some((expected,_)) if expected!=revision=>PassOutcome::Complete(CastConsentOutcome::Conflict(effective)),
+                // A pending withdrawal still has to finish its worker barrier.
+                Some((_,requested)) if (requested && effective.allowed) || (!requested && !allowed)=>
+                    PassOutcome::Complete(CastConsentOutcome::Unchanged(effective)),
                 Some((expected,false)) if matches!(pass,Pass::Prepare)=>{
                     PassOutcome::Prepared(super::cast_privacy::prepare(&mut tx,fence.character_id,expected+1).await?)
                 },

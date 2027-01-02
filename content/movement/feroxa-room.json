@@ -1,0 +1,17 @@
+{
+  "room_x": [
+    33413,
+    33447
+  ],
+  "room_y": [
+    31520,
+    31554
+  ],
+  "portal_x": 33430,
+  "portal_y": 31537,
+  "destination_x": 33457,
+  "destination_y": 31531,
+  "portal": 1949,
+  "spent": 22761,
+  "room_floor": -11
+}

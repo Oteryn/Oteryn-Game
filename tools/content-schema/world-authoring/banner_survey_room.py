@@ -14,7 +14,6 @@ Integration will need generated placement-index and World pin refreshes.
 import argparse
 import hashlib
 import json
-import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -34,6 +33,15 @@ ENTRY = (32429, 32489, 5)
 RETURN_DESTINATION = (32429, 32490, 5)
 APPROACH = (32428, 32490, 5)
 ONFROI = {"onfroi_day": (32428, 32489, 5), "onfroi_night": (32429, 32487, 2)}
+# The scheduled NPC tables the game server embeds (serve/bundle_npcs).
+SCHEDULED_NPCS = (
+    "timed-spawns",
+    "conditional-contacts",
+    "event-presence",
+    "seasonal-spawns",
+    "cake-placement",
+    "daily-world-spawns",
+)
 ORIGIN = (32516, 32486, 1)
 # A central pier splits the approach to the north-facing return marker.
 PLAN = (
@@ -185,6 +193,20 @@ def positions(value, field=""):
             yield from positions(child, field)
 
 
+def npc_cells(value):
+    """Read every cell of the scheduled NPC tables, whatever their row shape."""
+    if isinstance(value, dict):
+        yield from positions({axis: value.get(axis) for axis in ("x", "y", "floor")})
+        value = list(value.values())
+    if isinstance(value, list):
+        # Cells are [x, y, z]; presence rows end in x, y, floor and a flag.
+        for x, y, z in zip(value, value[1:], value[2:]):
+            if type(x) is type(y) is type(z) is int and min(x, y) > 30000:
+                yield x, y, abs(z)
+        for child in value:
+            yield from npc_cells(child)
+
+
 def check_reserved_cells(root, cells, outputs, target, index):
     authored_props = index.get("authored_props", [])
     require(
@@ -250,19 +272,18 @@ def check_reserved_cells(root, cells, outputs, target, index):
             overlap = cells.intersection(positions(document))
             require(not overlap, f"reserved cells {sorted(overlap)} in {path.name}")
 
-    npc_owner = root / "apps/game-server/src/node/serve/bundle_npcs.rs"
-    contacts = npc_owner.read_text().split("#[cfg(test)]", 1)[0]
-    for name in ("conditional", "event_contacts", "seasonal"):
-        contacts += (npc_owner.parent / "bundle_npcs" / f"{name}.rs").read_text()
-    triplet = r"(\d[\d_]*),\s*(\d[\d_]*),\s*(-?\d+)"
-    for name, cell in ONFROI.items():
-        match = re.search(rf'"oteryn:npc\.{name}",\s*\({triplet}\)', contacts)
-        require(match and tuple(map(int, match.groups())) == cell, f"{name} moved")
-    scheduled = {
-        (int(x), int(y), abs(int(z)))
-        for x, y, z in re.findall(rf"\({triplet}\)", contacts)
-        + re.findall(r"x:\s*(\d+),\s*y:\s*(\d+),\s*floor:\s*(-?\d+),", contacts)
+    contacts = {
+        name: read_json(root / f"content/npcs/{name}.json") for name in SCHEDULED_NPCS
     }
+    fixed = {
+        row[0]: tuple(row[1]["Fixed"])
+        for row in contacts["timed-spawns"]["spawns"]
+        if "Fixed" in row[1]
+    }
+    for name, cell in ONFROI.items():
+        require(fixed.get(f"oteryn:npc.{name}") == cell, f"{name} moved")
+    scheduled = set(npc_cells(contacts))
+    require(len(scheduled) >= len(fixed) // 2, "scheduled NPC cells are missing")
     require(cells.isdisjoint(scheduled), "candidate overlaps a scheduled NPC")
 
 

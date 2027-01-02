@@ -1,6 +1,8 @@
 //! Crystal's delayed 25-cell refresh uses the instance's existing Ground Item transaction.
 use super::{rotten_portal::hex, *};
-use crate::content::bosses::activity_template::herald::{HeraldFireFieldAttack, HeraldRedFloors};
+use crate::content::bosses::activity_template::herald::{
+    HERALD_AREA, HeraldFireFieldAttack, HeraldRedFloors,
+};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::durability::native_world_items::{qualify_source_field_chain, source_magic_field};
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -259,10 +261,10 @@ impl HeraldFieldClear {
              WHERE g.world_id=encode($1,'hex')::uuid AND g.instance_id=encode($2,'hex')::uuid
                AND g.scope_kind=2 AND g.runtime_scope_ownership_generation=$3::text::numeric
                AND g.map_revision=$4 AND g.content_revision=$5 AND g.native_room_placement_context=$6
-               AND g.spatial_position BETWEEN int4send(32487)||int4send(32649)||int2send(15::smallint)
-                                         AND int4send(32504)||int4send(32664)||int2send(15::smallint)
-               AND substring(g.spatial_position from 5 for 4) BETWEEN int4send(32649) AND int4send(32664)
-               AND substring(g.spatial_position from 9) = int2send(15::smallint)
+               AND g.spatial_position BETWEEN int4send($8)||int4send($9)||int2send($12::smallint)
+                                         AND int4send($10)||int4send($11)||int2send($12::smallint)
+               AND substring(g.spatial_position from 5 for 4) BETWEEN int4send($9) AND int4send($11)
+               AND substring(g.spatial_position from 9) = int2send($12::smallint)
                AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1'
                AND i.definition_production_key=ANY($7)
              ORDER BY g.spatial_position,i.definition_production_key,g.stack_ordinal DESC LIMIT 501",
@@ -274,6 +276,11 @@ impl HeraldFieldClear {
         .bind(format!("sha256:{}", hex(&cause.content)))
         .bind(cause.frame.as_slice())
         .bind(HeraldFireFieldAttack::FIRE_ITEMS.as_slice())
+        .bind(i32::from(HERALD_AREA.x[0]))
+        .bind(i32::from(HERALD_AREA.y[0]))
+        .bind(i32::from(HERALD_AREA.x[1]))
+        .bind(i32::from(HERALD_AREA.y[1]))
+        .bind(i16::from(HERALD_AREA.z))
         .fetch_all(&mut **tx)
         .await?;
         let mut operations = Vec::with_capacity(rows.len());

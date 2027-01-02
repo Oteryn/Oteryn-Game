@@ -1,3 +1,13 @@
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/boreth.json",
+    x: (i32,i32),
+    y: (i32,i32),
+    floor: i16,
+    target: Key,
+    creature: Key,
+}
+
 use oteryn_gameplay_entities::carrier::Slot;
 use oteryn_gameplay_entities::*;
 pub trait BorethCarrierExt {
@@ -27,7 +37,7 @@ impl BorethCarrierExt for ChannelRuntimeV1 {
         boreth: ExactActorRef,
     ) -> Result<BorethDeathResult, CarrierError> {
         let owner = self.borrow_combat_death();
-        if owner.creature_target_identity(boreth)? != b"oteryn:creature.boreth" {
+        if owner.creature_target_identity(boreth)? != FACTS.creature.as_bytes() {
             return Err(CarrierError::NotCreature);
         }
         let (death, _) = owner.projected_death(boreth)?;
@@ -54,11 +64,11 @@ impl BorethCarrierExt for ChannelRuntimeV1 {
                 ..
             } = slot
                 && *health > 0
-                && target_identity.as_ref() == b"oteryn:creature.plaguethrower"
+                && target_identity.as_ref() == FACTS.target.as_bytes()
                 && p.context == context
-                && p.position.floor == 1
-                && (32936..=32944).contains(&p.position.x)
-                && (31474..=31482).contains(&p.position.y)
+                && p.position.floor == FACTS.floor
+                && (FACTS.x.0..=FACTS.x.1).contains(&p.position.x)
+                && (FACTS.y.0..=FACTS.y.1).contains(&p.position.y)
             {
                 removed.push(ExactActorRef(ActorRef::from_scoped_owner_parts(
                     self.binding().runtime_scope(),

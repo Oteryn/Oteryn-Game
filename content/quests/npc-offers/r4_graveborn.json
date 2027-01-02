@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 8,
+          "maximum": 8
+        },
+        {
+          "track": "oteryn:quest-progress/graveborn/bonelord_s_phylactery",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "You vanquished the necromancer! The ancestor spirits are at peace once again. Please allow me to grant you a {reward}."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "unrest"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "The spirits in the dragon cemetery are restless. Will you travel to Draconia and find the cause?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "reward"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 8,
+          "maximum": 8
+        },
+        {
+          "track": "oteryn:quest-progress/graveborn/bonelord_s_phylactery",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "I will grant you one of the necromantic runes. Are you ready to receive it? {Yes} or {no}?"
+      ]
+    }
+  ]
+}

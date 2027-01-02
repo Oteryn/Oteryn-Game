@@ -114,7 +114,7 @@ pub(super) async fn access_scenario(
     Ok(())
 }
 
-async fn revoke_guest(h: &Harness) -> TestResult {
+pub(super) async fn revoke_guest(h: &Harness) -> TestResult {
     // Change only the ACL fixture. The move uses production ingress and SQL guards.
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")

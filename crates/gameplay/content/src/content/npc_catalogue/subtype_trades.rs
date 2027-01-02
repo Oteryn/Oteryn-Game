@@ -26,47 +26,53 @@ fn regional_offers(service: &str) -> impl Iterator<Item = &'static ProjectV2Serv
         .flat_map(|shop| &shop.offers)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    containers: [&'a str; 8],
+    #[serde(borrow)]
+    names: [&'a str; 21],
+    #[serde(borrow)]
+    wraps: [(&'a str, u16, u64); 3],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/trade-subtypes.json"
+    ))
+    .expect("invalid embedded trade-subtypes")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert!(DATA.containers.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(DATA.names.len(), 21);
+    assert!(
+        DATA.names
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.names[..i].iter().any(|other| other == row))
+    );
+    assert_eq!(DATA.wraps.len(), 3);
+    assert!(
+        DATA.wraps
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.wraps[..i].iter().any(|other| other.0 == row.0))
+    );
+}
 pub fn fluid_container(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:item.tibia.i2874"
-            | "oteryn:item.tibia.i2875"
-            | "oteryn:item.tibia.i2877"
-            | "oteryn:item.tibia.i2880"
-            | "oteryn:item.tibia.i2901"
-            | "oteryn:item.tibia.i3465"
-            | "oteryn:item.tibia.i5552"
-            | "oteryn:item.tibia.i9232"
-    )
+    DATA.containers.binary_search(&key).is_ok()
 }
 
 /// Names in the existing Item fluid subtype namespace, for the shop LOOK result.
 pub fn fluid_name(subtype: u16) -> Option<&'static str> {
-    [
-        "empty",
-        "water",
-        "wine",
-        "beer",
-        "mud",
-        "blood",
-        "slime",
-        "oil",
-        "urine",
-        "milk",
-        "mana",
-        "life",
-        "lemonade",
-        "rum",
-        "fruit juice",
-        "coconut milk",
-        "mead",
-        "tea",
-        "ink",
-        "candy",
-        "chocolate",
-    ]
-    .get(usize::from(subtype))
-    .copied()
+    DATA.names.get(usize::from(subtype)).copied()
 }
 
 pub(super) fn normalize(offer: &mut ProjectV2ServiceOffer, facts: &dyn NpcItemFacts) {
@@ -160,12 +166,11 @@ pub(super) fn declarations(
                     continue;
                 };
                 if !fluid_container(&offer.item.key) {
-                    let proven_wrap = matches!(
-                        (offer.item.key.as_str(), offer.sub_type, offer.unit_price),
-                        ("oteryn:item.tibia.i50293", Some(500), 347222)
-                            | ("oteryn:item.tibia.i50294", Some(1800), 1250000)
-                            | ("oteryn:item.tibia.i50295", Some(14400), 10000000)
-                    );
+                    let proven_wrap = DATA.wraps.iter().any(|&(key, charges, price)| {
+                        offer.item.key == key
+                            && offer.sub_type == Some(charges)
+                            && offer.unit_price == price
+                    });
                     if proven_wrap
                         && facts.default_charges(&offer.item.key) == offer.sub_type.map(u32::from)
                     {

@@ -23,9 +23,9 @@ pub struct MonsterPushStep {
 }
 
 impl MonsterMap {
-    pub fn admits_monster_items(&self, at: MovementLocalPosition, push_items: bool) -> bool {
+    pub fn admits_monster(&self, at: MovementLocalPosition, pass: MonsterPass) -> bool {
         self.tile(at)
-            .is_some_and(|tile| tile.admits_monster(push_items))
+            .is_some_and(|tile| tile.admits_monster(&self.cells, at, pass))
     }
 
     fn push_effect(&self, runtime: &ChannelRuntimeV1, at: MovementLocalPosition, effect: u16) {

@@ -5,6 +5,20 @@ use crate::durability::world_reset::ground_step::DeathEntryKind;
 use crate::durability::world_reset::test_support::{RetirementPhase, RetirementProbe};
 use sqlx::types::Uuid;
 
+/// What an arena visit retires of one tree in one batch: its audit cause and the most items,
+/// the root counted.
+pub(in crate::durability::item_decay_retire) struct ArenaBatch<'a> {
+    pub(in crate::durability::item_decay_retire) cause: &'a audit::OneItemArenaResetV1,
+    pub(in crate::durability::item_decay_retire) room: usize,
+}
+
+/// The descendants that were retired, and whether the root is empty now. Only an arena batch
+/// leaves some of them.
+pub(in crate::durability::item_decay_retire) struct RetiredContents {
+    pub(in crate::durability::item_decay_retire) entries: usize,
+    pub(in crate::durability::item_decay_retire) whole: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
     tx: &mut mint_audit::Type2Transaction<'_>,
@@ -13,9 +27,9 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
     node: &NodeIncarnationProof,
     step: DecayRetireStep,
     parent: &Admitted,
-    arena_reset: Option<&audit::OneItemArenaResetV1>,
+    arena_batch: Option<ArenaBatch<'_>>,
     #[cfg(any(test, feature = "test-support"))] mut profile: Option<&mut RetirementProbe>,
-) -> std::result::Result<(), DurabilityError> {
+) -> std::result::Result<RetiredContents, DurabilityError> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(profile) = profile.as_mut() {
         profile.enter(RetirementPhase::TreeLoad);
@@ -29,10 +43,13 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
                 tx, step.corpse_item_instance_id,
             ).await?)
     {
-        return Ok(());
+        return Ok(RetiredContents {
+            entries: 0,
+            whole: true,
+        });
     }
     let arena = matches!(step.cause, RetireCause::ArenaReset(_));
-    let tree = retirement_tree(tx, step.item_instance_id, &parent.world_id, arena).await?;
+    let mut tree = retirement_tree(tx, step.item_instance_id, &parent.world_id, arena).await?;
     #[cfg(any(test, feature = "test-support"))]
     if let Some(profile) = profile.as_mut() {
         profile.descendants(tree.len());
@@ -65,9 +82,17 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
     for row in rows {
         locked.insert(uuid_text(row.try_get("item_instance_id")?)?, row);
     }
+    // The deepest items come first, so what is cut off holds nothing of what is retired and
+    // stays a complete tree for the next batch.
+    let whole = arena_batch
+        .as_ref()
+        .is_none_or(|batch| tree.len() < batch.room);
+    if let Some(batch) = arena_batch.as_ref().filter(|_| !whole) {
+        tree.truncate(batch.room);
+    }
     let count = tree.len();
     if count == 0 {
-        return Ok(());
+        return Ok(RetiredContents { entries: 0, whole });
     }
     let mut items = Vec::with_capacity(count);
     let mut parents = Vec::with_capacity(count);
@@ -116,8 +141,8 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
         let transaction_id = uuid_text(row.try_get("transaction_id")?)?;
         let event_id = uuid_text(row.try_get("event_id")?)?;
         let mut message = decay_message(child, fence, &admitted);
-        if let Some(arena_reset) = arena_reset {
-            let mut cause = arena_reset.clone();
+        if let Some(batch) = &arena_batch {
+            let mut cause = batch.cause.clone();
             cause.item_instance_id = child.item_instance_id.to_vec();
             message.arena_reset = Some(cause);
         }
@@ -208,7 +233,10 @@ pub(in crate::durability::item_decay_retire) async fn retire_death_contents(
     if let Some(profile) = profile.as_mut() {
         profile.batch_finished(count);
     }
-    Ok(())
+    Ok(RetiredContents {
+        entries: count,
+        whole,
+    })
 }
 
 

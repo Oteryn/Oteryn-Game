@@ -15,12 +15,16 @@
 //!   tries `data/events/scripts/player.lua:658`. Personal boss loot has its own rate
 //!   (`events_scheduler.cpp:381-384`, `data/libs/functions/monstertype.lua:12-15`).
 //!
+//! - Forge chance is a whole percentage too, but adds to the fusion success chance:
+//!   `base + chance - 100` (`game.cpp:11213-11218`). It is one stored value, so of two
+//!   overlapping events the later one decides (`events_scheduler.cpp:177-181,277-279`).
 //! - Fast Exercise is a boolean flag from Crystal 201189f8
 //!   `data/json/eventscheduler/events.json:40-46`. Any active Fast Exercise window enables it.
 //!
 //! Crystal reads the host's local clock once at startup. Oteryn reads UTC at each use, as the
 //! Rashid rotation fixes its calendar to UTC (`rashid_schedule.rs`).
 
+use oteryn_gameplay_domain::domain::const_json::ConstJson;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -28,8 +32,46 @@ const SCHEDULE: &str = include_str!("../../../../content/encounters/event-schedu
 /// `data/global.lua:69-73`: the neutral rate of every schedule.
 pub const NEUTRAL_RATE: u32 = 100;
 /// Rapid Respawn multiplier for eligible home spawns.
-pub const RAPID_RESPAWN_RATE: u32 = 500;
-const EXALTATION_OVERLOAD: &str = "Exaltation Overload";
+pub const RAPID_RESPAWN_RATE: u32 = {
+    let mut json = ConstJson::new(include_str!(
+        "../../../../content/encounters/event-schedule/rapid-respawn-rate.json"
+    ));
+    let rate = json.u32();
+    json.finish();
+    rate
+};
+
+#[test]
+fn rapid_respawn_rate_loads() -> Result<(), serde_json::Error> {
+    let rate: u32 = serde_json::from_str(include_str!(
+        "../../../../content/encounters/event-schedule/rapid-respawn-rate.json"
+    ))?;
+    assert_eq!(rate, RAPID_RESPAWN_RATE);
+    assert!(rate > NEUTRAL_RATE && rate.is_multiple_of(NEUTRAL_RATE));
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventSelectors {
+    overload: &'static str,
+    excluded_islands: [&'static str; 2],
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static EVENT_SELECTORS: std::sync::LazyLock<EventSelectors> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/event-schedule/event-selectors.json"
+    ))
+    .expect("invalid encounters/event-schedule/event-selectors")
+});
+
+#[test]
+fn event_selectors_loads() {
+    assert!(EVENT_SELECTORS.excluded_islands[0] != EVENT_SELECTORS.excluded_islands[1]);
+}
+
 const ISLANDS: &str =
     include_str!("../../../../content/world/areas/islands/islands-00000-00062.json");
 /// `spawn_monster.cpp:35-36`: an event-scaled respawn interval stays within 1 s and one day.
@@ -45,6 +87,7 @@ pub struct EventRates {
     pub spawn: u32,
     pub rapid_respawn: bool,
     pub skill: u32,
+    pub forge_chance: u32,
     pub fast_exercise: bool,
     pub double_daily_rewards: bool,
     pub exaltation_overload: bool,
@@ -71,6 +114,7 @@ impl Default for EventRates {
             spawn: NEUTRAL_RATE,
             rapid_respawn: false,
             skill: NEUTRAL_RATE,
+            forge_chance: NEUTRAL_RATE,
             fast_exercise: false,
             double_daily_rewards: false,
             exaltation_overload: false,
@@ -149,6 +193,7 @@ struct SourceRates {
     #[serde(default)]
     rapid_respawn: bool,
     skillrate: Option<u32>,
+    forgechance: Option<u32>,
     #[serde(default)]
     fastexercise: bool,
     #[serde(default)]
@@ -173,6 +218,7 @@ pub enum ScheduleError {
     /// The event ends before it starts.
     EndBeforeStart(String),
     InvalidSeasonalWindow(String),
+    InvalidIslandExclusions,
 }
 
 /// A validated event schedule.
@@ -225,9 +271,10 @@ impl Schedule {
                     },
                     rapid_respawn: legacy_rapid_respawn || event.ingame.rapid_respawn,
                     skill: rate(event.ingame.skillrate),
+                    forge_chance: rate(event.ingame.forgechance),
                     fast_exercise: event.ingame.fastexercise,
                     double_daily_rewards: event.ingame.double_daily_rewards,
-                    exaltation_overload: event.name == EXALTATION_OVERLOAD
+                    exaltation_overload: event.name == EVENT_SELECTORS.overload
                         || event.ingame.exaltation_overload.is_some(),
                     overload_profile: event.ingame.exaltation_overload,
                 },
@@ -308,6 +355,11 @@ impl Schedule {
                 spawn: compound(active.spawn, rates.spawn),
                 rapid_respawn: active.rapid_respawn || rates.rapid_respawn,
                 skill: compound(active.skill, rates.skill),
+                forge_chance: if rates.forge_chance == NEUTRAL_RATE {
+                    active.forge_chance
+                } else {
+                    rates.forge_chance
+                },
                 fast_exercise: active.fast_exercise || rates.fast_exercise,
                 double_daily_rewards: active.double_daily_rewards || rates.double_daily_rewards,
                 overload_profile: rates.overload_profile.or(active.overload_profile),
@@ -344,6 +396,7 @@ fn embedded_schedule() -> &'static Result<Schedule, ScheduleError> {
 
 /// The boot check: it refuses an unreadable schedule, which would leave every rate neutral.
 pub fn check() -> Result<(), ScheduleError> {
+    exclusions().ok_or(ScheduleError::InvalidIslandExclusions)?;
     embedded_schedule()
         .as_ref()
         .map(|_| ())
@@ -394,9 +447,15 @@ pub fn current_unix_micros() -> i64 {
         .unwrap_or(0)
 }
 
-/// Global excludes the two starting islands. The surface footprints identify
-/// the islands by horizontal position, including their underground levels.
-pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
+#[derive(Deserialize)]
+struct Footprint {
+    min_x: i32,
+    max_x: i32,
+    min_y: i32,
+    max_y: i32,
+}
+
+fn parse_exclusions(source: &str) -> Option<[Footprint; 2]> {
     #[derive(Deserialize)]
     struct Islands {
         records: Vec<Island>,
@@ -413,34 +472,44 @@ pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
         footprint: Option<Footprint>,
     }
 
-    #[derive(Deserialize)]
-    struct Footprint {
-        min_x: i32,
-        max_x: i32,
-        min_y: i32,
-        max_y: i32,
+    let islands: Islands = serde_json::from_str(source).ok()?;
+    let mut slots = [None, None];
+    for island in islands.records {
+        let island = island.declaration;
+        let Some(index) = EVENT_SELECTORS
+            .excluded_islands
+            .iter()
+            .position(|name| *name == island.name)
+        else {
+            continue;
+        };
+        let slot = &mut slots[index];
+        let footprint = island.footprint?;
+        if footprint.min_x > footprint.max_x
+            || footprint.min_y > footprint.max_y
+            || slot.replace(footprint).is_some()
+        {
+            return None;
+        }
     }
+    let [first, second] = slots;
+    Some([first?, second?])
+}
 
-    static EXCLUDED: OnceLock<Option<Vec<Footprint>>> = OnceLock::new();
-    EXCLUDED
-        .get_or_init(|| {
-            let islands: Islands = serde_json::from_str(ISLANDS).ok()?;
-            let mut excluded = Vec::new();
-            for island in islands.records {
-                let island = island.declaration;
-                if matches!(island.name.as_str(), "Dawnport" | "Rookgaard") {
-                    excluded.push(island.footprint?);
-                }
-            }
-            (excluded.len() == 2).then_some(excluded)
+fn exclusions() -> Option<&'static [Footprint; 2]> {
+    static EXCLUDED: OnceLock<Option<[Footprint; 2]>> = OnceLock::new();
+    EXCLUDED.get_or_init(|| parse_exclusions(ISLANDS)).as_ref()
+}
+
+/// Global excludes the two starting islands. The surface footprints identify
+/// the islands by horizontal position, including their underground levels.
+pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
+    exclusions().is_some_and(|islands| {
+        islands.iter().all(|island| {
+            !((island.min_x..=island.max_x).contains(&x)
+                && (island.min_y..=island.max_y).contains(&y))
         })
-        .as_ref()
-        .is_some_and(|islands| {
-            islands.iter().all(|island| {
-                !((island.min_x..=island.max_x).contains(&x)
-                    && (island.min_y..=island.max_y).contains(&y))
-            })
-        })
+    })
 }
 
 /// Experience, a loot chance or skill tries under `percent` (floor).
@@ -573,6 +642,38 @@ mod tests {
         assert!(schedule.rates_at(end).double_daily_rewards);
         assert!(!schedule.rates_at(end + 1).double_daily_rewards);
         Ok(())
+    }
+
+    #[test]
+    fn forge_chance_window_and_later_overlap() -> Result<(), ScheduleError> {
+        // The first event is Crystal 201189f8 data/json/eventscheduler/events.json:4-9.
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Forge Time","startdate":"11/12/2024","enddate":"11/17/2024","ingame":{"forgechance":120}},{"name":"Later","startdate":"11/17/2024","enddate":"11/18/2024","ingame":{"forgechance":110}},{"name":"Loot","startdate":"11/12/2024","enddate":"11/18/2024","ingame":{"lootrate":200}}]}"#,
+        )?;
+        let start = utc_instant("11/12/2024", "00:00").expect("start");
+        let overlap = utc_instant("11/17/2024", "00:00").expect("overlap");
+        assert_eq!(schedule.rates_at(start - 1).forge_chance, NEUTRAL_RATE);
+        assert_eq!(schedule.rates_at(start).forge_chance, 120);
+        assert_eq!(schedule.rates_at(overlap).forge_chance, 110);
+        Ok(())
+    }
+
+    #[test]
+    fn overload_requires_both_distinct_valid_islands() {
+        let islands = parse_exclusions(ISLANDS).expect("embedded island footprints");
+        for island in islands {
+            assert!(!exaltation_overload_allowed_at(island.min_x, island.max_y));
+        }
+        assert!(exaltation_overload_allowed_at(i32::MAX, i32::MAX));
+        assert!(parse_exclusions(&ISLANDS.replace("Rookgaard", "Dawnport")).is_none());
+        assert!(parse_exclusions(&ISLANDS.replace("Dawnport", "missing")).is_none());
+        let mut data: serde_json::Value = serde_json::from_str(ISLANDS).expect("islands");
+        for row in data["records"].as_array_mut().expect("records") {
+            if row["declaration"]["name"] == "Dawnport" {
+                row["declaration"]["footprint"]["min_x"] = i32::MAX.into();
+            }
+        }
+        assert!(parse_exclusions(&data.to_string()).is_none());
     }
 
     #[test]
@@ -710,7 +811,7 @@ mod tests {
         assert_eq!(&schedule, content_schedule());
         assert_eq!(check(), Ok(()));
         assert!(matches!(Schedule::parse("{"), Err(ScheduleError::Json(_))));
-        assert_eq!(schedule.events.len(), 14);
+        assert_eq!(schedule.events.len(), 15);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -727,6 +828,7 @@ mod tests {
         let active = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), active);
@@ -803,6 +905,7 @@ mod tests {
         let expected = EventRates {
             loot: 200,
             fast_exercise: true,
+            forge_chance: 120,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);
@@ -853,25 +956,59 @@ pub enum ExaltationOverload {
     October2026,
 }
 
-impl ExaltationOverload {
-    pub const fn onslaught_permyriad(self) -> u16 {
-        match self {
-            Self::January2026 => 400,
-            Self::October2026 => 0,
+// Keep these getters usable in const contexts. Rows follow the announcement order,
+// with onslaught, ruse and transcendence chances in each row.
+const OVERLOAD_PERMYRIAD: [[u16; 3]; 2] = {
+    let mut json = ConstJson::new(include_str!(
+        "../../../../content/encounters/event-schedule/overload-permyriad.json"
+    ));
+    let mut rows = [[0; 3]; 2];
+    json.token(b'[');
+    let mut row = 0;
+    while row < rows.len() {
+        json.element(row);
+        json.token(b'[');
+        let mut column = 0;
+        while column < rows[row].len() {
+            json.element(column);
+            rows[row][column] = json.u16();
+            column += 1;
         }
+        json.token(b']');
+        row += 1;
+    }
+    json.token(b']');
+    json.finish();
+    rows
+};
+
+#[test]
+fn overload_permyriad_loads() -> Result<(), serde_json::Error> {
+    let rows: [[u16; 3]; 2] = serde_json::from_str(include_str!(
+        "../../../../content/encounters/event-schedule/overload-permyriad.json"
+    ))?;
+    assert_eq!(rows, OVERLOAD_PERMYRIAD);
+    assert!(rows.iter().flatten().all(|chance| *chance <= 10_000));
+    Ok(())
+}
+
+impl ExaltationOverload {
+    const fn chances(self) -> [u16; 3] {
+        match self {
+            Self::January2026 => OVERLOAD_PERMYRIAD[0],
+            Self::October2026 => OVERLOAD_PERMYRIAD[1],
+        }
+    }
+
+    pub const fn onslaught_permyriad(self) -> u16 {
+        self.chances()[0]
     }
 
     pub const fn ruse_permyriad(self) -> u16 {
-        match self {
-            Self::January2026 => 0,
-            Self::October2026 => 400,
-        }
+        self.chances()[1]
     }
 
     pub const fn transcendence_permyriad(self) -> u16 {
-        match self {
-            Self::January2026 => 100,
-            Self::October2026 => 150,
-        }
+        self.chances()[2]
     }
 }

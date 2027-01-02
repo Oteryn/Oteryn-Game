@@ -1,4 +1,4 @@
-"""Reproduce M11's source-pinned Stricken Soul programme (offline)."""
+"""Reproduce the source-pinned Stricken Soul and Myzzi programmes (offline)."""
 import argparse
 import json
 from pathlib import Path
@@ -36,6 +36,52 @@ TEXT = {'greet_new': 'This place is... haunted... heed my warning... there are..
               '|PLAYERNAME|.'],
  'fallback': "Sorry, I didn't understand."}
 
+MYZZI_TRACK = "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline"
+MYZZI_SOURCE = SOURCE.replace("stricken_soul", "myzzi")
+# keyword, source lines, required topic, next topic, reply
+MYZZI = [
+    ("good", "68-70", None, 2, [
+        "I'm just a mere messenger and I'm here to find brave adventurers that might {help} my friends in this time of need.",
+    ]),
+    ("help", "71-73", 2, 3, [
+        "Lady Alivar of the Summer Court and Lord Cadion of the Winter Court are in need of brave adventurers to avert a great {threat} for the whole world.",
+    ]),
+    ("threat", "74-79", 3, 4, [
+        "I know only little and I forget so much. So many things going around my mind! ...",
+        "However, I can grant you access to the {Courts} of Summer and Winter if you promise to help! There you can meet with Undal or Vanys, the servants of Lord Cadion and Lady Alivar. They will be able to tell you more about the issue.",
+    ]),
+    ("courts", "80-82", 4, 5, [
+        "There are {entrances} to the hidden Courts of Summer and Winter in secluded places. You can find the portal to the Winter Court high in the mountains of Tyrsung and the portal to the Summer Court in the meadows of Feyrist. ...",
+        "With my magic you will be able to enter the Courts. Find Undal or Vanys and talk to them.",
+    ]),
+    ("entrances", "83-85", None, 6, [
+        "So, are you willing to help in this time of need?",
+    ]),
+    ("yes", "86-90", 6, 0, [
+        "You are a true hero! Here, take my enchantment and you will be able to pass the portals. Now hurry, my friends are waiting.",
+    ]),
+]
+
+
+def myzzi_rules():
+    def rule(key, line, reply, **fields):
+        return dict(key="oteryn:quest-npc/the_dream_courts/myzzi/" + key, quest=QUEST,
+                    npc="oteryn:npc.myzzi", **fields, reply=list(reply),
+                    sources=[MYZZI_SOURCE + line])
+    greet = rule("greet", "100-100", ["Hello adventurer. It is {good} to see you."],
+                 trigger="greet", guards=[], effects=[])
+    rules = [greet]
+    for keyword, line, topic, next_topic, reply in MYZZI:
+        effects = [dict(kind="set_topic", value=next_topic)]
+        if keyword == "yes":
+            effects.insert(0, dict(kind="set", track=MYZZI_TRACK, value=1))
+        fields = dict(trigger="say", keywords=[keyword])
+        if topic is not None:
+            fields["topics"] = [topic]
+        guard = dict(kind="storage", track=MYZZI_TRACK, op="lt", value=1)
+        rules.append(rule(keyword, line, reply, guards=[guard], effects=effects, **fields))
+    return rules
+
 
 def document():
     def rule(key, line, reply=(), effects=(), **selectors):
@@ -64,10 +110,15 @@ def document():
     rules.append(rule("fallback", "95-98", [TEXT["fallback"]],
                       [dict(kind="set_topic", value=0)], any_message=True))
     return dict(schema=1, quest=QUEST, source_files=[dict(
+                path="data-global/npc/myzzi.lua",
+                revision="201189f871d23597b82caf88fd611454a2ddefb8",
+                sha256="8a362f3651f4a15643cce9aad258195050d75ad6a3c3b79b8869d548bec27db1"), dict(
                 path="data-global/npc/stricken_soul.lua",
                 revision="201189f871d23597b82caf88fd611454a2ddefb8",
                 sha256="506efb1fc93172d5a9fef91360686e1cb080d6830897d44e5cb8dfd86ea8b39c")], tracks=[dict(key=TRACK, quest=QUEST, initial=-1,
-                min=-1, max=2147483647, sources=[SOURCE + "52-93"])], rules=rules)
+                min=-1, max=2147483647, sources=[SOURCE + "52-93"]),
+                dict(key=MYZZI_TRACK, quest=QUEST, initial=0, min=0, max=1,
+                     sources=[MYZZI_SOURCE + "67-95"])], rules=rules + myzzi_rules())
 
 
 def render():

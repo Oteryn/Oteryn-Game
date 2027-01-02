@@ -1,0 +1,10 @@
+{
+  "vocations": [
+    ["knight", "elite_knight", 3],
+    ["paladin", "royal_paladin", 4],
+    ["sorcerer", "master_sorcerer", 5],
+    ["druid", "elder_druid", 6],
+    ["monk", "exalted_monk", 11]
+  ],
+  "forcefield": 2
+}

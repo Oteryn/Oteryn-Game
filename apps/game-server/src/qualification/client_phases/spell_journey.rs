@@ -268,7 +268,7 @@ async fn wait_for_mana_regeneration(client: &mut DevClientSession) -> TestResult
 async fn stats_barrier(client: &mut DevClientSession) -> TestResult {
     let stats = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[character::CharacterTab::GeneralStats as u8, 0, 0, 1],

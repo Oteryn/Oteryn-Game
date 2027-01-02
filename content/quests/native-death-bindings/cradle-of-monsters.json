@@ -4,6 +4,27 @@
   "quest": "oteryn:quest.cradle_of_monsters",
   "rules": [
     {
+      "creature": "oteryn:creature.rhindeer",
+      "transition": "oteryn:quest-transition/cradle-of-monsters/rhindeer",
+      "define_transition": true,
+      "top_damage_party": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/rhindeers",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 100
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Mission_3:_Rhindeers"
+      ]
+    },
+    {
       "creature": "oteryn:creature.the_monster",
       "transition": "oteryn:quest-transition/cradle-of-monsters/defeat-the-monster",
       "define_transition": true,

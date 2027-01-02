@@ -1,5 +1,6 @@
 //! Source-qualified, bounded NPC programs consumed by the fenced NPC quest owner.
 //! Crystal source references and source-order branches are retained in each program.
+use crate::quest::rule_bindings::NPC_RULES;
 
 #[cfg(test)]
 mod achievement_tests;
@@ -9,6 +10,7 @@ pub(super) mod calendar;
 mod equipped_storage;
 pub use calendar::NpcUtcCalendar;
 mod evaluate;
+pub use evaluate::remaining_time;
 mod hidden_threats;
 pub(in crate::quest) mod item_exchange;
 mod keyword;
@@ -500,8 +502,7 @@ impl NpcRuleCatalog {
                             && track.initial == -1
                             && (native.npc_legacy.get(&track.quest).is_some_and(
                                 |(_, defaults)| defaults.get(&track.key) == Some(&0),
-                            ) || (track.quest
-                                == "oteryn:quest.the_hidden_city_of_beregar_quest"
+                            ) || (track.quest == NPC_RULES.beregar
                                 && native.predecessors.get(&track.quest).is_some_and(|prior| {
                                     prior
                                         .iter()
@@ -720,11 +721,11 @@ impl NpcRuleCatalog {
         completed_areas: Option<&std::collections::BTreeSet<u32>>,
         mut draw: impl FnMut(u8) -> Option<u8>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-        const START: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomelvis/musical-start-True";
+        const START: &str = NPC_RULES.start;
 
         match self.plan_storage_with_areas(input, completed_areas) {
             Err(NpcRuleError::MissingNativeResolution(rule)) if rule == START => {
-                let tones = (1..=7)
+                let tones = (1..=NPC_RULES.notes)
                     .map(|note| -> Result<_, NpcRuleError> {
                         let value = draw(note)
                             .ok_or_else(|| NpcRuleError::MissingNativeResolution(START.into()))?;
@@ -807,32 +808,29 @@ impl NpcRuleCatalog {
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-        if input.npc != "oteryn:npc.tereban" {
+        if input.npc != NPC_RULES.tereban {
             return Err(NpcRuleError::Invalid("not Tereban".into()));
         }
-        if self
-            .program("oteryn:quest.a_father_s_burden_quest")
-            .is_none_or(|program| {
-                program
-                    .document
-                    .rules
-                    .iter()
-                    .flat_map(|rule| &rule.guards)
-                    .any(|guard| {
-                        !matches!(
-                            guard,
-                            NpcRuleGuard::Storage { .. } | NpcRuleGuard::Item { .. }
-                        )
-                    })
-            })
-        {
+        if self.program(NPC_RULES.father).is_none_or(|program| {
+            program
+                .document
+                .rules
+                .iter()
+                .flat_map(|rule| &rule.guards)
+                .any(|guard| {
+                    !matches!(
+                        guard,
+                        NpcRuleGuard::Storage { .. } | NpcRuleGuard::Item { .. }
+                    )
+                })
+        }) {
             return Err(NpcRuleError::MissingNativeResolution(
                 "Tereban guard".into(),
             ));
         }
         let plan = evaluate::plan(self, input, &BTreeMap::new(), false)?;
         if plan.as_ref().is_some_and(|plan| {
-            plan.quest != "oteryn:quest.a_father_s_burden_quest"
+            plan.quest != NPC_RULES.father
                 || plan.effects.iter().any(|effect| {
                     !matches!(
                         effect,
@@ -871,8 +869,7 @@ fn additive_legacy_owner(program: &NpcRuleProgram) -> bool {
     let quest = program.document.quest.as_str();
     let key = program.document.program_key.as_deref();
     program.document.schema == 1
-        && (quest == super::isle_of_evil::QUEST
-            && key == Some("oteryn:quest-npc-program.isle-of-evil-travel")
+        && (quest == super::isle_of_evil::QUEST && key == Some(NPC_RULES.travel)
             || programmes::listed(programmes::Kind::AdditiveLegacy, quest, key))
 }
 
@@ -915,6 +912,18 @@ pub(super) fn extend(
     let mut transitions = catalogue.transitions.clone();
     for program in source.programs() {
         let writes = bounds::literal_write_bounds(program);
+        // A donor flag can become an expiry timestamp. Only a clock write
+        // authorizes the declared upper bound, never a read or an increment.
+        let timers: std::collections::BTreeSet<_> = program
+            .document
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.effects)
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::SetNowPlus { track, .. } => Some(track.as_str()),
+                _ => None,
+            })
+            .collect();
         for track in &program.document.tracks {
             if let Some(native) = tracks.get_mut(&track.key) {
                 let original = track
@@ -927,6 +936,9 @@ pub(super) fn extend(
                             && source_tracks.get(&track.key) == original.as_ref()))
                 {
                     return Err(format!("NPC source track conflict: {}", track.key));
+                }
+                if timers.contains(track.key.as_str()) {
+                    native.max = native.max.max(track.max);
                 }
                 // The Cave Spider entry is lowered before the NPC programme.
                 // Keep the programme's previously published rescue track range.
@@ -1000,25 +1012,21 @@ pub(super) fn extend(
 pub(super) fn retain_kilmaresh_predecessor(
     catalogue: &mut super::QuestStateCatalogue,
 ) -> Result<(), String> {
-    const QUEST: &str = "oteryn:quest.kilmaresh_quest";
+    const QUEST: &str = NPC_RULES.kilmaresh;
     let program = NpcRuleCatalog::runtime()
         .map_err(|error| error.to_string())?
         .programs()
         .iter()
-        .find(|program| {
-            program.document.program_key.as_deref()
-                == Some("oteryn:quest-npc-program.kilmaresh-investigation")
-        })
+        .find(|program| program.document.program_key.as_deref() == Some(NPC_RULES.investigation))
         .ok_or("missing Kilmaresh investigation program")?;
     let mut transitions = catalogue.transitions.clone();
     transitions
         .remove(&admission::binding_key(program))
         .ok_or("missing Kilmaresh investigation binding")?;
     let mut tracks = catalogue.tracks.clone();
-    for suffix in ["third/recovering", "fourth/moe", "fourth/moe_timer"] {
-        let key = format!("oteryn:quest-progress/crystalserver/kilmaresh/{suffix}");
+    for key in [NPC_RULES.recovering, NPC_RULES.moe, NPC_RULES.moe_timer] {
         tracks
-            .remove(&key)
+            .remove(key)
             .ok_or("missing Kilmaresh investigation track")?;
     }
     let hash = super::definition_hash(QUEST, &tracks, &transitions);

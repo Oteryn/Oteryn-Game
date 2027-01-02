@@ -2,7 +2,6 @@
 //! active bounty and the four existing quest tracks are read under the caller's
 //! current Character root lock; a missing board never activates a weekly task.
 
-use crate::durability::db::commit_semantic_read;
 use std::collections::BTreeMap;
 
 use oteryn_gameplay_quests::quest::task_board::{
@@ -11,11 +10,10 @@ use oteryn_gameplay_quests::quest::task_board::{
 };
 use sqlx::{Postgres, Row, Transaction};
 
-use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::super::character_authority::ReconciledCharacterAuthority;
 use super::super::character_progression::{
-    CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
+    CharacterProgressionError, CurrentCharacterGameplayFence, observe_gameplay_fence,
 };
-use super::super::db::{begin_semantic_transaction, lock_admission_relations};
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 
@@ -119,6 +117,20 @@ pub async fn read_talisman_in_transaction(
     .await
 }
 
+/// [`read_talisman_in_transaction`] for a look: the same projection from one snapshot.
+pub(in crate::durability) async fn observe_talisman(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: CurrentCharacterGameplayFence,
+) -> Result<BountyTalismanSnapshot, DurabilityError> {
+    let character = fence.character_id.as_bytes();
+    let world = fence.runtime_scope.world_id();
+    let world = world.as_bytes();
+    let Some(data) = read_board(tx, character, world, board_sql!()).await? else {
+        return Ok(BountyTalismanSnapshot::default());
+    };
+    read_talisman(tx, character, world, &data, [levels_sql!(), item_sql!()]).await
+}
+
 /// A timer continuation already holds the Item owner's current Character/root
 /// proof. Its read fence has no progression-revision field, which this read does
 /// not consume; never manufacture a revision just to project equipment effects.
@@ -162,8 +174,9 @@ pub(in crate::durability) async fn observe_board(
     };
     let statements = [levels_sql!(), item_sql!()];
     let talisman = read_talisman(tx, character, world, &data, statements).await?;
+    // The reader may be a read-only look, which cannot take the lock of `game_task_board_period`.
     let period: Option<i64> = if data.weekly.as_ref().is_some_and(|board| !board.finished) {
-        sqlx::query_scalar("SELECT game_task_board_period(encode($1,'hex')::uuid)")
+        sqlx::query_scalar("SELECT game_task_board_period_observed(encode($1,'hex')::uuid)")
             .bind(world.as_slice())
             .fetch_one(&mut **tx)
             .await?
@@ -248,22 +261,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        return Ok(Err(error));
-                    }
-                    let snapshot = read_talisman_in_transaction(&mut tx, fence).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(snapshot))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                let snapshot = observe_talisman(tx, fence).await?;
+                Ok(Ok(snapshot))
             })
-            .await?
+        })
+        .await?
     }
 }
 

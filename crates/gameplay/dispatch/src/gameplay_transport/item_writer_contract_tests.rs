@@ -11,6 +11,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "three source scans share one package list"
+)]
+#[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 /// How a writer sees the unsaved actions of the Characters whose items it changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unsaved {
@@ -40,18 +47,19 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("apps/admin_item_confiscation_effect.rs", 0, 1, Offline),
     ("backpack_tree.rs", 1, 0, Command),
     ("bank.rs", 4, 0, Command),
-    ("bazaar/items.rs", 5, 1, Elsewhere),
+    ("bazaar/items.rs", 2, 2, Elsewhere),
     ("character_atelier/custody.rs", 8, 0, Command),
     ("character_equipment.rs", 14, 0, Listed),
     ("character_inbox/reward_claim.rs", 0, 1, Elsewhere),
     ("character_inbox/reward_claim/mint.rs", 0, 1, Elsewhere),
-    ("character_stash.rs", 5, 0, Command),
-    ("coin_exchange.rs", 10, 0, Command),
+    // Nested withdrawals and ground stow share the command's before_stored_items fence.
+    ("character_stash.rs", 7, 0, Command),
+    ("coin_exchange.rs", 10, 0, Started(&["coin_use.rs"])),
     ("consume_transform.rs", 10, 1, Command),
     ("consume_transform/cake.rs", 4, 0, Started(&["cake_event.rs"])),
     ("consume_transform_house.rs", 0, 1, Command),
     ("container_sort.rs", 1, 0, Listed),
-    ("dawnport_departure.rs", 4, 0, Started(&["dawnport_departure.rs"])),
+    ("dawnport_departure.rs", 3, 1, Started(&["dawnport_departure.rs"])),
     ("depot_move.rs", 1, 0, Command),
     ("field_removal.rs", 4, 0, Elsewhere),
     ("house_disposition.rs", 0, 1, Elsewhere),
@@ -67,7 +75,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("item_craft/harvest.rs", 3, 0, Command),
     ("item_craft/marriage.rs", 4, 0, Command),
     ("item_craft/sculpture.rs", 1, 0, Command),
-    ("item_craft/skinning.rs", 1, 0, Command),
+    ("item_craft/skinning.rs", 0, 1, Command),
     ("item_craft/soulpit.rs", 8, 0, Command),
     ("item_craft/soulpit/entry.rs", 3, 0, Command),
     ("item_decay_retire.rs", 5, 2, Elsewhere),
@@ -96,6 +104,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("item_use.rs", 7, 0, Listed),
     ("item_use/carried_inventory.rs", 0, 1, Command),
     ("item_use/hireling_lamp.rs", 1, 1, Command),
+    ("item_use/premium_scroll.rs", 0, 1, Elsewhere),
     ("mail.rs", 0, 1, Command),
     ("map_item_mint.rs", 2, 0, Elsewhere),
     ("market/settlement.rs", 0, 3, Elsewhere),
@@ -126,6 +135,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("torch_lifecycle.rs", 0, 2, Deadlines),
     ("torch_lifecycle/queued.rs", 0, 1, Listed),
     ("tutorial_viola.rs", 5, 0, Command),
+    ("worn_item_exchange.rs", 0, 1, Started(&["quest_callbacks/worn_exchange.rs"])),
 ];
 
 /// The writers that take something out of a corpse, or a corpse with what is in it, and the files
@@ -137,7 +147,7 @@ const CORPSE_WRITERS: &[(&str, &[&str], &str)] = &[
     ("arena_match/pit_reset.rs", &["arena_match/pit_reset.rs"], ""),
     ("item_craft/skinning.rs", &["item_craft/skinning.rs"], ""),
     ("item_decay_retire.rs", &["corpse_decay.rs"], "World reset and Instance end run after the last session"),
-    ("item_loop_move.rs", &["loop_move/item_movement.rs", "loop_move/movement_support.rs", "quick_loot.rs"], ""),
+    ("item_loop_move.rs", &["loop_move/item_movement.rs", "loop_move/movement_support.rs", "quick_loot.rs", "item_ref_admission.rs"], ""),
     ("item_loop_move/altar_arrival.rs", &["loop_move/item_movement.rs"], ""),
     ("item_loop_move/elemental_arrival.rs", &["loop_move/item_movement.rs"], ""),
     ("item_loop_move/elemental_arrival/contents.rs", &["loop_move/item_movement.rs"], ""),
@@ -149,7 +159,7 @@ const CORPSE_WRITERS: &[(&str, &[&str], &str)] = &[
     ("reward_claim_mint/quest_corpse.rs", &["cosmetic_item_use.rs", "quest_tool_use.rs"], ""),
     ("server_save_sweep.rs", &["server_save_countdown.rs"], ""),
     ("spell_item_temporal.rs", &[], "an item with a set end is not looted from memory"),
-    ("spell_item_transaction.rs", &["native_combat_cast.rs"], ""),
+    ("spell_item_transaction.rs", &["actor_spell/native_combat_cast.rs"], ""),
 ];
 
 const TABLES: &[&str] = &[
@@ -334,6 +344,19 @@ fn sources(root: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(found)
 }
 
+/// The product sources of the transport, each with its path in its package. A module may have a
+/// part in more than one package: the parts are one source.
+fn transport_sources() -> std::io::Result<BTreeMap<String, String>> {
+    let mut found = BTreeMap::<String, String>::new();
+    for root in dispatch_packages::transport_roots(&gameplay())? {
+        for (path, code) in sources(&root)? {
+            let path = path.strip_prefix("gameplay_transport/").unwrap_or(&path);
+            found.entry(path.to_owned()).or_default().push_str(&code);
+        }
+    }
+    Ok(found)
+}
+
 /// The migrations in the order in which they run.
 fn migrations() -> std::io::Result<Vec<String>> {
     let mut files = std::fs::read_dir(gameplay().join(APP).join("migrations"))?
@@ -358,15 +381,12 @@ fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<(
         "the scan reads the migrations"
     );
     let mut found = BTreeSet::new();
-    for (root, prefix) in [
-        (gameplay().join("durability/src/durability"), ""),
-        (
-            gameplay().join("dispatch/src/gameplay_transport"),
-            "dispatch/",
-        ),
-        (app.join("src"), "apps/"),
+    for (files, prefix) in [
+        (sources(&gameplay().join("durability/src/durability"))?, ""),
+        (transport_sources()?.into_iter().collect(), "dispatch/"),
+        (sources(&app.join("src"))?, "apps/"),
     ] {
-        for (path, code) in sources(&root)? {
+        for (path, code) in files {
             let statements = writing_statements(&code, TABLES);
             let calls = called(&code)
                 .into_iter()
@@ -397,8 +417,7 @@ fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<(
 /// A writer that the server starts asks the list, and none arms the copies of the steps alone.
 #[test]
 fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
-    let transport = gameplay().join("dispatch/src/gameplay_transport");
-    let sources: BTreeMap<_, _> = sources(&transport)?.into_iter().collect();
+    let sources = transport_sources()?;
     for (writer, _, _, answer) in WRITERS {
         let Started(files) = answer else { continue };
         for file in *files {
@@ -423,8 +442,8 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
     assert_eq!(
         alone,
         BTreeSet::from([
-            // Beside its `commit_first` of both traders.
-            "player_trade/command.rs",
+            // The trade package takes it beside its `commit_first` of both traders.
+            "player_trade.rs",
             // Beside its `commit_first`.
             "pvp_death.rs",
             // A hit spends worn charges only, and harm between players is commit-first.
@@ -472,7 +491,7 @@ const ENDS: &[(&str, &[&str])] = &[
 /// the Character never begins behind it. The guard is kept until the end is durable.
 #[test]
 fn every_end_of_a_session_saves_its_list_first() -> std::io::Result<()> {
-    let sources: Vec<_> = sources(&gameplay().join("dispatch/src/gameplay_transport"))?
+    let sources: Vec<_> = transport_sources()?
         .into_iter()
         .map(|(path, code)| (path, code.replace(' ', "")))
         .collect();
@@ -523,9 +542,7 @@ fn every_writer_of_corpses_drops_the_copies_that_players_loot() -> std::io::Resu
             "{path} writes corpses: decide how it sees unsaved loot, then enter it"
         );
     }
-    let transport: BTreeMap<_, _> = sources(&gameplay().join("dispatch/src/gameplay_transport"))?
-        .into_iter()
-        .collect();
+    let transport = transport_sources()?;
     for (writer, files, reason) in CORPSE_WRITERS {
         assert!(!files.is_empty() || !reason.is_empty(), "{writer}");
         for file in *files {

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "step_hazard",
+      "key": "oteryn:step-hazard/demon-oak/roots",
+      "appearance": 918,
+      "one_in": 24,
+      "harm": {
+        "element": "earth",
+        "minimum": 270,
+        "maximum": 310,
+        "effect": 51
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_area_damage.lua:3-17"
+      ]
+    }
+  ]
+}

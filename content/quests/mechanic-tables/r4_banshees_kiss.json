@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/banshees/seventh-seal",
+      "on": {
+        "reward": "oteryn:quest-reward/banshees/seventh-seal"
+      },
+      "require": [
+        {
+          "check": {
+            "zone_locked": {}
+          },
+          "not": true
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32202,
+                    "y": 31812,
+                    "floor": -8
+                  }
+                },
+                "effect": 11
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:62-72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:89-150",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:170-175",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "item": "oteryn:item.tibia.i9393",
+  "tightens": "The claw tightens around your wrist.",
+  "pricks": "The serpent's claw pricks your wrist!",
+  "minimum": 150,
+  "maximum": 200,
+  "effect": 1
+}

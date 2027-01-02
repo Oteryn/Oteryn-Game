@@ -483,10 +483,20 @@ async fn power_switches(
     let transfer = switch_scene.ground_move.as_ref().ok_or("ring movement")?;
     let ring = burn.offerings.first().ok_or("ring offering")?;
     let fence = admitted.item_fence.ok_or("item fence")?;
-    assert_eq!(
-        use_lever(owner, admitted, &switch).await?,
-        UseDisposition::Rejected
-    );
+    if switch_scene.idle_turn {
+        // Without the ring the switch only turns, and it turns back.
+        for _ in 0..2 {
+            assert_eq!(
+                use_lever(owner, admitted, &switch).await?,
+                UseDisposition::Committed
+            );
+        }
+    } else {
+        assert_eq!(
+            use_lever(owner, admitted, &switch).await?,
+            UseDisposition::Rejected
+        );
+    }
     super::quest_world_callbacks_fixtures::offering(
         owner,
         fence,

@@ -18,6 +18,78 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{fmt, num::NonZeroU16};
 
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct KeyPosition {
+    x: u16,
+    y: u16,
+    z: u8,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MedusaChest {
+    claim: String,
+    items: [u16; 3],
+    appearance: u16,
+    position: KeyPosition,
+    unique_id: u64,
+    container: u16,
+    text_length: usize,
+    text_digest: String,
+    line: u32,
+    capacity: u16,
+    storage: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RewardKeys {
+    medusa: MedusaChest,
+    annihilator_ids: [u64; 4],
+    annihilator_achievement: String,
+    annihilator_storage: String,
+    child_text_id: u64,
+    written_texts: [(u64, String, String); 13],
+    container_keys: Vec<String>,
+    binding: String,
+    unique_id: u64,
+    item: String,
+    position: KeyPosition,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static REWARD_KEYS: std::sync::LazyLock<RewardKeys> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/interactions/reward-keys.json"
+    ))
+    .expect("invalid embedded RewardKeys")
+});
+
+#[test]
+fn loads_reward_keys() {
+    assert!(
+        REWARD_KEYS
+            .written_texts
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0)
+    );
+    assert!(
+        REWARD_KEYS
+            .written_texts
+            .iter()
+            .any(|row| row.0 == REWARD_KEYS.child_text_id)
+    );
+    assert!(
+        REWARD_KEYS
+            .annihilator_ids
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+    );
+    assert!(!REWARD_KEYS.container_keys.is_empty() && REWARD_KEYS.position.z <= 15);
+}
+
 #[path = "native_reward_claims.rs"]
 mod native_authored;
 #[path = "native_container_fluids.rs"]
@@ -540,9 +612,11 @@ fn waits_only_for_key_lowering(definition: &serde_json::Map<String, Value>) -> b
 
 /// The key number of a `canary:door-key/<number>` binding, in 1..=65,535 (`WORLDINT0-RL-10`).
 fn key_number(binding: &str) -> Option<u16> {
-    let digits = binding
-        .strip_prefix(KEY_BINDING_PREFIX)
-        .or_else(|| (binding == "crystalserver:door-key/3002").then_some("3002"))?;
+    let digits = binding.strip_prefix(KEY_BINDING_PREFIX).or_else(|| {
+        binding
+            .strip_prefix("crystalserver:door-key/")
+            .filter(|_| binding == REWARD_KEYS.binding)
+    })?;
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
@@ -553,11 +627,12 @@ fn key_number(binding: &str) -> Option<u16> {
 /// native projection admits a filled container; missing source or Item facts
 /// still refuse the entire claim (no partial rewards).
 fn crystal_medusa_reconciliation(definition: &serde_json::Map<String, Value>) -> bool {
+    let chest = &REWARD_KEYS.medusa;
     if definition
         .get("identity")
         .and_then(|value| value.get("key"))
         .and_then(Value::as_str)
-        != Some("oteryn:reward-claim.quest.u7_3.the_medusa_quest")
+        != Some(chest.claim.as_str())
     {
         return false;
     }
@@ -569,7 +644,8 @@ fn crystal_medusa_reconciliation(definition: &serde_json::Map<String, Value>) ->
         serde_json::json!({"family":"Item",
         "key":format!("oteryn:item.tibia.i{number}"),"revision":"definition-r1"})
     };
-    let contents: Vec<_> = [3436, 3567, 3324]
+    let contents: Vec<_> = chest
+        .items
         .into_iter()
         .map(|number| serde_json::json!({"item":item(number),"count":1}))
         .collect();
@@ -589,17 +665,17 @@ fn crystal_medusa_reconciliation(definition: &serde_json::Map<String, Value>) ->
                 {"code":"SOURCE_WRITTEN_TEXT_CARRIER_UNRESOLVED","placement_index":0}]}))
         && definition.get("placements")
             == Some(&serde_json::json!([{
-            "appearance_tibia_id":1983,"source_binding":{
-                "project_position":{"x":33049,"y":32399,"z":10},
-                "legacy_unique_ids":[{"server":"canary","unique_id":6183},
-                                     {"server":"crystalserver","unique_id":6183}]},
-            "reward":{"container":item(2853),"items":contents,"written_text":{
-                "item":null,"text_ref":{"length":70,"placeholders":[],
-                    "sha256":"3d95b7c96da6a14a36118fbbd5a8397239e7e3cc9931c5f60f65d136bd72ff27"}}}}]))
+            "appearance_tibia_id":chest.appearance,"source_binding":{
+                "project_position":chest.position,
+                "legacy_unique_ids":[{"server":"canary","unique_id":chest.unique_id},
+                                     {"server":"crystalserver","unique_id":chest.unique_id}]},
+            "reward":{"container":item(chest.container),"items":contents,"written_text":{
+                "item":null,"text_ref":{"length":chest.text_length,"placeholders":[],
+                    "sha256":chest.text_digest}}}}]))
         && projection.get("placements")
             == Some(&serde_json::json!([{
-            "unique_id":6183,"line":2017,"root":item(2853),"capacity":8,"contents":contents,
-            "completion":{"kind":"storage","key":"Storage.Quest.U7_3.TheMedusaQuest"}}]))
+            "unique_id":chest.unique_id,"line":chest.line,"root":item(chest.container),"capacity":chest.capacity,"contents":contents,
+            "completion":{"kind":"storage","key":chest.storage}}]))
 }
 
 fn native_container_placements(definition: &serde_json::Map<String, Value>) -> Option<&Vec<Value>> {
@@ -697,7 +773,7 @@ fn candidate_container_placement(
     ) {
         (None, None) => None,
         (Some(grant), Some(reference)) => {
-            let expected = serde_json::json!({"family": "Achievement", "key": "oteryn:achievement/annihilator", "revision": "1"});
+            let expected = serde_json::json!({"family": "Achievement", "key": REWARD_KEYS.annihilator_achievement, "revision": "1"});
             let expected_grant = serde_json::json!({"state": "KNOWN", "value": {
                 "achievement": expected, "owner": "Achievement", "request": "grant"
             }});
@@ -706,15 +782,15 @@ fn candidate_container_placement(
                 || !recipe
                     .get("unique_id")
                     .and_then(Value::as_u64)
-                    .is_some_and(|uid| (6085..=6088).contains(&uid))
+                    .is_some_and(|uid| REWARD_KEYS.annihilator_ids.contains(&uid))
                 || recipe.get("completion")
                     != Some(
-                        &serde_json::json!({"kind": "storage", "key": "Storage.Quest.U7_24.TheAnnihilator.Reward"}),
+                        &serde_json::json!({"kind": "storage", "key": REWARD_KEYS.annihilator_storage}),
                     )
             {
                 return Ok(None);
             }
-            Some("oteryn:achievement/annihilator".to_owned())
+            Some(REWARD_KEYS.annihilator_achievement.to_owned())
         }
         _ => return Ok(None),
     };
@@ -750,10 +826,11 @@ fn candidate_container_placement(
         {
             return Ok(None);
         }
-        let key_leaf = recipe.get("unique_id").and_then(Value::as_u64) == Some(6093)
+        let key_leaf = recipe.get("unique_id").and_then(Value::as_u64)
+            == Some(REWARD_KEYS.unique_id)
             && only(reward, &["items", "key_binding"])
             && reward.get("key_binding").and_then(Value::as_str)
-                == Some("crystalserver:door-key/3002");
+                == Some(REWARD_KEYS.binding.as_str());
         let root_text = match recipe.get("root_text") {
             Some(body) => {
                 let Some(body) = body.as_str() else {
@@ -887,10 +964,10 @@ fn candidate_container_placement(
         }
         // Only donor Item types marked `key` receive keyAction. A missing key
         // number is as invalid as assigning it to a cookie or another reward.
-        let donor_key = matches!(
-            child.item.key().as_str(),
-            "oteryn:item.tibia.i2970" | "oteryn:item.tibia.i2971" | "oteryn:item.tibia.i2972"
-        );
+        let donor_key = REWARD_KEYS
+            .container_keys
+            .iter()
+            .any(|key| key == child.item.key().as_str());
         if number != key.filter(|_| donor_key) {
             return Ok(None);
         }
@@ -901,7 +978,7 @@ fn candidate_container_placement(
                     return Ok(None);
                 };
                 if child.count != 1
-                    || result.crystal_unique_id != Some(6195)
+                    || result.crystal_unique_id != Some(REWARD_KEYS.child_text_id)
                     || !authored_text_matches(
                         body,
                         reward.get("written_text"),
@@ -964,60 +1041,12 @@ fn authored_text_matches(
     uid: Option<u64>,
 ) -> bool {
     let Some(written) = written else { return false };
-    let (key, expected_digest) = match uid {
-        Some(6013) => (
-            "oteryn:item.tibia.i2821",
-            "bdeaf6e287079dc867ef991a0d8b2afefae3ffaac3e5c12f189b943581f80263",
-        ),
-        Some(6112) => (
-            "oteryn:item.tibia.i2821",
-            "82c070d062d19713a8dcb51b748174e179a9570800e07a316e209d641708119f",
-        ),
-        Some(6179) => (
-            "oteryn:item.tibia.i2815",
-            "3d95b7c96da6a14a36118fbbd5a8397239e7e3cc9931c5f60f65d136bd72ff27",
-        ),
-        Some(6187) => (
-            "oteryn:item.tibia.i2821",
-            "53dec5b27efa9bdef83a186a77b25230554dbade9ae2ce10cf1858d6a328bff1",
-        ),
-        Some(6195) => (
-            "oteryn:item.tibia.i2816",
-            "484f70e524471dc25e2dc695deae9e697aa11497a1d6d7d6d32b2e79f3d7f476",
-        ),
-        Some(6196) => (
-            "oteryn:item.tibia.i2821",
-            "feb0cc940641e7a9e502fe1bfe7437958b826ee3938270d5f6217c010e751658",
-        ),
-        Some(6202) => (
-            "oteryn:item.tibia.i2836",
-            "c80460595bd34757c3d5065a1af387e1a5af38b8d8c54813d153add07bad182b",
-        ),
-        Some(6203) => (
-            "oteryn:item.tibia.i2816",
-            "d066a264757f85fdf15d081a61e5554426884420ac6e67dcb8c4ddc82821c70d",
-        ),
-        Some(6214) => (
-            "oteryn:item.tibia.i2820",
-            "41bc61280d076bacf1f1af4d5566c0fecec27a1ef58224a87c1b1e13050bbaf7",
-        ),
-        Some(6250) => (
-            "oteryn:item.tibia.i5956",
-            "dd0900f6022f0c8f804fa153ab0c101015fd1d6d5c34b5d39cbc5c510b1c4328",
-        ),
-        Some(6272) => (
-            "oteryn:item.tibia.i8117",
-            "28974209eb9e879c26e4f9c92c6ea10918ebaef9d7dcb4a783c15a2bb69824c2",
-        ),
-        Some(6296) => (
-            "oteryn:item.tibia.i11699",
-            "ab5fcc7f25cc5e5039b1cdd1cf3dca12fc6e55bcfb9fa43ac0c6d79fc8e06cc4",
-        ),
-        Some(6500) => (
-            "oteryn:item.tibia.i2821",
-            "96ac3309e4bc4f53b6d1d45e86b907e5a7ad05475e823960e666e1916a9b4ec0",
-        ),
-        _ => return false,
+    let Some((_, key, expected_digest)) = REWARD_KEYS
+        .written_texts
+        .iter()
+        .find(|row| Some(row.0) == uid)
+    else {
+        return false;
     };
     let digest = Sha256::digest(body.as_bytes())
         .iter()
@@ -1030,7 +1059,7 @@ fn authored_text_matches(
         && body.chars().count() <= 4000
         && !body.contains('\0')
         && item.get("key").and_then(Value::as_str) == Some(key)
-        && digest == expected_digest
+        && digest == expected_digest.as_str()
         && only(written, &["item", "text_ref"])
         && written.get("item") == Some(item)
         && written.get("text_ref") == Some(&expected_ref)
@@ -1161,10 +1190,10 @@ fn candidate_placement(
         .map(|key| key.as_str().map(str::to_owned).ok_or(bad.clone()))
         .transpose()?;
     let position = binding.get("project_position").ok_or(bad)?;
-    if reward.get("key_binding").and_then(Value::as_str) == Some("crystalserver:door-key/3002")
-        && (crystal_unique_id != Some(6093)
-            || item.key().as_str() != "oteryn:item.tibia.i2969"
-            || position != &serde_json::json!({"x":32802,"y":31576,"z":7}))
+    if reward.get("key_binding").and_then(Value::as_str) == Some(REWARD_KEYS.binding.as_str())
+        && (crystal_unique_id != Some(REWARD_KEYS.unique_id)
+            || item.key().as_str() != REWARD_KEYS.item
+            || position != &serde_json::json!(REWARD_KEYS.position))
     {
         return Ok(None);
     }

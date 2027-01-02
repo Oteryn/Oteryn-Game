@@ -348,7 +348,7 @@ async fn decide(tx: &mut Tx<'_>, r: &Request) -> Result<Option<Decision>, Durabi
     let world = field(&value, "world_id")?;
     // Shared Content admission precedes portfolio/root locks, matching the
     // existing Content->Character order while allowing concurrent readers.
-    sqlx::query("LOCK TABLE game_content_activations IN SHARE MODE")
+    sqlx::query("SELECT game_bazaar_content_lock()")
         .execute(&mut **tx)
         .await?;
     let mut accounts = vec![seller.to_owned()];

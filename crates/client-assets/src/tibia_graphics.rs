@@ -144,19 +144,39 @@ impl TibiaGraphics {
             });
         }
         let bundle = Bundle::parse(&bytes)?;
-        let font = parse_font(
-            &bundle.entry(FONT_METRICS, &pins.font_metrics)?,
-            &decode_png(FONT_PAGE, &bundle.entry(FONT_PAGE, &pins.font_page)?)?,
-        )?;
+        Self::from_entries(pins, |path, sha256| bundle.entry(path, sha256))
+    }
+
+    /// Reads the same entries as separate files below `dir`, under the names they have in the
+    /// bundle, refusing any that does not match `pins`.
+    pub fn load_folder(dir: &Path, pins: &GraphicsPins) -> Result<Self, AssetError> {
+        Self::from_entries(pins, |path, sha256| {
+            let io_error = |error: std::io::Error| AssetError::Io {
+                file: path.to_owned(),
+                message: error.to_string(),
+            };
+            let mut bytes = Vec::new();
+            std::fs::File::open(dir.join(path.trim_start_matches('/')))
+                .map_err(io_error)?
+                .take(MAX_ENTRY_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(io_error)?;
+            verified(path, bytes, sha256)
+        })
+    }
+
+    fn from_entries(
+        pins: &GraphicsPins,
+        entry: impl Fn(&str, &str) -> Result<Vec<u8>, AssetError>,
+    ) -> Result<Self, AssetError> {
         Ok(Self {
-            font,
-            skulls: icons(SKULLS, &bundle.entry(SKULLS, &pins.skulls)?, SKULL_ICONS)?,
-            shields: icons(
-                SHIELDS,
-                &bundle.entry(SHIELDS, &pins.shields)?,
-                SHIELD_ICONS,
+            font: parse_font(
+                &entry(FONT_METRICS, &pins.font_metrics)?,
+                &decode_png(FONT_PAGE, &entry(FONT_PAGE, &pins.font_page)?)?,
             )?,
-            guilds: icons(GUILDS, &bundle.entry(GUILDS, &pins.guilds)?, GUILD_ICONS)?,
+            skulls: icons(SKULLS, &entry(SKULLS, &pins.skulls)?, SKULL_ICONS)?,
+            shields: icons(SHIELDS, &entry(SHIELDS, &pins.shields)?, SHIELD_ICONS)?,
+            guilds: icons(GUILDS, &entry(GUILDS, &pins.guilds)?, GUILD_ICONS)?,
         })
     }
 
@@ -194,6 +214,21 @@ fn malformed(file: &str, reason: impl Into<String>) -> AssetError {
     AssetError::Malformed {
         file: file.to_owned(),
         reason: reason.into(),
+    }
+}
+
+/// `bytes` when they are the pinned ones.
+fn verified(path: &str, bytes: Vec<u8>, sha256: &str) -> Result<Vec<u8>, AssetError> {
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if digest.eq_ignore_ascii_case(sha256) {
+        Ok(bytes)
+    } else {
+        Err(AssetError::HashMismatch {
+            file: path.to_owned(),
+        })
     }
 }
 
@@ -301,16 +336,7 @@ impl<'a> Bundle<'a> {
             }
             _ => return Err(malformed(path, "unsupported compression")),
         };
-        let digest: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if !digest.eq_ignore_ascii_case(sha256) {
-            return Err(AssetError::HashMismatch {
-                file: path.to_owned(),
-            });
-        }
-        Ok(bytes)
+        verified(path, bytes, sha256)
     }
 }
 

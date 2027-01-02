@@ -703,6 +703,100 @@ mod paid_world_receipts {
     }
 
     #[test]
+    fn world_transfer_executes_only_when_enabled_and_undecided()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Route(Option<Evidence>, Decision, u32);
+        impl Decider for Route {
+            async fn decide(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
+                unreachable!("a World transfer has its own route")
+            }
+            async fn decide_services(
+                &mut self,
+                _: &str,
+                _: &str,
+                _: u64,
+                _: Input<'_>,
+            ) -> Decision {
+                unreachable!("a World transfer has its own route")
+            }
+            async fn reconcile_paid_world_transfer_receipt(
+                &mut self,
+                _: &Key,
+                _: Input<'_>,
+                _: bool,
+            ) -> Evidence {
+                self.0.take().unwrap_or(Evidence::ReadFailed)
+            }
+            async fn decide_world_transfer(&mut self, key: &Key, input: Input<'_>) -> Decision {
+                assert_eq!(key, &entry().key);
+                assert_eq!(input, Input::Intent(INTENT));
+                self.2 += 1;
+                self.1.clone()
+            }
+        }
+        let moved = Decision::Publish {
+            receipt: COMMITTED.to_vec(),
+            result_code: "CHAR_CMD_OK".into(),
+        };
+        let retained = Evidence::Committed(COMMITTED.to_vec());
+        run_world_transfer_case(async move {
+            for (enabled, evidence, decision, calls, sent, settle) in [
+                (
+                    true,
+                    Evidence::IssuedUnknown,
+                    moved.clone(),
+                    1,
+                    1,
+                    Settle::Done,
+                ),
+                (
+                    true,
+                    Evidence::IssuedUnknown,
+                    Decision::Transient,
+                    1,
+                    0,
+                    Settle::Retry,
+                ),
+                (true, retained, moved.clone(), 0, 1, Settle::Done),
+                (
+                    true,
+                    Evidence::NotIssued,
+                    moved.clone(),
+                    0,
+                    0,
+                    Settle::Retry,
+                ),
+                (
+                    true,
+                    Evidence::ReadFailed,
+                    moved.clone(),
+                    0,
+                    0,
+                    Settle::Retry,
+                ),
+                (false, Evidence::IssuedUnknown, moved, 0, 0, Settle::Retry),
+            ] {
+                let mut consumer = Consumer::new(
+                    Clock::default(),
+                    Peer::default(),
+                    Route(Some(evidence), decision, 0),
+                    "oteryn:character-authority:primary".into(),
+                    |_| {},
+                )
+                .with_services(true)
+                .with_world_transfer_receipts(true)
+                .with_world_transfer(enabled);
+                assert!(matches!(
+                    consumer.process(&entry()).await,
+                    Step::Settled(result) if result == settle
+                ));
+                assert_eq!(consumer.decider.2, calls);
+                assert_eq!(consumer.source.publications.len(), sent);
+            }
+        })
+    }
+
+    #[test]
     fn world_transfer_receipt_recovery_preserves_original_bytes_and_binds_acknowledgement()
     -> Result<(), Box<dyn std::error::Error>> {
         use crate::transfer_placement::WorldTransferRecoveryEvidence;

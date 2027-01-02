@@ -11,17 +11,22 @@
 use oteryn_protocol_oteryn::boss_difficulty::{MAX_PITY_BONUS_PERMILLE, boss_maximum};
 
 /// Each boss victory without a pity drop adds 10% of the base chance (owner decision 2026-11-11).
-pub const PITY_STEP_PERMILLE: u16 = 100;
+pub const PITY_STEP_PERMILLE: u16 = {
+    let mut reader = oteryn_gameplay_domain::domain::const_json::ConstJson::new(include_str!(
+        "../../../../../content/encounters/bosses/pity.json"
+    ));
+    reader.token(b'{');
+    reader.field("step_permille");
+    let step = reader.u16();
+    reader.finish_object();
+    step
+};
 /// The bonus stops at +200% of base, a 3x chance, after 20 victories (owner decision 2026-11-11).
 pub const PITY_CAP_PERMILLE: u16 = MAX_PITY_BONUS_PERMILLE;
 /// The durable counter saturates at the PostgreSQL SMALLINT maximum.
 pub const PITY_KILLS_MAX: u16 = 32_767;
 /// The probability scale of an `IndependentBernoulliPpm` loot entry.
 const PPM_SCALE: u32 = 1_000_000;
-/// TibiaWiki item ids of the Moonsilver equipment family (Moonsilver Epee 53207 through
-/// Moonsilver Strike Helm 53233). Moonsilver Crystals (54267) are a material, not equipment.
-const MOONSILVER_EQUIPMENT_IDS: std::ops::RangeInclusive<u32> = 53_207..=53_233;
-
 /// One character's tracker for one boss. The default is a character with no victory yet.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PityState {
@@ -83,12 +88,35 @@ pub fn pity_boss_key(key: &str) -> Option<String> {
     Some(format!("oteryn:boss.{local}"))
 }
 
+/// TibiaWiki item ids of the Moonsilver equipment family (Moonsilver Epee 53207 through
+/// Moonsilver Strike Helm 53233). Moonsilver Crystals (54267) are a material, not equipment.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PityData {
+    moonsilver: [u32; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PITY: std::sync::LazyLock<PityData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/pity-items.json"
+    ))
+    .expect("invalid encounters/bosses/pity-items")
+});
+
+#[test]
+fn pity_content_loads() {
+    assert_eq!(PITY_STEP_PERMILLE, 100);
+    assert!(PITY.moonsilver.is_sorted());
+}
+
 /// Whether an Item production key names Moonsilver equipment.
 pub fn is_pity_item(production_key: &str) -> bool {
     production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse::<u32>().ok())
-        .is_some_and(|id| MOONSILVER_EQUIPMENT_IDS.contains(&id))
+        .is_some_and(|id| (PITY.moonsilver[0]..=PITY.moonsilver[1]).contains(&id))
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ import lower_client_market_d289_packet as v2
 class MarketD289(unittest.TestCase):
     def test_only_the_held_item_moves_from_promotions_to_holds(self):
         base, packet = v2.v1.build(), v2.build()
-        self.assertEqual(packet["counts"], {"promotions": 4891, "holds": 229})
+        self.assertEqual(packet["counts"], {"promotions": 4899, "holds": 221})
         self.assertEqual(packet["base_compiler"], base["compiler"])
         moved = [r for r in base["promotions"] if r not in packet["promotions"]]
         self.assertEqual(

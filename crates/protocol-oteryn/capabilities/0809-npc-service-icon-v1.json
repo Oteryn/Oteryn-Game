@@ -1,0 +1,17 @@
+{
+  "id": 809,
+  "name": "NPC_SERVICE_ICON_V1",
+  "constant": "entity_names::CAPABILITY_NPC_SERVICE_ICON_V1",
+  "requires": [
+    286
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

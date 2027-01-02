@@ -284,6 +284,7 @@ pub fn plan_worn_move(
     if worn.content_digest != content.source_digest()
         || !same_gear(carried, worn)
         || carried.bound.contains(&request.item)
+        || (request.from_slot.is_none() && carried.clock_runs(&request.item))
     {
         return None;
     }
@@ -555,11 +556,14 @@ impl<C: EquipmentMoveContent + Send + Sync + 'static> QueuedItemWrite for Queued
     ) -> QueuedFuture<'t> {
         Box::pin(async move {
             self.run(tx, context).await.map_err(|error| match error {
-                EquipmentError::Rejected(_) => QueuedItemError::Refused,
+                EquipmentError::Rejected(reason) => QueuedItemError::because(reason),
                 EquipmentError::Database(sqlx::Error::Database(database))
                     if database.code().is_some_and(|code| code.starts_with("23")) =>
                 {
-                    QueuedItemError::Refused
+                    QueuedItemError::because(format!(
+                        "constraint:{}",
+                        database.constraint().unwrap_or("none")
+                    ))
                 }
                 EquipmentError::Database(error) => error.into(),
                 EquipmentError::Durability(error) => error.into(),
@@ -583,7 +587,7 @@ impl DurabilityRoot {
                 let row: Option<(i16, String, bool, Option<i64>)> = sqlx::query_as(
                     "SELECT COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint, \
                             i.state_revision::text, \
-                            m.item_instance_id IS NULL AND s.item_instance_id IS NULL, \
+                            m.item_instance_id IS NULL AND s.charges IS NULL AND s.remaining_ms IS NULL AND s.deadline_at IS NULL, \
                             CASE WHEN m.item_instance_id IS NULL AND s.charges IS NULL AND s.deadline_at IS NULL \
                                  THEN s.remaining_ms END \
                        FROM game_item_instances i \

@@ -39,6 +39,7 @@ fn observation(
     };
     Observation {
         skipped: Vec::new(),
+        content_revision: "r1".into(),
         catalogue: wire::Catalogue {
             context,
             root_revision: 1,

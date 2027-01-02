@@ -3,7 +3,7 @@ pub(super) async fn imbue(client: &mut oteryn_dev_client::DevClientSession) -> T
     use oteryn_dev_client::{client_runtime::imbue, client_ui::imbue as ui};
     if !client.selected_capabilities().contains(&68) {
         evidence(
-            "mechanic=imbue skipped=capability_68_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=imbue skipped=capability_68_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }
@@ -13,7 +13,7 @@ pub(super) async fn imbue(client: &mut oteryn_dev_client::DevClientSession) -> T
         .unwrap_or_default();
     if items.is_empty() {
         evidence(
-            "mechanic=imbue skipped=no_direct_backpack_item_to_imbue source=crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:496",
+            "mechanic=imbue skipped=no_direct_backpack_item_to_imbue source=crates/gameplay/dispatch-progression/src/gameplay_transport/imbuement.rs:394",
         );
         return Ok(());
     }
@@ -41,7 +41,7 @@ pub(super) async fn imbue(client: &mut oteryn_dev_client::DevClientSession) -> T
     }
     let Some(mut panel) = chosen else {
         evidence(
-            "mechanic=imbue skipped=no_direct_backpack_item_has_admitted_imbuement_slots_and_offers source=crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:216",
+            "mechanic=imbue skipped=no_direct_backpack_item_has_admitted_imbuement_slots_and_offers source=crates/gameplay/dispatch-progression/src/gameplay_transport/imbuement.rs:159",
         );
         return Ok(());
     };
@@ -59,7 +59,7 @@ pub(super) async fn imbue(client: &mut oteryn_dev_client::DevClientSession) -> T
         let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(offer.family, offer.tier)
             .ok_or("imbue recipe")?;
         evidence(&format!(
-            "mechanic=imbue skipped=apply_refused_{result:?} recipe={} materials={:?} gold={} source=crates/gameplay/dispatch/src/gameplay_transport/imbuement.rs:600",
+            "mechanic=imbue skipped=apply_refused_{result:?} recipe={} materials={:?} gold={} source=crates/gameplay/dispatch-progression/src/gameplay_transport/imbuement.rs:500",
             recipe.key, recipe.materials, recipe.apply_gold
         ));
         return Ok(());

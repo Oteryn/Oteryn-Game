@@ -84,6 +84,17 @@ def item_tree(value):
                 yield from item_tree(value[key])
 
 
+def constant_module(source, operand):
+    """The row module that owns `module::NAME` or a NAME imported by `use module::{..}`."""
+    if qualified := re.fullmatch(r"(\w+)::[A-Z][A-Z0-9_]*", operand):
+        return qualified[1]
+    if re.fullmatch(r"[A-Z][A-Z0-9_]*", operand):
+        for module, names in re.findall(r"use (?:super::)?(\w+)::(\{[^}]*\}|\w+);", source):
+            if operand in re.findall(r"\w+", names):
+                return module
+    return None
+
+
 def fixture_grants(root, profiles):
     # Literal IDs and local u32 constants are resolved directly from the USE-fixture
     # callers. The bounded variable sources below are the loops using those helpers.
@@ -99,6 +110,11 @@ def fixture_grants(root, profiles):
                 yield int(operand.replace("_", "")), path
             elif operand in literals:
                 yield literals[operand], path
+            elif owner := constant_module(source, operand):
+                # A row may grant the item constant of another row module.
+                name = operand.rpartition("::")[2]
+                found = dict(constant.findall((root / PHASES / f"{owner}.rs").read_text()))
+                yield int(found[name].replace("_", "")), path
             elif operand == "id" and path.name == "full_e2ef3_e2ei-d.rs":
                 bag_list = source.split("const SEEDED_BAGS:", 1)[1].split("];", 1)[0]
                 for value in re.findall(r"\(I\d+,\s*([0-9_]+),", bag_list):
@@ -123,10 +139,11 @@ def fixture_grants(root, profiles):
                                 and any(tier["family"] == "STRIKE" for tier in tiers)):
                             yield key, path
                 else:
-                    recipe = root / "crates/gameplay/items/src/imbuement_catalogue.rs"
-                    basic = recipe.read_text().split("family: 1,\n        tier: 1,", 1)[1].split("},", 1)[0]
-                    for material in re.findall(r"\bMATERIAL_([0-9]+)\b", basic):
-                        yield int(material), recipe
+                    recipe = root / "rulesets/items/imbuements/recipes.json"
+                    basic = next(row for row in json.loads(recipe.read_bytes())["recipes"]
+                                 if (row["family"], row["tier"]) == (1, 1))
+                    for material, _ in basic["materials"]:
+                        yield int(material.removeprefix(PREFIX)), recipe
             else:
                 raise ValueError(f"Unresolved qualification inventory grant in {path}: {operand}")
         for value in re.findall(r'"item-([0-9]+)-[0-9]+"', source):
@@ -171,7 +188,8 @@ def authored_grants(root):
             continue
         document = read_json(root, path)
         for callback in document.get("callbacks", []) if isinstance(document, dict) else []:
-            if callback.get("quest") == "oteryn:quest.dawnport_quest":
+            # carried-tool-routes.json lists callback keys, which grant nothing here.
+            if isinstance(callback, str) or callback.get("quest") == "oteryn:quest.dawnport_quest":
                 continue
             effects = callback.get("effects")
             world_reward = effects.get("item_reward") if isinstance(effects, dict) else None

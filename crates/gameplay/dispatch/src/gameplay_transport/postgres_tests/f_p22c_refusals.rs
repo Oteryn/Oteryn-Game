@@ -6,6 +6,7 @@ use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::cyclopedia_tracker::TrackerKind;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::GameSessionId;
 use oteryn_protocol_oteryn::cyclopedia_tracker::TrackerAction;
 
@@ -43,7 +44,8 @@ fn f_p22c_cross_character_and_stale_generation_cannot_add_or_remove() -> TestRes
                                     fence,
                                     kind,
                                     Some(change),
-                                    known_key
+                                    SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?,
+                                    known_key,
                                 )
                                 .await
                                 .map_err(debug)?,
@@ -84,6 +86,7 @@ fn f_p22c_failed_tracker_commit_rolls_back_add_and_remove() -> TestResult {
                             current,
                             kind,
                             Some(change),
+                            SpellLanePermit::of_fresh_scope(current.runtime_scope).await?,
                             known_key,
                         )
                         .await;

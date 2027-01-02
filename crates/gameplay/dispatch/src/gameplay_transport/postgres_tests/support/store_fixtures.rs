@@ -39,6 +39,10 @@ pub(super) struct Ledger {
     pub(super) receipts: usize,
     /// The refused SERVICE operations whose price went back to the buyer, with the code.
     pub(super) refunds: BTreeMap<String, String>,
+    /// Every unit of a pack names the first stack of the offer.
+    pub(super) repeat_first_unit: bool,
+    /// The answers to REVOKE_UNCLAIMED operations: the result code and the revoked count.
+    pub(super) revocations: BTreeMap<String, (String, Option<u64>)>,
     pub(super) fail_receipt: bool,
     pub(super) lose_next_delivery_receipt_ack: bool,
     pub(super) recovery_generation: Option<String>,
@@ -165,6 +169,34 @@ impl StoreTransport for FakePlatform {
                         intent["entitlement_id"] = key.as_str().into();
                         answer["units"][0]["entitlement_id"] = key.as_str().into();
                     }
+                    // A pack over one stack is one unit, and one operation, per stack.
+                    let mut stacks = platform_stacks(&request);
+                    if ledger.repeat_first_unit {
+                        let first = stacks[0].clone();
+                        stacks.fill(first);
+                    }
+                    if stacks.len() > 1 {
+                        for field in ["grant_key", "quantity"] {
+                            intent[field] = stacks[0][field].clone();
+                        }
+                        for (position, stack) in stacks.iter().enumerate().skip(1) {
+                            let mut raw = id(100 + n);
+                            // `id` itself has a 2 in this place.
+                            raw[1] = 0x10 + u8::try_from(position).expect("few stacks");
+                            let operation = uuid(&raw);
+                            let mut further = intent.clone();
+                            for field in ["operation_id", "entitlement_id"] {
+                                further[field] = operation.as_str().into();
+                            }
+                            for field in ["grant_key", "quantity"] {
+                                further[field] = stack[field].clone();
+                            }
+                            answer["units"].as_array_mut().expect("units").push(serde_json::json!({
+                                "unit_kind":"ITEM","entitlement_id":operation,"delivery_operation_id":operation
+                            }));
+                            ledger.intents.insert(operation, further);
+                        }
+                    }
                     ledger.intents.insert(operation.clone(), intent);
                     ledger.answers.insert(request_id, (body.to_owned(), answer.clone()));
                     if std::mem::take(&mut ledger.lose_next_debit_answer) {
@@ -180,6 +212,8 @@ impl StoreTransport for FakePlatform {
             Operation::ListPendingStoreOperationsV1 | Operation::ListStoreOperationStatesV1 => {
                 let entries = ledger.intents.values().filter(|intent| {
                     (intent["operation_kind"] == "CLAIM" && ledger.claims == 0
+                        || intent["operation_kind"] == "REVOKE_UNCLAIMED"
+                            && intent["operation_id"].as_str().is_some_and(|id| !ledger.revocations.contains_key(id))
                         || intent["operation_kind"] == "DELIVER" && ledger.advertise_deliveries && ledger.receipts == 0)
                         && (intent["source_revision"].as_str().and_then(|value| value.parse::<u64>().ok()), intent["operation_id"].as_str())
                             > (request["after_source_revision"].as_str().and_then(|value| value.parse::<u64>().ok()), request["after_operation_id"].as_str())
@@ -229,6 +263,18 @@ impl StoreTransport for FakePlatform {
                     && request["recovery_generation"] != generation.as_str()
                 {
                     return Box::pin(async { Err(TransportFailure::Conflict) });
+                }
+                if request["operation_kind"] == "REVOKE_UNCLAIMED"
+                    && ledger.intents[request["operation_id"].as_str().expect("operation")]["unit_kind"] == "ITEM"
+                {
+                    let answer = (
+                        request["result_code"].as_str().expect("result code").to_owned(),
+                        request["revoked_quantity"].as_u64(),
+                    );
+                    let operation = request["operation_id"].as_str().expect("operation").to_owned();
+                    ledger.revocations.insert(operation, answer);
+                    ledger.receipt_ready.notify_one();
+                    return Box::pin(async { Ok(br#"{"contract_version":1,"result":"accepted"}"#.to_vec()) });
                 }
                 if request["outcome"] == "REJECTED"
                     && ledger.intents[request["operation_id"].as_str().expect("operation")]["unit_kind"] == "SERVICE"
@@ -514,6 +560,16 @@ pub(super) fn platform_answer(request: &serde_json::Value, accepted: Option<(&st
     answer
 }
 
+/// The units that the Platform catalogue of the bound revision lists for the offer.
+fn platform_stacks(request: &serde_json::Value) -> Vec<serde_json::Value> {
+    let revision = request["catalog_revision"].as_str().expect("revision");
+    crate::gameplay_transport::store::platform_document(revision)
+        .and_then(|document| document["offers"].as_array())
+        .and_then(|offers| offers.iter().find(|row| row["offer_key"] == request["offer_key"]))
+        .and_then(|row| row["units"].as_array().cloned())
+        .unwrap_or_default()
+}
+
 pub(super) fn platform_intent(request: &serde_json::Value, operation: &str, order: &str) -> serde_json::Value {
     let revision = request["catalog_revision"].as_str().expect("catalogue revision");
     let key = request["offer_key"].as_str().expect("offer key");
@@ -547,6 +603,8 @@ pub(super) fn platform_bytes(v: &serde_json::Value) -> Vec<u8> {
         "operation_kind operation_id source_revision state receipt_digest recovery_generation"
     } else if v["operation_kind"] == "CLAIM" && v.get("issuer_authority").is_some() {
         "contract_version operation_kind issuer_authority source_revision operation_id delivery_operation_id entitlement_id account_id product_id product_version unit_kind grant_key grant_revision quantity issued_at_source audience"
+    } else if v["operation_kind"] == "REVOKE_UNCLAIMED" && v.get("issuer_authority").is_some() {
+        "contract_version operation_kind issuer_authority source_revision operation_id delivery_operation_id entitlement_id account_id product_id product_version unit_kind reversal_reason issued_at_source audience"
     } else if v.get("operation_kind").is_some() && v.get("issuer_authority").is_none() {
         "operation_kind operation_id source_revision"
     } else if v["unit_kind"] == "SERVICE" && v.get("issuer_authority").is_some() {

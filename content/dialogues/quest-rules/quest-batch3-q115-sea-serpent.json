@@ -166,6 +166,15 @@
           "track": "oteryn:quest-progress/sea-serpent/fish",
           "op": "eq",
           "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 61
+        },
+        {
+          "kind": "premium",
+          "value": true
         }
       ],
       "reply": [

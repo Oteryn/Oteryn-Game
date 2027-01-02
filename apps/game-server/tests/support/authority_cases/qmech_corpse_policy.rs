@@ -61,7 +61,10 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     )?)?;
     let records = packet["records"].as_array().ok_or("raid source records")?;
     let native_records = native["records"].as_array().ok_or("native Item profiles")?;
-    for (id, stages) in [(9607, 4), (10337, 4), (31599, 4), (50029, 3)] {
+    for (id, stages) in [(9607, 4), (10337, 4), (31599, 4), (50029, 3)]
+        .into_iter()
+        .chain((9402..=9407).map(|id| (id, 1)))
+    {
         let root = format!("oteryn:item.tibia.i{id}");
         let (chain, durations): (Vec<i32>, Vec<i64>) = sqlx::query_as(
             "SELECT game_summer_corpse_chain($1), game_source_corpse_durations_v1($1)",
@@ -75,9 +78,11 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
         for (id, duration) in chain.into_iter().zip(durations) {
             let expected = format!("oteryn:item.tibia.i{id}");
             assert_eq!(key, Some(expected.as_str()), "{root}");
-            let row = records.iter().chain(native_records).find(|row| {
-                row["production_definition"]["production_key"] == expected
-            }).ok_or("raid Item")?;
+            let row = records
+                .iter()
+                .chain(native_records)
+                .find(|row| row["production_definition"]["production_key"] == expected)
+                .ok_or("source corpse Item")?;
             let decay = &row["semantics"]["temporal"]["value"];
             assert_eq!(decay["duration"]["value"].as_i64(), Some(duration));
             key = decay["decay_target"]["value"]["key"].as_str();

@@ -1,0 +1,18 @@
+{
+  "al_dee": "oteryn:npc.al_dee",
+  "uzgod": "oteryn:npc.uzgod",
+  "seymour": "oteryn:npc.seymour",
+  "pick_input": "oteryn:item.tibia.i3462",
+  "pick_output": "oteryn:item.tibia.i3456",
+  "steel": "oteryn:item.tibia.i5889",
+  "lance": "oteryn:item.tibia.i3313",
+  "knife": "oteryn:item.tibia.i5908",
+  "present": "oteryn:item.tibia.i2856",
+  "present_reward": "oteryn:item.tibia.i3374",
+  "fish": [
+    "oteryn:item.tibia.i7158",
+    "oteryn:item.tibia.i7159"
+  ],
+  "min_fish": 99,
+  "max_fish": 100
+}

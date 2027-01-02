@@ -77,7 +77,12 @@ fn market_book_pages_follow_best_price_time_and_id_without_skips() -> TestResult
     run("marketpages", async |h| {
         let created = now(h).await? - 1000;
         let key = offer(60, Side::Sell, 40, created).book();
-        for (side, first_id, account) in [(Side::Sell, 100, 40), (Side::Buy, 150, 70)] {
+        // The harness already owns character 41. seed() preserves its existing
+        // name on conflict and only creates a new root for character 71.
+        for (side, first_id, account, holder) in [
+            (Side::Sell, 100, 40, "Fixture Hero"),
+            (Side::Buy, 150, 70, "Market Fixture H"),
+        ] {
             let mut expected = Vec::new();
             for index in 0..35 {
                 let mut o = offer(
@@ -88,6 +93,7 @@ fn market_book_pages_follow_best_price_time_and_id_without_skips() -> TestResult
                 );
                 price(&mut o, [2, 9, 10, 100, 101][usize::from(index % 5)]);
                 seed(h, &o).await?;
+                o.holder_name = Some(holder.to_owned());
                 expected.push(o);
             }
             expected.sort_by(|a, b| {

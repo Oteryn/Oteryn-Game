@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/too-hot/shellodon",
+      "quest": "oteryn:quest.shellodon_mount",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/?curid=94808",
+        "https://tibia.fandom.com/?curid=94691"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/shellodon/exchange",
+      "quest": "oteryn:quest.shellodon_mount",
+      "npc": "oteryn:npc.gnomevisor",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/shellodon",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i36835",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/shell_we_take_a_ride",
+      "reply": [
+        "Your Eldritch Crystal is just what I needed. The Shellodon is yours!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=94808",
+        "https://tibia.fandom.com/?curid=94691"
+      ],
+      "clear_topic_on_refusal": true,
+      "requires_completed_quests": [
+        "oteryn:quest.too_hot_to_handle_quest"
+      ],
+      "mount": "oteryn:content.mount.shellodon",
+      "completes": true
+    }
+  ]
+}

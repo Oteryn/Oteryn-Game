@@ -89,33 +89,28 @@ pub(super) fn policies(
             {
                 return None;
             }
-            let (name, heal, external, kind) = match reference.key.as_str() {
-                "oteryn:creature.hirintror" => (
-                    "HirintrorHeal",
-                    1000,
-                    "raids/hirintror",
-                    SoulWarHealthCallbackKind::HirintrorHeal,
-                ),
-                "oteryn:creature.white_pale" => (
-                    "WhitePaleHeal",
-                    400,
-                    "raids/white_pale",
-                    SoulWarHealthCallbackKind::WhitePaleHeal,
-                ),
+            let data = super::PREPARE_HEALS.as_ref().ok()?;
+            let (_, name, heal, external) = data
+                .events
+                .iter()
+                .find(|(key, _, _, _)| key == &reference.key)?;
+            let kind = match name.as_str() {
+                "HirintrorHeal" => SoulWarHealthCallbackKind::HirintrorHeal,
+                "WhitePaleHeal" => SoulWarHealthCallbackKind::WhitePaleHeal,
                 _ => return None,
             };
             let binding = &event.source_binding;
-            if event.event != name
-                || event.heal != heal
+            if event.event != *name
+                || event.heal != *heal
                 || !event.cancel_incoming
-                || event.marker_sub_id != 88888
-                || event.marker_duration_ms != 900000
+                || event.marker_sub_id != data._marker_sub_id
+                || event.marker_duration_ms != data._marker_duration_ms
                 || event.marker_health_gain != 0
                 || binding.target != *reference
                 || binding.source_revision != PIN
                 || binding.source_key != "oteryn:source.canary"
                 || binding.identity_namespace != "canary/monster-file"
-                || binding.external_id != external
+                || binding.external_id != *external
                 || binding.disposition != ProjectV2SourceIdentityDisposition::Exact
             {
                 return None;

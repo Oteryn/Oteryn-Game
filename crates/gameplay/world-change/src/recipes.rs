@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, sync::OnceLock};
 
-const RECIPES: &str = include_str!("variant-recipes.json");
+const RECIPES: &str =
+    include_str!("../../../../content/encounters/world-changes/variant-recipes.json");
 const CAPACITY: usize = 16;
 pub type Position = (u16, u16, i8);
 
@@ -142,6 +143,15 @@ pub fn definitions() -> Result<&'static [Definition], &'static str> {
         })
         .as_deref()
         .map_err(|error| *error)
+}
+
+/// The chance that a reset draws this change, when a daily recipe owns it.
+pub fn chance_permille(key: &str) -> Option<u16> {
+    definitions()
+        .ok()?
+        .iter()
+        .find(|definition| definition.key == key)
+        .map(|definition| definition.chance_permille)
 }
 
 fn valid_position((_, _, floor): Position) -> bool {

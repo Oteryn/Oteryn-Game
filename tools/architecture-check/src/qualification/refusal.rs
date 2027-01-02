@@ -1,12 +1,11 @@
 use super::sql::{runtime, source_paths, test_only};
 use super::{Exception, Site};
+use crate::dispatch_packages::transport_roots;
 use crate::sources::collect_rust_sources;
 use std::collections::BTreeSet;
 use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{Expr, FnArg, GenericArgument, PathArguments, ReturnType, Signature, Type};
-
-const TRANSPORT: &str = "crates/gameplay/dispatch/src/gameplay_transport";
 
 fn type_name(ty: &Type) -> Option<String> {
     match ty {
@@ -320,7 +319,10 @@ fn rejection_outcomes(root: &Path) -> Result<BTreeSet<String>, String> {
 
 fn refusal_sites(root: &Path) -> Result<BTreeSet<Site>, String> {
     let mut sources = Vec::new();
-    collect_rust_sources(root, &root.join(TRANSPORT), &mut sources)?;
+    let gameplay = root.join("crates/gameplay");
+    for transport in transport_roots(&gameplay).map_err(|error| error.to_string())? {
+        collect_rust_sources(root, &transport, &mut sources)?;
+    }
     let mut findings = BTreeSet::new();
     let outcomes = rejection_outcomes(root)?;
     for (path, source) in sources {

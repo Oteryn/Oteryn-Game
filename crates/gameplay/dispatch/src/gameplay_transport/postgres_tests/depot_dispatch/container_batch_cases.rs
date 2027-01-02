@@ -154,7 +154,25 @@ pub(super) async fn exercise(
             );
             3
         } else {
-            2
+            // A Store purchase stays an item: the batch leaves it out.
+            let bound = *stacks.last().ok_or("nested fixture")?;
+            stash_cases::bind_store_purchase(pool, bound).await?;
+            let recursive = wire::Request::Preview {
+                source,
+                recursive: true,
+            };
+            assert_eq!(
+                command(&mut client, 2, command_type, recursive).await?,
+                (CommandStatus::Accepted, Some(wire::Reply::Preview(100)))
+            );
+            let mut tx = pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM game_item_bindings WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(bound.as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+            3
         };
         let preview = wire::Request::Preview {
             source,

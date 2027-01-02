@@ -52,7 +52,7 @@ async fn exchange(
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
     Ok(client
         .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, payload)
+        .settled_reply(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, payload)
         .await?)
 }
 

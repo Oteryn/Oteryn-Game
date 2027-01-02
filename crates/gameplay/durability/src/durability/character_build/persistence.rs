@@ -289,7 +289,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let fence = *fence;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(super::db::pass_locks::PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

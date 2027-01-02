@@ -21,24 +21,6 @@ fn command_binding_matches(admitted: AdmittedSession) -> bool {
     })
 }
 
-/// One bounded read of the account's immutable achievement facts and its watermark.
-/// Production supplies all keys, with names and points resolved by the active catalogue.
-/// `None` facts retain the watermark-only contract for injected transport authorities.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AchievementNoticeObservation {
-    pub watermark: AchievementWatermark,
-    pub facts: Option<Vec<oteryn_protocol_oteryn::achievement_notices::AchievementEarned>>,
-}
-
-/// Native depot page data from one owner read. Item identities never enter the
-/// ordinal-only depot wire reply. This observation grants neither reach nor custody.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DepotObservation {
-    pub reply: oteryn_protocol_oteryn::depot::DepotReply,
-    /// Exact instance identities, paired with the corresponding reply ordinals.
-    pub items: Vec<(u64, [u8; 16])>,
-}
-
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
@@ -179,7 +161,7 @@ pub trait FreshAdmissionAuthority {
     fn mana_shield_remaining(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<u32>> {
+    ) -> impl Future<Output = Option<(u32, u32)>> {
         async { None }
     }
 
@@ -1654,6 +1636,17 @@ pub trait FreshAdmissionAuthority {
         async { Ok(None) }
     }
 
+    /// A partial corpse pickup never falls back to the whole-stack transfer.
+    fn split_corpse_entry(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _corpse: ItemKey,
+        _entry: ItemKey,
+    ) -> impl Future<Output = Result<Result<(), LoopMoveRefusal>, CorpsePickupError>> {
+        async { Ok(Err(LoopMoveRefusal::NotSupported)) }
+    }
+
     /// ITEM-MOVE-1: the corpse-entry TRANSFER of `entry` out of the open `corpse` into the
     /// Character's inventory (D134), keyed by this command 9's CommandRef. The connection has
     /// checked reach and that the entry is shown in the corpse; the TRANSFER decides the rest.
@@ -1807,8 +1800,8 @@ pub trait FreshAdmissionAuthority {
         _admitted: AdmittedSession,
         _mission_tracking: bool,
         _selection: Vec<crate::durability::quest_tracker::QuestTrackerEntry>,
-    ) -> impl Future<Output = bool> {
-        std::future::ready(false)
+    ) -> impl Future<Output = Option<bool>> {
+        std::future::ready(Some(false))
     }
 
     /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy
@@ -2703,3 +2696,7 @@ pub trait FreshAdmissionAuthority {
 
 #[cfg(test)]
 pub(in crate::gameplay_transport) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::connection::authority::{
+    AchievementNoticeObservation, DepotObservation,
+};

@@ -1,0 +1,17 @@
+{
+  "id": 105,
+  "name": "APPEARANCE_CONTENT_REVISION",
+  "owner_decision": "Owner, 2026-12-29: every confirmed finding of the server review (#4204) is fixed in the joint batch",
+  "owner": "Character appearance owner; connection-local",
+  "capability": 804,
+  "revision": "Connection-local, snapshot 1 in every join snapshot that carries domain 21. The content cannot change within a connection, so there is no delta.",
+  "delta_types": [],
+  "snapshot_types": [
+    {
+      "id": 1,
+      "name": "APPEARANCE_CONTENT_REVISION_SNAPSHOT_V1",
+      "payload_schema": "docs/contracts/protocol-oteryn/v1/appearance_v1.proto#ContentRevision",
+      "max_payload_bytes": 199
+    }
+  ]
+}

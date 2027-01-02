@@ -7,6 +7,7 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 use oteryn_gameplay_quests::quest::task_board::full::{
     TaskBoardContext, TaskBoardEffects, apply_action,
 };
@@ -37,7 +38,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -95,6 +96,7 @@ impl DurabilityRoot {
                 QuestCause::SourceThink(_)
                 | QuestCause::SourceStep(_)
                 | QuestCause::MonsterStep(_)
+                | QuestCause::NearbyUse(_)
                 | QuestCause::GroundAdd(_),
             ) => {
                 return Err(Error::AuthorityRejected);

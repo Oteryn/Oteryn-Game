@@ -60,7 +60,9 @@ async fn lock(
     {
         return Ok(Effect::Rejected(STALE));
     }
-    if root.try_get::<i16, _>("lifecycle")? != 1 {
+    if root.try_get::<i16, _>("lifecycle")? != 1
+        || super::super::character_build::vocation_unchosen(tx, character).await?
+    {
         return Ok(Effect::Rejected("CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"));
     }
     if !super::transfer::offline(tx, character).await? {

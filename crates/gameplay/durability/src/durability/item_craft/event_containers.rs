@@ -80,10 +80,17 @@ pub(super) async fn nested_source(
         .fetch_optional(&mut ***tx).await?)
 }
 
-pub const BLUE_PRESENT: &str = "oteryn:item.tibia.i6570";
-pub(super) const BLUE_PRESENT_RECIPE: &str = "oteryn:reward-bag.event_6570";
-pub const RED_CHRISTMAS_BUNDLE: &str = "oteryn:item.tibia.i6506";
-pub(super) const RED_CHRISTMAS_BUNDLE_RECIPE: &str = "oteryn:reward-bag.event_6506";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/event-container-recipes.json"),
+    blue_present: Key,
+    blue_present_recipe: Key,
+    red_christmas_bundle: Key,
+    red_christmas_bundle_recipe: Key,
+);
+
+pub const BLUE_PRESENT: &str = PROFILE.blue_present;
+pub(super) const BLUE_PRESENT_RECIPE: &str = PROFILE.blue_present_recipe;
+pub const RED_CHRISTMAS_BUNDLE: &str = PROFILE.red_christmas_bundle;
+pub(super) const RED_CHRISTMAS_BUNDLE_RECIPE: &str = PROFILE.red_christmas_bundle_recipe;
 
 pub(super) struct DropAdmission<'a> {
     pub(super) target: &'a LoopGround,
@@ -226,7 +233,7 @@ pub(super) async fn blue_present_stack_merges(
            AND i.world_id=e.world_id AND i.definition_family=$2 AND i.definition_production_key=$3
            AND i.definition_revision_ref=$4 AND i.quantity BETWEEN 1 AND $5 - 1
            AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
-           AND NOT EXISTS(SELECT 1 FROM game_item_timed_states WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_fluid_states WHERE item_instance_id=i.item_instance_id)

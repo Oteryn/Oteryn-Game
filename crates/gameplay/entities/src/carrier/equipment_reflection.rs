@@ -57,6 +57,28 @@ impl ChannelRuntimeV1 {
         Ok(result)
     }
 
+    /// Marks `damage` already committed for the master `master` as dealt by one of its summons,
+    /// which halves its experience.
+    pub fn attribute_summon_damage(
+        &mut self,
+        target: ExactActorRef,
+        master: ExactActorRef,
+        session: GameSessionId,
+        damage: u64,
+    ) -> Result<(), CarrierError> {
+        let character = self.bound_attacker_lease(master, session)?.character_id();
+        let index = self.carrier.validate_ref(&self.continuity, target.0)?;
+        let Slot::CreatureOccupied {
+            damage_contributors,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::NotCreature);
+        };
+        damage_contributors.record_summon(character, damage);
+        Ok(())
+    }
+
     /// Prepare the existing leaf-damage successor at `now_us` before invoking the player owner.
     /// The callback has immutable runtime access, so a refused player commit leaves both
     /// owners unchanged and a successful callback is followed by allocation-free publication.
@@ -618,6 +640,27 @@ mod tests {
             .expect("shares");
         assert_eq!(shares[0].total, 25);
         assert_eq!(shares[0].session, Some(session));
+    }
+
+    #[test]
+    fn damage_of_a_summon_stays_its_masters_and_is_told_apart() {
+        let (mut runtime, player, session, creature) = fixture();
+        for (sequence, summon) in [(1, false), (2, true)] {
+            runtime
+                .commit_source_damage_at_us(creature, player, session, b"hit", sequence, 10, 5_000)
+                .expect("damage");
+            if summon {
+                runtime
+                    .attribute_summon_damage(creature, player, session, 10)
+                    .expect("the damage was recorded for the master");
+            }
+        }
+        let shares = runtime
+            .borrow_combat_death()
+            .reward_damage_shares(creature)
+            .expect("shares");
+        assert_eq!(shares.len(), 1);
+        assert_eq!((shares[0].total, shares[0].summon), (20, 10));
     }
 
     #[test]

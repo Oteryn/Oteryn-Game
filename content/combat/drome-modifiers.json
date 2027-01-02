@@ -1,0 +1,7 @@
+{
+  "condition": "oteryn:condition.drome.murmillion.paralyze",
+  "duration_ms": 5000,
+  "going_down": 40,
+  "exploding_corpse": 25,
+  "lava": 60
+}

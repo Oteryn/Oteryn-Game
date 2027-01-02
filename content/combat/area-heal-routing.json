@@ -1,0 +1,7 @@
+{
+  "named": "oteryn:ability.spell.heal_malice",
+  "masterless": [
+    "oteryn:ability.spell.heal_monster",
+    "oteryn:ability.spell.heal_monster_9x9"
+  ]
+}

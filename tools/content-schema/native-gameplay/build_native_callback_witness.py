@@ -55,7 +55,7 @@ RELATED_EVENT_BODIES = {'frenzy': 'a701ef1f486ed97ea3c852dc0a273a6fa90314bb435d5
  'bone_capsule': '2b6943777e34a325f540ca19f4b35cbac91c8da955c7bb36eaf0f90d6a63ffcd',
  'anomaly': '0f36a51c9f3ca0c8bbf50a5c4aaf18b8529101aee6047bb81c56f43161fc6968',
  'rupture': 'f1ef28305514fe0541c570d37112b593dab73485efcb226476c9a65537adf6c0',
- 'realityquake': 'fb63ab2e517016dee2571383c0c862760935013bd06c2f6e866a087cda99e78e',
+ 'realityquake': '11f184b45397517e7dbc7f645f60eb823745395e2acb517c16c9709756c4bf26',
  'eradicator': '3b4a23d253eeb6ccc09561a7ebcbb5724f94d74a70ede53fbdb1685c59a10eb6'}
 EVENT_CONTEXT_BODIES = {'zarcorix_of_yalahar': '6bab4edd5a5afb140e54c2a961f4ad1c57489cf6e2c9b1ac688e59b72d035d10',
  'baby_dragon': '0e33419ba5c639038d911caf0114b32020a44df1150920eab99a577b6b3d80df',
@@ -66,7 +66,7 @@ EVENT_CONTEXT_BODIES = {'zarcorix_of_yalahar': '6bab4edd5a5afb140e54c2a961f4ad1c
  'soul_of_dragonking_zyrtarch': '32c9962c7700007b945b153d053901d669332d235a65290d418a6063dd94b00a',
  'the_enraged_thorn_knight': 'ba4c1c6befe855de45742be5a560c930297e19bea2ef99ef305ab4fe5eb420b1',
  'the_shielded_thorn_knight': 'a96af6ca2e313d01ee2a6aef4cff7b759704a3e1742ede277c989e032579a937',
- 'thorn_steed': '04313fef00f83dd7c424783f2ed4543a7be1af8b4aa13f835dcc2e5736c6b588',
+ 'thorn_steed': '90a2f26dd0963f86385725d87634fad8574c2bad44c4b624cf37eef3d1302edd',
  'unbound_blightwalker': '391816f1cb44ac0476b1e5d77e111d78104e0aa6b91dcf3035d9f4798240ca87',
  'unbound_defiler': '2a9ce1ad4defbc3d88a93cf9b8c12f4127ece5d15192785cbb411f02950d9c95',
  'unbound_demon': '984c64cabfccd2939b8aef2344a5be0b5113f512d5a7629a1191bdc969d74e97',

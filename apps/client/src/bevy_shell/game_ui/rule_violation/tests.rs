@@ -1,8 +1,24 @@
 use super::*;
 use oteryn_client_runtime::player_report as wire;
+use oteryn_renderer::TileCoord;
+
+mod batch20_from_chat;
+mod batch27_utilities;
+
 #[test]
 fn rule_violation_reasons_from_protocol() {
-    let reasons = reasons();
+    let named = reasons(true);
+    assert_eq!(named.len(), usize::from(wire::MAX_NAMED_REPORT_REASON) + 1);
+    assert!(
+        named
+            .last()
+            .is_some_and(|(_, text)| text.contains("Sanction evasion"))
+    );
+    assert_eq!(
+        suggestions().map(|(choice, _)| choice as u8),
+        [0, 1, 2, 3, 4, 5]
+    );
+    let reasons = reasons(false);
     assert_eq!(reasons.len(), usize::from(wire::MAX_REPORT_REASON) + 1);
     for (id, text) in reasons {
         assert!(text.contains(&format!("Reason {id}:")));
@@ -385,11 +401,8 @@ async fn report_round_trip_async(named: bool) -> Result<(), ReportError> {
     wait_for_status(&mut app, "Report #42 queued").await?;
     if named {
         for (caption, refusal) in [
-            (
-                "Continue report conversation",
-                wire::CONVERSATION_UNAVAILABLE,
-            ),
-            ("Close report conversation", wire::CONVERSATION_UNAVAILABLE),
+            ("Reply", wire::CONVERSATION_UNAVAILABLE),
+            ("End chat", wire::CONVERSATION_UNAVAILABLE),
         ] {
             for (field, mut text) in app
                 .world_mut()
@@ -407,7 +420,7 @@ async fn report_round_trip_async(named: bool) -> Result<(), ReportError> {
         assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&wire::CAPABILITY_RULE_VIOLATION_V1));
     } else {
         assert!(report_control(&mut app, "Suggest account ban").is_none());
-        assert!(report_control(&mut app, "Close report conversation").is_none());
+        assert!(report_control(&mut app, "End chat").is_none());
     }
     finished.send(()).map_err(|_| "report peer closed early")?;
     tokio::time::timeout(Duration::from_secs(3), peer).await???;
@@ -585,5 +598,45 @@ async fn report_peer(
         }
     }
     keep_open.await?;
+    Ok(())
+}
+
+#[test]
+fn report_uses_otui_metrics_and_distinct_choice_lists() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, _receiver, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_report_selected(true);
+    link.rule_violation_open("Other Player");
+    let mut app = report_app(link)?;
+    app.update();
+    let world = app.world_mut();
+    for (id, h) in [
+        ("reasonList", 100.),
+        ("actionList", 60.),
+        ("ruleViolationWindow", 445.),
+    ] {
+        let (_, node) = world
+            .query::<(&Name, &Node)>()
+            .iter(world)
+            .find(|(name, _)| name.as_str() == id)
+            .ok_or("missing report node")?;
+        assert_eq!(node.height, px(h));
+    }
+    assert_eq!(input_node().height, px(16.));
+    let choice = world
+        .query::<(Entity, &Control)>()
+        .iter(world)
+        .find(|(_, c)| matches!(c.kind, Kind::Reason(6)))
+        .ok_or("spam choice")?
+        .0;
+    world.trigger(Activate { entity: choice });
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<BackgroundColor>(choice)
+            .ok_or("choice fill")?
+            .0,
+        Color::srgba_u8(255, 255, 255, 34)
+    );
     Ok(())
 }

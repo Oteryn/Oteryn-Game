@@ -175,6 +175,7 @@ fn an_adjacent_bite_commits_once_and_a_retry_returns_the_first_result() {
         damage: CreatureDamage {
             applied: 8,
             health_after: 177,
+            shield_mana_spent: 0,
         },
         armor_blocked: false,
         vitals_revision: 2,
@@ -408,7 +409,8 @@ fn a_hit_to_zero_is_lethal_and_the_dead_player_is_no_target() {
         first.damage,
         CreatureDamage {
             applied: 3,
-            health_after: 0
+            health_after: 0,
+            shield_mana_spent: 0,
         }
     );
     assert_eq!(first.death, Some(uuid_v7(0x99)));

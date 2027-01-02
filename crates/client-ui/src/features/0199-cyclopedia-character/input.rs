@@ -1,7 +1,7 @@
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 #[must_use]
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false } if code.get() == 24 && modifiers.contains(Modifier::Control) && !modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super)))
+    crate::registered_key::pressed("0199-cyclopedia-character-open", events)
 }
 
 /// Empty selects self; otherwise use the native contract's 16-byte Character id.
@@ -33,9 +33,5 @@ pub fn set_target(p: &mut super::CyclopediaCharacterPanel, text: &str) -> bool {
 }
 
 pub fn blessings_key(events: &[NormalizedInputEvent]) -> bool {
-    use oteryn_input_actions::Modifiers;
-    let chord = Modifiers::one(Modifier::Control)
-        .with(Modifier::Alt)
-        .with(Modifier::Shift);
-    events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false } if code.get() == 69 && *modifiers == chord))
+    crate::registered_key::pressed("0199-blessings-open", events)
 }

@@ -4,7 +4,6 @@ import json
 import pathlib
 import unittest
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 BUILDER = ROOT / "tools/content-schema/quest-authoring/samples/server-completion/chosen-source-progress/builder.py"
 SOURCE_STATE = ROOT / "content/quests/missions/quest-state.json"
@@ -87,6 +86,13 @@ class ChosenSourceProgressTest(unittest.TestCase):
 
     def test_merge_adds_overlay_without_mutating_source_prefix(self):
         base = json.loads(SOURCE_STATE.read_text(encoding="utf-8"))
+        # The accepted base catalogue predates the two Demon prerequisite chest claims.
+        claims = {owner for owner, _, _ in self.builder.DEMON_CHESTS.values()}
+        for quest in [quest for quest in base["quests"] if quest["quest"] in claims]:
+            base["quests"].remove(quest)
+            base["counts"]["quests"] -= 1
+            base["counts"]["tracks"] -= len(quest["tracks"])
+            base["counts"]["transitions"] -= len(quest["transitions"])
         before = {quest["quest"]: copy.deepcopy(quest) for quest in base["quests"]}
 
         merged = self.builder.merge(base, self.packet)
@@ -111,6 +117,7 @@ class ChosenSourceProgressTest(unittest.TestCase):
             {
                 "CHOSEN_SOURCE_TYPED_PROGRESS_ONLY": 146,
                 "LOWERED": 6,
+                "NOT_LOWERED_NO_MISSIONS": 1,
                 "SOURCE_PLUS_CHOSEN_TYPED_PROGRESS_ONLY": 90,
                 "standalone_source_claim": 5,
             },

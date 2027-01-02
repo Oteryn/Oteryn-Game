@@ -1,0 +1,490 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/guard-age",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.skeleton_guard",
+      "keywords": [
+        "47"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/guard",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your answer iiiiiiisss ...",
+        "RIGHT! Get in, mate!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_4",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-assemble",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "map"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9181",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i9182",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i9183",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i9184",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i9205",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Not bad matey! You've got all four parts together. I'll stitch them together for you.....here you are."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24718-24729",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24816-24819"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-captain-nathaniel",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "captain nathaniel"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Last thing I heared he was in command of a really huge ship. People say it was destroyed in a seafight between Darama and Tiquanda. Maybe you'll find what's left of the ship washed up in one of the smuggler caves in the mountains."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-captain-nathaniel-followup",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "captain nathaniel"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Last thing I heared he was in command of a really huge ship. People say it was destroyed in a seafight between Darama and Tiquanda. Maybe you'll find what's left of the ship washed up in one of the smuggler caves in the mountains."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-logbook",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "logbook"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Alright what do you want to know about the story? {Nutty Jack}, {Rapp Scallion} or {Captain Nathaniel}?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest",
+        "https://tibia.fandom.com/wiki/Logbook_of_Klaus_(Book)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-map-part",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "treasure map"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i9181",
+          "count": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9182",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ohhh, look what we got here! It's been a long long time since I last saw that map. Up for the big treasure, huh? I tell you what ...",
+        "I also have a part of that treasure map. Here you go. If you have any questions about my old {logbook}, just ask me."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24718-24723",
+        "content/quests/definitions/quests-00200-00299.json:1#/records/56/definition/oteryn_recipe/payload/recipe/adaptations/0"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-nutty-jack",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "nutty jack"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Errrr.....yes....Nutty Jack, that crazy fish! He was......did I say 'was' I mean IS....errrr...Har har har....a very nice guy. I don't have a clue where he is living at the moment."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-nutty-jack-followup",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "nutty jack"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Errrr.....yes....Nutty Jack, that crazy fish! He was......did I say 'was' I mean IS....errrr...Har har har....a very nice guy. I don't have a clue where he is living at the moment."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-rapp-scallion",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "rapp scallion"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "He was the worst sailor I have ever met in my whole life. Fortunately, he realised it and traded the sea for the land. Wanted to open up a tavern where you don't have to wait at all. ...",
+        "He bought a house near the dwarf bridge but died before he could open his 'fast booze tavern'."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/klaus-rapp-scallion-followup",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.klaus",
+      "keywords": [
+        "rapp scallion"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/klaus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_premium": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "He was the worst sailor I have ever met in my whole life. Fortunately, he realised it and traded the sea for the land. Wanted to open up a tavern where you don't have to wait at all. ...",
+        "He bought a house near the dwarf bridge but died before he could open his 'fast booze tavern'."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_3",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/wyrdin-decrypt",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.wyrdin",
+      "keywords": [
+        "decryption"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/decryption",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ohh, you again. The text you gave me. It wasn't very hard to decrypt. I put it in the chest over there. Just get it."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_1",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/treasure-hunt/wyrdin-examine",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "npc": "oteryn:npc.wyrdin",
+      "keywords": [
+        "encrypted text"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m09/treasure/decryption",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9186",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "What have we got here? Ohhh, very interesting. I haven't seen this kind of encryption for a long time. Ask me about the {decryption}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest/Spoiler#Mission_1",
+        "https://tibia.fandom.com/wiki/Treasure_Hunt_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:24734-24737",
+        "content/quests/definitions/quests-00200-00299.json:1#/records/56/definition/oteryn_recipe/payload/recipe/adaptations/0"
+      ]
+    }
+  ]
+}

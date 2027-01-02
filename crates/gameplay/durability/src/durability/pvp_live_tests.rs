@@ -172,9 +172,10 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
                 .bind(score)
                 .execute(&mut *tx)
                 .await?;
-            let contributors = death_contributors_in_transaction(&mut tx, victim)
-                .await
-                .map_err(debug)?;
+            let contributors =
+                death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                    .await
+                    .map_err(debug)?;
             assert!(contributors[0].unjustified);
             super::super::guild_war::attribute_guild_war_frag_in_transaction(
                 &mut tx,
@@ -194,6 +195,149 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
                     .map_err(debug)?,
                 ExivaDecision::Denied
             );
+        }
+        sqlx::query("UPDATE game_character_pvp_state SET white_skull_until=clock_timestamp()+interval '60 seconds'
+                     WHERE character_id=encode($1,'hex')::uuid")
+            .bind(victim.as_bytes().as_slice()).execute(&mut *tx).await?;
+        let contributors =
+            death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                .await
+                .map_err(debug)?;
+        assert!(
+            !contributors[0].unjustified,
+            "a white skull gained after the hit justifies the death"
+        );
+        tx.rollback().await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn only_five_kills_of_one_victim_count_in_a_day() -> TestResult {
+    run("pvp_war_daily_kills", async |h| {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        seed_war(&mut tx).await?;
+        let (_permit, authority) = authority(&mut tx, h, 904).await?;
+        let facts = facts()?;
+        record_live_pvp_harm_in_transaction(&mut tx, &authority, &facts, 0, [6; 32], 10)
+            .await
+            .map_err(debug)?;
+        let victim = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
+        let world = crate::foundation::WorldId::decode(&id(WORLD)).map_err(debug)?;
+        let contributors =
+            death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                .await
+                .map_err(debug)?;
+        // The sixth kill does not count. A day later the first five no longer stand in the way.
+        for (kill, counted) in [
+            (1_u8, 1_i64),
+            (2, 2),
+            (3, 3),
+            (4, 4),
+            (5, 5),
+            (6, 5),
+            (7, 6),
+        ] {
+            if kill == 7 {
+                sqlx::query("UPDATE game_guild_war_frags SET occurred_at=occurred_at-86400001")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            super::super::guild_war::attribute_guild_war_frag_in_transaction(
+                &mut tx,
+                victim,
+                world,
+                &id(100 + kill),
+                &contributors,
+            )
+            .await?;
+            let found: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_guild_war_frags),
+                        (declaring_frags+opposing_frags)::bigint FROM game_guild_wars",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            assert_eq!(found, (counted, counted), "kill {kill}");
+        }
+        tx.rollback().await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn a_hit_from_the_previous_life_or_an_assist_scores_no_war_frag() -> TestResult {
+    use super::super::pvp_death_request::PvpContributorKind;
+    run("pvp_war_previous_life", async |h| {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        seed_war(&mut tx).await?;
+        let (_permit, authority) = authority(&mut tx, h, 904).await?;
+        let facts = facts()?;
+        record_live_pvp_harm_in_transaction(&mut tx, &authority, &facts, 0, [6; 32], 10)
+            .await
+            .map_err(debug)?;
+        let victim = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
+        let world = crate::foundation::WorldId::decode(&id(WORLD)).map_err(debug)?;
+        let damaging = death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+            .await
+            .map_err(debug)?;
+        let mut assisting = damaging.clone();
+        for contributor in &mut assisting {
+            contributor.kind = PvpContributorKind::Assist;
+        }
+        // The receipts are fixture setup; only the columns that bound a life matter here.
+        sqlx::query(
+            "CREATE TEMP TABLE game_character_death_receipts(
+               death_occurrence_id uuid, character_id uuid,
+               committed_character_revision numeric, committed_at bigint) ON COMMIT DROP",
+        )
+        .execute(&mut *tx)
+        .await?;
+        let receipt = "INSERT INTO pg_temp.game_character_death_receipts
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,
+                    floor(extract(epoch FROM clock_timestamp())*1000)::bigint+$4)";
+        let previous = id(100);
+        let current = id(101);
+        for (occurrence, revision, offset) in [(previous, 2_i32, 1_000_i64), (current, 3, 2_000)] {
+            sqlx::query(receipt)
+                .bind(occurrence.as_slice())
+                .bind(facts.target.as_slice())
+                .bind(revision)
+                .bind(offset)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (contributors, previous_life, expected) in [
+            (&damaging, true, 0_i64),
+            (&assisting, false, 0),
+            (&damaging, false, 1),
+        ] {
+            if !previous_life {
+                sqlx::query(
+                    "DELETE FROM pg_temp.game_character_death_receipts
+                     WHERE death_occurrence_id=encode($1,'hex')::uuid",
+                )
+                .bind(previous.as_slice())
+                .execute(&mut *tx)
+                .await?;
+            }
+            super::super::guild_war::attribute_guild_war_frag_in_transaction(
+                &mut tx,
+                victim,
+                world,
+                &current,
+                contributors,
+            )
+            .await?;
+            let found: i64 = sqlx::query_scalar("SELECT count(*) FROM game_guild_war_frags")
+                .fetch_one(&mut *tx)
+                .await?;
+            assert_eq!(found, expected, "previous life {previous_life}");
         }
         tx.rollback().await?;
         Ok(())
@@ -237,7 +381,13 @@ fn active_war_lookup_excludes_expired_and_frag_complete_wars() -> TestResult {
 fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestResult {
     run("pvp_war_harm", async |h| {
         let mut tx = h.pool.begin().await?;
-        target(&mut tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        seed_war(&mut tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=origin")
+            .execute(&mut *tx)
+            .await?;
         let (_permit, authority) = authority(&mut tx, h, 900).await?;
         let mut facts = facts()?;
         facts.relation.war_between = true;
@@ -273,6 +423,8 @@ fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestR
         let contributors = death_contributors_in_transaction(
             &mut tx,
             crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?,
+            WorldPvpType::Open,
+            1,
         )
         .await
         .map_err(debug)?;
@@ -370,16 +522,32 @@ fn players_who_hit_each_other_at_once_lock_their_pvp_rows_in_one_order() -> Test
                     hit,
                     u16::try_from(ordinal)?,
                     [8; 32],
-                    10,
+                    if ordinal == 0 { (10, false) } else { (0, true) },
                 )
                 .await
                 .map_err(debug)?;
             }
+            let victim = crate::domain::CharacterId::from_bytes(low.target).map_err(debug)?;
+            let contributors =
+                death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                    .await
+                    .map_err(debug)?;
+            assert_eq!(contributors.len(), 1);
+            assert_eq!(
+                contributors[0].kind,
+                super::super::pvp_death_request::PvpContributorKind::Assist
+            );
             let mut stranger = facts()?;
             stranger.target = id(62);
             assert!(
                 record_spell_harm_in_transaction(
-                    &mut tx, &authority, &rows, &stranger, 2, [8; 32], 10,
+                    &mut tx,
+                    &authority,
+                    &rows,
+                    &stranger,
+                    2,
+                    [8; 32],
+                    (10, false),
                 )
                 .await
                 .is_err(),
@@ -448,7 +616,8 @@ fn pvp_equipment_requires_the_same_target_session_and_connection() -> TestResult
     changed.game_session_id = GameSessionId::decode(&id(74)).map_err(debug)?;
     assert!(!facts.matches_equipment_fence(&changed));
     changed = fence;
-    changed.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
+    changed.connection_generation =
+        crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
     assert!(!facts.matches_equipment_fence(&changed));
     Ok(())
 }

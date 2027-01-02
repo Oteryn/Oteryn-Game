@@ -7,29 +7,36 @@
 
 use super::QuestRefusal;
 
-pub const QUEST: &str = "oteryn:quest.cults_of_tibia_quest";
-pub const MISSION: &str = "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission";
-pub const TEMP: &str = "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/temp";
-pub const OBJECTS: &str = "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/objects";
-pub const SYMBOL_COUNT: u8 = 13;
+// Positions follow source symbol order, with native negative floors.
+// The Use selector also requires action binding 5535.
+use crate::quest::mechanic_facts::facts;
 
-/// Source symbol order, with native negative floors. The Use selector also
-/// requires the source action binding 5535 on the selected world item.
-pub const SYMBOL_POSITIONS: [(u16, u16, i8); 13] = [
-    (32731, 31531, -9),
-    (32739, 31489, -9),
-    (32739, 31507, -9),
-    (32761, 31518, -9),
-    (32720, 31545, -8),
-    (32745, 31423, -8),
-    (32742, 31410, -8),
-    (32685, 31430, -8),
-    (32746, 31462, -8),
-    (32683, 31537, -9),
-    (32740, 31494, -9),
-    (32741, 31494, -9),
-    (32745, 31523, -9),
-];
+facts!(
+    "../../../../../content/quests/mechanic-facts/cults-of-tibia.json",
+    pub QUEST: str = quest,
+    pub MISSION: str = mission,
+    pub TEMP: str = temp,
+    pub OBJECTS: str = objects,
+    pub SYMBOL_COUNT: u8 = symbol_count,
+    pub SYMBOL_POSITIONS: [position; 13] = symbol_positions,
+    REQUIRED_OBJECTS: i64 = required_objects,
+    COMPLETE_MISSION: i64 = complete_mission,
+);
+
+const _: () = {
+    assert!(SYMBOL_COUNT as usize == SYMBOL_POSITIONS.len());
+    let mut i = 0;
+    while i < SYMBOL_POSITIONS.len() {
+        let (x, y, z) = SYMBOL_POSITIONS[i];
+        let mut j = 0;
+        while j < i {
+            let (a, b, c) = SYMBOL_POSITIONS[j];
+            assert!(x != a || y != b || z != c, "duplicate symbol");
+            j += 1;
+        }
+        i += 1;
+    }
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Snapshot {
@@ -50,12 +57,12 @@ pub fn apply_symbol(symbol: u8, snapshot: Snapshot) -> Result<Snapshot, QuestRef
         return Err(QuestRefusal::NotSupported);
     }
     let objects = snapshot.objects.max(0);
-    if objects >= 10 {
-        if snapshot.mission >= 4 {
+    if objects >= REQUIRED_OBJECTS {
+        if snapshot.mission >= COMPLETE_MISSION {
             return Err(QuestRefusal::StageMismatch);
         }
         return Ok(Snapshot {
-            mission: 4,
+            mission: COMPLETE_MISSION,
             ..snapshot
         });
     }
@@ -67,7 +74,11 @@ pub fn apply_symbol(symbol: u8, snapshot: Snapshot) -> Result<Snapshot, QuestRef
     }
     let objects = objects + 1;
     Ok(Snapshot {
-        mission: if objects == 10 { 4 } else { snapshot.mission },
+        mission: if objects == REQUIRED_OBJECTS {
+            COMPLETE_MISSION
+        } else {
+            snapshot.mission
+        },
         temp: temp | bit,
         objects,
     })

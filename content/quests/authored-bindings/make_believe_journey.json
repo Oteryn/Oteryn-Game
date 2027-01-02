@@ -5267,6 +5267,7 @@
               "quest": "oteryn:quest.authored.make_believe_quest",
               "npc": "oteryn:npc.wayland_smythers",
               "keywords": [
+                "forge sceptre",
                 "forge specre"
               ],
               "topic": 0,
@@ -5319,9 +5320,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The Fate Forge has crafted your stellar moonsilver specre."
+                "The Fate Forge has crafted your stellar moonsilver sceptre."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Stellar_Moonsilver_Sceptre",
                 "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
                 "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"

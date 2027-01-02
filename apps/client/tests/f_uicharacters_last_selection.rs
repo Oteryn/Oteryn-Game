@@ -45,6 +45,8 @@ async fn remembered_character_is_reused_only_while_available_in_the_current_pick
         "../../../docs/contracts/fixtures/client-directory-v1/directory-three-channels.json"
     ))?;
     let character = |id: &str, name: &str, availability| OwnerCharacter {
+        level: None,
+        vocation: None,
         character_id: id.to_owned(),
         world_id: WORLD.to_owned(),
         name: name.to_owned(),

@@ -7,7 +7,7 @@ pub(super) mod world_changes;
 use super::{
     boot_report::{self, Step},
     runtime_status::workers::{self, Worker},
-    scheduler_diagnostics::pass,
+    scheduler_diagnostics::pass_in,
     serve::{BootErrorKind, PROCESS, emit},
 };
 use crate::durability::DurabilityRoot;
@@ -26,6 +26,56 @@ use oteryn_gameplay_encounter_rules::raid::{
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RaidProjection<'a> {
+    #[serde(borrow)]
+    post_save: [&'a str; 2],
+    #[serde(borrow)]
+    voice: [&'a str; 4],
+    tower: (u16, u16, i8),
+    tower_stage: u8,
+    mage_stage: u8,
+    servant_stage: u8,
+    snow_stage: u8,
+    claim_stage: u8,
+    destruction_stage: u8,
+    path_stage: u8,
+    deepling_boss_stage: u8,
+    serpent_stage: u8,
+}
+
+/// Checks the raid projection before the node serves.
+pub(super) fn preload_content() {
+    std::sync::LazyLock::force(&RAID_PROJECTION);
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static RAID_PROJECTION: std::sync::LazyLock<RaidProjection<'static>> =
+    std::sync::LazyLock::new(|| {
+        let data: RaidProjection = serde_json::from_str(include_str!(
+            "../../../../content/encounters/raids/boot-projection.json"
+        ))
+        .expect("invalid boot-projection content");
+        assert!(
+            data.post_save
+                .iter()
+                .all(|key| key.starts_with("oteryn:raid."))
+                && data
+                    .voice
+                    .iter()
+                    .all(|key| key.starts_with("oteryn:creature."))
+                && (-15..=0).contains(&data.tower.2)
+        );
+        data
+    });
+
+#[test]
+fn loads_raid_projection() {
+    std::sync::LazyLock::force(&RAID_PROJECTION);
+}
 
 pub(crate) struct RaidScheduler<'a, 'f, 's> {
     pub root: &'a DurabilityRoot,
@@ -93,7 +143,9 @@ fn source_order(raid: &CatalogueRaid) -> (u8, u16) {
     match raid.schedule {
         CatalogueSchedule::LegacyXml { source_order, .. } => (0, source_order),
         CatalogueSchedule::Lua { .. } => (1, 0),
-        CatalogueSchedule::Calendar { .. } | CatalogueSchedule::PostSave { .. } => (2, 0),
+        CatalogueSchedule::Calendar { .. }
+        | CatalogueSchedule::PostSave { .. }
+        | CatalogueSchedule::SaveInterval { .. } => (2, 0),
         CatalogueSchedule::Unknown => (3, 0),
     }
 }
@@ -111,11 +163,7 @@ pub(crate) fn candidates(
         .filter(|raid| {
             scheduler.bundle_digest.is_none()
                 || !matches!(raid.schedule, CatalogueSchedule::PostSave { .. })
-                || matches!(
-                    raid.key.as_str(),
-                    "oteryn:raid.raid.grynch_clan_goblin_invasion"
-                        | "oteryn:raid.raid.undead_jester_invasion"
-                )
+                || RAID_PROJECTION.post_save.contains(&raid.key.as_str())
         })
         .collect::<Vec<_>>();
     records.sort_by_key(|raid| source_order(raid));
@@ -195,6 +243,17 @@ pub(crate) fn candidates(
                         cadence: CalendarRaidCadence::PostSave,
                     });
                 }
+                CatalogueSchedule::SaveInterval {
+                    window,
+                    interval_ms,
+                } => {
+                    candidate.calendar_window = Some(CalendarRaidScheduleCandidate {
+                        window: window.window(),
+                        cadence: CalendarRaidCadence::SaveInterval {
+                            interval_ms: *interval_ms,
+                        },
+                    });
+                }
                 CatalogueSchedule::Unknown => return Err(RaidError::InvalidDefinition),
             }
             Ok(candidate)
@@ -202,10 +261,42 @@ pub(crate) fn candidates(
         .collect()
 }
 
+/// How soon a check that found a login without a player count yet asks again. The whole check
+/// runs again, so it must not take the holder from that login every second.
+const ACTIVITY_RETRY_MS: i64 = 5_000;
+
+/// A check refused by a busy holder repeats every second, and the holder gives an overdue
+/// background pass its turn after ten seconds. Only a longer refusal is a failure.
+const REFUSED_CHECK_REPORT_MS: i64 = 15_000;
+
+/// Whether the busy holder has refused the check for so short a time that it is only late.
+fn check_is_late(refused_since: &mut Option<i64>, now_ms: i64) -> bool {
+    let since = *refused_since.get_or_insert(now_ms);
+    (0..REFUSED_CHECK_REPORT_MS).contains(&now_ms.saturating_sub(since))
+}
+
+/// A failing check repeats every turn of the loop, so each distinct failure is named once.
+fn raid_check_failed(last: &mut Option<(&'static str, String)>, step: &'static str, error: String) {
+    let failure = Some((step, error));
+    if *last == failure {
+        return;
+    }
+    if let Some((step, error)) = &failure {
+        emit(
+            PROCESS,
+            &Line::new(Level::Warn, "node", "raid_schedule_failed")
+                .field("step", FieldValue::Token(step))
+                .field("error", FieldValue::Owned(error.clone())),
+        );
+    }
+    *last = failure;
+}
+
 pub(super) async fn run(
     scheduler: RaidScheduler<'_, '_, '_>,
     admin: Option<&super::config::AdminConfig>,
     stop: &CancellationToken,
+    several_channels: bool,
 ) {
     let Some(bundle_digest) = scheduler.bundle_digest else {
         return;
@@ -223,9 +314,11 @@ pub(super) async fn run(
         }
     };
     boot_report::loaded(Step::Raids, catalogue.records().len());
-    workers::started(Worker::Raid);
+    let channel = several_channels.then(|| super::uuid_text(scheduler.channel.as_bytes()));
+    let channel = channel.as_deref();
+    workers::started_in(Worker::Raid, channel);
     if scheduler.reset_epoch != 0 {
-        workers::started(Worker::WorldChanges);
+        workers::started_in(Worker::WorldChanges, channel);
     }
     let robbery_sites = match oteryn_gameplay_world::bank_robbery::loaded(scheduler.movement_cells)
     {
@@ -250,6 +343,8 @@ pub(super) async fn run(
     let mut next_check = 0_i64;
     let mut next_seasonal_check = 0_i64;
     let mut previous_season = Vec::new();
+    let mut last_failure = None;
+    let mut refused_since = None;
     loop {
         let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
@@ -267,8 +362,9 @@ pub(super) async fn run(
         }
         creature_cycles::observe(&scheduler, generation, &mut horses).await;
         if scheduler.reset_epoch != 0 {
-            let pass = pass(
+            let pass = pass_in(
                 Worker::WorldChanges,
+                channel,
                 "world_changes_pass",
                 Some(Duration::from_secs(1)),
             );
@@ -288,9 +384,13 @@ pub(super) async fn run(
                     return;
                 }
             };
-            let pass = pass(Worker::Raid, "raid_schedule_pass", None);
+            let pass = pass_in(Worker::Raid, channel, "raid_schedule_pass", None);
+            let mut late = false;
             let succeeded = match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
-                Err(_) => false,
+                Err(error) => {
+                    raid_check_failed(&mut last_failure, "candidates", error.to_string());
+                    false
+                }
                 Ok(candidates) => {
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
@@ -308,7 +408,7 @@ pub(super) async fn run(
                     {
                         Ok(outcome) => {
                             next_check = now_ms.saturating_add(if outcome.retry_activity {
-                                1_000
+                                ACTIVITY_RETRY_MS
                             } else {
                                 CHECK_INTERVAL_MS
                             });
@@ -320,18 +420,34 @@ pub(super) async fn run(
                             }
                             true
                         }
-                        Err(_) => false,
+                        Err(error)
+                            if error.is_holder_unavailable()
+                                && check_is_late(&mut refused_since, now_ms) =>
+                        {
+                            late = true;
+                            false
+                        }
+                        Err(error) => {
+                            raid_check_failed(&mut last_failure, "check", error.to_string());
+                            false
+                        }
                     }
                 }
             };
-            pass.finish_after(
-                succeeded,
-                Duration::from_millis(
-                    u64::try_from(next_check.saturating_sub(now_ms))
-                        .unwrap_or(0)
-                        .max(1_000),
-                ),
+            if succeeded {
+                last_failure = None;
+                refused_since = None;
+            }
+            let delay = Duration::from_millis(
+                u64::try_from(next_check.saturating_sub(now_ms))
+                    .unwrap_or(0)
+                    .max(1_000),
             );
+            if late {
+                pass.defer(delay);
+            } else {
+                pass.finish_after(succeeded, delay);
+            }
         }
         if super::cancellation::first(tokio::time::sleep(Duration::from_secs(1)), stop.cancelled())
             .await
@@ -351,6 +467,20 @@ mod tests {
         bytes[6] = 0x70;
         bytes[8] = 0x80;
         Ok(WorldId::decode(&bytes)?)
+    }
+
+    #[test]
+    fn a_refused_check_is_late_until_the_overdue_turn_has_passed() {
+        let mut refused_since = None;
+        assert!(check_is_late(&mut refused_since, 1_000));
+        assert!(check_is_late(&mut refused_since, 1_000 + 11_000));
+        assert!(!check_is_late(
+            &mut refused_since,
+            1_000 + REFUSED_CHECK_REPORT_MS
+        ));
+        // A check that ran starts the count again.
+        refused_since = None;
+        assert!(check_is_late(&mut refused_since, 60_000));
     }
 
     #[test]

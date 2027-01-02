@@ -104,6 +104,7 @@ struct HolderCheckout {
     owner: HolderOwner,
     slot: Arc<StdMutex<Option<HolderOwner>>>,
     queue: Arc<StdMutex<HolderQueue>>,
+    priority: Arc<HolderPriority>,
     recovery: Arc<HolderRecovery>,
     generation: u64,
     disposition: PoolConnectionReturnDisposition,
@@ -117,6 +118,7 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
+        self.priority.returned(Instant::now());
         if let Ok(mut queue) = self.queue.lock() {
             queue.returned(TokioInstant::now());
         }
@@ -223,6 +225,14 @@ pub fn attempt_only_read() -> bool {
         .is_ok_and(|used| used.acquired > 0 && used.only_read())
 }
 
+/// Whether a tracked attempt had the holder and may have changed something durable. Such an
+/// attempt is never repeated after a refusal, so its next pass is its only chance to finish.
+pub(super) fn attempt_cannot_repeat() -> bool {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.acquired > 0 && !used.only_read())
+}
+
 /// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
 pub fn holder_use_fields() -> Option<String> {
     let site = |site: Option<Site>| {
@@ -264,6 +274,20 @@ fn note_holder_use(acquired: Option<Site>) {
 /// The last pass of the attempt was rolled back as a whole, so it is no longer a possible write.
 fn note_undone_pass() {
     update_holder_use(|used| used.acquired = used.acquired.saturating_sub(1));
+}
+
+/// The latest pass ended before it sent any commit: the database refused a statement (a lock or
+/// statement limit) or the pass ran out of time. PostgreSQL rolls its transaction back, so the
+/// pass changed nothing and the attempt ends like a refused request.
+fn note_refused_statement() {
+    note_undone_pass();
+    update_holder_use(|used| used.refused_last = true);
+}
+
+fn holder_commits() -> u32 {
+    HOLDER_USE
+        .try_with(|used| used.get().commits)
+        .unwrap_or_default()
 }
 
 fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
@@ -441,7 +465,6 @@ pub struct HolderCheckoutOwner {
     pub lease_generation: Option<u64>,
 }
 
-
 pub async fn with_holder_session<F: Future>(future: F) -> F::Output {
     HOLDER_GENERATIONS
         .scope(std::cell::Cell::new((None, None)), future)
@@ -491,6 +514,14 @@ fn site_text(site: Option<Site>) -> String {
 enum Blocker {
     Pass(Site),
     State(&'static str),
+    /// Kept idle for an older owner: its last checkout, and whether that one was refused.
+    Reserved(Option<Site>, bool),
+}
+
+impl From<&'static str> for Blocker {
+    fn from(state: &'static str) -> Self {
+        Self::State(state)
+    }
 }
 
 impl std::fmt::Display for Blocker {
@@ -498,6 +529,16 @@ impl std::fmt::Display for Blocker {
         match self {
             Self::Pass(site) => site.fmt(formatter),
             Self::State(state) => formatter.write_str(state),
+            Self::Reserved(site, refused) => write!(
+                formatter,
+                "reserved_for_older_owner:{}:{}",
+                site_text(*site),
+                if *refused {
+                    "refused"
+                } else {
+                    "between_passes"
+                }
+            ),
         }
     }
 }
@@ -523,9 +564,12 @@ const HOLDER_WAIT_REPORT: Duration = Duration::from_millis(500);
 /// A waiter refused longer ago than this gave up; its next checkout starts a new wait.
 const HOLDER_WAIT_STALE: Duration = ROOT_RECOVERY_WINDOW;
 
-/// One call site's refused checkouts since its last successful one (LOGDBG-C).
+/// One call site's refused checkouts since its last successful one (LOGDBG-C). Background and
+/// foreground passes of one site wait apart: a background pass never waits for its turn, so its
+/// checkout neither ends nor judges the wait of a player.
 struct PendingWait {
     waiter: Site,
+    background: bool,
     first: Instant,
     last: Instant,
     attempts: u64,
@@ -534,21 +578,27 @@ struct PendingWait {
 
 static HOLDER_WAITS: StdMutex<Vec<PendingWait>> = StdMutex::new(Vec::new());
 
+/// The wait of the background or of the foreground passes at `waiter`.
+fn wait_of(waits: &[PendingWait], waiter: Site, background: bool) -> Option<usize> {
+    waits
+        .iter()
+        .position(|wait| std::ptr::eq(wait.waiter, waiter) && wait.background == background)
+}
+
 /// Counts a refused checkout of `waiter` that met `owner`.
 fn note_wait_refused(waits: &mut Vec<PendingWait>, waiter: Site, owner: Blocker, now: Instant) {
-    let index = waits
-        .iter()
-        .position(|wait| std::ptr::eq(wait.waiter, waiter))
-        .unwrap_or_else(|| {
-            waits.push(PendingWait {
-                waiter,
-                first: now,
-                last: now,
-                attempts: 0,
-                owners: Vec::new(),
-            });
-            waits.len() - 1
+    let background = holder_queue::is_background();
+    let index = wait_of(waits, waiter, background).unwrap_or_else(|| {
+        waits.push(PendingWait {
+            waiter,
+            background,
+            first: now,
+            last: now,
+            attempts: 0,
+            owners: Vec::new(),
         });
+        waits.len() - 1
+    });
     if let Some(wait) = waits.get_mut(index) {
         if now.duration_since(wait.last) > HOLDER_WAIT_STALE {
             wait.first = now;
@@ -563,13 +613,17 @@ fn note_wait_refused(waits: &mut Vec<PendingWait>, waiter: Site, owner: Blocker,
 
 /// Ends `waiter`'s wait at its checkout `now`; the wait when it is worth reporting.
 fn finish_wait(waits: &mut Vec<PendingWait>, waiter: Site, now: Instant) -> Option<PendingWait> {
-    let index = waits
-        .iter()
-        .position(|wait| std::ptr::eq(wait.waiter, waiter))?;
+    let index = wait_of(waits, waiter, holder_queue::is_background())?;
     let wait = waits.swap_remove(index);
     (now.duration_since(wait.last) <= HOLDER_WAIT_STALE
         && now.duration_since(wait.first) >= HOLDER_WAIT_REPORT)
         .then_some(wait)
+}
+
+/// Whether `wait` is worth a report. A background pass never waits: it leaves a busy holder and
+/// asks again at its next tick, so one refusal followed by a checkout measures that cadence.
+fn worth_reporting(wait: &PendingWait) -> bool {
+    !wait.background || wait.attempts > 1
 }
 
 fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes::Line<'static> {
@@ -628,7 +682,7 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
 fn record_refused_checkout(
     slot: &StdMutex<Option<HolderOwner>>,
     waiter: Site,
-    unowned: &'static str,
+    unowned: impl Into<Blocker>,
 ) {
     let snapshot = slot.lock().ok().and_then(|slot| *slot);
     let _ = CHECKOUT_REFUSAL.try_with(|observed| {
@@ -645,7 +699,7 @@ fn record_refused_checkout(
     });
     let owner = snapshot.map(|o| o.site);
     let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
-    let blocker = owner.map_or(Blocker::State(unowned), Blocker::Pass);
+    let blocker = owner.map_or_else(|| unowned.into(), Blocker::Pass);
     record_holder_use(Some(waiter), None, Some(blocker));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, blocker, Instant::now());
@@ -658,6 +712,7 @@ fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
         .lock()
         .ok()
         .and_then(|mut waits| finish_wait(&mut waits, waiter, now))
+        .filter(worth_reporting)
     else {
         return;
     };
@@ -1888,6 +1943,8 @@ pub struct DurabilityRoot {
     /// Recent acknowledged equipment placements, for databases without commit timestamps.
     pub(super) equipment_placements:
         Arc<StdMutex<super::character_equipment::EquipmentPlacementTimes>>,
+    /// Coin reservation attempts of a scheduling write without an acknowledged COMMIT.
+    pub(super) unsent_coin_attempts: super::coin_market::UnsentAttempts,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
         std::sync::OnceLock<Option<Arc<oteryn_gameplay_durability::durability::staff::StaffTrust>>>,
@@ -2092,6 +2149,7 @@ impl DurabilityRoot {
             retained_receipt_publisher_pool: Arc::default(),
             read_pool,
             equipment_placements: Arc::default(),
+            unsent_coin_attempts: Arc::default(),
             _root_i_charge: root_i_charge,
             staff_trust: Arc::default(),
         })
@@ -2253,6 +2311,7 @@ impl DurabilityRoot {
             retained_receipt_publisher_pool: Arc::default(),
             read_pool: Arc::new(read_pool::ReadPool::new(0)),
             equipment_placements: Arc::default(),
+            unsent_coin_attempts: Arc::default(),
             _root_i_charge: None,
             staff_trust: Arc::default(),
         })
@@ -2494,6 +2553,7 @@ impl DurabilityRoot {
         {
             queue.taken();
             queue.served(owner);
+            queue.seen_at(owner, site);
             drop(queue);
             record_checkout(site, tracked.since, tracked.trace);
             return CheckoutResult::from_outcome(CheckoutOutcome::Acquired(holder));
@@ -2504,18 +2564,22 @@ impl DurabilityRoot {
         {
             note_holder_contention(true);
         }
-        queue.refused(owner, TokioInstant::now());
+        let (looked, older) = (TokioInstant::now(), queue.older_owner(owner));
+        queue.refused(owner, looked);
+        queue.seen_at(owner, site);
         drop(queue);
         // A holder kept idle for an older owner needs no recovery.
         if !kept {
             self.request_ready();
         }
         let unowned = if reserved {
-            "reserved_for_older_owner"
+            older.map_or(Blocker::Reserved(None, false), |(site, refused)| {
+                Blocker::Reserved(site, refused)
+            })
         } else if !self.holder_priority.foreground_can_attempt(now) {
-            "reserved_for_background"
+            Blocker::State("reserved_for_background")
         } else {
-            self.unowned_state()
+            Blocker::State(self.unowned_state())
         };
         record_refused_checkout(&self.holder_owner, site, unowned);
         CheckoutResult::from_outcome(if self.pool.is_closed() {
@@ -2570,6 +2634,7 @@ impl DurabilityRoot {
             owner,
             slot: Arc::clone(&self.holder_owner),
             queue: Arc::clone(&self.holder_queue),
+            priority: Arc::clone(&self.holder_priority),
             recovery: Arc::clone(&self.recovery),
             generation,
             disposition: PoolConnectionReturnDisposition::NoEvidence,
@@ -2657,9 +2722,18 @@ impl DurabilityRoot {
         use oteryn_error_codes::{FieldValue, Level, Line};
         let line = Line::new(Level::Debug, "durability", "premium_checkout_attempt")
             .field("attempt", FieldValue::U64(u64::from(attempt)))
-            .field("checkout_owner", FieldValue::Owned(self.holder_owner_description().unwrap_or_else(|| "none".to_owned())))
+            .field(
+                "checkout_owner",
+                FieldValue::Owned(
+                    self.holder_owner_description()
+                        .unwrap_or_else(|| "none".to_owned()),
+                ),
+            )
             .field("waited_ms", millis(waited))
-            .field("ready", FieldValue::Token(if ready { "true" } else { "false" }));
+            .field(
+                "ready",
+                FieldValue::Token(if ready { "true" } else { "false" }),
+            );
         oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
     }
 
@@ -2738,6 +2812,9 @@ impl DurabilityRoot {
             returned.as_mut().enable();
             if self.pool.size() == 0 {
                 return false;
+            }
+            if let Ok(mut queue) = self.holder_queue.lock() {
+                queue.attending(owner);
             }
             if self.is_ready() && self.holder_priority.foreground_can_attempt(Instant::now()) {
                 match self.holder_queue.lock().map_or(Turn::Kept, |queue| {
@@ -2934,6 +3011,72 @@ impl DurabilityRoot {
         Self::legacy_checkout(self.checkout_background_semantic_pass())
     }
 
+    /// [`Self::try_issue_background_semantic_pass`] for a job that must not starve: once its
+    /// attempts have been refused for too long, one attempt waits for the holder's next return
+    /// ahead of foreground owners.
+    #[track_caller]
+    pub(crate) fn issue_overdue_background_semantic_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + Send + '_ {
+        self.issue_waiting_background_pass_at(std::panic::Location::caller(), false)
+    }
+
+    /// One pass of a World step that is due now and made of several passes, such as a raid wave.
+    /// Refused at any of them, the whole step starts again, so on a busy World it never ended:
+    /// a refused pass waits for the holder's next return. A foreground caller has one attempt.
+    #[track_caller]
+    pub(crate) fn issue_due_step_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + Send + '_ {
+        let caller = std::panic::Location::caller();
+        async move {
+            if holder_queue::is_background() {
+                self.issue_waiting_background_pass_at(caller, true).await
+            } else {
+                self.try_issue_semantic_pass_at(caller)
+            }
+        }
+    }
+
+    /// `due`: the first refused attempt waits already.
+    async fn issue_waiting_background_pass_at(
+        &self,
+        caller: Site,
+        due: bool,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let first =
+            Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+        let now = Instant::now();
+        if !matches!(first, Err(DurabilityError::RootNotReady))
+            || holder_wait_forbidden()
+            || !(due || self.holder_priority.refused_too_long(caller, now))
+        {
+            if first.is_ok() {
+                self.holder_priority.had_turn(caller);
+            }
+            return first;
+        }
+        let end = now + foreground::OVERDUE_WAIT;
+        loop {
+            let mut returned = std::pin::pin!(self.recovery.readiness.notified());
+            returned.as_mut().enable();
+            self.holder_priority
+                .claim_background_turn(Instant::now(), end);
+            let pass =
+                Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+            if !matches!(pass, Err(DurabilityError::RootNotReady)) {
+                self.holder_priority.had_turn(caller);
+                return pass;
+            }
+            if tokio::time::timeout_at(TokioInstant::from_std(end), returned)
+                .await
+                .is_err()
+            {
+                return pass;
+            }
+        }
+    }
+
     #[track_caller]
     pub fn checkout_background_semantic_pass(&self) -> super::CheckoutResult<IssuedSemanticPass> {
         let caller = std::panic::Location::caller();
@@ -3075,13 +3218,6 @@ impl DurabilityRoot {
         self.checkout_semantic_pass_at(std::panic::Location::caller())
     }
 
-    #[track_caller]
-    pub(super) fn try_issue_tagged_semantic_pass(
-        &self,
-        tag: Tag,
-    ) -> Result<IssuedSemanticPass, DurabilityError> {
-        self.issue_tagged_semantic_pass(tag, std::panic::Location::caller())
-    }
     pub(super) fn issue_tagged_semantic_pass(
         &self,
         tag: Tag,
@@ -3493,10 +3629,13 @@ impl IssuedSemanticPass {
             holder_recovery::UnsettledWrites::lane,
         );
         let keys = self.keys.clone();
+        let commits = holder_commits();
         let future = tokio::time::timeout_at(
             self.deadline,
             pass_locks::owned(keys, operation(&mut self.holder, self.deadline, context)),
         );
+        #[cfg(any(test, feature = "test-support"))]
+        let future = STORE_COMMIT_ACK_SITE.scope(self.owner.caller, future);
         let completed = if let Some(hold) = &mut self.owner.measurement {
             hold.dispatch = self.owner.issued.elapsed();
             hold.observe(future).await
@@ -3512,6 +3651,14 @@ impl IssuedSemanticPass {
             Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
         ) {
             unsettled.settled();
+        }
+        if matches!(
+            result,
+            Err(DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(super::SqlxFailureClass::RetryableStatement))
+        ) && holder_commits() == commits
+        {
+            note_refused_statement();
         }
         self.owner.finished = true;
         SemanticPassReturn { pass: self, result }
@@ -3673,6 +3820,27 @@ pub(super) async fn begin_sculpture_observation<'a>(
 
 /// PostgreSQL's smallest nonzero lock timeout also covers locks acquired inside
 /// security-definer functions and triggers, where callers cannot append NOWAIT.
+/// [`DurabilityError::Unavailable`] for a refusal inside a pass, whose cause goes to the log.
+#[track_caller]
+pub(super) fn pass_refused(cause: &dyn std::fmt::Debug) -> DurabilityError {
+    let at = std::panic::Location::caller();
+    let cause: String = format!("{cause:?}").chars().take(160).collect();
+    oteryn_error_codes::emit(
+        DIAGNOSTIC_PROCESS,
+        &oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "durability",
+            "pass_refused",
+        )
+        .field(
+            "at",
+            oteryn_error_codes::FieldValue::Owned(format!("{}:{}", at.file(), at.line())),
+        )
+        .field("cause", oteryn_error_codes::FieldValue::Owned(cause)),
+    );
+    DurabilityError::Unavailable
+}
+
 pub(super) async fn bound_periodic_lock_wait(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), DurabilityError> {
@@ -3693,6 +3861,8 @@ pub async fn begin_transaction<'a>(
         "db_tx",
         None,
     )
+    // Thousands of these end each minute: a slow or failed one still warns.
+    .with_end_level(oteryn_error_codes::Level::Debug)
     .slow_after(Duration::from_millis(250));
     span.field("operation", "begin");
     span.field("attempts", 1_u64);
@@ -3844,6 +4014,11 @@ pub async fn commit_semantic_transaction(
     commit_holder_transaction(transaction, deadline).await?;
     #[cfg(any(test, feature = "test-support"))]
     if STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok()
+        && STORE_COMMIT_ACK_FILTER
+            .try_with(|suffix| {
+                STORE_COMMIT_ACK_SITE.try_with(|site| site.file().ends_with(suffix)) == Ok(true)
+            })
+            .unwrap_or(true)
         && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true)
     {
         return Err(DurabilityError::CommitOutcomeUnknown);
@@ -3914,11 +4089,22 @@ pub(super) async fn commit_semantic_read(
     Ok(())
 }
 
+/// Finish a pass that recorded only an observation which every repetition of the caller records
+/// again. No command result depends on it, so it does not stop a refused command from repeating.
+pub(super) async fn commit_semantic_observation(
+    transaction: Transaction<'_, Postgres>,
+    deadline: TokioInstant,
+) -> Result<(), DurabilityError> {
+    commit_semantic_read(transaction, deadline).await
+}
+
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<CommitStall>;
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
     static LOSE_STORE_COMMIT_ACK: std::cell::Cell<bool>;
+    static STORE_COMMIT_ACK_FILTER: &'static str;
+    static STORE_COMMIT_ACK_SITE: Site;
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
 }
 
@@ -4037,6 +4223,17 @@ pub async fn with_store_commit_ack_loss<F: Future>(operation: F) -> (F::Output, 
             let result = operation.await;
             (result, !LOSE_STORE_COMMIT_ACK.with(std::cell::Cell::get))
         })
+        .await
+}
+
+/// Target the writer's pass when connection setup also commits transactions.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_store_commit_ack_loss_at<F: Future>(
+    caller_suffix: &'static str,
+    operation: F,
+) -> (F::Output, bool) {
+    STORE_COMMIT_ACK_FILTER
+        .scope(caller_suffix, with_store_commit_ack_loss(operation))
         .await
 }
 
@@ -4237,6 +4434,7 @@ fn holder_checkout_drops_diagnostics_before_init_without_spawning_or_blocking() 
             let now = Instant::now();
             let wait = PendingWait {
                 waiter: std::panic::Location::caller(),
+                background: false,
                 first: now,
                 last: now,
                 attempts: 1,

@@ -20,8 +20,8 @@ import grizzly_shop_profiles as accepted
 
 sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
 import m07_lion_flower_profile as lion_flower
-import qmech_m39
 import q115_dream_warden
+import qmech_m39
 import questl2_ready
 
 IDS = {
@@ -104,6 +104,8 @@ IDS |= {349}
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
 IDS |= {22731, 22775}
+# Ferumbras' Ascension blood well: the dug-up signet ring is carried to the fount.
+IDS |= {22170}
 # Demons Lullaby carried infant and the seven return dolls.
 IDS |= {12178, 12575, 12576, 12577, 12578, 30362, 30363, 30364}
 # M51 arena trophy custody is qualified from the same pinned physical sources.
@@ -896,6 +898,19 @@ def capture(root=ROOT, ids=None, *, item_ids=None, profile_bytes=None):
         bindings,
         selected,
     )["records"]
+    # The worn Cledwyn rows are built from the donor alone, so they need the
+    # Global client modifiers that the native profiles already carry.
+    from import_cyclopedia_global import load_capture
+    from native_item_consumer_facts import complete_client_modifiers
+
+    complete_client_modifiers(
+        [
+            record
+            for record in records
+            if int(record["production_binding"]["external_id"]) in CLEDWYN_WORN
+        ],
+        load_capture(root),
+    )
     return {
         "schema": "OTERYN_QENGINE_REWARD_ITEM_PROFILES/v1",
         "producer": "tools/content-migration/qengine_reward_item_profiles.py",

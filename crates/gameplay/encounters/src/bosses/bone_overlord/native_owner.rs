@@ -1,3 +1,9 @@
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/bone-overlord.json",
+    participants: [(Key,Key,Key,u64); 5],
+}
+
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterHealProjection, EncounterHooks,
 };
@@ -24,10 +30,10 @@ pub trait BoneOverlordCarrierExt {
 // Source-specific approved authored Encounter state; NOT a Crystal Lua callback.
 // Exact participant bindings are verified by the owning native Content loader.
 const BONE_CAGE_KEYS: [&[u8]; 4] = [
-    b"oteryn:creature.elyrax_s_soulcage",
-    b"oteryn:creature.myzareth_s_soulcage",
-    b"oteryn:creature.scarith_s_soulcage",
-    b"oteryn:creature.zharvorin_s_soulcage",
+    FACTS.participants[0].0.as_bytes(),
+    FACTS.participants[1].0.as_bytes(),
+    FACTS.participants[2].0.as_bytes(),
+    FACTS.participants[3].0.as_bytes(),
 ];
 const BONE_CASE_FINGERPRINT: &str =
     "cc3143372125a5bd4bff66bbd1dc0b3cf2989e6892e3135901f5083f2cd689ef";
@@ -96,9 +102,7 @@ impl BoneOverlordCarrierExt for ChannelRuntimeV1 {
                 return Err(BonePhaseError::WrongParticipant);
             }
         }
-        if !self
-            .matches_live_creature_identity(phylactery, b"oteryn:creature.bonelord_s_phylactery")
-        {
+        if !self.matches_live_creature_identity(phylactery, FACTS.participants[4].0.as_bytes()) {
             return Err(BonePhaseError::WrongParticipant);
         }
         Ok(BoneOverlordCagePhase {
@@ -141,7 +145,7 @@ impl BoneOverlordCarrierExt for ChannelRuntimeV1 {
         let expected = if let Some(i) = cage {
             BONE_CAGE_KEYS[i]
         } else {
-            b"oteryn:creature.bonelord_s_phylactery"
+            FACTS.participants[4].0.as_bytes()
         };
         match self.encounter_slot(idx) {
             Slot::CreatureOccupied {
@@ -424,7 +428,7 @@ fn bone_shared_owner_guard(
                 .encounter_native_summon_role(continuity, *actor)?
                 .is_some()
             || *health < 0
-            || *health > 120000
+            || *health > FACTS.participants[i].3 as i64
             || indexes[..i].contains(&index)
         {
             return Err(BonePhaseError::WrongParticipant);
@@ -464,7 +468,7 @@ fn bone_shared_indexes(
         }
         if target_identity.as_ref() != BONE_CAGE_KEYS[i]
             || *health < 0
-            || *health > 120000
+            || *health > FACTS.participants[i].3 as i64
             || indexes[..i].contains(&index)
             || carrier.encounter_is_native_summon(g.cages[i])
         {
@@ -668,7 +672,9 @@ impl EncounterHooks for BoneEncounterHooks {
                     .iter()
                     .position(|a| a == actor)
                     .ok_or(CarrierError::CreatureTargetMismatch)?;
-                if key.as_bytes() != BONE_CAGE_KEYS[selected] || *max != 120000 {
+                if key.as_bytes() != BONE_CAGE_KEYS[selected]
+                    || *max != FACTS.participants[selected].3
+                {
                     return Err(CarrierError::CreatureTargetMismatch);
                 }
                 let chosen = g
@@ -697,7 +703,7 @@ impl EncounterHooks for BoneEncounterHooks {
                             std::str::from_utf8(BONE_CAGE_KEYS[i])
                                 .map_err(|_| CarrierError::InvalidCreatureTarget)?
                                 .to_owned(),
-                            120000,
+                            FACTS.participants[i].3,
                             chosen.3,
                         ));
                     }

@@ -1,11 +1,11 @@
 use super::*;
 
-/// The refresh behind Reshape modifier changes nothing yet; its hint must outlive the reply.
+/// The refresh behind Reshape modifier changes nothing yet; its hint must outlive the reply, and
+/// the review of that one click opens after it.
 #[test]
 fn crv10_reshape_refresh_hint_survives_the_refresh_reply() -> TestResult {
     use oteryn_client_ui::wheel_allocation::{CommandStatus, Intent, WheelResponse};
-    const HINT: &str =
-        "Refreshing reshape requirements. Select Reshape modifier again after the refresh.";
+    const HINT: &str = "Refreshing reshape requirements. The review opens after the refresh.";
     for (status, kept) in [
         (CommandStatus::Accepted, true),
         (CommandStatus::Rejected, false),
@@ -82,6 +82,23 @@ fn crv10_reshape_refresh_hint_survives_the_refresh_reply() -> TestResult {
         if !kept {
             assert_eq!(feedback, Some("The server refused the request"));
         }
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        // The Atelier window asks this in every frame.
+        assert!(link.gem_control_bound(&link.wheel_panel(), None));
+        let after = link.wheel_panel();
+        let review = after.gems.review.map(|review| review.text);
+        assert_eq!(
+            review.is_some_and(|text| text.starts_with("Reshape mod 1 of the selected gem?")),
+            kept
+        );
+        assert_eq!(after.feedback, feedback.filter(|_| !kept));
+        assert!(commands.try_recv().is_err(), "nothing is paid for yet");
     }
     Ok(())
 }

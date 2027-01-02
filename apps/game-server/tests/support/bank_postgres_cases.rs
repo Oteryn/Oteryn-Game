@@ -646,6 +646,130 @@ fn limits_admit_their_maximum_and_refuse_one_more_before_any_write() -> TestResu
 }
 
 #[test]
+fn starter_island_refuses_bank_use_until_the_departure() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let harness = Harness::create(admin, "bank_starter_island", false).await?;
+        // Opened before the fixture adds roots outside the Character authority records.
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        seed_bank(&harness).await?;
+        stack(&harness, 100, GOLD, 50, 1).await?;
+        seed_balance(&harness, ACCOUNT, CHARACTER, 500).await?;
+        let (root, node) = (&harness.root, &harness.node);
+        let name =
+            || crate::domain::character_name::CharacterName::parse("Bank Friend").map_err(debug);
+        // Both characters were born on the island; neither has a departure on record.
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_world_registered_starter_revisions(world_id, \
+                   starter_template_revision, interpretation_revision) \
+                 VALUES ({}, 'newhaven-starter-r1', 1); \
+                 UPDATE game_character_roots SET starter_template_revision='newhaven-starter-r1' \
+                  WHERE character_id IN ({}, {});",
+                uuid(WORLD),
+                uuid(CHARACTER),
+                uuid(FRIEND)
+            ),
+        )
+        .await?;
+        let values = value_snapshot(&harness.pool).await?;
+        let preview = root
+            .preview_npc_bank(&authority, node, fence()?, Some(coins()), Some(name()?))
+            .await
+            .map_err(debug)?;
+        assert!(preview.junior);
+        assert_eq!(
+            preview.recipient_refusal,
+            Some(BankResult::RecipientCannotReceiveTransfers)
+        );
+        let refused = [
+            committed(
+                root.bank_deposit(&authority, node, fence()?, deposit(10, 50)?)
+                    .await
+                    .map_err(debug)?,
+            )?,
+            committed(
+                root.bank_withdraw(&authority, node, fence()?, withdraw(11, 100)?)
+                    .await
+                    .map_err(debug)?,
+            )?,
+            committed(
+                root.bank_transfer(
+                    &authority,
+                    node,
+                    fence()?,
+                    transfer(12, 100, FRIEND, "bankfriend")?,
+                )
+                .await
+                .map_err(debug)?,
+            )?,
+        ];
+        for record in refused {
+            assert_eq!(record.result, BankResult::JuniorAccount);
+        }
+        // The sender departs; the recipient is still on the island.
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_character_home_towns(character_id, town_id) VALUES ({}, 34);",
+                uuid(CHARACTER)
+            ),
+        )
+        .await?;
+        let record = committed(
+            root.bank_transfer(
+                &authority,
+                node,
+                fence()?,
+                transfer(13, 100, FRIEND, "bankfriend")?,
+            )
+            .await
+            .map_err(debug)?,
+        )?;
+        assert_eq!(record.result, BankResult::RecipientCannotReceiveTransfers);
+        assert_eq!(value_snapshot(&harness.pool).await?, values);
+        // Both departed.
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_character_home_towns(character_id, town_id) VALUES ({}, 34);",
+                uuid(FRIEND)
+            ),
+        )
+        .await?;
+        let preview = root
+            .preview_npc_bank(&authority, node, fence()?, Some(coins()), Some(name()?))
+            .await
+            .map_err(debug)?;
+        assert!(!preview.junior);
+        assert_eq!(preview.recipient_refusal, None);
+        let record = committed(
+            root.bank_transfer(
+                &authority,
+                node,
+                fence()?,
+                transfer(14, 100, FRIEND, "bankfriend")?,
+            )
+            .await
+            .map_err(debug)?,
+        )?;
+        assert_eq!(record.result, BankResult::Ok);
+        assert_eq!(balance(&harness.pool, FRIEND_ACCOUNT).await?, 100);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
+#[test]
 fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
@@ -737,6 +861,39 @@ fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
             );
             assert_eq!(value_snapshot(&harness.pool).await?, values, "case {n}");
         }
+        // The backpack has free slots, but it already carries 500 items with those in its bags.
+        let nested = "FROM (SELECT ('019f0000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid \
+                      AS item, n FROM generate_series(1, 499) n) extra";
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_item_instances(item_instance_id, world_id, definition_family, \
+                   definition_production_key, definition_revision_ref, quantity, lifecycle, \
+                   minted_transaction_id) \
+                 SELECT item, {world}, 'Item', '{GOLD}', 'rev-1', 1, 1, item {nested}; \
+                 INSERT INTO game_item_nested_entries(item_instance_id, world_id, \
+                   parent_item_instance_id, placement_ordinal, placed_transaction_id) \
+                 SELECT item, {world}, {parent}, n, item {nested};",
+                world = uuid(WORLD),
+                parent = uuid(100),
+            ),
+        )
+        .await?;
+        let values = value_snapshot(&harness.pool).await?;
+        let record = committed(
+            root.bank_withdraw(&authority, node, fence()?, withdraw(22, 1)?)
+                .await
+                .map_err(debug)?,
+        )?;
+        assert_eq!(record.result, BankResult::NoRoom);
+        assert_eq!(value_snapshot(&harness.pool).await?, values);
+        seed(
+            &harness.pool,
+            "DELETE FROM game_item_instances WHERE item_instance_id IN \
+               (SELECT item_instance_id FROM game_item_nested_entries); \
+             DELETE FROM game_item_nested_entries;",
+        )
+        .await?;
         // A full backpack: no room for a withdrawal.
         for n in 0..19_u8 {
             stack(&harness, 110 + 3 * n, PLATINUM, 1, 10 + u64::from(n)).await?;
@@ -754,7 +911,7 @@ fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
         )
         .fetch_all(&harness.pool)
         .await?;
-        assert_eq!(outcomes, vec![2, 2, 3, 4, 6, 6, 6, 8, 8]);
+        assert_eq!(outcomes, vec![2, 2, 3, 4, 4, 6, 6, 6, 8, 8]);
 
         // A stale fence is rejected and writes nothing.
         let before = snapshot(&harness.pool).await?;

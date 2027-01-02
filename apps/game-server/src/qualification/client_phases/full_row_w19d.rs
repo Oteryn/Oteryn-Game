@@ -1,145 +1,153 @@
-//! W19d outfit/mount usable items, derived from the item-use owner `crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:220`.
+//! W19d outfit/mount usable items, derived from the item-use owner
+//! `crates/gameplay/durability/src/durability/consume_transform_cosmetics.rs`.
 //!
-//! 1. Admit the node-boot character and retain its complete native inventory view.
-//! 2. Look for an outfit/mount unlock item (addon doll, afflicted outfit item) in that inventory;
-//!    no NPC sells one and only high-level creatures drop them.
-//! 3. Send ordinary USE for each by definition; expect a server refusal and no inventory change.
-//! 4. Log out. Without an item the appearance-unlock and consume steps are unreachable, so the row
-//!    reports FAIL naming the precondition; it never provisions state.
+//! 1. Without the items, USE of an addon doll and of an outfit piece is refused.
+//! 2. With declared items and no Premium, the outfit pieces answer `PremiumRequired` and stay.
+//! 3. With Premium, one USE takes all six afflicted pieces and unlocks their outfit.
+//! 4. A second set of pieces stays: the character already has the outfit.
+//! 5. USE of a mount item takes it and unlocks its mount.
+//! 6. USE of an addon doll takes it and unlocks one drawn outfit with an addon.
+//! 7. Log out and in again: the unlocks and the other items are still there.
 use super::*;
+use full_row_w19b::{await_carried, carried, changed, refused_without, report_items, use_item};
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::world_object as use_wire;
-use std::collections::BTreeMap;
+use oteryn_gameplay_items::item_cosmetics;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use std::collections::BTreeSet;
 
 const ADDON_DOLL: u32 = 6579;
-const AFFLICTED_OUTFIT_PIECE: u32 = 12551;
-const PROBES: [(&str, u32); 2] = [
-    ("addon doll", ADDON_DOLL),
-    ("afflicted outfit item", AFFLICTED_OUTFIT_PIECE),
-];
-const NEEDED: &str = "needed:outfit-or-mount-item-6579-or-12551-in-inventory;no-npc-seller(content/services/trade);drops-only-from-high-level-creatures(content/loot)";
+const OUTFIT_PIECE: u32 = 12551;
+const MOUNT_ITEM: u32 = 50064;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
-    let detail = match result {
-        // A held item would need the row's effect checks, which this driver does not implement.
-        Ok(Ok(())) => "step=precondition-observed=item-present-effect-driver-missing".to_owned(),
-        Ok(Err(error)) => compact(&error.to_string()),
-        Err(_) => "step=journey-observed=timeout".to_owned(),
+    report_items(
+        "W19d.full",
+        "outfit-mount-and-doll-unlocked-and-kept",
+        Duration::from_secs(150),
+        journey(clients),
+    )
+    .await;
+}
+
+async fn unlocks(clients: &SeamClients<'_>) -> TestResult<BTreeSet<String>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT u.unlock_key FROM game_account_appearance_unlocks u
+         JOIN game_character_roots r ON r.account_id=u.account_id
+         WHERE r.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    db.close().await?;
+    Ok(keys.into_iter().collect())
+}
+
+fn rule(id: u32) -> TestResult<&'static item_cosmetics::Rule> {
+    item_cosmetics::rule(&format!("oteryn:item.tibia.i{id}"))
+        .ok_or_else(|| format!("step=content need=cosmetic-rule-{id}").into())
+}
+
+/// The grants of an item with one fixed result.
+fn fixed_grants(id: u32) -> TestResult<BTreeSet<String>> {
+    let [choice] = rule(id)?.choices.as_slice() else {
+        return Err(format!("step=content need=one-choice-{id}").into());
     };
-    evidence(&format!(
-        "e2e_all scenario=W19d.full status=FAIL seconds={:.3} evidence={detail}",
-        started.elapsed().as_secs_f64()
-    ));
+    Ok(choice.grants.iter().cloned().collect())
 }
 
-fn compact(value: &str) -> String {
-    let token: String = value
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join("-")
-        .chars()
-        .take(400)
-        .collect();
-    if token.is_empty() {
-        "unknown".to_owned()
-    } else {
-        token
-    }
-}
-
-fn quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
-    let mut result = BTreeMap::new();
-    for entry in &client
-        .inventory()
-        .ok_or("step=admit observed=no-inventory")?
-        .entries
-    {
-        *result.entry(entry.item_definition_ref.get()).or_default() += u64::from(entry.count.get());
-    }
-    Ok(result)
-}
-
-/// The server's answer to a USE of an item the character does not carry.
-fn describe(status: CommandStatus, payload: &[u8]) -> String {
-    let split = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(payload);
-    let disposition = split
-        .ok()
-        .and_then(|(body, _)| use_wire::decode_use_result(body).ok());
-    format!("status:{status:?},disposition:{disposition:?}")
-}
-
-async fn use_by_definition(
+/// USE one item and require the exact spent items; returns the new unlocks.
+async fn unlock_with(
     client: &mut DevClientSession,
-    reference: std::num::NonZeroU32,
-) -> TestResult<(CommandStatus, String)> {
-    let payload = use_wire::encode_item_use_intent(&use_wire::UseIntent {
-        target: use_wire::UseTarget::ItemByDefinition(reference),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=use observed=encode-{error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    Ok((reply.status, describe(reply.status, &reply.payload)))
+    clients: &SeamClients<'_>,
+    id: u32,
+    spent: &[u32],
+) -> TestResult<BTreeSet<String>> {
+    let items = carried(client)?;
+    let before = unlocks(clients).await?;
+    use_item(client, id, None, UseDisposition::Committed).await?;
+    let changes: Vec<_> = spent.iter().map(|&piece| (piece, -1)).collect();
+    await_carried(client, &format!("unlock-{id}"), &changed(&items, &changes)?).await?;
+    let after = unlocks(clients).await?;
+    if !after.is_superset(&before) {
+        return Err(format!("step=unlock-{id} observed=an-earlier-unlock-is-gone").into());
+    }
+    let new = after.difference(&before).cloned().collect();
+    evidence(&format!("ITEM_UNLOCK item={id} new={new:?}"));
+    Ok(new)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let pieces = rule(OUTFIT_PIECE)?.required_items.clone();
     let mut client = connect_world(clients, 0xd4).await?;
-    let before = quantities(&client)?;
-    let index = provisioning::item_index()?;
-    let mut observed = Vec::new();
-    for (label, id) in PROBES {
-        let Ok(reference) = provisioning::item_reference(&index, id) else {
-            observed.push(format!("{label}:not-in-pinned-item-index"));
-            continue;
-        };
-        if before.contains_key(&reference.get()) {
-            // The character holds it: the effect steps of this row are not driven here. Close the
-            // session with an accepted logout so the next admission does not wait on loss/grace.
-            if client.session_mut().logout().await?.result
-                != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-            {
-                return Err("step=logout observed=refused".into());
-            }
-            return Ok(());
-        }
-        let (status, text) = use_by_definition(&mut client, reference).await?;
-        if status == CommandStatus::Accepted && text.contains("Committed") {
-            return Err(format!("step=use-{label} observed=committed-without-item:{text}").into());
-        }
-        observed.push(format!("{label}:{text}"));
-        client.service_liveness(Duration::from_millis(100)).await?;
-    }
-    if quantities(&client)? != before {
-        return Err("step=refused-use observed=inventory-changed".into());
-    }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    Err(format!("step=use observed={} {NEEDED}", observed.join(",")).into())
-}
+    refused_without(&mut client, ADDON_DOLL).await?;
+    refused_without(&mut client, OUTFIT_PIECE).await?;
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn needed_precondition_is_one_report_token() {
-        assert!(NEEDED.starts_with("needed:"));
-        assert!(!compact(NEEDED).contains(char::is_whitespace));
+    let mut granted: Vec<_> = pieces.iter().map(|&piece| (piece, 2)).collect();
+    granted.extend([(ADDON_DOLL, 1), (MOUNT_ITEM, 1)]);
+    character_prep::declare_seeded(
+        "W19d.full",
+        &format!("items {granted:?}, then Premium"),
+        "No NPC sells these items; only high-level creatures drop them",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xd4, &granted).await?;
+    let start = carried(&client)?;
+    let premium = full_e2ef18::premium_active(&mut client).await?;
+    if !premium {
+        use_item(
+            &mut client,
+            OUTFIT_PIECE,
+            None,
+            UseDisposition::PremiumRequired,
+        )
+        .await?;
+        client.service_liveness(Duration::from_millis(300)).await?;
+        await_carried(&mut client, "no-premium", &start).await?;
+    }
+    evidence(&format!("W19D premium_before_grant={premium}"));
+    if !premium {
+        character_prep::grant_premium(&client).await?;
+    }
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+    let mut client = connect_world(clients, 0xd4).await?;
+    if !full_e2ef18::premium_active(&mut client).await? {
+        return Err("step=premium observed=inactive-after-relog".into());
     }
 
-    #[test]
-    fn compact_bounds_and_joins() {
-        assert_eq!(compact("a  b\nc"), "a-b-c");
-        assert_eq!(compact(" "), "unknown");
-        assert_eq!(compact(&"x".repeat(900)).len(), 400);
+    let outfit = fixed_grants(OUTFIT_PIECE)?;
+    let new = unlock_with(&mut client, clients, OUTFIT_PIECE, &pieces).await?;
+    if new != outfit {
+        return Err(format!("step=outfit observed={new:?} need={outfit:?}").into());
     }
+    let new = unlock_with(&mut client, clients, OUTFIT_PIECE, &[]).await?;
+    if !new.is_empty() {
+        return Err(format!("step=outfit-again observed={new:?}").into());
+    }
+    let mount = fixed_grants(MOUNT_ITEM)?;
+    let new = unlock_with(&mut client, clients, MOUNT_ITEM, &[MOUNT_ITEM]).await?;
+    if new != mount {
+        return Err(format!("step=mount observed={new:?} need={mount:?}").into());
+    }
+    let new = unlock_with(&mut client, clients, ADDON_DOLL, &[ADDON_DOLL]).await?;
+    // The drawn outfit can be a starter outfit whose base needs no new unlock.
+    let drawn = !new.is_empty()
+        && rule(ADDON_DOLL)?.choices.iter().any(|choice| {
+            new.contains(&choice.owned) && new.iter().all(|key| choice.grants.contains(key))
+        });
+    if !drawn {
+        return Err(format!("step=doll observed={new:?}").into());
+    }
+
+    let (items, keys) = (carried(&client)?, unlocks(clients).await?);
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+    let mut fresh = connect_world(clients, 0xd4).await?;
+    await_carried(&mut fresh, "relog", &items).await?;
+    if unlocks(clients).await? != keys {
+        return Err("step=relog observed=unlocks-changed".into());
+    }
+    harness_support::seed_logout(&mut fresh).await
 }

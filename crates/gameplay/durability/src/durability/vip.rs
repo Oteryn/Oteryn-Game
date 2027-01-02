@@ -182,8 +182,11 @@ impl DurabilityRoot {
                         commit_semantic_transaction(tx, deadline).await?;
                         return Ok(VipPrepared::Replayed(result));
                     }
-                    lock_admission_relations(&mut tx).await?;
-                    let Ok(account) = assert_session_fence(&mut tx, &fence, &node).await? else {
+                    let Ok(account) = super::character_progression::lock_and_assert_session_fence(
+                        &mut tx, &fence, &node,
+                    )
+                    .await?
+                    else {
                         return Ok(VipPrepared::Replayed(rejected()));
                     };
                     let account = uuid_text(&account)?;

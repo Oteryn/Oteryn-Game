@@ -661,8 +661,9 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 assert_eq!(table.algorithm, "IndependentBernoulliPpm");
                 source_loot_assertions::entries(&row.loot_table.entries, expected, &loot.items);
                 if policy.definition_key == "oteryn:creature.sugar_daddy" {
-                    // W02 admits the unchanged source table and all its 22 Items.
-                    assert_eq!(table.entries.len(), 22);
+                    // The donor rolls the ring of temptation twice (its second row is a
+                    // mislabelled brigadeiro); the table keeps the original roll.
+                    assert_eq!(table.entries.len(), 21);
                 } else if policy.definition_key == "oteryn:creature.amenef_the_burning" {
                     assert_eq!(corpse.key, "oteryn:item.tibia.i31646");
                     assert_eq!(table.entries.len(), 37);
@@ -1368,8 +1369,6 @@ fn crystal_portable_containers_load_with_exact_inventory_capacities()
                 .active()
                 .and_then(|generation| generation.native_gameplay())
                 .ok_or("active native gameplay")?;
-            // The verified definition has 22 slots and is held by the ordinary container owner.
-            assert!(native.item_policy_for_source_id(53074).is_none());
             // Crystal 201189f8 data/items/items.xml and its container/take appearance flags.
             for (capacity, source_ids) in [
                 (1, &[6104][..]),
@@ -1386,6 +1385,8 @@ fn crystal_portable_containers_load_with_exact_inventory_capacities()
                         22084, 24395, 35577, 37536,
                     ],
                 ),
+                // The Global client shows 22 slots (market_ware_item_profiles.py).
+                (22, &[53074]),
             ] {
                 for &id in source_ids {
                     let profile = native

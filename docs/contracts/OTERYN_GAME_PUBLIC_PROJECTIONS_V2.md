@@ -133,6 +133,10 @@ means false: `character_skills_enabled`, `character_achievements_enabled`,
 only when their independent per-family flags are true; missing flags are false. Migration
 2834 supplies their durable sources. No new environment variable is defined.
 
+The `world_daily` family has its own flag `world_daily_enabled`, also false when
+missing, and its durable source in migration 5240. Its producer rules are in
+`OTERYN_GAME_WORLD_DAILY_PROJECTION_V2.md`.
+
 ## Persistence, watermark and recovery
 
 Source changes, per-subject revision and outbox are one transaction under their

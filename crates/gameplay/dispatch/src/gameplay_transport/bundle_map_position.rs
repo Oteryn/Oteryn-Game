@@ -1,5 +1,8 @@
 //! Domain-17 composition under the booted reset epoch.
 use super::*;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::bundle_map_position::{
+    BundleMapPosition, bundle_map_position,
+};
 
 /// MAP-CUTOVER-1b: domain 17 of the bundle World `movement_cells` carry, at `actor`'s current
 /// position in `runtime`; `None` on a fixture World or when the actor has no current position.
@@ -16,18 +19,21 @@ pub(super) fn bundle_world_map(
     Some(at.update(view, items, None, 0, &[]))
 }
 
-/// What domain 17 needs from the Channel runtime: the bundle map, the actor's native position
-/// and the content generation. It is read under the runtime lock; the view update that composes
-/// and encodes the window runs after the lock is released (§1.4).
-pub(super) struct BundleMapPosition<'a> {
-    pub(super) map: &'a crate::map::boot::BundleMap,
-    pub(super) at: ActorPosition,
-    pub(super) content_generation: [u8; 32],
-}
-
-impl BundleMapPosition<'_> {
+/// The view update of a position. The Ground items belong to the loop, so it stays out of the core.
+trait UpdateView {
     /// The view update over the bundle map and, when given, the Channel's loop Ground items
     /// (ITEM-LOOP-1).
+    fn update(
+        &self,
+        view: &mut world_map::SessionMapView,
+        items: &mut item_view::SessionItemView,
+        ground: Option<&loop_move::LoopGroundOverlay>,
+        reset_epoch: u64,
+        training_targets: &[std::num::NonZeroU32],
+    ) -> Result<Option<world_map::MapUpdate>, world_map::MapViewError>;
+}
+
+impl UpdateView for BundleMapPosition<'_> {
     fn update(
         &self,
         view: &mut world_map::SessionMapView,
@@ -63,34 +69,6 @@ impl BundleMapPosition<'_> {
     }
 }
 
-/// The bundle map and `actor`'s current native position in `runtime`; `None` on a fixture World
-/// or when the actor has no current position.
-pub(super) fn bundle_map_position<'a>(
-    runtime: &mut ChannelRuntimeV1,
-    movement_cells: &'a NativeEntryMovementCells,
-    actor: ExactActorRef,
-) -> Option<BundleMapPosition<'a>> {
-    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-        movement_cells.index()
-    else {
-        return None;
-    };
-    let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
-    if snapshot.context() != runtime.pinned_movement_context() {
-        return None;
-    }
-    let position = snapshot.position();
-    Some(BundleMapPosition {
-        map: index.map(),
-        at: ActorPosition {
-            x: position.x,
-            y: position.y,
-            floor: position.floor.checked_neg()?,
-        },
-        content_generation: runtime.content_pin().client_artifact_digest(),
-    })
-}
-
 pub(super) async fn observe(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -103,6 +81,10 @@ pub(super) async fn observe(
     // within the session's recovery window, then fail closed as an unserved map. Only a
     // live poll that keeps its sent cursors may report "unchanged" and try again later.
     let initial = view.awaiting_snapshot();
+    // A live poll shows what memory has. It takes no lane and asks the database nothing.
+    if !initial && let Some(update) = observe_from_memory(admission, actor, view, items).await {
+        return Some(update);
+    }
     match loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await {
         Ok(reconciled) => reconciled?,
         Err(busy) => {
@@ -132,6 +114,63 @@ pub(super) async fn observe(
             }
         }
     }
+}
+
+/// The update of a live poll from the Ground as memory has it. `None` when the background does
+/// not keep the Ground of this pin, or the actor has no place on the map: the lane decides then.
+async fn observe_from_memory(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    view: &mut world_map::SessionMapView,
+    items: &mut item_view::SessionItemView,
+) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+    if !admission.states.loop_ground.is_kept() {
+        return None;
+    }
+    let (at, index) = {
+        let mut runtime = admission.runtime.lock().await;
+        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;
+        (
+            bundle_map_position(&mut runtime, admission.movement_cells(), actor)?,
+            index,
+        )
+    };
+    let ground =
+        loop_move::live_ground::live_ground(admission, at.map.overlay.base(), index).await?;
+    let training_targets = training_targets(admission, view, index);
+    Some(at.update(
+        view,
+        items,
+        Some(&ground),
+        admission.reset_epoch,
+        &training_targets,
+    ))
+}
+
+/// The definitions that `view` marks as training targets.
+fn training_targets(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    view: &world_map::SessionMapView,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> Vec<std::num::NonZeroU32> {
+    if !view.training_targets_enabled() {
+        return Vec::new();
+    }
+    admission
+        .states
+        .training
+        .config
+        .as_deref()
+        .filter(|rates| rates.enabled)
+        .map(|rates| {
+            rates
+                .statues
+                .keys()
+                .chain(rates.dummies.keys())
+                .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 async fn observe_in_lane(
@@ -181,25 +220,7 @@ async fn observe_in_lane(
         }
         Err(loop_move::LaneGroundError::Unavailable) => return None,
     };
-    let training_targets = if view.training_targets_enabled() {
-        admission
-            .states
-            .training
-            .config
-            .as_deref()
-            .filter(|rates| rates.enabled)
-            .map(|rates| {
-                rates
-                    .statues
-                    .keys()
-                    .chain(rates.dummies.keys())
-                    .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let training_targets = training_targets(admission, view, index);
     Some(at.update(
         view,
         items,

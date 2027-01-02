@@ -277,19 +277,25 @@ fn tick(app: &mut App) -> TestResult {
     Ok(())
 }
 
+/// Waits for the received death report, which the HUD shows after the death window.
 async fn death_text(app: &mut App, value: &str) -> TestResult {
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             tick(app)?;
             app.update();
-            if texts(app).iter().any(|text| text.contains(value)) {
+            if death_report(app).is_some_and(|text| text.contains(value)) {
                 return Ok::<(), Box<dyn std::error::Error>>(());
             }
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     })
     .await
-    .map_err(|_| format!("death projection timed out: {:?}", texts(app)))?
+    .map_err(|_| format!("death projection timed out: {:?}", death_report(app)))?
+}
+
+fn death_report(app: &App) -> Option<String> {
+    let play = app.world().non_send::<HostOwner>().play.as_ref()?;
+    play.view.death_modal_notice()
 }
 
 fn install_report_views(app: &mut App) {
@@ -329,11 +335,15 @@ fn offence() -> Result<Exchange, Box<dyn std::error::Error>> {
 
 async fn open_blessings(app: &mut App) -> TestResult {
     click(app, Kind::Tab(Tab::Character(CharacterTab::Offence)))?;
-    rendered(app, "Critical Chance: 0.1000%").await?;
+    rendered(app, "Chance: + 0.1%").await?;
     click(app, Kind::Blessings)
 }
 
 fn activate_label(app: &mut App, label: &str) -> TestResult {
+    if label == "Kill credits" {
+        // Its category is closed until the player opens it.
+        click(app, Kind::Group(cyclopedia::Group::Battle))?;
+    }
     let entity = app
         .world_mut()
         .query::<(&Text, &ChildOf)>()
@@ -397,26 +407,11 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
         async |app, outbox| {
             rendered(app, "Level: 42").await?;
             open_blessings(app).await?;
-            rendered(app, "Store copies: 2").await?;
-            // The count is rendered into the actual HUD details opened by the Ankh action.
-            let ankh = app
-                .world_mut()
-                .query::<(Entity, &Text)>()
-                .iter(app.world())
-                .find_map(|(entity, text)| (text.0 == "Ankh — blessing details").then_some(entity))
-                .ok_or("Ankh details control absent")?;
-            app.world_mut().trigger(Activate { entity: ankh });
-            app.update();
-            assert!(
-                app.world_mut()
-                    .query::<(&Text, &Node)>()
-                    .iter(app.world())
-                    .any(|(text, node)| node.display == Display::Flex
-                        && text.0.contains("Store copies: 2"))
-            );
+            // One held and two bought in the Store.
+            rendered(app, "1 (2)").await?;
             respawn(outbox, Some(id(7)));
             death_text(app, "Experience lost: 1234").await?;
-            assert!(texts(app).iter().any(|text| text.contains("PvP")));
+            assert!(death_report(app).is_some_and(|text| text.contains("PvP")));
             Ok(())
         },
     )
@@ -482,13 +477,9 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
                     window: Entity::PLACEHOLDER,
                 });
             app.update();
-            activate_label(app, "Player kill credits")?;
+            activate_label(app, "Kill credits")?;
             rendered(app, "Victim").await?;
-            assert!(
-                texts(app)
-                    .iter()
-                    .any(|text| text.contains("| Final blow |"))
-            );
+            assert!(texts(app).iter().any(|text| text == "Final blow"));
             click(app, Kind::Next)?;
             rendered(app, "Assist").await?;
             Ok(())
@@ -516,18 +507,15 @@ fn cyclopedia_gap_0584_preserves_legacy_blessings_and_death_bytes() -> TestResul
             rendered(app, "You are not protected by any blessing.").await?;
             respawn(outbox, None);
             death_text(app, "Protection details are unavailable for this death.").await?;
-            assert!(
-                !texts(app)
-                    .iter()
-                    .any(|text| text.contains("No blessings or Twist of Fate"))
-            );
-            assert!(texts(app).iter().any(|text| {
-                text.contains("Exact experience, skill and item losses are unavailable.")
-            }));
+            let report = death_report(app).ok_or("death report")?;
+            assert!(!report.contains("No blessings or Twist of Fate"));
+            assert!(report.contains("Exact experience, skill and item losses are unavailable."));
             Ok(())
         },
     )
 }
 
+#[path = "batch9_death_window_cases.rs"]
+mod batch9_death_window_cases;
 #[path = "death_hud_cases.rs"]
 mod death_hud_cases;

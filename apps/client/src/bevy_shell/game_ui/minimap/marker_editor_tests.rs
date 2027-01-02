@@ -144,9 +144,9 @@ fn parity_a_minimap_pointer_gestures_use_pointed_camera_position() -> TestResult
         Location {
             target: bevy::camera::NormalizedRenderTarget::None {
                 width: 124,
-                height: 100,
+                height: 116,
             },
-            position: Vec2::new(93., 50.),
+            position: Vec2::new(93., 58.),
         },
     );
     let before = camera(&app)?;
@@ -166,6 +166,7 @@ fn parity_a_minimap_pointer_gestures_use_pointed_camera_position() -> TestResult
         count: 1,
     });
     app.update();
+    choose_mark(&mut app)?;
     activate(&mut app, "Save mark")?;
     app.update();
     let owner = app.world().non_send::<HostOwner>();
@@ -242,7 +243,7 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
             Location {
                 target: bevy::camera::NormalizedRenderTarget::None {
                     width: 124,
-                    height: 100,
+                    height: 116,
                 },
                 position: Vec2::ZERO,
             },
@@ -253,6 +254,7 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
         count: 1,
     });
     app.update();
+    choose_mark(&mut app)?;
     activate(&mut app, "Cancel")?;
     let owner = app.world().non_send::<HostOwner>();
     let play = owner.play.as_ref().ok_or("play")?;
@@ -261,11 +263,15 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
     Ok(())
 }
 fn route_create_mark(app: &mut App) -> TestResult {
-    use oteryn_input_actions::{ButtonState, Modifier, Modifiers, NormalizedInputEvent};
-    let key = NormalizedInputEvent::Key {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    route_mark_key(app, Modifiers::one(Modifier::Alt).with(Modifier::Shift))
+}
+/// M with these modifiers, through the game's router.
+fn route_mark_key(app: &mut App, modifiers: oteryn_input_actions::Modifiers) -> TestResult {
+    let key = oteryn_input_actions::NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(16)?,
-        state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Alt).with(Modifier::Shift),
+        state: oteryn_input_actions::ButtonState::Pressed,
+        modifiers,
         repeat: false,
     };
     app.world_mut()
@@ -306,6 +312,22 @@ fn create_mark_opens_editor_at_character_position() -> TestResult {
             .iter(app.world())
             .any(|text| text.0 == caption)
     );
+    Ok(())
+}
+
+#[test]
+fn the_marker_editor_key_opens_the_editor_at_the_character() -> TestResult {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    let mut app = fixture()?;
+    let at = player_position(&app)?;
+    route_mark_key(
+        &mut app,
+        Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift),
+    )?;
+    activate(&mut app, "Save mark")?;
+    assert_eq!(local_marks(&app)?, vec![at]);
     Ok(())
 }
 
@@ -506,7 +528,7 @@ fn marker_editor_offers_icon_choice() -> TestResult {
     );
     assert_eq!(
         view.atlas_flags([x, y, x, y], floor),
-        vec![(x, y, crate::play::feature_local_minimap::input::AtlasFlagIcon::Local(12), "Mark".into())]
+        vec![(x, y, crate::play::feature_local_minimap::input::AtlasFlagIcon::Local(12), String::new())]
     );
     open_marker_editor(&mut app)?;
     let skull = icon(&mut app, "Skull")?;
@@ -531,14 +553,14 @@ fn marker_editor_offers_icon_choice() -> TestResult {
 #[test]
 fn secondary_minimap_click_opens_topmost_opaque_mark() -> TestResult {
     let mut app = overlapping_marks(100, 102)?;
-    assert_marker_opened(&mut app, Vec2::new(63., 49.), "Green north", 102)
+    assert_marker_opened(&mut app, Vec2::new(63., 57.), "Green north", 102)
 }
 
 #[test]
 fn secondary_minimap_click_through_transparent_pixel_opens_lower_mark() -> TestResult {
     let mut app = overlapping_marks(101, 103)?;
-    // Pixel (63, 50) is opaque in the red icon and transparent in the green icon.
-    assert_marker_opened(&mut app, Vec2::new(63., 50.), "Red north", 101)
+    // Pixel (63, 58) is opaque in the red icon and transparent in the green icon.
+    assert_marker_opened(&mut app, Vec2::new(63., 58.), "Red north", 101)
 }
 
 fn overlapping_marks(red_x: i32, green_x: i32) -> Result<App, Box<dyn std::error::Error>> {
@@ -589,6 +611,7 @@ fn assert_marker_opened(app: &mut App, pixel: Vec2, label: &str, x: i32) -> Test
         count: 1,
     });
     app.update();
+    choose_mark(app)?;
     let field = app
         .world_mut()
         .query::<&bevy::text::EditableText>()

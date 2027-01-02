@@ -12,6 +12,7 @@ use super::db::{
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
+use crate::durability::account_achievement::EARNED_AWARDS;
 use crate::foundation::CommandRef;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -75,6 +76,11 @@ impl Progress {
         self.start = self.start.max(level);
         self.waves = self.waves.saturating_add(1);
     }
+    pub fn credit_clears(&mut self, count: u32, level: u32) {
+        self.reached_level(level);
+        self.start = self.start.saturating_add(count).max(level).min(MAX_WAVE);
+        self.waves = self.waves.saturating_add(count);
+    }
     /// Advance the level and preserve an explicitly unknown lifetime baseline.
     pub fn reached_level(&mut self, level: u32) {
         let gained = u64::from(level.saturating_sub(self.level));
@@ -84,7 +90,7 @@ impl Progress {
         self.level = self.level.max(level);
     }
     pub fn finish(&mut self, now: u32) {
-        self.start = self.start.saturating_sub(5);
+        self.start = self.start.min(MAX_WAVE).saturating_sub(5);
         self.cooldown_until = now.saturating_add(3600);
     }
     pub fn rotate(&mut self, rotation: u32) -> u32 {
@@ -160,7 +166,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let test_clock = self.drome_test_clock();
         let payload = payload.to_vec();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -228,7 +235,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let test_clock = self.drome_test_clock();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -474,9 +481,22 @@ async fn next_potion_with_lock(
             .chain_update(rotation.to_le_bytes())
             .chain_update(claimed.to_le_bytes())
             .finalize();
-        Ok((rotation, claimed, 36723 + u16::from(hash[0] % 20)))
+        Ok((
+            rotation,
+            claimed,
+            DROME_SHOP.cube_first + u16::from(hash[0] % DROME_SHOP.cube_count),
+        ))
     })
     .transpose()
+}
+
+impl Record {
+    pub fn finish_if_due(&mut self, now: u32, ended: bool) {
+        if self.active && (ended || self.progress.rotation < now / ROTATION_SECONDS) {
+            self.active = false;
+            self.progress.finish(now);
+        }
+    }
 }
 
 pub struct RunUpdate {
@@ -497,7 +517,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterGameplayFence,
         update: RunUpdate,
-    ) -> Result<(), CharacterProgressionError> {
+    ) -> Result<Option<u32>, CharacterProgressionError> {
         let RunUpdate {
             run,
             completed,
@@ -510,19 +530,18 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let test_clock = self.drome_test_clock();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node).await?{return Ok(Err(error));}
             let mut state=load(&mut tx,fence).await?;
-            if state.active && state.run==run && state.session==*fence.game_session_id.as_bytes() && state.generation==fence.scope_ownership_generation.get(){
+            let matches_run=state.run==run && state.session==*fence.game_session_id.as_bytes() && state.generation==fence.scope_ownership_generation.get();
+            if matches_run && state.active {
                 let now=now(&mut tx, test_clock.as_deref()).await?;
                 if state.progress.rotation==now/ROTATION_SECONDS {
                     if completed>state.completed {
                         let count=completed-state.completed;
-                        state.progress.reached_level(level);
-                        state.progress.start=state.progress.start.saturating_add(count).max(level);
-                        state.progress.waves=state.progress.waves.saturating_add(count);
+                        state.progress.credit_clears(count, level);
                     }
                     // A newer clear carries its actual physical wave; an older
                     // snapshot cannot rewind a wave already acknowledged here.
@@ -537,16 +556,47 @@ impl DurabilityRoot {
                             .bind(fence.character_id.as_bytes().as_slice()).bind(i64::from(state.progress.rotation)).bind(i64::from(state.progress.level)).execute(&mut *tx).await?;
                     }
                 }
-                if ended || state.progress.rotation!=now/ROTATION_SECONDS {
-                    state.wave=wave;state.active=false;state.progress.finish(now);
+                state.finish_if_due(now, ended);
+                if !state.active {
+                    state.wave=wave;
                 }
                 settle_rotation(&mut tx, fence.character_id, &mut state.progress, now/ROTATION_SECONDS).await?;
                 sqlx::query("UPDATE game_character_tibiadrome SET body=$2 WHERE character_id=encode($1,'hex')::uuid")
-                    .bind(fence.character_id.as_bytes().as_slice()).bind(serde_json::to_value(state).map_err(|_|DurabilityError::InvalidStoredState)?).execute(&mut *tx).await?;
+                    .bind(fence.character_id.as_bytes().as_slice()).bind(serde_json::to_value(&state).map_err(|_|DurabilityError::InvalidStoredState)?).execute(&mut *tx).await?;
             }
-            commit_semantic_transaction(tx,deadline).await?;Ok(Ok(()))
+            let terminal=(matches_run && !state.active).then_some(state.progress.rotation);
+            commit_semantic_transaction(tx,deadline).await?;Ok(Ok(terminal))
         })).await?
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DromeShop {
+    rewards: [(u16, u32); 16],
+    cube_first: u16,
+    cube_count: std::num::NonZeroU8,
+    phant: u32,
+    lion: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DROME_SHOP: std::sync::LazyLock<DromeShop> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/arenas/tibiadrome-shop.json"
+    ))
+    .expect("invalid encounters/arenas/tibiadrome-shop.json")
+});
+
+#[test]
+fn loads_drome_shop() {
+    assert!(
+        DROME_SHOP
+            .rewards
+            .iter()
+            .all(|&(id, cost)| id > 0 && cost > 0)
+    );
 }
 
 // Costs: captured tibiadrome-reference-evidence.json:291-817; identities: Crystal
@@ -554,25 +604,10 @@ impl DurabilityRoot {
 // 68592-68600,68657-68671. The Cube is drome_cube.lua:1.
 // Phant and the Lion of War base use the explicit native cosmetic grant owner below.
 pub fn shop_reward(selector: u8) -> Option<(u16, u32)> {
-    const REWARDS: [(u16, u32); 16] = [
-        (36827, 2500),
-        (36833, 250),
-        (23489, 400),
-        (23490, 750),
-        (23491, 1500),
-        (32944, 2500),
-        (36869, 2500),
-        (36867, 2500),
-        (36868, 2500),
-        (36865, 2500),
-        (36866, 2500),
-        (32945, 2500),
-        (23492, 3000),
-        (31472, 5000),
-        (31470, 5000),
-        (23493, 6000),
-    ];
-    REWARDS.get(usize::from(selector.checked_sub(1)?)).copied()
+    DROME_SHOP
+        .rewards
+        .get(usize::from(selector.checked_sub(1)?))
+        .copied()
 }
 pub fn shop_key(command: CommandRef) -> String {
     let identity = super::arena_match::identity(command, b"drome-shop");
@@ -596,7 +631,11 @@ async fn grant_cosmetic(
     let Some(key) = cosmetics.and_then(|c| c.drome_grant(selector)) else {
         return Ok(6);
     };
-    let price = if selector == 17 { 8000 } else { 12500 }; // captured reward evidence:787-852.
+    let price = if selector == 17 {
+        DROME_SHOP.phant
+    } else {
+        DROME_SHOP.lion
+    }; // captured reward evidence:787-852.
     if state.progress.points < price {
         return Ok(7);
     }
@@ -625,7 +664,7 @@ async fn grant_cosmetic(
         super::account_achievement::grant_missing(
             tx,
             fence.character_id,
-            &["oteryn:achievement/phantastic"],
+            &[EARNED_AWARDS.phant],
             "oteryn:tibiadrome-shop",
             &id,
         )

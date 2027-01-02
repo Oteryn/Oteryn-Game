@@ -240,6 +240,11 @@ def current_inputs(root, context_root=ROOT):
         44527,
         44528,
         54610,
+        # Global client admissions.
+        53192,
+        53287,
+        53288,
+        53423,
     ):
         key = f"oteryn:item.tibia.i{iid}"
         if key in frozen_records:

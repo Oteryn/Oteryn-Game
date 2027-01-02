@@ -1,0 +1,66 @@
+{
+  "tide_veil": "oteryn:quest-callback/authored-shards/cut-tide-veil",
+  "whisper_reed": "oteryn:quest-callback/authored-shards/cut-whisper-reed",
+  "veil_sample": "oteryn:item.tibia.i53692",
+  "reed_sample": "oteryn:item.tibia.i53693",
+  "shards_quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+  "sample_knife": "oteryn:item.tibia.i9594",
+  "alternative_knives": [
+    "oteryn:item.tibia.i9596",
+    "oteryn:item.tibia.i9598"
+  ],
+  "veil_appearance": 53542,
+  "reed_appearance": 53532,
+  "sample_count": 1,
+  "knife_count": 1,
+  "merchant_count": 7,
+  "coin_count": 1,
+  "net_count": 1,
+  "garlic_offerings": 3,
+  "garlic": "oteryn:item.tibia.i3083",
+  "garlic_count": 1,
+  "technomancer_count": 19,
+  "placed_net": 12187,
+  "merchant_reset_ms": 300000,
+  "merchant": "oteryn:creature.travelling_merchant",
+  "technomancer_lever": "oteryn:quest-callback/secret-service-tbi-technomancer-lever",
+  "quest_prefix": "oteryn:quest.",
+  "charge_prefix": "oteryn:quest-callback/spike-daily/middle-charge-",
+  "charge_tool": "oteryn:item.tibia.i19216",
+  "keeper_prefix": "oteryn:quest-callback/bigfoot-daily/crystal-keeper-",
+  "merchant_mission": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/mission03",
+  "corpse_track": "oteryn:quest-progress/crystalserver/kv/rottinwood-corpsecount",
+  "coin": "oteryn:item.tibia.i3035",
+  "trap_track": "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count",
+  "net": "oteryn:item.tibia.i12186",
+  "secret_service": "oteryn:quest.secret_service_quest",
+  "corpse_appearance": 12189,
+  "trap_target": 10480,
+  "mission_stage": 1,
+  "corpse_bounds": [
+    0,
+    4,
+    5
+  ],
+  "corpse_increment": 1,
+  "wave_bounds": [
+    4,
+    4,
+    5
+  ],
+  "trap_bounds": [
+    0,
+    3,
+    4
+  ],
+  "trap_increment": 1,
+  "technomancer_position": [
+    32576,
+    31862,
+    -14
+  ],
+  "lever_appearances": [
+    2772,
+    2773
+  ]
+}

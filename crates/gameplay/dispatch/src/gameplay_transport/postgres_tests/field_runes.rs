@@ -353,6 +353,25 @@ fn field_runes_postgres_safe_wall_rollback_keeps_step_and_barrier_atomic() -> Te
 }
 
 #[test]
+fn field_runes_postgres_snow_progress_replays_with_safe_wall_removal() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3180,
+                1,
+                10181,
+                true,
+                false,
+                false,
+                Scenario::SnowSafeWall,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_safe_wall_requires_live_lane() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -575,6 +594,7 @@ enum Scenario {
     RevokedCaster,
     DepartedCaster,
     SafeWallLane,
+    SnowSafeWall,
     PeriodicContended(&'static str),
     PeriodicRollback,
     PeriodicCommit,
@@ -1300,11 +1320,13 @@ async fn field_scenario_inner(
         None
     };
     let map = if static_energy.is_some() {
-        field_world_inner(world, 0, false, static_energy)?
+        field_world_inner(world, 0, false, static_energy, false)?
     } else if scenario == Scenario::DestroyBlocked {
-        field_world_inner(world, 0, true, None)?
+        field_world_inner(world, 0, true, None, false)?
     } else if matches!(scenario, Scenario::PzTick | Scenario::NoPvpTick) {
         field_world(world, if scenario == Scenario::PzTick { 1 } else { 4 })?
+    } else if scenario == Scenario::SnowSafeWall {
+        field_world_inner(world, 0, false, None, true)?
     } else if protection {
         crate::map::spell_tiles::tests::world()
     } else {
@@ -2098,6 +2120,12 @@ async fn field_scenario_inner(
             } else {
                 None
             };
+            let mut snow_interrupted = (scenario == Scenario::SnowSafeWall).then(|| {
+                crate::gameplay_transport::field_removal::faults::arm(
+                    crate::gameplay_transport::field_removal::faults::REMOVAL,
+                    false,
+                )
+            });
             let step = test_command(
                 step_command,
                 COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
@@ -2138,6 +2166,20 @@ async fn field_scenario_inner(
                     .await
                     .ok_or("field removal reconciliation")?,
             );
+            if let Some(interrupted) = &mut snow_interrupted {
+                assert_eq!(interrupted.try_recv(), Ok(()));
+                let progress: Option<i64> = sqlx::query_scalar(
+                    "SELECT progress FROM game_character_achievement_progress WHERE achievement_key=$1",
+                )
+                .bind(crate::durability::account_achievement::SNOWBUNNY_KEY)
+                .fetch_optional(&harness.pool)
+                .await?;
+                assert_eq!(
+                    progress,
+                    Some(1),
+                    "field recovery retains the committed movement's footprint"
+                );
+            }
             if scenario == Scenario::SelfHardcore {
                 assert_eq!(
                     self_interrupted
@@ -2927,7 +2969,7 @@ fn field_world(
     world: crate::foundation::WorldId,
     zone: u32,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    field_world_inner(world, zone, false, None)
+    field_world_inner(world, zone, false, None, false)
 }
 
 fn field_world_inner(
@@ -2935,6 +2977,7 @@ fn field_world_inner(
     zone: u32,
     wall: bool,
     static_energy: Option<std::num::NonZeroU32>,
+    snow: bool,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle::{
         sector::{Attrs, Item, Tile},
@@ -3016,6 +3059,16 @@ fn field_world_inner(
             }),
         });
     }
+    if snow {
+        for appearance in [799_u16, 6594] {
+            manifest.palette.push(PaletteEntry {
+                family: Family::Terrain,
+                key: format!("oteryn:terrain.tibia.i{appearance}"),
+                id: u32::from(appearance),
+                terrain: manifest.palette[0].terrain,
+            });
+        }
+    }
     let mut tiles = Vec::new();
     for y in min_y..min_y + size {
         for x in min_x..min_x + size {
@@ -3026,7 +3079,13 @@ fn field_world_inner(
                 house: 0,
                 zones: vec![],
                 items: vec![Item {
-                    palette: if wall && (x, y) == (104, 100) { 1 } else { 0 },
+                    palette: if snow && (x, y) == (100, 100) {
+                        2
+                    } else if wall && (x, y) == (104, 100) {
+                        1
+                    } else {
+                        0
+                    },
                     depth: 0,
                     attrs: Attrs::default(),
                 }],

@@ -109,6 +109,10 @@ pub struct DatabaseConfig {
     /// So long after a background save has its locks it starts no other item action.
     #[serde(default = "default_save_group_time_ms")]
     pub save_group_time_ms: u32,
+    /// Whether the audit events of finished items are deleted when their 90 days are over. They
+    /// do not come back.
+    #[serde(default)]
+    pub item_audit_cleanup: bool,
 }
 
 impl DatabaseConfig {
@@ -197,6 +201,29 @@ pub struct ScopeConfig {
     /// [`crate::gameplay_transport::MonsterPlanning::MOST_TASKS`]. Without the key half the cores.
     #[serde(default)]
     pub monster_tasks: Option<u32>,
+}
+
+/// Channels one process may run, the one in `[scope]` included.
+pub const MAX_CHANNELS: usize = 8;
+
+/// One further Channel (`[[channels]]`). What it does not name it shares with the first.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FurtherChannelConfig {
+    pub channel_id: String,
+    pub address: SocketAddr,
+    /// The Channel has its own route, so its own revision.
+    pub route_revision: String,
+    pub preproduction_actor_capacity: u32,
+    #[serde(default)]
+    pub max_players: Option<u32>,
+    #[serde(default)]
+    pub premium_only: bool,
+    /// Both files or neither; without them the Channel serves with the listener's identity.
+    #[serde(default)]
+    pub certificate_chain_file: Option<PathBuf>,
+    #[serde(default)]
+    pub private_key_file: Option<PathBuf>,
 }
 
 impl ScopeConfig {
@@ -291,9 +318,15 @@ pub struct PlatformConfig {
     /// Reconcile historical World transfer receipts through the v2 command consumer.
     #[serde(default)]
     pub world_transfer_receipts_enabled: bool,
+    /// Execute fresh standard World transfers. Off until Platform sells them.
+    #[serde(default)]
+    pub world_transfer_enabled: bool,
     /// Publish successor recovery evidence and fence expired lost World moves.
     #[serde(default)]
     pub world_transfer_recovery_enabled: bool,
+    /// Publish each World's vocation-at-creation policy. Off until Platform serves the route.
+    #[serde(default)]
+    pub world_creation_policy_enabled: bool,
     /// Dedicated Bazaar transport credentials. An omitted table is an
     /// unconfigured deployment dependency, not a feature-off decision.
     /// A configured producer defaults enabled; explicit false pauses new work.
@@ -491,6 +524,8 @@ pub struct PublicProjectionsConfig {
     pub character_online_sessions_enabled: bool,
     #[serde(default)]
     pub world_daily_kills_enabled: bool,
+    #[serde(default)]
+    pub world_daily_enabled: bool,
     /// Off unless set: the section may be installed before Platform accepts.
     #[serde(default)]
     pub enabled: bool,
@@ -617,6 +652,9 @@ pub struct AdminConfig {
     pub agent_uid: u32,
     #[serde(default)]
     pub raid_allowlist: Vec<String>,
+    /// Run the authorized stages of admitted World maintenance jobs.
+    #[serde(default)]
+    pub maintenance_stages_enabled: bool,
     #[serde(default)]
     pub raid_schedule_enabled: bool,
     #[serde(default)]
@@ -655,6 +693,9 @@ pub struct NodeConfig {
     pub staff: Option<crate::durability::staff::StaffConfig>,
     pub listener: ListenerConfig,
     pub scope: ScopeConfig,
+    /// Further Channels of the same World in this process; `scope` names the first one.
+    #[serde(default)]
+    pub channels: Vec<FurtherChannelConfig>,
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
@@ -872,10 +913,20 @@ impl NodeConfig {
         if config.platform.world_transfer_receipts_enabled && !config.platform.services_v2_enabled {
             return reject("platform.world_transfer_receipts_enabled");
         }
+        if config.platform.world_transfer_enabled
+            && !config.platform.world_transfer_receipts_enabled
+        {
+            return reject("platform.world_transfer_enabled");
+        }
         if config.platform.world_transfer_recovery_enabled
             && !config.platform.world_transfer_receipts_enabled
         {
             return reject("platform.world_transfer_recovery_enabled");
+        }
+        if config.platform.world_creation_policy_enabled
+            && config.platform.character_commands.is_none()
+        {
+            return reject("platform.world_creation_policy_enabled");
         }
         config.validate()?;
         if let Some(input) = &config.platform.recovery_locator_input {
@@ -899,6 +950,71 @@ impl NodeConfig {
             .map_or(crate::durability::DB_PASS_DEADLINE, |boot| {
                 std::time::Duration::from_millis(boot.pass_deadline_ms)
             })
+    }
+
+    /// This configuration as the further Channel `channel` runs under it.
+    #[must_use]
+    pub fn for_channel(&self, channel: &FurtherChannelConfig) -> Self {
+        let mut config = self.clone();
+        config.channels.clear();
+        config.scope.channel_id.clone_from(&channel.channel_id);
+        config.scope.premium_only = channel.premium_only;
+        config.scope.max_players = channel.max_players;
+        config.scope.preproduction_actor_capacity = channel.preproduction_actor_capacity;
+        config.listener.address = channel.address;
+        if let (Some(chain), Some(key)) =
+            (&channel.certificate_chain_file, &channel.private_key_file)
+        {
+            config.listener.certificate_chain_file.clone_from(chain);
+            config.listener.private_key_file.clone_from(key);
+        }
+        config
+            .readiness
+            .route_revision
+            .clone_from(&channel.route_revision);
+        config
+    }
+
+    fn check_channels(&self) -> Result<(), ConfigError> {
+        if self.channels.len() >= MAX_CHANNELS {
+            return reject("channels");
+        }
+        let mut ids = vec![self.scope.channel_id.to_ascii_lowercase()];
+        let mut addresses = vec![self.listener.address];
+        addresses.extend(self.metrics.iter().map(|metrics| metrics.address));
+        let mut routes = vec![self.readiness.route_revision.as_str()];
+        for channel in &self.channels {
+            let id = channel.channel_id.to_ascii_lowercase();
+            if !v7_uuid(&channel.channel_id) || ids.contains(&id) {
+                return reject("channels.channel_id");
+            }
+            if channel.address.port() == 0 || addresses.contains(&channel.address) {
+                return reject("channels.address");
+            }
+            if !token(&channel.route_revision, 128, b"")
+                || routes.contains(&channel.route_revision.as_str())
+            {
+                return reject("channels.route_revision");
+            }
+            if channel.preproduction_actor_capacity != PREPRODUCTION_FIRST_SLICE_ACTOR_CAPACITY {
+                return reject("channels.preproduction_actor_capacity");
+            }
+            if channel
+                .max_players
+                .is_some_and(|players| !players_fit(players, self.listener.max_connections))
+            {
+                return reject("channels.max_players");
+            }
+            match (&channel.certificate_chain_file, &channel.private_key_file) {
+                (None, None) => {}
+                (Some(chain), Some(key)) if absolute(chain) && absolute(key) && chain != key => {}
+                _ => return reject("channels.certificate_chain_file"),
+            }
+            ids.push(id);
+            addresses.push(channel.address);
+            routes.push(&channel.route_revision);
+        }
+        Ok(())
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
@@ -1052,6 +1168,7 @@ impl NodeConfig {
         {
             return reject("metrics.address");
         }
+        self.check_channels()?;
         let readiness = &self.readiness;
         crate::gameplay_transport::world_required_capabilities::validate_declared(
             &readiness.required_gameplay_capabilities,
@@ -1233,6 +1350,14 @@ impl NodeConfig {
                 &self.listener.certificate_chain_file,
                 &self.listener.private_key_file,
             ];
+            for channel in &self.channels {
+                taken.extend(
+                    channel
+                        .certificate_chain_file
+                        .iter()
+                        .chain(&channel.private_key_file),
+                );
+            }
             let mut authorities = vec![
                 platform.source_authority.as_str(),
                 readiness.source_authority.as_str(),
@@ -1387,6 +1512,7 @@ impl NodeConfig {
                     character_outfit_enabled: false,
                     character_online_sessions_enabled: false,
                     world_daily_kills_enabled: false,
+                    world_daily_enabled: false,
                     client_certificate_file: league.client_certificate_file.clone(),
                     client_key_file: league.client_key_file.clone(),
                     source_authority: league.source_authority.clone(),
@@ -1765,6 +1891,19 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         for value in ["0", "\"off\"", "\"\""] {
             assert!(parse(&format!("background_save = {value}")).is_err());
         }
+    }
+
+    /// Nothing is deleted without the setting.
+    #[test]
+    fn the_item_audit_cleanup_is_off_unless_it_is_turned_on() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.item_audit_cleanup)
+        };
+        assert_eq!(parse(""), Ok(false));
+        assert_eq!(parse("item_audit_cleanup = true"), Ok(true));
+        assert_eq!(parse("item_audit_cleanup = false"), Ok(false));
+        assert!(parse("item_audit_cleanup = 1").is_err());
     }
 
     #[test]
@@ -2457,9 +2596,11 @@ epoch_fence_file = "/var/lib/oteryn/public-projection/epoch-fence"
         let flags = config.platform.public_projections.expect("section");
         assert!(!flags.enabled);
         assert!(!flags.character_online_sessions_enabled && !flags.world_daily_kills_enabled);
+        assert!(!flags.world_daily_enabled);
         for flag in [
             "character_online_sessions_enabled",
             "world_daily_kills_enabled",
+            "world_daily_enabled",
         ] {
             let on = base.replace(
                 "[platform.public_projections]",
@@ -2802,6 +2943,7 @@ source_authority = "oteryn:game:primary"
         let default = NodeConfig::parse_with_services_flag(with_services.as_bytes(), Some("true"))
             .expect("services enabled");
         assert!(!default.platform.world_transfer_receipts_enabled);
+        assert!(!default.platform.world_transfer_enabled);
         let enabled = with_services.replace(
             "[platform]",
             "[platform]\nworld_transfer_receipts_enabled = true",
@@ -2811,6 +2953,14 @@ source_authority = "oteryn:game:primary"
         assert!(config.platform.world_transfer_receipts_enabled);
         assert!(!config.platform.world_transfer_recovery_enabled);
         assert!(NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("false")).is_err());
+        let execution = |document: &str| {
+            let document =
+                document.replace("[platform]", "[platform]\nworld_transfer_enabled = true");
+            NodeConfig::parse_with_services_flag(document.as_bytes(), Some("true"))
+                .map(|config| config.platform.world_transfer_enabled)
+        };
+        assert!(execution(&with_services).is_err());
+        assert!(execution(&enabled).expect("execution explicitly enabled"));
         let recovery_only = with_services.replace(
             "[platform]",
             "[platform]\nworld_transfer_recovery_enabled = true",
@@ -2828,6 +2978,24 @@ source_authority = "oteryn:game:primary"
                 .platform
                 .world_transfer_recovery_enabled
         );
+    }
+
+    #[test]
+    fn world_creation_policy_publication_is_off_and_needs_the_command_identity() {
+        let enable = |document: &str| {
+            document.replace(
+                "[platform]",
+                "[platform]\nworld_creation_policy_enabled = true",
+            )
+        };
+        let commands = NODE.replace("\n[launch]", COMMANDS);
+        let parse = |document: &str| {
+            NodeConfig::parse_with_services_flag(document.as_bytes(), None)
+                .map(|config| config.platform.world_creation_policy_enabled)
+        };
+        assert!(!parse(&commands).expect("commands"));
+        assert!(parse(&enable(&commands)).expect("publication enabled"));
+        assert!(parse(&enable(NODE)).is_err());
     }
 
     #[test]
@@ -3115,6 +3283,89 @@ source_authority = "oteryn:game:primary"
                 .as_bytes(),
         )
         .expect("no new check without the key");
+    }
+
+    const FURTHER: &str = r#"
+[[channels]]
+channel_id = "01890a4c-3b2a-7c01-8d11-9a321b7c0004"
+address = "0.0.0.0:7772"
+route_revision = "route-2"
+preproduction_actor_capacity = 131072
+"#;
+
+    fn with_channels(channels: &str) -> Result<NodeConfig, ConfigError> {
+        NodeConfig::parse(format!("{NODE}{channels}").as_bytes())
+    }
+
+    #[test]
+    fn a_further_channel_changes_only_what_it_names() {
+        let node = NodeConfig::parse(NODE.as_bytes()).expect("one Channel");
+        assert!(node.channels.is_empty());
+        let node = with_channels(&format!("{FURTHER}max_players = 40\n")).expect("two Channels");
+        let second = node.for_channel(&node.channels[0]);
+        let mut expected = node.clone();
+        expected.channels.clear();
+        expected.scope.channel_id = "01890a4c-3b2a-7c01-8d11-9a321b7c0004".into();
+        expected.scope.max_players = Some(40);
+        expected.listener.address = "0.0.0.0:7772".parse().expect("address");
+        expected.readiness.route_revision = "route-2".into();
+        assert_eq!(second, expected);
+        let own = with_channels(&format!(
+            "{FURTHER}certificate_chain_file = \"/etc/c2.pem\"\nprivate_key_file = \"/etc/k2.pem\"\n"
+        ))
+        .expect("own identity");
+        let own = own.for_channel(&own.channels[0]).listener;
+        assert_eq!(own.certificate_chain_file, PathBuf::from("/etc/c2.pem"));
+        assert_eq!(own.private_key_file, PathBuf::from("/etc/k2.pem"));
+    }
+
+    #[test]
+    fn a_further_channel_that_clashes_is_refused_by_name() {
+        let node = NodeConfig::parse(NODE.as_bytes()).expect("node");
+        let first = node.scope.channel_id.as_str();
+        let address = node.listener.address.to_string();
+        let second = "01890a4c-3b2a-7c01-8d11-9a321b7c0004";
+        for (from, to, key) in [
+            (second, first, "channels.channel_id"),
+            (second, "not-a-uuid", "channels.channel_id"),
+            ("0.0.0.0:7772", address.as_str(), "channels.address"),
+            ("0.0.0.0:7772", "0.0.0.0:0", "channels.address"),
+            ("route-2", "route-1", "channels.route_revision"),
+            ("131072", "131071", "channels.preproduction_actor_capacity"),
+            ("131072", "131072\nmax_players = 0", "channels.max_players"),
+            (
+                "131072",
+                "131072\nprivate_key_file = \"/etc/k2.pem\"",
+                "channels.certificate_chain_file",
+            ),
+        ] {
+            let refused = with_channels(&FURTHER.replace(from, to)).expect_err("refused");
+            assert_eq!(refused.key, key, "{to}");
+        }
+        assert_eq!(
+            with_channels(&FURTHER.repeat(2)).expect_err("twice").key,
+            "channels.channel_id"
+        );
+        assert!(with_channels(&format!("{FURTHER}world_id = \"{second}\"\n")).is_err());
+    }
+
+    #[test]
+    fn one_process_runs_at_most_eight_channels() {
+        let further = |count: usize| {
+            (0..count)
+                .map(|index| {
+                    FURTHER
+                        .replace("9a321b7c0004", &format!("9a321b7c01{index:02}"))
+                        .replace("7772", &format!("{}", 7780 + index))
+                        .replace("route-2", &format!("route-further-{index}"))
+                })
+                .collect::<String>()
+        };
+        assert_eq!(with_channels(&further(7)).expect("eight").channels.len(), 7);
+        assert_eq!(
+            with_channels(&further(8)).expect_err("nine").key,
+            "channels"
+        );
     }
 
     #[test]

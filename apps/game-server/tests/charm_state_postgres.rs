@@ -18,7 +18,7 @@ pub use oteryn_gameplay_entities as foundation;
 #[allow(dead_code, unused_imports)]
 pub use oteryn_gameplay_native_admission_source as native_admission_source;
 
-#[path = "../../../crates/gameplay/dispatch/src/gameplay_transport/charm.rs"]
+#[path = "../../../crates/gameplay/dispatch-progression/src/gameplay_transport/charm.rs"]
 mod charm_transport;
 #[allow(dead_code, unused_imports)]
 #[path = "../../../crates/gameplay/combat/src/combat/mod.rs"]

@@ -958,8 +958,13 @@ async fn capture_shared_rat_kill(
     sqlx::query("UPDATE game_parties SET shared_xp_enabled=true, revision=revision+1")
         .execute(&h.pool)
         .await?;
-    let room = owner.rooms.gate_attack_target().ok_or("combat map")?;
-    owner.clock_origin = owner
+    let room = owner
+        .owners
+        .rooms
+        .gate_attack_target()
+        .ok_or("combat map")?;
+    owner.owners.clock_origin = owner
+        .owners
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(150))
         .ok_or("combat clock")?;
@@ -975,7 +980,7 @@ async fn capture_shared_rat_kill(
         owner.admit_progression_session(player).await;
         let actor = player.runtime_actor.ok_or("combat actor")?;
         let session = player.game_session_id;
-        let (facts, build) = super::party_xp_fixtures::initialize_build(
+        let (facts, build) = super::character_build_fixtures::initialize_build(
             owner,
             session,
             vocation,
@@ -1044,7 +1049,7 @@ async fn capture_shared_rat_kill(
                 let state = states
                     .get(&runtime, actor, session)
                     .ok_or("activity attacker")?;
-                let damage = super::party_xp_fixtures::fixture_fist_damage(
+                let damage = super::character_build_fixtures::fixture_fist_damage(
                     &runtime,
                     (actor, session),
                     state,
@@ -1119,7 +1124,8 @@ async fn capture_shared_rat_kill(
             );
             drop(attack);
             drop(runtime);
-            owner.clock_origin = owner
+            owner.owners.clock_origin = owner
+                .owners
                 .clock_origin
                 .checked_sub(std::time::Duration::from_secs(3))
                 .ok_or("swing clock")?;

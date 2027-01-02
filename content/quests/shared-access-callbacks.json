@@ -33,6 +33,7 @@
         "portals": null,
         "item_cycle": null,
         "encounter": {
+          "busy": "A team is already inside the quest room.",
           "minimum_level": 100,
           "players": [
             {
@@ -147,7 +148,7 @@
         }
       },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_annihilator/lever.lua:1-101"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_annihilator/lever.lua:1-84"
       ]
     },
     {
@@ -4381,7 +4382,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4442,7 +4443,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4494,7 +4495,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:0d99400856ac123a5ffc28cc6bbebe584bc500195bf3531a55535689129304eb"
       ]
     },
     {

@@ -12,12 +12,17 @@ use super::*;
 use std::future::Future;
 use std::pin::Pin;
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/temple-scroll-use.json"),
+    temple_scroll_key: Key,
+    temple_scroll_lifetime_ms: i64,
+);
+
 /// Item 25718, the only definition this cause burns.
-pub const TEMPLE_SCROLL_KEY: &str = "oteryn:item.tibia.i25718";
+pub const TEMPLE_SCROLL_KEY: &str = PROFILE.temple_scroll_key;
 /// `ItemUseCause` 481 `TempleScroll` (Winter Update 2026 number range).
 pub const TEMPLE_SCROLL_CAUSE: u32 = 481;
 /// The deadline after delivery: 168 hours, the scroll's Item deadline schedule duration.
-pub const TEMPLE_SCROLL_LIFETIME_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
+pub const TEMPLE_SCROLL_LIFETIME_MS: i64 = PROFILE.temple_scroll_lifetime_ms;
 /// The definition revision the daily claim delivers and schedules.
 pub const TEMPLE_SCROLL_REVISION: &str = "definition-r1";
 

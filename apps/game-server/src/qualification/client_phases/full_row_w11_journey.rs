@@ -242,7 +242,7 @@ fn journey_route(
     })
 }
 
-pub(in super::super) async fn lever(
+async fn lever(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,

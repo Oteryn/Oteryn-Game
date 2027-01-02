@@ -25,6 +25,29 @@
   ],
   "rules": [
     {
+      "key": "oteryn:quest-npc/a_pirates_tail/eustacio/greet-free-account",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.eustacio",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": false
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "end_conversation",
+          "delay_ms": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eustacio.lua:53-64"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/a_pirates_tail/eustacio/greet-access",
       "quest": "oteryn:quest.a_pirates_tail",
       "npc": "oteryn:npc.eustacio",
@@ -319,6 +342,58 @@
       ],
       "topics": [
         2
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/a_pirates_tail/tik_hi_tak_he/greet",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/rascacoon_shortcut",
+          "op": "ne",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Hail, visitor! Welcome!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/rascacoon_shortcut",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tikhi_takhe.lua:74",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3022-3025",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eustacio.lua:56-61"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/a_pirates_tail/tik_hi_tak_he/help",
+      "quest": "oteryn:quest.a_pirates_tail",
+      "npc": "oteryn:npc.tik_hi_tak_he",
+      "trigger": "say",
+      "keywords": [
+        "help",
+        "task"
+      ],
+      "guards": [],
+      "reply": [
+        "Look all over Rascacoon and the isle to find opportunities to help us out. Even back in the Corym caves you might find something useful to do."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tikhi_takhe.lua:66-67"
       ]
     }
   ]

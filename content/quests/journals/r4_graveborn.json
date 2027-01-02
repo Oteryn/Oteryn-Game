@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "title": "The Roost of the Graveborn Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/graveborn/totem",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Visit Draconia",
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "start_value": 1,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Travel through Hellgate to Draconia. Use the Jade Dragon Head on the surface."
+            },
+            {
+              "value": 2,
+              "text": "Investigate the Dragon Cemetery and ask the Dragon Ancestor Spirit about the spirit world."
+            },
+            {
+              "value": 3,
+              "text": "Report to S'Zallar M'Andar in Ab'Dendriel."
+            },
+            {
+              "value": 4,
+              "text": "You learned that four ancestral souls are bound to relics."
+            }
+          ]
+        },
+        {
+          "name": "Adventurer Group",
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "start_value": 4,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 4,
+              "text": "Defeat the Adventurer Group in Greenshore and the Fatal Bug. Take the green teleport and use the Charred Skull with the Jade Dragon Head in your possession."
+            },
+            {
+              "value": 5,
+              "text": "You attuned to the Charred Skull. Report with the Jade Dragon Head."
+            }
+          ]
+        },
+        {
+          "name": "Eldritch Dragon Lord",
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "start_value": 5,
+          "end_value": 6,
+          "stages": [
+            {
+              "value": 5,
+              "text": "Defeat the Eldritch Dragon Lord in the Plains of Havoc. Take the green teleport and use the Molten Throne with the Jade Dragon Head in your possession."
+            },
+            {
+              "value": 6,
+              "text": "You attuned to the Molten Throne. Report with the Jade Dragon Head."
+            }
+          ]
+        },
+        {
+          "name": "Ice Horror",
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "start_value": 6,
+          "end_value": 7,
+          "stages": [
+            {
+              "value": 6,
+              "text": "Defeat the Ice Horror in Okolnir. Take the green teleport and use the Draconic Rattle with the Jade Dragon Head in your possession."
+            },
+            {
+              "value": 7,
+              "text": "You attuned to the Draconic Rattle. Report with the Jade Dragon Head."
+            }
+          ]
+        },
+        {
+          "name": "The Gravedigger",
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "start_value": 7,
+          "end_value": 8,
+          "stages": [
+            {
+              "value": 7,
+              "text": "Defeat the The Gravedigger in Darama. Take the green teleport and use the Gilded Wig with the Jade Dragon Head in your possession."
+            },
+            {
+              "value": 8,
+              "text": "You attuned to the Gilded Wig. Report with the Jade Dragon Head."
+            }
+          ]
+        },
+        {
+          "name": "Bone Overlord",
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "start_value": 8,
+          "end_value": 9,
+          "stages": [
+            {
+              "value": 8,
+              "text": "Return to S'Zallar for passage to Draconia. Destroy the four soulcages and the phylactery in the Forgotten Crypt, then report back to him."
+            },
+            {
+              "value": 9,
+              "text": "The spirits are at peace. You received a Crypt Rune."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "court_warlock": {
+    "creature_key": "oteryn:creature.court_warlock",
+    "max_party": 5,
+    "cooldown_seconds": 72000
+  },
+  "cradle": {
+    "creature_key": "oteryn:creature.the_monster",
+    "max_party": 5,
+    "cooldown_seconds": 72000
+  },
+  "drume": {
+    "creature_key": "oteryn:creature.drume",
+    "max_party": 5,
+    "cooldown_seconds": 72000
+  },
+  "arbaziloth": "data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_lever.lua",
+  "faceless_bane": "data-global/scripts/actions/bosses_levers/faceless_bane.lua",
+  "nightmare_beast": "data-global/scripts/actions/bosses_levers/the_nightmare_beast.lua",
+  "dread_maiden": "data-global/scripts/actions/bosses_levers/the_dread_maiden.lua",
+  "fear_feaster": "data-global/scripts/actions/bosses_levers/the_fear_feaster.lua",
+  "pale_worm": "data-global/scripts/actions/bosses_levers/the_pale_worm.lua",
+  "unwelcome": "data-global/scripts/quests/feaster_of_souls/actions_the_unwelcome_lever.lua",
+  "duke_krule": "data-global/scripts/quests/grave_danger/actions_duke_krule_lever.lua",
+  "earl_osam": "data-global/scripts/quests/grave_danger/actions_earl_osam_lever.lua",
+  "lord_azaram": "data-global/scripts/quests/grave_danger/actions_lord_azaram_lever.lua",
+  "scarlett_etzel": "data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua",
+  "court_warlock_stage": 11,
+  "drume_stage": 4
+}

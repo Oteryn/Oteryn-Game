@@ -5,30 +5,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 
-/// Frame I/O errors survive the serve paths that translate them into a generic disconnect.
-/// The listener polls each connection under its own scope.
-#[derive(Clone, Copy)]
-pub(super) struct FrameFailure {
-    pub(super) stage: &'static str,
-    pub(super) kind: io::ErrorKind,
-}
-
-fn record_failure(stage: &'static str, error: &io::Error) {
-    super::listener::record_transport_failure(FrameFailure {
-        stage,
-        kind: error.kind(),
-    });
-}
-
-pub(super) fn record_protocol_failure(error: &crate::foundation::FoundationProtocolError) {
-    use crate::foundation::FoundationProtocolError::{MalformedEnvelope, MalformedFrame};
-    let stage = match error {
-        MalformedEnvelope => "envelope",
-        MalformedFrame => "frame_length",
-        _ => "protocol",
-    };
-    record_failure(stage, &io::ErrorKind::InvalidData.into());
-}
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tcp_tls::FrameFailure;
+use oteryn_gameplay_dispatch_core::gameplay_transport::tcp_tls::record_failure;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tcp_tls::record_protocol_failure;
 
 pub(super) fn record_transport_timeout(stage: &'static str) -> io::Error {
     let error = io::Error::from(io::ErrorKind::TimedOut);
@@ -55,10 +36,15 @@ pub(super) fn tls_config(
     Ok(Arc::new(config))
 }
 
+fn configure_game_socket(stream: &TcpStream) -> io::Result<()> {
+    stream.set_nodelay(true)
+}
+
 pub(super) async fn accept_tls(
     stream: TcpStream,
     config: Arc<rustls::ServerConfig>,
 ) -> io::Result<TlsStream<TcpStream>> {
+    configure_game_socket(&stream)?;
     let stream = TlsAcceptor::from(config).accept(stream).await?;
     let (_, negotiated) = stream.get_ref();
     if negotiated.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3)
@@ -286,6 +272,22 @@ mod tests {
     use std::error::Error;
     use tokio::io::AsyncWriteExt;
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn accepted_game_socket_disables_nagle() -> io::Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await?;
+                let _client = TcpStream::connect(listener.local_addr()?).await?;
+                let (stream, _) = listener.accept().await?;
+                stream.set_nodelay(false)?;
+                configure_game_socket(&stream)?;
+                assert!(stream.nodelay()?);
+                Ok(())
+            })
+    }
 
     #[test]
     fn frame_reader_keeps_partial_bytes_across_cancelled_reads() -> Result<(), Box<dyn Error>> {

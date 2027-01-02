@@ -45,6 +45,80 @@ struct Row {
     /// The source mission tool used on the object.
     #[serde(default)]
     tool: Option<u16>,
+    /// The objects of the map this Hive task works on, `position` being the first. Without them
+    /// the server shows one object of its own at `position`.
+    #[serde(default)]
+    objects: Option<Objects>,
+}
+
+/// Map objects that count once each until they are fresh again.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Objects {
+    /// The places of the other objects with the same appearance.
+    #[serde(default)]
+    others: Vec<(u16, u16, i8)>,
+    /// What a used object looks like.
+    spent: u16,
+    /// How long it stays that way.
+    reset_ms: u32,
+}
+const MAX_OBJECTS: usize = 64;
+const MAX_OBJECT_RESET_MS: u32 = 3_600_000;
+
+impl Objects {
+    fn valid(&self, first: (u16, u16, i8), fresh: u16) -> bool {
+        let mut places = BTreeSet::from([first]);
+        self.others.len() < MAX_OBJECTS
+            && self
+                .others
+                .iter()
+                .all(|place| place.0 > 0 && place.1 > 0 && places.insert(*place))
+            && places.iter().all(|place| (-15..=7).contains(&place.2))
+            && self.spent != 0
+            && self.spent != fresh
+            && (1..=MAX_OBJECT_RESET_MS).contains(&self.reset_ms)
+    }
+
+    /// One callback for each group of objects; the first keeps the key of the task.
+    fn place(
+        &self,
+        callback: &super::world_callbacks::Callback,
+    ) -> Vec<super::world_callbacks::Callback> {
+        let places: Vec<_> = callback
+            .selector
+            .position
+            .into_iter()
+            .chain(
+                self.others
+                    .iter()
+                    .map(|&(x, y, floor)| super::world_callbacks::Position { x, y, floor }),
+            )
+            .collect();
+        places
+            .chunks(super::world_callbacks::MAX_SELECTOR_POSITIONS)
+            .enumerate()
+            .map(|(group, places)| {
+                let mut placed = callback.clone();
+                placed.key = group_key(&callback.key, group);
+                placed.selector.position = places.first().copied();
+                placed.selector.position_aliases = places.iter().skip(1).copied().collect();
+                // The spent object still has its first appearance in the base map.
+                placed.effects.requires_form = callback.selector.appearance;
+                placed.effects.transform = Some(self.spent);
+                placed.effects.reset_after_ms = Some(self.reset_ms);
+                placed
+            })
+            .collect()
+    }
+}
+
+fn group_key(objective: &str, group: usize) -> String {
+    if group == 0 {
+        objective.to_owned()
+    } else {
+        format!("{objective}/objects-{group}")
+    }
 }
 
 #[derive(Default)]
@@ -52,9 +126,54 @@ struct Table {
     bindings: Vec<NativeBinding>,
     active_tracks: Vec<&'static str>,
     tools: Vec<Option<u16>>,
+    objects: Vec<Option<Objects>>,
 }
 
-const HIVE_TASKS: usize = 6;
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/shared-world-progress.json",
+    HIVE_TASKS: usize = hive_tasks,
+    pub HATCHLINGS_TRACK: str = hatchlings_track,
+    // Reserved transition namespace for an explicit, once-per-save reset profile.
+    pub SAVE_EVENT_RESTART_PREFIX: str = save_event_restart_prefix,
+    // Private daily quest scope. It never activates a physical World change.
+    pub PERSONAL_SERVER_SAVE_SCOPE: str = personal_server_save_scope,
+    pub HIVE_QUEST: str = hive_quest,
+    pub DEEPLING_QUEST: str = deepling_quest,
+    pub HIVE_OBJECTIVE_PREFIX: str = hive_objective_prefix,
+    pub FLUID_TRACK: str = fluid_track,
+    QUEST_DOT: str = quest_dot,
+    QUEST_SLASH: str = quest_slash,
+    KOLLOS_KILL: str = kollos_kill,
+    HATCHLINGS: str = hatchlings,
+    FLUID: str = fluid,
+    CANONICAL: str = canonical,
+    KOLLOS: str = kollos,
+    HIVE_CHANGE: str = hive_change,
+    HATCHLING_ITEM: str = hatchling_item,
+    EMPTY_FLUID: str = empty_fluid,
+    FULL_FLUID: str = full_fluid,
+    ACCEPT_PREFIX: str = accept_prefix,
+    HATCHLING_POSITION: position = hatchling_position,
+    FLUID_POSITION: position = fluid_position,
+    HATCHLING_APPEARANCE: u16 = hatchling_appearance,
+    FLUID_APPEARANCE: u16 = fluid_appearance,
+    pub HATCHLING_COUNT: i64 = hatchling_count,
+    pub ACCESS_COST: i64 = access_cost,
+    TOOL_COUNT: u16 = tool_count,
+    pub CHITIN_TASK: u8 = chitin_task,
+    KOLLOS_TASK: usize = kollos_task,
+    FLUID_TASK: u8 = fluid_task,
+);
+
+const _: () = {
+    assert!(HIVE_TASKS <= u8::MAX as usize);
+    assert!((CHITIN_TASK as usize) < HIVE_TASKS && (FLUID_TASK as usize) < HIVE_TASKS);
+    assert!(KOLLOS_TASK < HIVE_TASKS && CHITIN_TASK != FLUID_TASK);
+    assert!(KOLLOS_TASK != CHITIN_TASK as usize && KOLLOS_TASK != FLUID_TASK as usize);
+    assert!(HATCHLING_COUNT > 0 && ACCESS_COST > 0);
+};
 
 // The rows live as long as the process: each text is kept once.
 fn leak(text: String) -> &'static str {
@@ -74,6 +193,10 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
         if task != expected
             || row.active_track.is_some() != task.is_some()
             || !keys.insert(row.key.clone())
+            || row.objects.as_ref().is_some_and(|objects| {
+                task.is_none_or(|task| task == KOLLOS_TASK)
+                    || !objects.valid(row.position, row.appearance)
+            })
         {
             return Err(format!("{name}: invalid shared progress row {}", row.key));
         }
@@ -93,6 +216,7 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
         });
         table.active_tracks.extend(row.active_track.map(leak));
         table.tools.push(row.tool);
+        table.objects.push(row.objects);
     }
     if table.active_tracks.len() != HIVE_TASKS {
         return Err("shared progress: missing Hive tasks".into());
@@ -122,17 +246,19 @@ pub fn binding(key: &str) -> Option<&'static NativeBinding> {
 /// cycle. Destruction/path receipts retain a zero-valued personal observer;
 /// the once-per-source/save World receipt owns their consumption.
 /// No client-supplied quantity or unrelated quest change can generate credit.
-pub const HATCHLINGS_TRACK: &str = "oteryn:quest-progress/hive/hatchlings";
 pub static ACTIVE_TRACKS: LazyLock<&'static [&'static str]> = LazyLock::new(|| {
     TABLE
         .as_ref()
         .map_or(&[], |table| table.active_tracks.as_slice())
 });
 pub fn accept_key(index: usize) -> String {
-    format!("oteryn:quest-transition/hive-native-accept-{index}")
+    format!("{ACCEPT_PREFIX}{index}")
 }
 pub fn accepted_task(key: &str) -> Option<u8> {
-    (0..6_u8).find(|index| key == accept_key(usize::from(*index)))
+    if !key.starts_with(ACCEPT_PREFIX) {
+        return None;
+    }
+    (0..HIVE_TASKS as u8).find(|index| key == accept_key(usize::from(*index)))
 }
 pub fn completed_action(key: &str, changes: &[QuestTrackChange]) -> Option<SharedAction> {
     let binding = binding(key)?;
@@ -145,11 +271,12 @@ pub fn completed_action(key: &str, changes: &[QuestTrackChange]) -> Option<Share
         .filter(|change| change.track == binding.track && (change.before, change.after) == expected)
         .count()
         == 1;
-    let compound = binding.action == SharedAction::HiveTask(2);
+    let compound = binding.action == SharedAction::HiveTask(CHITIN_TASK);
     let hatchlings = changes
         .iter()
         .filter(|change| {
-            change.track == HATCHLINGS_TRACK && (change.before, change.after) == (8, 0)
+            change.track == HATCHLINGS_TRACK
+                && (change.before, change.after) == (HATCHLING_COUNT, 0)
         })
         .count()
         == 1;
@@ -167,7 +294,7 @@ pub fn completed_action(key: &str, changes: &[QuestTrackChange]) -> Option<Share
         _ => true,
     };
     let length = match binding.action {
-        SharedAction::HiveTask(2) => 4,
+        SharedAction::HiveTask(CHITIN_TASK) => 4,
         SharedAction::HiveTask(_) => 3,
         _ => 1,
     };
@@ -192,25 +319,15 @@ pub fn completed_action(key: &str, changes: &[QuestTrackChange]) -> Option<Share
     .then_some(binding.action)
 }
 
-/// Reserved transition namespace for an explicit, once-per-save reset profile.
-pub const SAVE_EVENT_RESTART_PREFIX: &str = "oteryn:quest-transition/save-event-restart/";
-
-/// Private daily quest scope. It never activates a physical World change.
-pub const PERSONAL_SERVER_SAVE_SCOPE: &str = "server_save";
-
 /// Stable reset declaration key for a canonical quest. The declaration names
 /// exactly which owned tracks restart; other persistent tracks remain unchanged.
 pub fn save_event_restart_key(quest: &str) -> String {
     let name = quest
-        .strip_prefix("oteryn:quest.")
-        .or_else(|| quest.strip_prefix("oteryn:quest/"))
+        .strip_prefix(QUEST_DOT)
+        .or_else(|| quest.strip_prefix(QUEST_SLASH))
         .unwrap_or(quest);
     format!("{SAVE_EVENT_RESTART_PREFIX}{name}")
 }
-
-pub const HIVE_QUEST: &str = "oteryn:quest.hive_native_shared";
-pub const DEEPLING_QUEST: &str = "oteryn:quest.deeplings_native_shared";
-pub const HIVE_OBJECTIVE_PREFIX: &str = "oteryn:quest-callback/hive-native-objective-";
 
 /// Source mission counters cleared together at the first acceptance of a new cycle.
 pub fn hive_mission_tracks() -> impl Iterator<Item = &'static str> {
@@ -279,12 +396,33 @@ pub fn records_counter_progress(transition: &super::QuestTransition) -> bool {
         .any(|effect| counter_progress_track(&transition.quest, &effect.track))
 }
 
+fn objects_of(key: &str) -> Option<&'static Objects> {
+    let index: usize = key.strip_prefix(HIVE_OBJECTIVE_PREFIX)?.parse().ok()?;
+    TABLE.as_ref().ok()?.objects.get(index)?.as_ref()
+}
+
+/// The objects the server itself puts on the map. A task with map objects has none.
+pub fn callbacks() -> Vec<super::world_callbacks::Callback> {
+    let mut result = objective_callbacks();
+    result.retain(|callback| objects_of(&callback.key).is_none());
+    result
+}
+
+/// The tasks that work on objects of the map: each object counts once until it is fresh again.
+pub fn object_callbacks() -> Vec<super::world_callbacks::Callback> {
+    objective_callbacks()
+        .iter()
+        .filter_map(|callback| Some(objects_of(&callback.key)?.place(callback)))
+        .flatten()
+        .collect()
+}
+
 /// Existing object USE owner supplies real handle, range, position and revision.
 /// Tool appearances are source mission tools, retained across a successful action.
-pub fn callbacks() -> Vec<super::world_callbacks::Callback> {
+fn objective_callbacks() -> Vec<super::world_callbacks::Callback> {
     use super::world_callbacks::{Callback, ItemOnTarget, Position, Selector, Storage, Trigger};
-    let mut result:Vec<_>=BINDINGS.iter().enumerate().filter(|(index,_)|*index!=4).map(|(index,binding)| {
-        let hive=index<6;
+    let mut result:Vec<_>=BINDINGS.iter().enumerate().filter(|(index,_)|*index!=KOLLOS_TASK).map(|(index,binding)| {
+        let hive=index<HIVE_TASKS;
         let key=if hive {format!("{HIVE_OBJECTIVE_PREFIX}{index}")}else{binding.key.to_owned()};
         let tool=TABLE.as_ref().ok().and_then(|table|table.tools.get(index).copied().flatten());
         Callback {
@@ -306,23 +444,23 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
         add: None,
         read_only: false,increment: false, at_least: false,track:binding.track.into(),minimum:0,maximum:if hive {binding.required-1}else{0},set:if hive {1}else{0},preserve:false}];if hive {storage.push(Storage{add: None, read_only: false, set_if: None, increment: false, at_least: false,track:ACTIVE_TRACKS[index].into(),minimum:1,maximum:1,set:1,preserve:true})}storage},
             minimum_level:None, character_requirements: None,experience: None, world_change: None,monk_reward:None,offerings:vec![],
-            item_on_target:tool.map(|tool|ItemOnTarget{source_fluid_subtype:None,on_step: false, ingredients: Vec::new(), target_remove: false,selected_instance:false,alternatives: Vec::new(), reusable: false,item:format!("oteryn:item.tibia.i{tool}"),count:1,replacement:Some(format!("oteryn:item.tibia.i{tool}")),target_replacement:None}),
+            item_on_target:tool.map(|tool|ItemOnTarget{source_fluid_subtype:None,on_step: false, ingredients: Vec::new(), target_remove: false,selected_instance:false,alternatives: Vec::new(), reusable: false,item:format!("oteryn:item.tibia.i{tool}"),count:TOOL_COUNT,replacement:Some(format!("oteryn:item.tibia.i{tool}")),target_replacement:None}),
             return_on_failure:false,failure_message:None,success_message:None,native_rule:None,effects:Default::default(),
             sources:vec!["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/orockle.lua:explicit-native-geometry-and-execution-adaptation; wiki56916@1184992; NOT_DONOR_POSITION".into()],
         }
     }).collect();
     if let Some(mut hatchling) = result
         .iter()
-        .find(|callback| callback.key == format!("{HIVE_OBJECTIVE_PREFIX}2"))
+        .find(|callback| callback.key == format!("{HIVE_OBJECTIVE_PREFIX}{CHITIN_TASK}"))
         .cloned()
     {
-        hatchling.key = "oteryn:quest-callback/hive-native-hatchlings".into();
+        hatchling.key = HATCHLINGS.into();
         hatchling.selector.position = Some(Position {
-            x: 33447,
-            y: 31311,
-            floor: -7,
+            x: HATCHLING_POSITION.0,
+            y: HATCHLING_POSITION.1,
+            floor: HATCHLING_POSITION.2,
         });
-        hatchling.selector.appearance = Some(14255);
+        hatchling.selector.appearance = Some(HATCHLING_APPEARANCE);
         hatchling.storage[0].track = HATCHLINGS_TRACK.into();
         hatchling.item_on_target = Some(ItemOnTarget {
             source_fluid_subtype: None,
@@ -333,25 +471,25 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
             alternatives: Vec::new(),
             reusable: false,
 
-            item: "oteryn:item.tibia.i14255".into(),
-            count: 1,
-            replacement: Some("oteryn:item.tibia.i14255".into()),
+            item: HATCHLING_ITEM.into(),
+            count: TOOL_COUNT,
+            replacement: Some(HATCHLING_ITEM.into()),
             target_replacement: None,
         });
         result.push(hatchling);
     }
     if let Some(mut fluid) = result
         .iter()
-        .find(|callback| callback.key == format!("{HIVE_OBJECTIVE_PREFIX}5"))
+        .find(|callback| callback.key == format!("{HIVE_OBJECTIVE_PREFIX}{FLUID_TASK}"))
         .cloned()
     {
-        fluid.key = "oteryn:quest-callback/hive-native-fluid-preparation".into();
+        fluid.key = FLUID.into();
         fluid.selector.position = Some(Position {
-            x: 33451,
-            y: 31311,
-            floor: -7,
+            x: FLUID_POSITION.0,
+            y: FLUID_POSITION.1,
+            floor: FLUID_POSITION.2,
         });
-        fluid.selector.appearance = Some(14055);
+        fluid.selector.appearance = Some(FLUID_APPEARANCE);
         fluid.storage[0] = Storage {
             set_if: None,
             increment: false,
@@ -373,17 +511,15 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
             alternatives: Vec::new(),
             reusable: false,
 
-            item: "oteryn:item.tibia.i14054".into(),
-            count: 1,
-            replacement: Some("oteryn:item.tibia.i14055".into()),
+            item: EMPTY_FLUID.into(),
+            count: TOOL_COUNT,
+            replacement: Some(FULL_FLUID.into()),
             target_replacement: None,
         });
         result.push(fluid);
     }
     result
 }
-
-pub const FLUID_TRACK: &str = "oteryn:quest-progress/hive/fluid-preparation";
 
 /// Existing catalogue, quest receipt and revision owner; no second personal store.
 /// Replaces only our own callback transitions after the normal callback extension.
@@ -393,7 +529,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
     let mut tracks = catalogue.tracks.clone();
     let mut transitions = catalogue.transitions.clone();
     for (index, binding) in BINDINGS.iter().enumerate() {
-        let hive = index < 6;
+        let hive = index < HIVE_TASKS;
         let quest = if hive { HIVE_QUEST } else { DEEPLING_QUEST };
         tracks.insert(
             binding.track.into(),
@@ -406,8 +542,8 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             },
         );
         if hive {
-            let objective = if index == 4 {
-                "oteryn:quest-transition/hive-native-kollos-kill".into()
+            let objective = if index == KOLLOS_TASK {
+                KOLLOS_KILL.into()
             } else {
                 format!("{HIVE_OBJECTIVE_PREFIX}{index}")
             };
@@ -477,8 +613,8 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
                 effect: QuestEffectKind::Set(0),
             });
         }
-        let objective = if index == 4 {
-            "oteryn:quest-transition/hive-native-kollos-kill".into()
+        let objective = if index == KOLLOS_TASK {
+            KOLLOS_KILL.into()
         } else {
             format!("{HIVE_OBJECTIVE_PREFIX}{index}")
         };
@@ -490,6 +626,25 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             });
         }
     }
+    // Further groups of map objects write the same progress under their own keys.
+    for callback in object_callbacks() {
+        if transitions.contains_key(&callback.key) {
+            continue;
+        }
+        let objective = callback
+            .key
+            .rsplit_once('/')
+            .and_then(|(objective, _)| transitions.get(objective))
+            .cloned()
+            .ok_or("Hive objective")?;
+        transitions.insert(
+            callback.key.clone(),
+            QuestTransition {
+                key: callback.key,
+                ..objective
+            },
+        );
+    }
     tracks.insert(
         HATCHLINGS_TRACK.into(),
         QuestTrack {
@@ -497,10 +652,10 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             quest: HIVE_QUEST.into(),
             initial: 0,
             min: 0,
-            max: 8,
+            max: HATCHLING_COUNT,
         },
     );
-    let hatchling_key = "oteryn:quest-callback/hive-native-hatchlings";
+    let hatchling_key = HATCHLINGS;
     transitions.insert(
         hatchling_key.into(),
         QuestTransition {
@@ -508,7 +663,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             quest: HIVE_QUEST.into(),
             effects: vec![QuestEffect {
                 track: HATCHLINGS_TRACK.into(),
-                from: QuestComparison::Between(0, 7),
+                from: QuestComparison::Between(0, HATCHLING_COUNT - 1),
                 effect: QuestEffectKind::Add(1),
             }],
             completes: false,
@@ -518,15 +673,15 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
     );
     if let Some(hatchlings) = transitions.get_mut(hatchling_key) {
         hatchlings.effects.push(QuestEffect {
-            track: ACTIVE_TRACKS[2].into(),
+            track: ACTIVE_TRACKS[usize::from(CHITIN_TASK)].into(),
             from: QuestComparison::Between(1, 1),
             effect: QuestEffectKind::Add(0),
         });
     }
-    if let Some(chitin) = transitions.get_mut(BINDINGS[2].key) {
+    if let Some(chitin) = transitions.get_mut(BINDINGS[usize::from(CHITIN_TASK)].key) {
         chitin.effects.push(QuestEffect {
             track: HATCHLINGS_TRACK.into(),
-            from: QuestComparison::Between(8, 8),
+            from: QuestComparison::Between(HATCHLING_COUNT, HATCHLING_COUNT),
             effect: QuestEffectKind::Set(0),
         });
     }
@@ -555,7 +710,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             },
         );
     }
-    for (task, binding) in BINDINGS.iter().take(6).enumerate() {
+    for (task, binding) in BINDINGS.iter().take(HIVE_TASKS).enumerate() {
         let transition = transitions.get_mut(binding.key).ok_or("Hive turn-in")?;
         transition.effects.push(QuestEffect {
             track: super::hive_access::FAVOUR.into(),
@@ -571,8 +726,8 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             effects: vec![
                 QuestEffect {
                     track: super::hive_access::FAVOUR.into(),
-                    from: QuestComparison::Ge(50),
-                    effect: QuestEffectKind::Add(-50),
+                    from: QuestComparison::Ge(ACCESS_COST),
+                    effect: QuestEffectKind::Add(-ACCESS_COST),
                 },
                 QuestEffect {
                     track: super::hive_access::PURCHASED.into(),
@@ -590,7 +745,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
     let canonical = super::authored_bindings::counter_canonical_quest(HIVE_QUEST)
         .ok_or("missing canonical Hive identity")?;
     if !catalogue.hashes.contains_key(canonical) {
-        let key = "oteryn:quest-transition/counter-canonical/hive-born";
+        let key = CANONICAL;
         if transitions
             .insert(
                 key.into(),
@@ -600,7 +755,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
                     effects: vec![],
                     completes: true,
                     experience: None,
-                    world_change: Some("hive_born".into()),
+                    world_change: Some(HIVE_CHANGE.into()),
                 },
             )
             .is_some()
@@ -619,8 +774,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
 /// Native accepted quest-kill producer must own current credited principal/death.
 /// This returns a personal objective transition, never a World Task credit.
 pub fn kill_objective(creature: &str) -> Option<&'static str> {
-    (creature == "oteryn:creature.kollos")
-        .then_some("oteryn:quest-transition/hive-native-kollos-kill")
+    (creature == KOLLOS).then_some(KOLLOS_KILL)
 }
 
 #[cfg(test)]
@@ -669,11 +823,84 @@ mod tests {
         assert!(binding("oteryn:quest-callback/deeplings-boss-28574").is_none());
         assert!(binding("oteryn:quest-callback/deeplings-crystal").is_none());
     }
+
+    // The pore row of today, with map objects.
+    fn table_with(objects: serde_json::Value, row: usize) -> Result<Table, String> {
+        let (name, text) = R4_SHARED_PROGRESS.first().ok_or("shared progress")?;
+        let mut document: serde_json::Value =
+            serde_json::from_str(text).map_err(|error| error.to_string())?;
+        document["rows"][row]["objects"] = objects;
+        parse(&[(*name, document.to_string().as_str())])
+    }
+
+    #[test]
+    fn hive_objects_count_once_each_until_they_are_fresh_again() -> Result<(), String> {
+        let others: Vec<_> = (0..8).map(|step| (33_500 + step, 31_300, -9)).collect();
+        let table = table_with(
+            serde_json::json!({"others": others, "spent": 14065, "reset_ms": 60_000}),
+            3,
+        )?;
+        let objects = table.objects[3].as_ref().ok_or("objects")?;
+        let key = format!("{HIVE_OBJECTIVE_PREFIX}3");
+        let marker = objective_callbacks()
+            .into_iter()
+            .find(|callback| callback.key == key)
+            .ok_or("pore objective")?;
+        let placed = objects.place(&marker);
+        // Nine objects: a selector holds eight places.
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[0].key, key);
+        assert_eq!(placed[1].key, format!("{key}/objects-1"));
+        assert_eq!(placed[0].selector.position, marker.selector.position);
+        assert_eq!(placed[0].selector.position_aliases.len(), 7);
+        for (x, y, floor) in others {
+            let place = super::super::world_callbacks::Position { x, y, floor };
+            assert_eq!(
+                placed
+                    .iter()
+                    .filter(|callback| callback.selector.matches_position(place))
+                    .count(),
+                1
+            );
+        }
+        for callback in &placed {
+            assert_eq!(callback.effects.requires_form, Some(14064));
+            assert_eq!(callback.effects.transform, Some(14065));
+            assert_eq!(callback.effects.reset_after_ms, Some(60_000));
+            assert_eq!(callback.storage, marker.storage);
+            assert_eq!(callback.item_on_target, marker.item_on_target);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hive_objects_are_bounded_and_belong_to_a_task_done_with_a_tool() {
+        let place = |step: u16| (33_500 + step, 31_300, -9);
+        let good = serde_json::json!({"others": [place(1)], "spent": 14065, "reset_ms": 1});
+        assert!(table_with(good.clone(), 3).is_ok());
+        // Kollos counts kills, and row six is a Deepling source.
+        assert!(table_with(good.clone(), 4).is_err());
+        assert!(table_with(good, 6).is_err());
+        let many: Vec<_> = (0..64).map(place).collect();
+        for bad in [
+            serde_json::json!({"others": [place(1), place(1)], "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"others": [[33449, 31309, -7]], "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"others": [[33449, 31309, 8]], "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"others": many, "spent": 14065, "reset_ms": 1}),
+            serde_json::json!({"spent": 14064, "reset_ms": 1}),
+            serde_json::json!({"spent": 0, "reset_ms": 1}),
+            serde_json::json!({"spent": 14065, "reset_ms": 0}),
+            serde_json::json!({"spent": 14065, "reset_ms": 3_600_001}),
+        ] {
+            assert!(table_with(bad.clone(), 3).is_err(), "{bad}");
+        }
+    }
 }
 
 #[cfg(test)]
 mod native_cycle_tests {
     use super::*;
+    use crate::quest::mechanic_facts::expected;
     #[test]
     fn qm55_counter_history_includes_native_objectives_and_excludes_private_scent()
     -> Result<(), String> {
@@ -687,7 +914,7 @@ mod native_cycle_tests {
         }
         for index in 0..6 {
             let objective = if index == 4 {
-                "oteryn:quest-transition/hive-native-kollos-kill".into()
+                expected::HIVE_NATIVE_KOLLOS_KILL.into()
             } else {
                 format!("{HIVE_OBJECTIVE_PREFIX}{index}")
             };
@@ -721,7 +948,7 @@ mod native_cycle_tests {
                 .transition(source.key)
                 .ok_or("native Orockle receipt missing")?;
             let objective = if index == 4 {
-                "oteryn:quest-transition/hive-native-kollos-kill".into()
+                expected::HIVE_NATIVE_KOLLOS_KILL.into()
             } else {
                 format!("{HIVE_OBJECTIVE_PREFIX}{index}")
             };
@@ -760,6 +987,12 @@ mod native_cycle_tests {
                     ("oteryn:achievement/minor_disturbance", 10),
                     ("oteryn:achievement/dazzler", 50),
                     ("oteryn:achievement/hive_blinder", 100),
+                ]
+            } else if index == 4 {
+                &[
+                    ("oteryn:achievement/guard_killer", 10),
+                    ("oteryn:achievement/hive_infiltrator", 50),
+                    ("oteryn:achievement/exterminator", 100),
                 ]
             } else {
                 &[]

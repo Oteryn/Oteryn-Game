@@ -137,7 +137,7 @@ pub(in super::super) async fn qualify_talisman(
             .ok_or("clock")?;
         let expected;
         {
-            let mut runtime = owner.runtime.lock().await;
+            let mut runtime = owner.owners.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let state = states
                 .get_mut(&runtime, actor, session)
@@ -437,7 +437,7 @@ async fn qualify_bestiary_rollback(
         .actor;
     for (index, target) in [creature, other].into_iter().enumerate() {
         {
-            let mut runtime = owner.runtime.lock().await;
+            let mut runtime = owner.owners.runtime.lock().await;
             owner
                 .states
                 .spell_states
@@ -463,7 +463,8 @@ async fn qualify_bestiary_rollback(
                 .into_iter()
                 .find(|row| row.actor == target)
                 .ok_or("visible target")?;
-            owner.clock_origin = owner
+            owner.owners.clock_origin = owner
+                .owners
                 .clock_origin
                 .checked_sub(Duration::from_secs(3))
                 .ok_or("clock")?;
@@ -493,7 +494,8 @@ async fn qualify_bestiary_rollback(
                 pass < 255,
                 "each real kill must reach the same pending queue"
             );
-            owner.clock_origin = owner
+            owner.owners.clock_origin = owner
+                .owners
                 .clock_origin
                 .checked_sub(Duration::from_secs(3))
                 .ok_or("clock")?;

@@ -7,6 +7,7 @@ use super::super::account_achievement::{
 };
 use super::super::character_progression::CurrentCharacterGameplayFence;
 use super::{QuestCause, QuestTransitionRequest};
+use crate::durability::account_achievement::EARNED_AWARDS;
 use oteryn_gameplay_quests::quest::{QuestTrackChange, wrath_sleeping_dragon as quest};
 
 pub(super) fn prepare(
@@ -18,7 +19,7 @@ pub(super) fn prepare(
     if !matches!(request.cause, QuestCause::Command(_)) {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let key = "oteryn:achievement/wayfarer";
+    let key = EARNED_AWARDS.wrath;
     let entries = oteryn_gameplay_progression::achievement_catalogue::parse_shards(
         &oteryn_gameplay_progression::achievement_catalogue::SHARDS,
     )
@@ -55,15 +56,19 @@ pub(super) async fn earn(
     // successful finale or create the reward without both source quest writes.
     if request.transition_key != quest::COMPLETE
         || changes.len() != 3
+        || !changes.iter().any(|c| {
+            c.track == quest::QUESTLINE
+                && c.before == EARNED_AWARDS.wrath_before
+                && c.after == EARNED_AWARDS.wrath_after
+        })
         || !changes
             .iter()
-            .any(|c| c.track == quest::QUESTLINE && c.before == 27 && c.after == 28)
-        || !changes
-            .iter()
-            .any(|c| c.track == quest::MISSION && c.after == 2)
-        || !changes
-            .iter()
-            .any(|c| c.track == quest::POTION && c.before == 1 && c.after == 1)
+            .any(|c| c.track == quest::MISSION && c.after == EARNED_AWARDS.wrath_mission)
+        || !changes.iter().any(|c| {
+            c.track == quest::POTION
+                && c.before == EARNED_AWARDS.wrath_potion
+                && c.after == EARNED_AWARDS.wrath_potion
+        })
     {
         return Err(DurabilityError::InvalidStoredState);
     }

@@ -412,7 +412,8 @@ where
     Fut: std::future::Future<Output = TestResult<T>>,
 {
     let mut checked = None;
-    for _ in 0..8 {
+    let give_up = tokio::time::Instant::now() + Duration::from_secs(10);
+    while tokio::time::Instant::now() < give_up {
         let (sequence, deadline) = {
             let states = owner.states.spell_states.lock().await;
             (states.monster_ai_sequence, states.next_monster_ai_pass_us)
@@ -425,8 +426,11 @@ where
             checked = Some(observed);
             break;
         }
+        // A pass that met a busy or retired write connection stays due at once: let the
+        // connection return before the next look.
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(checked.is_some(), "no repeat drain was checked before the shared deadline in 8 attempts");
+    assert!(checked.is_some(), "no repeat drain was checked before the shared deadline in 10 seconds");
     checked.ok_or_else(|| "missing checked repeat drain".into())
 }
 

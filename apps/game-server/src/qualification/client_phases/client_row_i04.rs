@@ -150,7 +150,7 @@ async fn write(client: &mut DevClientSession, handle: u64, text: String) -> Test
     .map_err(|e| format!("mail encode: {e:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             u32::from(mail::CAPABILITY_MAIL_V1),
             u32::from(mail::COMMAND_TYPE_MAIL),
             &payload,

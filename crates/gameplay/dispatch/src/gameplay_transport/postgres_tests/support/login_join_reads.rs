@@ -29,7 +29,7 @@ pub(super) async fn check_join_reads(
     }];
     let written = h
         .root
-        .quest_tracker(character, node, item, true, Some(tracked))
+        .quest_tracker(character, node, item, true, Some(tracked), None)
         .await?;
     assert_eq!(written.map(|rows| rows.len()), Some(1));
 
@@ -50,7 +50,7 @@ pub(super) async fn check_join_reads(
             .map_err(debug)?;
         assert!(!lineage, "an ordinary login has no activity handoff");
         let tracker = root
-            .quest_tracker(character, node, item, true, None)
+            .quest_tracker(character, node, item, true, None, None)
             .await?;
         assert_eq!(tracker.as_ref().map(Vec::len), Some(1));
         let creatures = root.read_cyclopedia_trackers(character, node, item).await?;
@@ -82,7 +82,7 @@ pub(super) async fn check_join_reads(
         crate::foundation::ConnectionGeneration::new(item.connection_generation.get() + 1)
             .map_err(debug)?;
     let refused = pooled
-        .quest_tracker(character, node, stale, true, None)
+        .quest_tracker(character, node, stale, true, None, None)
         .await?;
     assert!(refused.is_none());
     let refused = pooled

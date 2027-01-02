@@ -36,6 +36,7 @@ async fn switched_target(link: &PlayLink, peer: &mut DuplexStream) -> Result<[u8
         "Test character",
         "04040404-0404-7004-8004-040404040404",
         &[crate::character_selection::ChannelChoice {
+            ping: Default::default(),
             id: target.into(),
             name: "Second".into(),
             pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,

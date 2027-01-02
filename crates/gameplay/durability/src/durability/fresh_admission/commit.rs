@@ -5,6 +5,14 @@ impl FreshAdmissionStore {
         self
     }
 
+    pub fn with_connection_source(
+        mut self,
+        source: super::platform_streams::ip_ban_wire::ConnectionSource,
+    ) -> Self {
+        self.connection_source = source;
+        self
+    }
+
     /// One ADMIT0 predicate at both deciding owners. The caller holds the admission
     /// relation locks; read the current guard through its full mirror/history validator.
     /// Neither the prepared operation nor a callback can supply current runtime facts.
@@ -195,6 +203,7 @@ impl FreshAdmissionStore {
             departed_activity: None,
             staff_loss: None,
             security_revocation_freshness_required: false,
+            connection_source: Default::default(),
             recovered_command: None,
             offline_activity_mismatch: None,
         }

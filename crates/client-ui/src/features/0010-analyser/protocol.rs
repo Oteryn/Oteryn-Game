@@ -184,7 +184,7 @@ fn apply_facts(
                 panel.impact_high[0] = panel.impact_high[0].max(value);
                 panel.damage = panel.damage.saturating_add(value);
                 panel.damage_chart.add(seconds, value);
-                panel.recent[0].add(seconds, value);
+                panel.recent[0].measure(seconds, value, 10);
                 let total = panel.impact_types.entry(element.wire()).or_default();
                 *total = total.saturating_add(value);
             }
@@ -193,7 +193,7 @@ fn apply_facts(
                 panel.impact_high[1] = panel.impact_high[1].max(value);
                 panel.healing = panel.healing.saturating_add(value);
                 panel.healing_chart.add(seconds, value);
-                panel.recent[1].add(seconds, value);
+                panel.recent[1].measure(seconds, value, 10);
             }
             AnalyserFact::DamageInput {
                 value,
@@ -204,7 +204,7 @@ fn apply_facts(
                 let value = u64::from(value.get());
                 panel.received = panel.received.saturating_add(value);
                 panel.received_chart.add(seconds, value);
-                panel.recent[2].add(seconds, value);
+                panel.recent[2].measure(seconds, value, 3);
                 let total = panel.input_types.entry(element.wire()).or_default();
                 *total = total.saturating_add(value);
                 let key = match source {
@@ -213,6 +213,11 @@ fn apply_facts(
                     AnalyserDamageSource::None => (3, 0),
                 };
                 let total = panel.input_sources.entry(key).or_default();
+                *total = total.saturating_add(value);
+                let total = panel
+                    .input_source_types
+                    .entry((key, element.wire()))
+                    .or_default();
                 *total = total.saturating_add(value);
             }
             AnalyserFact::Dropped(count) => {
@@ -236,6 +241,7 @@ pub fn reset(panel: &mut Panel) {
         party_adjustments: std::mem::take(&mut panel.party_adjustments),
         party_split_error: panel.party_split_error,
         party_import: panel.party_import.take(),
+        party_import_newer: panel.party_import_newer,
         party_pending: panel.party_pending,
         party_feedback: panel.party_feedback,
         party_revision: panel.party_revision,
@@ -254,6 +260,7 @@ pub fn reset(panel: &mut Panel) {
         pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
         export_path: std::mem::take(&mut panel.export_path),
         loot_sources: std::mem::take(&mut panel.loot_sources),
+        loot_market: std::mem::take(&mut panel.loot_market),
         loot_prices: std::mem::take(&mut panel.loot_prices),
         supply_prices: std::mem::take(&mut panel.supply_prices),
         item_info: std::mem::take(&mut panel.item_info),
@@ -275,6 +282,7 @@ pub fn reset(panel: &mut Panel) {
 /// A replaced server snapshot cannot establish that old item references still name the same definitions.
 pub fn recover(panel: &mut Panel) {
     panel.pending_drop_alerts.clear();
+    let preferences = panel.take_preferences();
     *panel = Panel {
         tool: panel.tool,
         open_tools: panel.open_tools.clone(),
@@ -285,11 +293,10 @@ pub fn recover(panel: &mut Panel) {
         high_revision: panel.high_revision,
         tracked_loot_receipts: panel.tracked_loot_receipts,
         pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
-        display: std::mem::take(&mut panel.display),
         feedback: Some(tr!(
-            "Server state replaced; a fresh measurement interval and item settings were started"
+            "Server state replaced; a fresh measurement interval was started"
         )),
-        ..Panel::default()
+        ..preferences
     };
 }
 
@@ -573,7 +580,7 @@ pub fn refusal_feedback(
         return None;
     }
     match split_command_refusal_detail(payload).ok()? {
-        ([], Some(detail)) => Some(crate::localization::tr(detail.reference_message())),
+        ([], Some(detail)) => Some(analyser_refusal(detail)),
         _ => None,
     }
 }
@@ -656,4 +663,48 @@ pub fn reset_tool(panel: &mut Panel) {
                 .insert(tool.key(), super::state::Report::default());
         }
     }
+}
+
+fn analyser_refusal(
+    detail: oteryn_client_runtime::cui3::refusal_detail::RefusalDetail,
+) -> &'static str {
+    use oteryn_client_runtime::cui3::refusal_detail::RefusalDetail as Reason;
+    if crate::localization::current() == crate::localization::Language::Pl {
+        match detail {
+            Reason::NotInParty => return "Nie należysz do drużyny.",
+            Reason::NotPartyLeader => return "Tylko lider drużyny może to zrobić.",
+            Reason::InvalidValuationItem => {
+                return "Tego przedmiotu nie można uwzględnić w wycenie drużyny.";
+            }
+            Reason::ValuationUnavailable => return "Wycena drużyny jest chwilowo niedostępna.",
+            Reason::Busy => return "Serwer jest zajęty. Spróbuj ponownie za chwilę.",
+            Reason::Unavailable => return "Ta czynność jest chwilowo niedostępna.",
+            Reason::RateLimited => return "Zbyt wiele żądań. Spróbuj ponownie za chwilę.",
+            Reason::InvalidRequest => return "Nieprawidłowe żądanie.",
+            Reason::UnknownItem => return "Nieznany przedmiot.",
+            Reason::CatalogueUnavailable => return "Katalog jest chwilowo niedostępny.",
+            Reason::InvalidCursor => return "Ta strona wygasła. Wróć do pierwszej strony.",
+            Reason::PendingAction => return "Poczekaj na zakończenie poprzedniej czynności.",
+            Reason::ContentUnavailable => return "Wymagana zawartość jest niedostępna.",
+            Reason::PremiumRequired => return "Ta czynność wymaga konta Premium.",
+            Reason::StaleRevision | Reason::ContentChanged => {
+                return "Dane się zmieniły. Odśwież i spróbuj ponownie.";
+            }
+            _ => {}
+        }
+    }
+    crate::localization::tr(detail.reference_message())
+}
+
+#[test]
+fn party_membership_feedback_is_polish() {
+    use crate::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        assert_eq!(
+            analyser_refusal(
+                oteryn_client_runtime::cui3::refusal_detail::RefusalDetail::NotInParty
+            ),
+            "Nie należysz do drużyny."
+        );
+    });
 }

@@ -89,7 +89,7 @@ fn bed_payload(handle: ItemHandle, skill: u8) -> Vec<u8> {
 }
 
 async fn bed_command(client: &mut DevClientSession, handle: ItemHandle) -> TestResult<UseDisposition> {
-    let reply = client.session_mut().gated_command(
+    let reply = client.session_mut().settled_reply(
         CAPABILITY_WORLD_INTERACTION_V1,
         COMMAND_TYPE_BED_SLEEP_INTENT,
         &bed_payload(handle, 6),
@@ -265,7 +265,7 @@ async fn sleep_at_bed(client: &mut DevClientSession, bed: TilePos, digest: [u8; 
         }
         MapOrigin::BaseOrdinal { ordinal, object_revision } => {
             let target = fixed_bed_target(bed, digest, ordinal, object_revision)?;
-            let opt_in = client.session_mut().gated_command(modal::CAPABILITY_SERVER_MODAL_V1,
+            let opt_in = client.session_mut().settled_reply(modal::CAPABILITY_SERVER_MODAL_V1,
                 modal::COMMAND_TYPE_SERVER_MODAL_QUERY, modal::QUERY_WITH_TERMINAL_REPLY).await?;
             if opt_in.status != CommandStatus::Accepted || modal::Reply::decode(&opt_in.payload) != Ok(modal::Reply::None) {
                 return Err(format!("step=bed-modal-opt-in observed={opt_in:?} need=empty-accepted-modal-query").into());
@@ -274,7 +274,7 @@ async fn sleep_at_bed(client: &mut DevClientSession, bed: TilePos, digest: [u8; 
             if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::BedChooseSkill {
                 return Err(format!("step=bed-use observed={used:?} need=BedChooseSkill").into());
             }
-            let query = client.session_mut().gated_command(modal::CAPABILITY_SERVER_MODAL_V1,
+            let query = client.session_mut().settled_reply(modal::CAPABILITY_SERVER_MODAL_V1,
                 modal::COMMAND_TYPE_SERVER_MODAL_QUERY, &[]).await?;
             let Ok(modal::Reply::Dialog(dialog)) = modal::Reply::decode(&query.payload) else {
                 return Err(format!("step=bed-modal observed={query:?} need=Choose-a-Skill-dialog").into());
@@ -286,7 +286,7 @@ async fn sleep_at_bed(client: &mut DevClientSession, bed: TilePos, digest: [u8; 
                 return Err(format!("step=bed-modal observed={dialog:?} need=magic-training-choice").into());
             }
             let answer = modal::Answer { dialog_id: dialog.id, button_id: 1, choice_id: Some(6) };
-            let reply = client.session_mut().gated_command(modal::CAPABILITY_SERVER_MODAL_V1,
+            let reply = client.session_mut().settled_reply(modal::CAPABILITY_SERVER_MODAL_V1,
                 modal::COMMAND_TYPE_SERVER_MODAL_ANSWER, &answer.encode()?).await?;
             if reply.status != CommandStatus::Accepted
                 || modal::Reply::decode(&reply.payload) != Ok(modal::Reply::AnsweredAndLoggedOut(answer))
@@ -408,7 +408,7 @@ async fn enter_bed_house(client: &mut DevClientSession, key: &str) -> TestResult
     use oteryn_dev_client::client_runtime::house_transfer as wire;
     let payload = wire::encode_house_transfer_intent(&wire::HouseTransferIntent { exit: false, house: key.to_owned() })
         .map_err(|error| format!("step=house-admission observed=invalid-transfer-intent:{error:?}"))?;
-    let reply = client.session_mut().gated_command(wire::CAPABILITY_HOUSE_TRANSFER_V1, wire::COMMAND_TYPE_HOUSE_TRANSFER, &payload).await?;
+    let reply = client.session_mut().settled_reply(wire::CAPABILITY_HOUSE_TRANSFER_V1, wire::COMMAND_TYPE_HOUSE_TRANSFER, &payload).await?;
     if reply.status != CommandStatus::Accepted
         || !wire::decode_house_transfer_ack(&reply.payload).is_ok_and(|ack| ack.house.as_deref() == Some(key))
     {
@@ -419,7 +419,7 @@ async fn enter_bed_house(client: &mut DevClientSession, key: &str) -> TestResult
 
 async fn rest_food_ms(client: &mut DevClientSession) -> TestResult<i32> {
     use oteryn_protocol_oteryn::rest_status as wire;
-    let reply = client.session_mut().gated_command(wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[]).await?;
+    let reply = client.session_mut().settled_reply(wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[]).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=saved-rest observed={reply:?} need=authoritative-food-clock").into());
     }
@@ -451,7 +451,7 @@ async fn wait_soul(client: &mut DevClientSession, from: u32, wanted: impl Fn(u32
 
 async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client.session_mut().gated_command(
+    let reply = client.session_mut().settled_reply(
         wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
         &[1, 0, 0, 1],

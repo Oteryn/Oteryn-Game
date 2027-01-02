@@ -25,7 +25,7 @@
     "Encounter": 108,
     "Encounter.Raid": 246,
     "Formula": 6501,
-    "Item": 34145,
+    "Item": 34243,
     "Loot": 1361,
     "Mount": 252,
     "NPC": 1296,
@@ -36,31 +36,31 @@
     "Service.Bank": 2,
     "Service.Blessing": 10,
     "Service.Promotion": 7,
-    "Service.Trade": 342,
+    "Service.Trade": 346,
     "Service.Travel": 59,
     "StarterKit": 1,
     "item_conversion": 136
   },
   "item_authoring_counts": {
-    "authoring": 1153,
-    "relation_sources": 1161,
+    "authoring": 1160,
+    "relation_sources": 1172,
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "e3dd988660b379883aef98b7a3f80ef4333d2d8f",
-    "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "f2d8e4abad49c261e6bee1c554bdc39b2ece5d64",
-    "reference": "d3081898608da1da1b2bd33f869164dadd64aaf3",
+    "declarations": "8e62b668caed0ef526a629b7ac15f22c53b263ab",
+    "editor": "ab1aec83a9eddfd99c5ad26c0a7db5042512ef1a",
+    "imports": "0bfcb4fce6dcdb69baf240b8e2f8624ba4e6f7c9",
+    "reference": "5fe87315109faf9e93cebed02467905a9ce31c37",
     "sources": "8111e1f5cf3121b31b0d23ebecf094c0b48af62d"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
   "ruleset_counts": {
     "Imbuements": {
-      "bound_equipment_profiles": 628,
+      "bound_equipment_profiles": 629,
       "families": 24,
-      "held_equipment_observations": 35,
+      "held_equipment_observations": 34,
       "tiers": 72,
-      "unregistered_equipment_items": 1
+      "unregistered_equipment_items": 0
     }
   },
   "ruleset_files": {
@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "06153b0a9d1e5d14384a5aa5b3f49724c90bdd798446bdb8f0541c887a912893"
+        "sha256": "4938e680d0bb6c5cfc5711cc415f4f293a5ea0909a8c3e4ade74f389880c6299"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "d998939ff0d51a6ce414e9d0917f4c039774e463845c448331761c70ae40dbc8"
+        "sha256": "3a8e8e0985c9150dfb40e20756489180efae590efb3b57789b3754c64c7e29c0"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "52af347941a075170052c33377c6b66bc386bca47bd08709cef0aae20d2d06e9"
+        "sha256": "651e530e2b16b2d10e0505f247000dab19679a314ec8051279f9737f80518a68"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
@@ -109,10 +109,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "b450ab0df3160dd404c50a5e8692427f16613cbf5939f302d8223714f2e7363d",
+          "sha256": "c1d31234e9e8db69ed5bfbd75e5ab4c076e0e41a50075365434e8443439cc043",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "d98da7bf6763fbace5bf43c83ab3506abe6b36d4157b1545540696e5321f54fb"
+            "sha256": "538bde3ad923aa2bed31d1709b47c404dfc9d9a6d0c49e0cba47f54b8e58834b"
           }
         },
         {
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "fd10534847f20ee0c90bad34b19fbeba0780dbecc1f72f6c3688584be44382d9"
+          "sha256": "39e87af66879d499bebd157fe4a9ed1b427db148d6ee1467e1bba6bdcd2d3f3c"
         },
         {
           "creates_canonical_identities": false,
@@ -227,14 +227,14 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "08d6f7d5b7d33d0fe015cf270484e72472479762f3da29727bad00d337829456"
+          "sha256": "d5224d54071463a56c37d461beb4b13327b9199aeeb2853c07c9fa7106324a02"
         }
       ],
       "Item": [
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12307,
+          "record_count": 12660,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "f50ca0fc839f9719cda19e73f2a2126edc5bdf3a9d4bc9611196c8acecb9d2a0"
+          "sha256": "d716722e13a02a6da4c04d99edfdde3ff4351080ae76264b830f1bec9ce2591d"
         },
         {
           "creates_canonical_identities": false,
@@ -255,7 +255,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "e8137623fbfeaa17d8e8c0c4a184d60164438357fc02991ad3721e9cb4887b39"
+          "sha256": "70d4eacb5f36c79fc95bcc54dc445a74c2c43950d1d8be95bbb71cae1d2b99c6"
         }
       ],
       "Presentation": [
@@ -301,7 +301,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/client-ids.json",
-          "record_count": 426,
+          "record_count": 429,
           "representation": "client_id_bindings",
           "runtime_activation": false,
           "schema": "OTERYN_PRESENTATION_CLIENT_IDS/v1",
@@ -309,7 +309,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "166086a37fc6d1baab4c032ef711734c10e401427e93143d2405315edff31a17"
+          "sha256": "5fa8871229cfb547ed0c1744a2b9706377a1c5798fa45badb617d2d776c8df87"
         },
         {
           "creates_canonical_identities": false,

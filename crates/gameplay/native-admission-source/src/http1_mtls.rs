@@ -250,6 +250,7 @@ async fn exchange_status(
                 | Operation::PublishCharacterOutfitV2
                 | Operation::PublishCharacterOnlineSessionV2
                 | Operation::PublishWorldDailyKillsV2
+                | Operation::PublishWorldDailyV2
                 | Operation::PublishPublicProjectionWatermarkV2
         ) {
             return read_public_v2_response(&mut tls).await;

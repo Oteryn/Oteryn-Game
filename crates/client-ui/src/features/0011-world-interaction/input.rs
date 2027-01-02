@@ -8,6 +8,7 @@ use oteryn_renderer::{TileCoord, TileView};
 
 pub const CLICK_ACTION: &str = "client.click";
 pub const ATTACK_TOGGLE_ACTION: &str = "client.attack_toggle";
+const OPEN_ACTION: &str = "client.open";
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClickAction {
     pub x: f64,
@@ -15,6 +16,8 @@ pub struct ClickAction {
     pub secondary: bool,
     /// Modifier action dispatched on release; dragging cancels it.
     pub shortcut: Option<oteryn_input_actions::Modifier>,
+    /// Ctrl+Shift opens the container under the pointer.
+    pub open: bool,
 }
 #[must_use]
 pub fn click_tile(view: &TileView, x: f64, y: f64) -> Option<TileCoord> {
@@ -72,6 +75,16 @@ impl MouseActions {
                     RepeatPolicy::Ignore,
                 ));
             }
+            bindings.push(Binding::new(
+                gameplay.clone(),
+                InputChord::new(
+                    Modifiers::one(oteryn_input_actions::Modifier::Control)
+                        .with(oteryn_input_actions::Modifier::Shift),
+                    vec![InputAtom::Mouse(button)],
+                )?,
+                ActionId::new(OPEN_ACTION.to_owned())?,
+                RepeatPolicy::Ignore,
+            ));
         }
         bindings.push(Binding::new(
             gameplay.clone(),
@@ -163,6 +176,7 @@ impl MouseActions {
                         | "client.context"
                         | "client.look"
                         | "client.use"
+                        | OPEN_ACTION
                 ) && action.context() == &self.gameplay
                     && action.phase() == ActionPhase::Started
                     && let Some((x, y)) = self.pointer
@@ -179,8 +193,9 @@ impl MouseActions {
                         y,
                         secondary: matches!(event, NormalizedInputEvent::MouseButton { button, .. } if *button == MouseButton::SECONDARY),
                         shortcut,
+                        open: action.action().as_str() == OPEN_ACTION,
                     };
-                    if shortcut.is_some() {
+                    if shortcut.is_some() || click.open {
                         if let NormalizedInputEvent::MouseButton {
                             button, modifiers, ..
                         } = event

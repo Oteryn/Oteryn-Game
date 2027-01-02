@@ -3,9 +3,23 @@ use crate::{
     bevy_shell::owner::{ActivePlay, Phase},
     play::{PlayView, play_channel},
 };
-use bevy::asset::AssetPlugin;
+use bevy::{asset::AssetPlugin, input::keyboard::KeyboardInput, input_focus::FocusedInput};
 
+mod batch10_side_bars;
+mod batch12_text;
+mod batch18_clear_and_arrows;
+mod batch18_gift_of_life;
+mod batch19_held_key;
+mod batch19_lock;
+mod batch20_slot_labels;
+mod batch40_multi_drag;
+mod docks_look;
+mod editor_windows;
 mod layout;
+mod menu_labels;
+mod player_assignment;
+mod slot_menu;
+mod slot_state;
 mod tooltips;
 
 #[path = "tests/focus.rs"]
@@ -235,16 +249,13 @@ fn visible_slots_follow_real_computed_width_and_saved_scroll_offset() -> TestRes
             locked: true,
         });
         let side = dock != crate::play::BarDock::Bottom;
-        let anchor = app
+        let frame = app
             .world_mut()
-            .query::<(Entity, &DockAnchor)>()
+            .query::<(Entity, &docks::DockFrame)>()
             .iter(app.world())
-            .find_map(|(entity, anchor)| (anchor.0 == dock).then_some(entity))
-            .ok_or("dock anchor")?;
-        let mut node = app
-            .world_mut()
-            .get_mut::<Node>(anchor)
-            .ok_or("anchor node")?;
+            .find_map(|(entity, frame)| (frame.0 == dock).then_some(entity))
+            .ok_or("dock frame")?;
+        let mut node = app.world_mut().get_mut::<Node>(frame).ok_or("frame node")?;
         if side {
             node.height = px(extent);
         } else {
@@ -252,14 +263,18 @@ fn visible_slots_follow_real_computed_width_and_saved_scroll_offset() -> TestRes
         }
         app.update();
         app.update();
-        let (lock, row) = app
+        let lock = app
             .world_mut()
-            .query::<(Entity, &ActionControl, &ChildOf)>()
+            .query::<(Entity, &ActionControl)>()
             .iter(app.world())
-            .find_map(|(entity, control, parent)| {
-                matches!(control, ActionControl::Lock(0)).then_some((entity, parent.parent()))
-            })
+            .find_map(|(entity, control)| (*control == ActionControl::Lock(dock)).then_some(entity))
             .ok_or("lock")?;
+        let row = app
+            .world_mut()
+            .query::<(Entity, &BarRow)>()
+            .iter(app.world())
+            .find_map(|(entity, row)| (row.0 == 0).then_some(entity))
+            .ok_or("row")?;
         let visible = app
             .world()
             .get::<Children>(row)
@@ -282,12 +297,16 @@ fn visible_slots_follow_real_computed_width_and_saved_scroll_offset() -> TestRes
             .collect::<Vec<_>>();
         let row = rect(&app, row)?;
         let lock = rect(&app, lock)?;
-        assert_eq!(if side { row.height() } else { row.width() }, extent);
-        assert_eq!(lock.size(), LOCK_SIZE);
-        assert!(
-            row.contains(lock.min) && row.contains(lock.max),
-            "{lock:?} outside {row:?}"
-        );
+        // One lock takes 12 pixels at the end of the bottom bars and 16 under the side bars.
+        if side {
+            assert_eq!(row.height(), extent - 16.);
+            assert_eq!(lock.size(), Vec2::new(row.width(), 16.));
+            assert_eq!(lock.min.y, row.max.y);
+        } else {
+            assert_eq!(row.width(), extent - 12.);
+            assert_eq!(lock.size(), Vec2::new(12., row.height()));
+            assert_eq!(lock.min.x, row.max.x);
+        }
         assert_eq!(visible, expected.collect::<Vec<_>>());
         let mut arrows = app.world_mut().query::<(Entity, &ActionControl)>();
         for by in [1, -1] {
@@ -383,7 +402,7 @@ fn nonprimary_clicks_leave_lock_and_scroll_arrows_alone() -> TestResult {
         .filter_map(|(entity, control)| {
             matches!(
                 control,
-                ActionControl::Lock(0) | ActionControl::Scroll(0, _)
+                ActionControl::Lock(crate::play::BarDock::Bottom) | ActionControl::Scroll(0, _)
             )
             .then_some(entity)
         })
@@ -403,6 +422,7 @@ fn nonprimary_clicks_leave_lock_and_scroll_arrows_alone() -> TestResult {
         .ok_or("play")?
         .link
         .bar_gesture(BarGesture::Scroll { bar: 0, by: 5 });
+    app.update(); // Project the changed arrow availability before pointer events.
     for entity in controls {
         let before = layout(&app);
         let click = secondary_click(entity);
@@ -422,14 +442,59 @@ fn nonprimary_clicks_leave_lock_and_scroll_arrows_alone() -> TestResult {
 
 #[test]
 fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestResult {
-    let (mut app, mut commands) = fixture()?;
+    let (mut app, _) = fixture()?;
     app.add_plugins(bevy::ui_widgets::ButtonPlugin);
+    // A slot is only filled with a spell the catalogue knows.
+    let (link, mut commands, outbox) = play_channel();
+    assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
+    crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
+        &outbox,
+        oteryn_session::spell_catalog::encode_catalog(&[
+            oteryn_session::spell_catalog::SpellCatalogEntry {
+                cast_index: 71,
+                name: "Light Healing".into(),
+                words: "exura".into(),
+                level: 1,
+                mana: 0,
+                mana_percent: false,
+                soul: 0,
+                learned: true,
+                available: true,
+                cooldown_groups: vec![],
+                rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
+            },
+        ])
+        .map_err(|error| format!("{error:?}"))?,
+    )?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .link = link;
     let lock = app
         .world_mut()
         .query::<(Entity, &ActionControl)>()
         .iter(app.world())
-        .find_map(|(entity, control)| matches!(control, ActionControl::Lock(0)).then_some(entity))
+        .find_map(|(entity, control)| {
+            (*control == ActionControl::Lock(crate::play::BarDock::Bottom)).then_some(entity)
+        })
         .ok_or("lock")?;
+    // The bars start unlocked, as in OTClient: the first click locks the bar.
+    app.world_mut().trigger(Activate { entity: lock });
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .bar_layout()
+            .rows[0]
+            .locked
+    );
     app.world_mut().trigger(Activate { entity: lock });
     assert!(
         !app.world()
@@ -499,12 +564,15 @@ fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestRes
             assign = Some(entity);
         }
     }
-    assert_eq!(labels.len(), 8);
+    assert_eq!(labels.len(), 11);
     for choice in [
         MenuChoice::AssignSpell,
         MenuChoice::AssignObject,
         MenuChoice::SetText,
+        MenuChoice::AssignPassive,
+        MenuChoice::AssignAction,
         MenuChoice::EditHotkey,
+        MenuChoice::AssignMulti,
         MenuChoice::Clear,
         MenuChoice::Lock,
         MenuChoice::Hide,
@@ -592,6 +660,18 @@ fn native_drop_swaps_only_unlocked_slots_then_casts_new_binding() -> TestResult 
         ),
         hit: HitData::new(window, 0., None, None),
     };
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .bar_gesture(BarGesture::Configure {
+            bar: 0,
+            dock: crate::play::BarDock::Bottom,
+            enabled: true,
+            locked: true,
+        });
     app.world_mut().trigger(drop());
     assert!(
         app.world()
@@ -731,7 +811,7 @@ fn unlocked_action_slot_still_executes_ordinary_activation() -> TestResult {
         KeyboardInput {
             key_code: KeyCode::Enter,
             logical_key: bevy::input::keyboard::Key::Enter,
-            state: ButtonState::Pressed,
+            state: bevy::input::ButtonState::Pressed,
             text: None,
             repeat: false,
             window,
@@ -795,84 +875,6 @@ fn side_bars_project_their_dock_and_vertical_capacity() -> TestResult {
 }
 
 #[test]
-fn slot_menu_lists_tibia_entries_and_the_bar_lock_state() {
-    let labels = |locked| {
-        menu_items(locked)
-            .into_iter()
-            .map(|(item, _)| match item {
-                popup::Item::Entry { label, checked, .. } => {
-                    format!(
-                        "{label}{}",
-                        checked.map_or("", |on| if on { " [x]" } else { " [ ]" })
-                    )
-                }
-                popup::Item::Separator => "-".to_owned(),
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        labels(true),
-        [
-            "Assign Spell",
-            "Assign Object",
-            "Set Text",
-            "Edit Hotkey",
-            "Clear",
-            "-",
-            "Lock Action Bar [x]",
-            "Hide Action Bar",
-            "-",
-            "Reset Zoom",
-        ]
-    );
-    assert_eq!(labels(false)[6], "Lock Action Bar [ ]");
-}
-
-#[test]
-fn each_bar_has_a_twelve_by_sixteen_lock_and_no_configuration_row() -> TestResult {
-    let (mut app, _) = fixture()?;
-    let mut locks = app
-        .world_mut()
-        .query::<(&ActionControl, &Node, &Children)>();
-    let mut found = Vec::new();
-    for (control, node, children) in locks.iter(app.world()) {
-        if let ActionControl::Lock(bar) = control {
-            found.push(*bar);
-            assert_eq!((node.width, node.height), (px(12.), px(16.)));
-            assert!(
-                children
-                    .iter()
-                    .any(|child| app.world().get::<art::ArtIcon>(child).is_some())
-            );
-        }
-    }
-    found.sort_unstable();
-    assert_eq!(found, (0..9).collect::<Vec<_>>());
-    // The removed "1 on / Locked" row left no text captions behind.
-    let captions: Vec<String> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|text| text.0.clone())
-        .collect();
-    assert!(
-        !captions
-            .iter()
-            .any(|text| text == "Locked" || text.ends_with(" on"))
-    );
-    Ok(())
-}
-
-#[test]
-fn hotkey_labels_abbreviate_modifiers_like_the_tibia_bar() {
-    assert_eq!(projection::hotkey_label("F1"), "F1");
-    assert_eq!(projection::hotkey_label("CTRL+F2"), "C+F2");
-    assert_eq!(projection::hotkey_label("SHIFT+ALT+3"), "S+A+3");
-    assert_eq!(projection::hotkey_label("SUPER+J"), "M+J");
-    assert_eq!(projection::hotkey_label(""), "");
-}
-
-#[test]
 fn slots_show_their_bound_hotkey_and_follow_a_150_percent_bar_zoom() -> TestResult {
     use crate::bevy_shell::gameplay_dialogs::scale::{self, Module, ModuleScale};
     let (mut app, _) = fixture()?;
@@ -892,7 +894,7 @@ fn slots_show_their_bound_hotkey_and_follow_a_150_percent_bar_zoom() -> TestResu
         .iter(app.world())
         .find_map(|(hotkey, text)| (hotkey.0 == 0).then(|| text.0.clone()))
         .ok_or("slot hotkey")?;
-    assert_eq!(label, "C+F1");
+    assert_eq!(label, "CF1");
     let first = slot(&mut app, 0)?;
     let node = app.world().get::<Node>(first).ok_or("slot node")?;
     assert_eq!((node.width, node.height), (px(51.), px(51.)));

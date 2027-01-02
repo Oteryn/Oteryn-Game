@@ -2,6 +2,448 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-access",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33013,
+            "y": 31880,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_access",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:2,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32996,
+        "y": 31922,
+        "floor": -10
+      },
+      "failure_message": null,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_access": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-1-crystal",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33013,
+            "y": 31880,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 1440,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:2,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32996,
+        "y": 31922,
+        "floor": -10
+      },
+      "failure_message": null,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16242",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-access",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33019,
+            "y": 31886,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 2,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_access",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:3,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#The_True_Challenge_(Warzones_-_Rank_IV)"
+      ],
+      "teleport": {
+        "x": 33011,
+        "y": 31943,
+        "floor": -11
+      },
+      "failure_message": null,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_access": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-2-crystal",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33019,
+            "y": 31886,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 1440,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 2,
+          "maximum": 2147483647,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone1_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:3,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#The_True_Challenge_(Warzones_-_Rank_IV)"
+      ],
+      "teleport": {
+        "x": 33011,
+        "y": 31943,
+        "floor": -11
+      },
+      "failure_message": null,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16242",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-access",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33022,
+            "y": 31902,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 3,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_access",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:4,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#The_True_Challenge_(Warzones_-_Rank_IV)"
+      ],
+      "teleport": {
+        "x": 32989,
+        "y": 31909,
+        "floor": -12
+      },
+      "failure_message": null,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_access": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/warzone-3-crystal",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33022,
+            "y": 31902,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 1440,
+          "maximum": 2147483647,
+          "set": 1440,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 3,
+          "maximum": 2147483647,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone2_reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone3_access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_warzone_teleport.lua:4,14-38,44-47",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313.",
+        "https://tibia.fandom.com/wiki/Bigfoot%27s_Burden_Quest/Spoiler#The_True_Challenge_(Warzones_-_Rank_IV)"
+      ],
+      "teleport": {
+        "x": 32989,
+        "y": 31909,
+        "floor": -12
+      },
+      "failure_message": null,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16242",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/bigfoot-daily/crystal-keeper-32977-31807-14",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "use",
@@ -56,7 +498,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32977,
@@ -122,7 +567,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32981,
@@ -188,7 +636,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32985,
@@ -254,7 +705,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32988,
@@ -320,7 +774,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32993,
@@ -386,7 +843,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32995,
@@ -452,7 +912,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32995,
@@ -518,7 +981,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32997,
@@ -584,7 +1050,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32997,
@@ -650,7 +1119,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32999,
@@ -716,7 +1188,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32999,
@@ -782,7 +1257,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 32999,
@@ -848,7 +1326,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33000,
@@ -914,7 +1395,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33002,
@@ -980,7 +1464,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33005,
@@ -1046,7 +1533,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33005,
@@ -1112,7 +1602,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33008,
@@ -1178,7 +1671,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33008,
@@ -1244,7 +1740,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33008,
@@ -1310,7 +1809,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33009,
@@ -1376,7 +1878,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33010,
@@ -1442,7 +1947,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33015,
@@ -1508,7 +2016,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33017,
@@ -1574,7 +2085,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33018,
@@ -1640,7 +2154,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33018,
@@ -1706,7 +2223,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33020,
@@ -1772,7 +2292,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33021,
@@ -1838,7 +2361,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33023,
@@ -1904,7 +2430,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33026,
@@ -1970,7 +2499,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33029,
@@ -2036,7 +2568,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33030,
@@ -2102,7 +2637,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33032,
@@ -2168,7 +2706,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33035,
@@ -2234,7 +2775,10 @@
       ],
       "effects": {
         "transform": 15800,
-        "random_reset_seconds": [50, 140],
+        "random_reset_seconds": [
+          50,
+          140
+        ],
         "magic": {
           "position": {
             "x": 33035,
@@ -3839,7 +4383,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 2,
           "set": 1
         }
@@ -3910,7 +4454,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 0,
           "set": 1
         }
@@ -3990,15 +4534,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
       ],
@@ -4059,17 +4604,68 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
         "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
+      ],
+      "effects": {
+        "transform": 19379,
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32147-32618-12-3-saved",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32147,
+          "y": 32618,
+          "floor": -12
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
       ],
@@ -4101,7 +4697,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 2,
           "set": 1
         }
@@ -4172,7 +4768,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 0,
           "set": 1
         }
@@ -4252,15 +4848,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
       ],
@@ -4321,17 +4918,68 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
         "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
+      ],
+      "effects": {
+        "transform": 19379,
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32158-32568-11-3-saved",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32158,
+          "y": 32568,
+          "floor": -11
+        },
+        "ordinal": 1,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
       ],
@@ -4363,7 +5011,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 2,
           "set": 1
         }
@@ -4434,7 +5082,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 0,
           "set": 1
         }
@@ -4514,15 +5162,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
       ],
@@ -4583,17 +5232,68 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
         "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
+      ],
+      "effects": {
+        "transform": 19379,
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32271-32685-11-3-saved",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32271,
+          "y": 32685,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
       ],
@@ -4625,7 +5325,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 2,
           "set": 1
         }
@@ -4696,7 +5396,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 0,
           "set": 1
         }
@@ -4776,15 +5476,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
       ],
@@ -4845,17 +5546,68 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
         "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
+      ],
+      "effects": {
+        "transform": 19379,
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32277-32707-12-3-saved",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32277,
+          "y": 32707,
+          "floor": -12
+        },
+        "ordinal": 1,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
       ],
@@ -4887,7 +5639,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 2,
           "set": 1
         }
@@ -4958,7 +5710,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 0,
           "set": 1
         }
@@ -5038,15 +5790,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
       ],
@@ -5107,17 +5860,68 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
         "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
+      ],
+      "effects": {
+        "transform": 19379,
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32280-32520-11-3-saved",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32280,
+          "y": 32520,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
       ],
@@ -5149,7 +5953,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 2,
           "set": 1
         }
@@ -5220,7 +6024,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": -1,
+          "minimum": 0,
           "maximum": 0,
           "set": 1
         }
@@ -5300,15 +6104,16 @@
       "item_on_target": {
         "item": "oteryn:item.tibia.i19216",
         "count": 1,
-        "replacement": null,
+        "replacement": "oteryn:item.tibia.i19218",
         "target_replacement": null,
-        "reusable": true,
+        "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
       ],
@@ -5369,17 +6174,68 @@
       ],
       "offerings": [],
       "item_on_target": {
-        "item": "oteryn:item.tibia.i19216",
+        "item": "oteryn:item.tibia.i19218",
         "count": 1,
-        "replacement": "oteryn:item.tibia.i19218",
+        "replacement": null,
         "target_replacement": null,
         "reusable": false,
         "selected_instance": true
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
       "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
+      ],
+      "effects": {
+        "transform": 19379,
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32317-32501-12-3-saved",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32317,
+          "y": 32501,
+          "floor": -12
+        },
+        "ordinal": 3,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charged your body with geomantic energy and can report about it.",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler#Geomantic_Charges",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
       ],

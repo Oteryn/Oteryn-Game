@@ -33,11 +33,8 @@ fn cyclopedia_render_model_never_shows_previous_tab_rows_under_selection() -> Te
             .map_err(|e| format!("{e:?}"))?;
         response(&outbox, offence.clone());
         app.update();
-        let offence_visible = |app: &mut App| {
-            texts(app)
-                .iter()
-                .any(|row| row.contains("Critical Chance: 12.3000%"))
-        };
+        let offence_visible =
+            |app: &mut App| texts(app).iter().any(|row| row.contains("Chance: + 12.3%"));
         assert!(offence_visible(&mut app));
         click(&mut app, Kind::Refresh)?;
         command(&outbox, &mut commands)?;
@@ -203,7 +200,7 @@ fn cyclopedia_paging_model_uses_displayed_page_between_replies_and_projection() 
             let page_visible = |app: &mut App, offset| {
                 let rows = texts(app);
                 if matches!(surface, Surface::Gallery) {
-                    let label = format!("Outfit: Server Page {offset} 0");
+                    let label = format!("Server Page {offset} 0");
                     rows.iter().any(|row| row == &label)
                 } else {
                     rows.iter()
@@ -281,9 +278,10 @@ impl ReceiptPage {
                 "Spell {:03}",
                 usize::from(page) * oteryn_client_runtime::cyclopedia_character::offence::PAGE_SIZE
             ),
+            // The window shows the last four bytes of a number.
             Self::KillCredits => format!(
                 "Victim {}",
-                credit_victim(page, 0)
+                credit_victim(page, 0)[12..]
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect::<String>(),
@@ -608,7 +606,7 @@ fn cyclo3_stale_holdings_page_click_cannot_restore_the_previous_filter() -> Test
     app.update();
 
     super::set_holdings_search(&mut app, "new")?;
-    click(&mut app, Kind::HoldingsFilter)?;
+    app.update();
     let changed = command(&outbox, &mut commands)?;
     assert_eq!(
         filtered::Query::decode(&changed.payload)
@@ -623,6 +621,72 @@ fn cyclo3_stale_holdings_page_click_cannot_restore_the_previous_filter() -> Test
     assert!(
         stale.is_err(),
         "old Next restored the previous query: {stale:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlocks() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::gallery;
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::Group(cyclopedia::Group::Appearances))?;
+    let caption = app
+        .world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| (text.0 == "Familiars").then_some(entity))
+        .ok_or("Familiars tab absent")?;
+    let button = app
+        .world()
+        .get::<ChildOf>(caption)
+        .ok_or("tab parent")?
+        .parent();
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
+    response(
+        &outbox,
+        gallery::Page {
+            offset: 0,
+            total: 2,
+            entries: vec![
+                gallery::Entry {
+                    kind: gallery::Kind::Mount,
+                    key: "oteryn:mount/bear".into(),
+                    look_type: 12,
+                },
+                gallery::Entry {
+                    kind: gallery::Kind::Familiar,
+                    key: "oteryn:familiar/sorcerer".into(),
+                    look_type: 13,
+                },
+            ],
+        }
+        .encode()
+        .map_err(|_| "gallery encode")?,
+    );
+    app.update();
+    let rows = texts(&mut app);
+    assert!(rows.iter().any(|row| row == "Sorcerer"));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row == "Bear" || row.contains("oteryn:mount/bear"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("those you do not have yet"))
+    );
+    click(&mut app, Kind::Refresh)?;
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
     );
     Ok(())
 }

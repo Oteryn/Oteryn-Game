@@ -1,0 +1,10 @@
+{
+  "placement": "oteryn:placement/entry-chest",
+  "chest_item": "oteryn:item/entry-chest",
+  "reward_item": "oteryn:item/entry-reward-coin",
+  "reward_count": 10,
+  "backpack_item": "oteryn:item/entry-backpack",
+  "backpack_capacity": 20,
+  "claim": "oteryn:reward-claim/entry-chest",
+  "cell": [0, -1, 0]
+}

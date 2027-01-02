@@ -5,6 +5,51 @@
 use super::*;
 use crate::map::boot::tests as fixture;
 
+/// Crystal's map writes `count` on a lone stackable item, such as the torn paper of Kilmaresh.
+#[test]
+fn a_stack_count_does_not_bind_a_quest_object() -> Result<(), String> {
+    let (bytes, _) = fixture::bundle_with_item_ids(("item:box", 0), ("item:coin", 1));
+    let bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(|error| format!("{error:?}"))?;
+    let mut sector = bundle.sectors.first().ok_or("sector")?.clone();
+    let mut tile = sector
+        .tiles
+        .iter()
+        .find(|tile| tile.x == 7)
+        .ok_or("template tile")?
+        .clone();
+    let ordinal = u8::try_from(tile.items.len()).map_err(|error| error.to_string())?;
+    let mut paper = tile.items.get(1).ok_or("template item")?.clone();
+    paper.attrs = Attrs {
+        count: Some(1),
+        ..Attrs::default()
+    };
+    tile.items.push(paper);
+    let mut bound = tile.clone();
+    bound.x += 1;
+    bound.items[usize::from(ordinal)].attrs.action = Some(104);
+    let at = TilePos {
+        x: tile.x,
+        y: tile.y,
+        floor: sector.floor,
+    };
+    sector.tiles = vec![tile, bound];
+    let mut facts = BundleFacts::palette(&bundle.manifest, fixture::items)
+        .map_err(|error| format!("{error:?}"))?;
+    facts.push(&bundle.manifest, &sector, &mut BTreeSet::new());
+    facts.finish();
+
+    let shown = facts
+        .base_entry(at, ordinal, 1)
+        .ok_or("paper view")?
+        .appearance_id;
+    let key = view::placement_key(at, ordinal).ok_or("paper key")?;
+    assert!(facts.quest_callback_native_object(key, 1, shown));
+    let beside = TilePos { x: at.x + 1, ..at };
+    let key = view::placement_key(beside, ordinal).ok_or("bound key")?;
+    assert!(!facts.quest_callback_native_object(key, 1, shown));
+    Ok(())
+}
+
 #[test]
 fn parchment_pickup_admits_only_the_exact_inscribed_seal() -> Result<(), String> {
     use oteryn_gameplay_items::map_pickup::{PARCHMENT_SEAL_ITEM, PARCHMENT_SEAL_PLACEMENT};

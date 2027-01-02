@@ -83,6 +83,7 @@
         "portals": null,
         "item_cycle": null,
         "encounter": {
+          "busy": "The arena is already in use.",
           "minimum_level": 1,
           "players": [
             {

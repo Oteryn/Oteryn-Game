@@ -424,7 +424,7 @@ fn tile(at: Position) -> TilePos {
 /// The host gives every player the live state of a Monk, but this Character has no vocation
 /// in PostgreSQL. Logout would save the Monk's Harmony, and the next login refuses it. So
 /// the document starts from the stored facts, as a first entry does.
-async fn durable_cast_state(
+pub(super) async fn durable_cast_state(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> TestResult {

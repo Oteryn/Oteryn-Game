@@ -101,17 +101,70 @@ fn line(text: &str) -> ChatLine {
 }
 
 #[test]
-fn private_button_with_an_empty_name_opens_nothing() -> TestResult {
+fn open_button_confirms_selected_channel_without_a_private_name() -> TestResult {
     let (mut app, _commands, _outbox) = fixture()?;
     link(&app)?.chat_channel_dialog_open();
-    link(&app)?.chat_channel_dialog_select(0);
+    let index = link(&app)?
+        .chat_dialog_entries()
+        .len()
+        .checked_sub(1)
+        .ok_or("NPC entry")?;
+    link(&app)?.chat_channel_dialog_select(index);
     app.update();
+    let name = field(&mut app, Field::Recipient)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(name));
     let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     let panel = link(&app)?.chat_panel();
-    assert!(panel.console.dialog.open);
-    assert_eq!(panel.console.current, None);
+    assert!(!panel.console.dialog.open);
+    assert_eq!(panel.console.current, Some(ChannelTab::Npc));
+    Ok(())
+}
+
+/// The server replaces the list of guild chats that this character may visit.
+fn guest_guilds(app: &App, guilds: &[u8]) -> TestResult {
+    use oteryn_client_ui::chat_guild_guest::{GuestRoom, replace_rooms};
+    let rooms = guilds.iter().map(|guild| GuestRoom {
+        guild: [*guild; 16],
+        name: format!("Guild {guild}"),
+    });
+    crate::play::feature_0007_chat::protocol::edit_chat_fixture(link(app)?, |panel| {
+        replace_rooms(&mut panel.console, rooms.collect());
+    });
+    Ok(())
+}
+
+#[test]
+fn a_refreshed_channel_list_never_opens_another_entry_than_the_chosen_one() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    let chosen = ChannelEntry::Local(ChannelTab::GuildGuest([1; 16]));
+    for (refreshed, opens) in [([2, 3], false), ([2, 1], true)] {
+        guest_guilds(&app, &[1])?;
+        link(&app)?.chat_channel_dialog_open();
+        let index = link(&app)?
+            .chat_dialog_entries()
+            .iter()
+            .position(|entry| *entry == chosen)
+            .ok_or("guild row")?;
+        link(&app)?.chat_channel_dialog_select(index);
+        app.update();
+        let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
+        // Once before the dialog draws the new list and once after it.
+        guest_guilds(&app, &refreshed)?;
+        if !opens {
+            app.world_mut().trigger(Activate { entity: button });
+            assert!(link(&app)?.chat_panel().console.dialog.open);
+        }
+        app.update();
+        app.world_mut().trigger(Activate { entity: button });
+        let console = link(&app)?.chat_panel().console;
+        assert_eq!(console.dialog.open, !opens);
+        let opened = opens.then_some(ChannelTab::GuildGuest([1; 16]));
+        assert_eq!(console.current, opened);
+        link(&app)?.chat_channel_dialog_cancel();
+        app.update();
+    }
     Ok(())
 }
 
@@ -253,8 +306,8 @@ fn the_mirrored_tab_follows_new_messages_and_scales_with_the_chat() -> TestResul
     app.insert_resource(scale);
     app.update();
     let node = app.world().get::<Node>(pane).ok_or("pane")?;
-    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5));
-    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5));
+    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5 + 2.));
+    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5 + 6.));
 
     // Another mirrored tab starts at its end, wherever the last one was left.
     long_content(&mut app, pane, 0.);
@@ -293,6 +346,26 @@ fn a_newly_selected_tab_is_scrolled_into_view() -> TestResult {
     app.update();
     // The tab's right edge (230) comes to the strip's right edge (100).
     assert_eq!(scrolled(&app, strip)?.x, 130.);
+
+    // Manually scrolling away must not retrigger reveal on the next frame.
+    app.world_mut()
+        .entity_mut(strip)
+        .insert(ScrollPosition::default());
+    app.update();
+    assert_eq!(scrolled(&app, strip)?.x, 0.);
+
+    // Narrowing the dock reveals the same selected channel again. Its start
+    // (170) stays visible when the tab no longer fits in the 40px viewport.
+    app.world_mut().entity_mut(strip).insert((
+        ComputedNode {
+            size: Vec2::new(40., 18.),
+            inverse_scale_factor: 1.,
+            ..default()
+        },
+        UiGlobalTransform::from_translation(Vec2::new(20., 0.)),
+    ));
+    app.update();
+    assert_eq!(scrolled(&app, strip)?.x, 170.);
     Ok(())
 }
 
@@ -357,25 +430,17 @@ fn report_is_offered_only_when_a_report_can_open() -> TestResult {
     let (mut app, _commands, outbox) = fixture()?;
     bevy_chat_fixture(&outbox, ChatRoomSet::default(), vec![line("row")]);
     app.update();
-    let click = |app: &mut App, entity: Entity, button: PointerButton| {
-        app.world_mut().trigger(PointerClick {
-            entity,
-            pointer: Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: bevy::camera::NormalizedRenderTarget::None {
-                        width: 100,
-                        height: 100,
-                    },
-                    position: Vec2::ZERO,
+    let pointer = || {
+        Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
                 },
-            ),
-            button,
-            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-            duration: std::time::Duration::ZERO,
-            count: 1,
-        });
-        app.update();
+                position: Vec2::ZERO,
+            },
+        )
     };
     let offered = |app: &mut App| -> TestResult<bool> {
         let row = *app
@@ -384,23 +449,133 @@ fn report_is_offered_only_when_a_report_can_open() -> TestResult {
             .row_entities
             .last()
             .ok_or("row")?;
-        click(app, row, PointerButton::Secondary);
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: pointer(),
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
         let found = app
             .world_mut()
             .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0 == "Report Sender");
-        // The open menu covers the rows: a click outside closes it before the next one.
+        // The open menu covers the rows: a click outside closes it on the press.
         let scrim = app
             .world_mut()
             .query_filtered::<Entity, With<PopupScrim>>()
             .single(app.world())?;
-        click(app, scrim, PointerButton::Primary);
+        app.world_mut().trigger(PointerPress {
+            entity: scrim,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            count: 1,
+        });
+        app.update();
         assert!(app.world().resource::<ChatState>().menu.is_none());
         Ok(found)
     };
     assert!(!offered(&mut app)?);
     outbox.bevy_bug_report_selected();
     assert!(offered(&mut app)?);
+    Ok(())
+}
+
+/// A paste was still on its way when the conversation ended: the line is for that NPC only.
+#[test]
+fn a_line_for_an_npc_that_left_is_neither_said_aloud_nor_told_to_another() -> TestResult {
+    use bevy::clipboard::ClipboardRead;
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent, npc_service};
+    use std::sync::{Arc, Mutex};
+    let npc = |identity| EntityRef {
+        identity: [identity; 16],
+        generation: 2,
+    };
+    for next in [None, Some(npc(8)), Some(npc(9))] {
+        let (mut app, mut commands, outbox) = fixture()?;
+        outbox.bevy_npc_dialogue_supported();
+        let talk = |sequence, open: Option<EntityRef>| {
+            outbox.push(vec![SessionEvent::NpcConversation(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: npc_service::NpcConversation {
+                    open: open.map(|npc| (npc, npc_service::NpcConversationState::Open)),
+                    lines: vec!["Welcome!".into()],
+                },
+            })]);
+        };
+        talk(1, Some(npc(9)));
+        link(&app)?.chat_open_entry(&ChannelEntry::Local(ChannelTab::Npc));
+        app.update();
+        let editor = field(&mut app, Field::Message)?;
+        set_value(&mut app, editor, "deposit all")?;
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(editor, FocusCause::Navigated);
+        app.update();
+        let paste = Arc::new(Mutex::new(None));
+        app.world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?
+            .pending_paste = Some(ClipboardRead::Pending(Arc::clone(&paste)));
+        press_enter(&mut app);
+        app.update();
+        talk(2, next);
+        *paste.lock().map_err(|_| "clipboard lock")? = Some(Ok(" now".to_owned()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let mut told = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                PlayCommand::NpcTalk(intent) => told.push(intent.npc_actor),
+                PlayCommand::ChatComposer(..) | PlayCommand::ChatPublic(_) => {
+                    return Err("the line was said aloud".into());
+                }
+                _ => {}
+            }
+        }
+        let expected: Vec<_> = next.filter(|next| *next == npc(9)).into_iter().collect();
+        assert_eq!(told, expected);
+    }
+    Ok(())
+}
+
+/// Ctrl+O works beside the options, and its window with it: the name, Enter and Cancel.
+#[test]
+fn the_channel_picker_works_above_the_open_options() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    assert!(app.world().non_send::<HostOwner>().modal_active());
+    link(&app)?.chat_channel_dialog_open();
+    app.update();
+    app.update();
+    let name = field(&mut app, Field::Recipient)?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(name)
+            .is_none()
+    );
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(name));
+    set_value(&mut app, name, "Alice")?;
+    press_enter(&mut app);
+    app.update();
+    let console = link(&app)?.chat_panel().console;
+    assert!(!console.dialog.open);
+    assert_eq!(
+        console.current,
+        Some(ChannelTab::Conversation("Alice".into()))
+    );
+
+    link(&app)?.chat_channel_dialog_open();
+    app.update();
+    let cancel = control(&mut app, |action| matches!(action, Action::ChannelCancel))?;
+    app.world_mut().trigger(Activate { entity: cancel });
+    assert!(!link(&app)?.chat_panel().console.dialog.open);
     Ok(())
 }

@@ -364,6 +364,28 @@
     },
     {
       "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/magic/last-report",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/magic/stage",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 6,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    },
+    {
+      "writable": true,
       "key": "oteryn:quest-progress/chosen/repenters/watering/stage",
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "initial": -1,
@@ -642,10 +664,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "What a fine deer trophy! Now let's see how you handle a delivery.",
+        "Ask Willard in Edron about the 'package for Rashid'. Bring it to me in Liberty Bay on Tuesday and say 'package'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -674,9 +698,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Oh no, I forgot Rashid's order! I can't leave the shop. Please ask Snake Eye in the Outlaw Camp about the 'package for Rashid'. Let's keep this between us."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/willard.lua",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -697,6 +722,12 @@
           "minimum": 2,
           "maximum": 2,
           "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 3
         }
       ],
       "take": [],
@@ -704,11 +735,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Willard sent you? Open the sealed door and take the package from the box next door. Mind your back, it weighs 600 ounces!"
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/snake_eye.lua",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua#L1-L15"
       ],
       "requires_premium": true
     },
@@ -727,6 +760,12 @@
           "minimum": 4,
           "maximum": 4,
           "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5
         }
       ],
       "take": [
@@ -739,12 +778,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "My package, safe and sound! Now let's see how fast you are.",
+        "On Wednesday ask Miraia in Darashia for 'scarab cheese'. It costs 100 gold and spoils in half an hour. Travel on foot and say 'cheese' to me in Port Hope."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua#L1-L15"
       ],
       "requires_premium": true,
       "weekday": "Tuesday"
@@ -870,15 +912,78 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Ah, the smell of fresh scarab cheese! Here's 1000 gold for your next purchase.",
+        "Ask Briasol in Ab'Dendriel for a 'fine vase'. Don't move it once it's packed. Bring it to Ankrahmun on Thursday and say 'vase'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://tibia.fandom.com/wiki/Just_in_Time",
+        "content/quests/authored-bindings/the-explorer-society.json#return-ice-mortimer"
       ],
       "requires_premium": true,
-      "weekday": "Wednesday"
+      "weekday": "Wednesday",
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/cheese-just-in-time",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.rashid",
+      "keywords": [
+        "cheese"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i169",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 10,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/just_in_time",
+      "reply": [
+        "Ah, the smell of fresh scarab cheese! Here's 1000 gold for your next purchase.",
+        "Ask Briasol in Ab'Dendriel for a 'fine vase'. Don't move it once it's packed. Bring it to Ankrahmun on Thursday and say 'vase'."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://tibia.fandom.com/wiki/Just_in_Time",
+        "content/quests/authored-bindings/the-explorer-society.json#return-ice-mortimer"
+      ],
+      "requires_premium": true,
+      "weekday": "Wednesday",
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/buy-vase",
@@ -997,10 +1102,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Not a single crack! Now for a bargain. Ask Uzgod in Kazordoon for a 'crimson sword'. If he has none, ask him to 'forge' one.",
+        "I want his best work for no more than 400 gold. Bring it to Darashia on Friday and say 'sword'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -1077,10 +1184,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "A fine blade at a fair price! One last favour, my friend. I'd love a little companion on my travels.",
+        "Bring me a bowl with a live goldfish in it. Say 'goldfish' when you see me in Edron on Saturday."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -1114,10 +1223,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Thank you! I'll take the day off to get to know this little fellow. Come to the Carlin depot on Sunday and ask me about your 'mission'."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
@@ -1146,9 +1256,10 @@
       "outfit": null,
       "achievement": "oteryn:achievement/recognised_trader",
       "reply": [
-        "Your trading mission is recorded."
+        "I hereby declare you one of my recognised traders! Ask me for a 'trade' whenever you have wares to sell."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579"
@@ -1534,7 +1645,7 @@
       "achievement": null,
       "requires_premium": false,
       "reply": [
-        "You are marked blue; retain the remaining powder for a differently marked participant."
+        "You are marked blue. Use the remaining powder on a player marked yellow."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=50851&oldid=844647",
@@ -1576,7 +1687,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is blue powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+        "Here is blue powder and a letter. Use the powder on yourself, then use the rest on a player marked yellow."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1617,7 +1728,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is yellow powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+        "Here is yellow powder and a letter. Use the powder on yourself, then use the rest on a player marked red."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1663,7 +1774,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You are marked yellow. Retain the remaining powder for a differently marked participant."
+        "You are marked yellow. Use the remaining powder on a player marked red."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1706,7 +1817,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is red powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+        "Here is red powder and a letter. Use the powder on yourself, then use the rest on a player marked blue."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1752,7 +1863,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You are marked red. Retain the remaining powder for a differently marked participant."
+        "You are marked red. Use the remaining powder on a player marked blue."
       ],
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
@@ -1836,11 +1947,12 @@
       ],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
       "reply": [
         "You have joined a wizard. Ask Friedolin for your chess box."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/I_Did_My_Part",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
         "https://www.tibiawiki.com.br/index.php?oldid=428851",
         "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
@@ -1926,11 +2038,12 @@
       ],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
       "reply": [
         "You have joined a wizard. Ask Paulette for your chess box."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/I_Did_My_Part",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
         "https://www.tibiawiki.com.br/index.php?oldid=428851",
         "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
@@ -2230,6 +2343,18 @@
         }
       ],
       "minimum_level": 50,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/equipment_reported",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
       "take": [],
       "give": null,
       "outfit": null,
@@ -2239,6 +2364,7 @@
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=25591&oldid=898558",
+        "docs/agents/tasks/backlog/quest-census-2.md:66 (keep the independent plans reward until the equipment report selects the campaign)",
         "https://www.tibiawiki.com.br/wiki/Machinery_of_War_Quest"
       ]
     },
@@ -2298,10 +2424,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You earned the right to wear the sniper gloves."
+        "Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elane.lua:197-208"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elane.lua:197-208",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
       ],
       "requires_premium": true,
       "outfits": [
@@ -2316,7 +2443,69 @@
           "sex": "female"
         }
       ],
-      "addon_only": true
+      "addon_only": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon",
+          "minimum": -1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves-full-outfit",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "npc": "oteryn:npc.elane",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter/addon_glove",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5875",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/hunting_with_style",
+      "reply": [
+        "Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elane.lua:197-208",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "outfits": [
+        {
+          "outfit": "oteryn:outfit.hunter",
+          "addons": 2,
+          "sex": "male"
+        },
+        {
+          "outfit": "oteryn:outfit.hunter",
+          "addons": 1,
+          "sex": "female"
+        }
+      ],
+      "addon_only": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves-sale",
@@ -2568,7 +2757,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Use the oil on all nine machines, then come back to me."
+        "Take this can of oil. Lubricate all nine machines, then come back to me."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -2664,7 +2853,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Use the oil on all nine machines, then come back to me."
+        "Take this can of oil. Lubricate all nine machines, then come back to me."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -2789,7 +2978,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good work. Here are your wages."
+        "Good workmanship, everything's running smoothly. Take this for your effort and let's check if you've earned that extra reward, shall we?"
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -2852,7 +3041,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Take the grind stone to Scott and the kit to Frank."
+        "Take the pathfinder kit to Frank the Plank by the southern site and the grind stone to Scott the Scout by the northern ramp. Return to me when you're done."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -2902,7 +3091,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Take the grind stone to Scott and the kit to Frank."
+        "Take the pathfinder kit to Frank the Plank by the southern site and the grind stone to Scott the Scout by the northern ramp. Return to me when you're done."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -2968,7 +3157,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good work. Here are your wages."
+        "Good work. Take your reward and return tomorrow if you like."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3015,7 +3204,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Defeat five Little Corym Charlatans in the southern hideout."
+        "At the southern site, go down the hole and step south of the rope spot. Kill five Little Corym Charlatans in their hideout and come back to me."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3049,7 +3238,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Defeat five Little Corym Charlatans in the southern hideout."
+        "At the southern site, go down the hole and step south of the rope spot. Kill five Little Corym Charlatans in their hideout and come back to me."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3107,7 +3296,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Good work. Here are your wages."
+        "Well, look who's back. And I see some lil' corym skalps there, too. Good work. Here's a little something for your trouble."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3160,7 +3349,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thanks for bringing my supplies."
+        "Aaah, finally a new grind stone. Those blades were getting awfully blunt, it's about time we sharpened them! Thanks a lot and see you around! Come on boys, back to work!"
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3200,7 +3389,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thanks for bringing my supplies."
+        "Ah, finally some food! I could really murder a sandwich. Thanks a lot and see you around."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3250,7 +3439,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You finished all three jobs in time. Here is your bonus."
+        "Lemme see... yep, lookin' good. You went and did all three tasks in less than twenty hours. Nice job. Here's your bonus, as promised."
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=61790&oldid=856089"
@@ -3293,6 +3482,489 @@
       ],
       "per_occurrence_mint": true,
       "completes": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/accept",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use this receptacle in the crystal cave. Gather red fury, green nature, yellow fire and blue water magic in that order. Take it to Larfion and ask if he is waiting for {something}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fire",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild fire magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fire_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fire-early",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fire_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fire-late",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fire_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fury",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fury magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild fury magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fury_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fury-late",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fury magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fury_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/nature",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "nature magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild nature magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_nature_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/nature-late",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "nature magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 3,
+          "maximum": 4,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_nature_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/report",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.larfion_the_shaman",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19109",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Indeed! This is what I was looking for. I need some time alone now. Here is your reward."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "experience": 2300,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/last-report",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/restart",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use this receptacle in the crystal cave. Gather red fury, green nature, yellow fire and blue water magic in that order. Take it to Larfion and ask if he is waiting for {something}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/last-report",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/water",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "water magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19109",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild water magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_water_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/water-early",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "water magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_water_magic",
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/chosen/repenters/watering/accept",

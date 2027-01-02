@@ -5,7 +5,7 @@
 //! crates/gameplay/npc/src/quest_greetings.rs:142.
 //! Shop projection and charge: crates/gameplay/npc/src/npc_command.rs:117 and
 //! crates/gameplay/durability/src/durability/npc_trade.rs:843.
-//! Travel: crates/gameplay/dispatch/src/gameplay_transport/paid_travel.rs:150.
+//! Travel: crates/gameplay/dispatch-npc/src/gameplay_transport/paid_travel.rs:150.
 //! Blessings and promotion: crates/gameplay/content/src/content/blessing_catalogue.rs:26 and
 //! crates/gameplay/progression/src/promotion.rs:6.
 use super::*;
@@ -14,7 +14,7 @@ use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue,
     npc_catalogue::{quest_access, quest_shops, travel as travel_catalogue},
 };
-use oteryn_gameplay_npc::npc_talk::NpcTalkBook;
+use oteryn_gameplay_npc::npc_talk::{NpcTalkBook, TalkNpc, talk as book_talk};
 use oteryn_protocol_oteryn::npc_service::{
     self as wire, NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTradeSide,
 };
@@ -49,6 +49,30 @@ pub(super) fn greeting(book: &NpcTalkBook, npc: &str) -> &'static str {
                 .find(|word| entry.matches_greeting(word))
         })
         .unwrap_or("hi")
+}
+
+/// The lines of the talk entry for an NPC whose own definition authors no greeting.
+fn unauthored_greeting(book: &NpcTalkBook, npc: &str, word: &str) -> Vec<String> {
+    let position = oteryn_gameplay_foundation::foundation::speech::ChatPosition {
+        x: 0,
+        y: 0,
+        floor: 7,
+    };
+    book.get(npc)
+        .and_then(|entry| {
+            book_talk(
+                position,
+                word,
+                &[TalkNpc {
+                    id: 0_u8,
+                    position,
+                    entry,
+                }],
+                &mut None,
+            )
+        })
+        .map(|reply| reply.into_lines().collect())
+        .unwrap_or_default()
 }
 
 /// A conversation reply that did not arrive in time: it can still be read as the answer to a
@@ -136,6 +160,8 @@ struct Dialogue {
     identity: Identity,
     #[serde(default)]
     greet: Vec<String>,
+    #[serde(default)]
+    farewell: Vec<String>,
     #[serde(default)]
     keywords: Vec<Keyword>,
 }
@@ -362,6 +388,7 @@ impl Rows<'_> {
 
 enum Action<'a> {
     Greet(&'a [String]),
+    Farewell(&'a [String]),
     Keyword(Vec<&'a Keyword>),
     Missing(&'a str),
     Offer(&'a Offer, usize),
@@ -382,6 +409,9 @@ fn actions<'a>(census: &'a Census, npc: &'a Definition) -> Vec<(String, Action<'
     )];
     if let Some(dialogue) = dialogue {
         dialogue_steps(&dialogue.keywords, "dialogue", &mut Vec::new(), &mut steps);
+        if !dialogue.farewell.is_empty() {
+            steps.push(("farewell".into(), Action::Farewell(&dialogue.farewell)));
+        }
     } else if let Some(reference) = &npc.dialogue {
         steps.push(("dialogue".into(), Action::Missing(&reference.key)));
     }
@@ -555,6 +585,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         client: None,
         focused: false,
         greeting: "hi",
+        unauthored: Vec::new(),
     };
     let mut tally = Tally::default();
     let started = std::time::Instant::now();
@@ -565,6 +596,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
             .ok_or("placement NPC definition missing")?;
         let steps = actions(&census, npc);
         fixture.greeting = greeting(&book, key);
+        fixture.unauthored = unauthored_greeting(&book, key, fixture.greeting);
         for (index, placement) in placements.iter().enumerate() {
             verdict::Harness::global().progress("npc-sweep-entry");
             let short = format!("{}.p{index}", token(key.trim_start_matches("oteryn:npc.")));
@@ -614,6 +646,8 @@ struct Fixture<'a> {
     focused: bool,
     /// The greeting of the NPC under test.
     greeting: &'static str,
+    /// Its first reply when the definition authors none.
+    unauthored: Vec<String>,
 }
 
 fn npc_name(npc: &Definition) -> String {
@@ -996,7 +1030,7 @@ impl Fixture<'_> {
                 rows.emit(row, "blocked", Err(format!("blocked-by-{root}").into()));
                 continue;
             }
-            let result = within_step(self.step(at, actor, &name, action)).await;
+            let result = within_step(self.step(at, actor, action)).await;
             if result
                 .as_ref()
                 .is_err_and(|error| stale_exchange(error.as_ref()))
@@ -1020,17 +1054,16 @@ impl Fixture<'_> {
         }
     }
 
-    async fn step(
-        &mut self,
-        at: TilePos,
-        actor: EntityRef,
-        name: &str,
-        action: &Action<'_>,
-    ) -> TestResult {
+    async fn step(&mut self, at: TilePos, actor: EntityRef, action: &Action<'_>) -> TestResult {
         let clients = self.clients;
         let greeting = self.greeting;
         // A dropped connection must not fail the dialogue steps behind it.
-        if self.client.is_none() && matches!(action, Action::Greet(_) | Action::Keyword(_)) {
+        if self.client.is_none()
+            && matches!(
+                action,
+                Action::Greet(_) | Action::Keyword(_) | Action::Farewell(_)
+            )
+        {
             self.enter(at, None, None, None, 100).await?;
         }
         match action {
@@ -1041,13 +1074,32 @@ impl Fixture<'_> {
                 if reply.open != Some((actor, NpcConversationState::Open)) {
                     return Err("NPC greeting did not open the expected actor conversation".into());
                 }
-                if expected.is_empty() {
-                    check_reply(&reply, &[format!("Greetings, I am {name}.")], "")?;
+                let expected = if expected.is_empty() {
+                    &self.unauthored
                 } else {
-                    check_reply(&reply, expected, &player_name(clients).await?)?;
-                }
+                    *expected
+                };
+                check_reply(&reply, expected, &player_name(clients).await?)?;
                 self.focused = true;
                 Ok(())
+            }
+            Action::Farewell(expected) => {
+                let player = player_name(clients).await?;
+                let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+                if !self.focused {
+                    let reply = talk(client, actor, greeting).await?;
+                    if reply.open != Some((actor, NpcConversationState::Open)) {
+                        return Err(
+                            "farewell prerequisite: greeting did not open the conversation".into(),
+                        );
+                    }
+                }
+                let reply = talk(client, actor, "bye").await?;
+                self.focused = reply.open.is_some();
+                if self.focused {
+                    return Err("farewell left the conversation open".into());
+                }
+                check_reply(&reply, expected, &player)
             }
             Action::Keyword(path) => {
                 let keyword = path.last().ok_or("authored dialogue path is empty")?;
@@ -1137,6 +1189,7 @@ impl Action<'_> {
     fn cause(&self) -> &'static str {
         match self {
             Self::Greet(_) => "greeting",
+            Self::Farewell(_) => "farewell",
             Self::Keyword(_) => "dialogue",
             Self::Missing(_) => "missing_binding",
             Self::Offer(..) => "shop_offer",
@@ -1151,7 +1204,7 @@ async fn current_premium(client: &mut DevClientSession) -> TestResult {
 
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],
@@ -1483,10 +1536,11 @@ async fn travel(client: &mut DevClientSession, actor: EntityRef, route: &Route) 
     // the legacy travel owner can use Confirming.
     let fare = format!("for {} gold?", route.price);
     let quoted = prompt.lines.iter().any(|line| line.ends_with(&fare));
-    if !matches!(
-        prompt.open,
-        Some((npc, NpcConversationState::Confirming)) if npc == actor
-    ) && !(prompt.open == Some((actor, NpcConversationState::Open)) && quoted)
+    if !quoted
+        || !matches!(
+            prompt.open,
+            Some((npc, NpcConversationState::Confirming | NpcConversationState::Open)) if npc == actor
+        )
     {
         return Err(format!(
             "expected a travel confirmation at price {}, got {:?}",

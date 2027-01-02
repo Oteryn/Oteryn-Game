@@ -29,17 +29,27 @@ enum Case {
     VoodooWithoutTarget,
     VoodooFarTarget,
     Present,
+    Charm,
+    CharmHeld,
+    GroundCharm,
+    ChristmasCard,
+    Blackjack,
+    Amulet,
+    AmuletInBag,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
     DefinitionLanternBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
+    GroundCarrot,
+    MapCarrot,
     GroundLanternOff,
     GroundLanternOn,
     DefinitionLanternOff,
     DefinitionLanternOn,
     EquippedLantern,
     GroundRocket,
+    GroundSpecialFirework,
     GroundTrumpet,
     NestedCostume,
     NestedTrumpet,
@@ -67,9 +77,11 @@ impl Case {
             }
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
+            Self::GroundCarrot | Self::MapCarrot => "oteryn:item.tibia.i3595",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
             Self::Trumpet | Self::LiveTrumpet | Self::RuntimeRoleTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
             Self::Rocket | Self::GroundRocket | Self::PendingLifecycle => "oteryn:item.tibia.i6576",
+            Self::GroundSpecialFirework => "oteryn:item.tibia.i37448",
             Self::Hat | Self::HatInBag => "oteryn:item.tibia.i6578",
             Self::VoodooSuccess
             | Self::VoodooFailure
@@ -77,19 +89,35 @@ impl Case {
             | Self::VoodooFarTarget
             | Self::GroundVoodoo => "oteryn:item.tibia.i3002",
             Self::Present | Self::GroundPresent => "oteryn:item.tibia.i906",
+            Self::Charm | Self::CharmHeld | Self::GroundCharm => "oteryn:item.tibia.i10345",
+            Self::ChristmasCard => "oteryn:item.tibia.i6387",
+            Self::Blackjack => "oteryn:item.tibia.i11586",
+            Self::Amulet | Self::AmuletInBag => "oteryn:item.tibia.i22767",
             Self::FeroxaTrap | Self::FeroxaTrapOutside => "oteryn:item.tibia.i22074",
+        }
+    }
+    /// The equipment slot from which the item is used.
+    fn slot(self) -> Option<i16> {
+        match self {
+            Self::Hat => Some(1),
+            Self::Amulet => Some(7),
+            Self::EquippedLantern => Some(10),
+            _ => None,
         }
     }
     fn ground(self) -> bool {
         matches!(
             self,
             Self::GroundDice
+                | Self::GroundCarrot
                 | Self::GroundLanternOff
                 | Self::GroundLanternOn
                 | Self::GroundRocket
+                | Self::GroundSpecialFirework
                 | Self::GroundTrumpet
                 | Self::GroundCostume
                 | Self::GroundPresent
+                | Self::GroundCharm
                 | Self::GroundVoodoo
                 | Self::FeroxaTrap
                 | Self::FeroxaTrapOutside
@@ -123,7 +151,11 @@ impl Case {
     fn refused(self) -> bool {
         matches!(
             self,
-            Self::HatInBag | Self::VoodooWithoutTarget | Self::VoodooFarTarget | Self::FeroxaTrapOutside
+            Self::HatInBag
+                | Self::AmuletInBag
+                | Self::VoodooWithoutTarget
+                | Self::VoodooFarTarget
+                | Self::FeroxaTrapOutside
         )
     }
 }
@@ -173,6 +205,22 @@ fn novelty_equipped_hat_preserves_item_and_retains_donor_cues_once() -> TestResu
 #[test]
 fn novelty_hat_in_backpack_refuses_without_progress_or_effect() -> TestResult {
     run_case(Case::HatInBag)
+}
+#[test]
+fn novelty_christmas_card_is_kept() -> TestResult {
+    run_case(Case::ChristmasCard)
+}
+#[test]
+fn novelty_pot_of_blackjack_is_eaten_once_and_fills_for_ten_minutes() -> TestResult {
+    run_case(Case::Blackjack)
+}
+#[test]
+fn novelty_worn_amulet_works_once_and_then_recharges() -> TestResult {
+    run_case(Case::Amulet)
+}
+#[test]
+fn novelty_amulet_in_backpack_refuses_without_receipt() -> TestResult {
+    run_case(Case::AmuletInBag)
 }
 #[test]
 fn novelty_voodoo_success_targets_player_without_consumption() -> TestResult {
@@ -328,6 +376,20 @@ fn novelty_ground_rocket_consumes_without_health_loss() -> TestResult {
     run_case(Case::GroundRocket)
 }
 #[test]
+fn novelty_ground_special_firework_is_taken_from_its_tile_once() -> TestResult {
+    run_case(Case::GroundSpecialFirework)
+}
+#[test]
+fn map_carrot_use_and_replay_postgres() -> TestResult {
+    run_case(Case::MapCarrot)
+}
+
+#[test]
+fn ground_carrot_feeds_spends_one_piece_and_sounds_once_postgres() -> TestResult {
+    run_case(Case::GroundCarrot)
+}
+
+#[test]
 fn novelty_ground_trumpet_keeps_ground_order_and_original_deadline() -> TestResult {
     run_case(Case::GroundTrumpet)
 }
@@ -347,6 +409,18 @@ fn novelty_ground_costume_changes_player_and_consumes_ground_bag() -> TestResult
 #[test]
 fn novelty_ground_present_retains_player_cue_position() -> TestResult {
     run_case(Case::GroundPresent)
+}
+#[test]
+fn a_blessing_charm_grants_its_blessing_once() -> TestResult {
+    run_case(Case::Charm)
+}
+#[test]
+fn a_blessing_charm_stays_when_its_blessing_is_held() -> TestResult {
+    run_case(Case::CharmHeld)
+}
+#[test]
+fn a_blessing_charm_on_the_floor_grants_its_blessing_once() -> TestResult {
+    run_case(Case::GroundCharm)
 }
 #[test]
 fn novelty_ground_voodoo_preserves_source_and_targets_player() -> TestResult {

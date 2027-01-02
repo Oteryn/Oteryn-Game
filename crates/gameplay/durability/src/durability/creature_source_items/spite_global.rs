@@ -1,6 +1,7 @@
 //! Registered source GlobalEvent; no Creature, Player cost or invented Ability.
 use super::scoped_global::{GlobalFireAction, ScopedGlobalGroundCause, ScopedGlobalIdentity};
 use super::*;
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1};
 
 #[derive(Debug)]
@@ -125,7 +126,7 @@ impl SpiteGlobalFireCallback {
         let target = SpellGroundTarget::for_native_tile_read(room, runtime, position)
             .map_err(SpellItemError::Rejected)?;
         let policy = native
-            .item_policy("oteryn:item.tibia.i33877", "definition-r1")
+            .item_policy(SOUL_RULES.spite_fire, "definition-r1")
             .ok_or(SpellItemError::Rejected("Spite real fire Item policy"))?;
         let definition = QualifiedItemDefinition::from_native_policy(policy)
             .map_err(SpellItemError::Rejected)?;
@@ -188,7 +189,7 @@ impl SpiteGlobalFireCallback {
             },
             source_items: vec![TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: "oteryn:item.tibia.i33877".into(),
+                production_key: SOUL_RULES.spite_fire.into(),
                 revision_ref: "definition-r1".into(),
             }],
             definition: TypedDefinitionRef {

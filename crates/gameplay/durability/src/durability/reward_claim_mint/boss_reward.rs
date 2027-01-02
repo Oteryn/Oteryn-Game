@@ -158,11 +158,11 @@ impl DurabilityRoot {
                         receipt = store::receipt(&mut tx, fence, &request).await?;
                     }
                     if let Some(result) = receipt {
-                        tx.commit(deadline).await?;
+                        tx.commit_read(deadline).await?;
                         return Ok(Some(result));
                     }
                     if probe {
-                        tx.commit(deadline).await?;
+                        tx.commit_read(deadline).await?;
                         return Ok(None);
                     }
                     if !valid_commit_request(&request)

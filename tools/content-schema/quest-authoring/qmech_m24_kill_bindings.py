@@ -13,6 +13,13 @@ HERALD_INPUT = 'content/quests/definitions/quests-00200-00299.json'
 HERALD_OUTPUT = 'qmech-m24-targuna-herald.json'
 HERALD_QUEST = 'oteryn:quest.targuna_quest'
 HERALD_PREFIX = 'oteryn:quest-transition/crystalserver/targuna/herald-death/'
+TARGUNA = 'oteryn:quest-progress/crystalserver/quest/u15_24/targuna/'
+TARGUNA_SOURCE = ('crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
+                  'data-global/scripts/quests/targuna/')
+# The five Aragonia pirates that register TargunaPirateDeath in the source.
+PIRATES = ('pirate_navigator', 'pirate_quartermaster', 'pirate_cook',
+           'pirate_gunner', 'sea_captain')
+PIRATES_REQUIRED = 20
 TARGETS = {
     'oteryn:quest.a_piece_of_cake': ('qmech-m24-a_piece_of_cake.json', {'s2': 'cake_golem'}),
     'oteryn:quest.the_ancient_tombs_quest': ('qmech-m24-ancient_tombs.json', {
@@ -65,8 +72,47 @@ def generate(root: Path):
             'inputs': [{'path': INPUT, 'sha256': hashlib.sha256(raw).hexdigest()}],
             'tracks': [{field: tracks[name][field] for field in ('key', 'initial', 'min', 'max')} for name in sorted(used)],
             'rules': rules}
-    outputs[HERALD_OUTPUT] = herald_binding(root)
+    outputs[HERALD_OUTPUT] = targuna_binding(root)
     return outputs
+
+
+def targuna_binding(root: Path):
+    """The Herald's source-qualified branches plus the commander and pirate deaths."""
+    document = herald_binding(root)
+    lizard = TARGUNA + 'ancient_enemy/'
+    treasure = TARGUNA + 'long_lost_treasure/'
+    present = {row['definition']['identity']['key']: row['definition']
+               for row in lowering.read(root, HERALD_INPUT)['records']}[HERALD_QUEST]
+    lowered = lowering.lower_quest(present, lowering.owners([present]),
+                                   lowering.mission_values([present]))
+    tracks = {track['key']: track for track in lowered['tracks']}
+    document['rules'] += [
+        {'creature': 'oteryn:creature.lizard_commander',
+         'transition': 'oteryn:quest-transition/crystalserver/targuna/lizard-commander-death',
+         'define_transition': True, 'room': None, 'top_damage_party': True,
+         'effects': [
+             {'track': lizard + 'mission', 'default': 0,
+              'from': {'kind': 'eq', 'value': 2}, 'set': 2},
+             {'track': lizard + 'lizard_commander_killed', 'default': 0,
+              'from': {'kind': 'ne', 'value': 1}, 'set': 1}],
+         'sources': [TARGUNA_SOURCE + 'creaturescripts_lizard_commander.lua:6-14']},
+        {'creature': 'oteryn:creature.' + PIRATES[0],
+         'creature_aliases': ['oteryn:creature.' + name for name in PIRATES[1:]],
+         'transition': 'oteryn:quest-transition/crystalserver/targuna/pirate-death',
+         'define_transition': True, 'room': None, 'top_damage_party': True,
+         'epoch_tracks': [treasure + 'mission'],
+         'effects': [
+             {'track': treasure + 'mission', 'default': 0,
+              'from': {'kind': 'eq', 'value': 2}, 'set': 2},
+             {'track': treasure + 'pirate_kill_count', 'default': 0,
+              'from': {'kind': 'lt', 'value': PIRATES_REQUIRED}, 'add': 1}],
+         'sources': [TARGUNA_SOURCE + 'creaturescripts_pirates.lua:9-25']}]
+    used = {effect['track'] for rule in document['rules'] for effect in rule['effects']}
+    document['tracks'] = [{field: tracks[name][field] for field in ('key', 'initial', 'min', 'max')}
+                          for name in sorted(used)]
+    document['scope']['note'] += (' The Lizard Commander and Aragonia pirate rules follow their'
+                                  ' own onDeathForParty scripts.')
+    return document
 
 
 def herald_binding(root: Path):

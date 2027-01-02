@@ -236,17 +236,35 @@ pub fn freeze_personal_rewards<I>(
         .collect()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DifficultyData {
+    minimums: [(String, i16); 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DIFFICULTY: std::sync::LazyLock<DifficultyData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/reward-difficulty.json"
+    ))
+    .expect("invalid encounters/bosses/reward-difficulty")
+});
+
+#[test]
+fn difficulty_content_loads() {
+    assert!(DIFFICULTY.minimums.iter().all(|(_, n)| *n > 0));
+}
+
 /// Checks the encounter's committed difficulty for an already rolled personal reward.
 /// Maior Domus and Mimar Haffar can drop scraps at 5 and Cloud in a Bottle at 10.
 /// See https://www.tibiawiki.com.br/wiki/Maior_Domus and
 /// https://www.tibiawiki.com.br/wiki/Mimar_Haffar.
 pub fn difficulty_allows_reward(item_key: &str, difficulty: Option<i16>) -> bool {
-    let minimum = match item_key {
-        "oteryn:item.tibia.i54640" => 5,
-        "oteryn:item.tibia.i54651" => 10,
-        _ => return true,
+    let Some((_, minimum)) = DIFFICULTY.minimums.iter().find(|(key, _)| key == item_key) else {
+        return true;
     };
-    difficulty.is_some_and(|level| level >= minimum)
+    difficulty.is_some_and(|level| level >= *minimum)
 }
 
 /// Computes the fixed Global deadline without allowing caller-selected retention.

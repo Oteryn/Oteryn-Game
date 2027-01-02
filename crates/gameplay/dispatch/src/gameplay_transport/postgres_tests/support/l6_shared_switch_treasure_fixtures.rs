@@ -217,7 +217,7 @@ async fn item_clock_liveness_case(
 
     let session = admitted.game_session_id;
     owner.states.timed_items.magic_converters.lock().await.insert(session, MagicConverterClock {
-        nonce: super::fixture::id(90), serial: 0, refused: None,
+        nonce: super::fixture::id(90), serial: 0, refused: None, pending: None,
     });
     super::l6_shared_switch_timers_fixtures::exercise(owner, admitted, h, trigger, name).await?;
     let owner = &*owner;

@@ -558,7 +558,14 @@ async fn recover_mail(
         let (_, reply) = super::item_mutation_receipt::resume_replay_settled_command(
             owner, lost, original, u32::from(COMMAND_TYPE_MAIL), &payload, lost.continuity.server_sequence,
         ).await?;
-        assert_eq!(reply, [MailOutcome::Rejected as u8]);
+        // A command that never got its first read tells the player that the server is busy. One
+        // that had read its source runs again after the end of its player and is refused.
+        let refusal: &[u8] = if checkout == Some(true) {
+            &[MailOutcome::Rejected as u8]
+        } else {
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        };
+        assert_eq!(reply, refusal);
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_text_write_receipts")
             .fetch_one(&harness.pool).await?, 0);
         return Ok(());

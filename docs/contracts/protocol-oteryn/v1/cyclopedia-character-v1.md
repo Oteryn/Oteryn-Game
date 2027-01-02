@@ -45,6 +45,12 @@ tournament owner, so they are not admitted and never granted.
 
 ## Character tab request
 
+For Defence alone, bit 7 of the limit byte requests 30 fields instead of
+the original 26. The lower seven bits still specify a limit of 1 to 50.
+Readers accept both complete layouts in key order. Older snapshots leave
+the four additional values unknown. Healing protection remains unknown
+until the combat owner supplies that observation.
+
 Command type 388 carries `tab:u8`, `offset:u16`, `limit:u8` (1-50) and an
 optional 16-byte target Character id: 4 or 20 bytes. Without a target it reads
 the requesting session's Character. A foreign target is disclosed only under the
@@ -137,6 +143,7 @@ club=9, axe=10 and fist=11.
 | 9 | 77 shielding skill; 78 wheel defence | points |
 | 9 | 79 mitigation; 80 equipment; 81 skill; 82 wheel | ratio |
 | 9 | 83 physical; 84 fire; 85 earth; 86 energy; 87 ice; 88 holy; 89 death protection | signed ratio |
+| 9 (extended) | 90 drowning, 91 life drain, 92 mana drain, 93 healing protection | signed ratio |
 | 10 | 100 Momentum; 101 equipment; 102 amplification contribution; 103 wheel | ratio |
 | 10 | 104 Transcendence; 105 equipment; 106 amplification contribution; 107 Amplification | ratio |
 | 10 | 108 held regular blessings; 109 maximum regular blessings | count |
@@ -422,3 +429,18 @@ damage and assist contributors with `final_blow=0`. The final killer gets one
 row with `final_blow=1`, including for justified kills. History starts at
 capture deployment. Command 388's legacy tabs and status values keep their
 previous behavior.
+
+## Player Guide progress
+
+Capability 807 requires 199. Command 388 selector 137 takes a big-endian
+u16 read mask. Zero queries progress. Nonzero bits acknowledge unlocked
+articles for the active character. The reply contains selector 137 followed
+by two big-endian u16 masks for unlocked and read articles. Acknowledgements
+only add bits and are safe to repeat. No foreign target is accepted.
+
+Bits 0 through 3 are Movement, Combat, Inventory and Quests and help.
+Bits 4 through 11 are Daily rewards (182), Outfit editor (25), Event calendar,
+Support tickets, Weapon Proficiency (195), Battle List (6), Store (154)
+and Bug Reporting (76). Parenthesized capabilities must be negotiated to
+unlock their articles. Unavailable features hide their stored read state.
+Legacy clients continue to track local session progress.

@@ -1,0 +1,33 @@
+{
+  "bridge_x": [
+    33301,
+    33305
+  ],
+  "upper": [
+    12147,
+    12148,
+    12152,
+    12153,
+    12154,
+    12155
+  ],
+  "tower_z": [
+    4,
+    6
+  ],
+  "tower_x": [
+    33287,
+    33330
+  ],
+  "tower_y": [
+    32065,
+    32103
+  ],
+  "edible_z": 7,
+  "monk_ms": 7000,
+  "exalted_monk_ms": 5000,
+  "gain_divisor": 4,
+  "golem": "oteryn:creature.cake_golem",
+  "name": "Cake Golem",
+  "line": "CRUNSH!"
+}

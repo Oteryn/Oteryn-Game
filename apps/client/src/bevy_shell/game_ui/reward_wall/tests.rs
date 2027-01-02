@@ -189,7 +189,7 @@ fn reward_wall_shortcut() -> TestResult {
         PlayCommand::DailyReward(oteryn_client_runtime::daily_reward::DailyRewardCommand::Query)
     ));
     app.update();
-    assert!(texts(&mut app).contains("Daily Reward"));
+    assert!(texts(&mut app).contains("Reward Wall"));
     click(&mut app, Kind::Close)?;
     assert_eq!(
         app.world_mut()
@@ -214,7 +214,11 @@ fn reward_wall_stale_and_modal_controls() -> TestResult {
     assert!(commands.try_recv().is_err());
     outbox.bevy_reward_wall(panel());
     app.update();
-    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    let _dialog = {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     click(&mut app, Kind::Collect)?;
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -509,9 +513,115 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
 
 #[path = "tests/access.rs"]
 mod access;
+mod batch17_claim;
+mod batch28_remote;
+mod batch40_history;
+mod explained;
+mod pictures;
 
 #[test]
 fn cgap_0032_daily_reward() -> Result<(), Box<dyn std::error::Error>> {
     reward_wall_collect_guard().map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0032-daily-reward", "retired", &[32, 33])
+}
+
+#[test]
+fn reward_wall_previews_both_tiers_without_collecting() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_reward_wall(panel());
+    with_language(Language::Pl, || -> TestResult {
+        app.update();
+        let previews = app
+            .world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .filter(|control| matches!(control.kind, Kind::Preview(_)))
+            .count();
+        // One tile a day shows both tiers.
+        assert_eq!(previews, 7);
+        assert!(texts(&mut app).contains("bronią: 7%"));
+        assert!(texts(&mut app).contains("Dzień 1 - dziś"));
+        click(&mut app, Kind::Preview(2))?;
+        assert!(texts(&mut app).contains("Dzień 2 - podgląd"));
+        click(&mut app, Kind::Collect)?;
+        assert!(texts(&mut app).contains("Darmowe: Brak nagrody"));
+        Ok(())
+    })?;
+    with_language(Language::En, || app.update());
+    assert!(texts(&mut app).contains("Day 2 - preview"));
+    assert!(texts(&mut app).contains("proficiency XP chance: 7%"));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_question_does_not_resize_the_reward_wall() -> TestResult {
+    let (mut app, _, outbox) = fixture()?;
+    outbox.bevy_reward_wall(panel());
+    app.update();
+    let lines = |app: &mut App| {
+        let mut lines: Vec<String> = texts(app).lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let before = lines(&mut app);
+    let mut asked = panel();
+    asked.pending = true;
+    asked.feedback = Some(oteryn_client_ui::tr!("Waiting for the server"));
+    outbox.bevy_reward_wall(asked.clone());
+    app.update();
+    assert_eq!(lines(&mut app), before);
+    asked.pending = false;
+    asked.feedback = Some("Refused");
+    outbox.bevy_reward_wall(asked);
+    app.update();
+    assert!(texts(&mut app).contains("Refused"));
+    Ok(())
+}
+
+#[test]
+fn an_answer_keeps_the_reward_wall_and_an_equal_one_its_buttons() -> TestResult {
+    let (mut app, _, outbox) = fixture()?;
+    outbox.bevy_reward_wall(panel());
+    app.update();
+    let named = |app: &mut App, wanted: &str| {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == wanted).then_some(entity))
+            .ok_or("named entity missing")
+    };
+    let refresh = |app: &mut App| {
+        app.world_mut()
+            .query::<(Entity, &Control)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| (control.kind == Kind::Refresh).then_some(entity))
+            .ok_or("refresh missing")
+    };
+    let root = named(&mut app, "reward_wall")?;
+    let window = named(&mut app, "reward_wall.window")?;
+    let caption = named(&mut app, "dialog.caption")?;
+    let button = refresh(&mut app)?;
+    let mut asked = panel();
+    asked.pending = true;
+    asked.details_attempted = false;
+    asked.feedback = Some(oteryn_client_ui::tr!("Waiting for the server"));
+    for next in [asked, panel()] {
+        outbox.bevy_reward_wall(next);
+        app.update();
+        assert_eq!(refresh(&mut app)?, button);
+    }
+    let mut changed = panel();
+    if let Some(wall) = &mut changed.wall {
+        wall.streak = 31;
+    }
+    outbox.bevy_reward_wall(changed);
+    app.update();
+    assert!(texts(&mut app).contains("Streak: 31"));
+    assert!(!texts(&mut app).contains("Streak: 9"));
+    assert_eq!(named(&mut app, "reward_wall")?, root);
+    assert_eq!(named(&mut app, "reward_wall.window")?, window);
+    assert_eq!(named(&mut app, "dialog.caption")?, caption);
+    Ok(())
 }

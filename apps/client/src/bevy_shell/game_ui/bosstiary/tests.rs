@@ -1,9 +1,26 @@
 #[path = "activity_refusal_tests.rs"]
 mod activity_refusals;
+#[path = "batch24_slot.rs"]
+mod batch24_slot;
+#[path = "batch25_lever.rs"]
+mod batch25_lever;
+#[path = "batch28_hazard.rs"]
+mod batch28_hazard;
+#[path = "batch32_leave.rs"]
+mod batch32_leave;
+#[path = "batch33_tracker.rs"]
+mod batch33_tracker;
 #[path = "confirm_cases.rs"]
 mod confirm_cases;
+#[path = "order_cases.rs"]
+mod order_cases;
+#[path = "progress_cases.rs"]
+mod progress_cases;
+#[path = "window_cases.rs"]
+mod window_cases;
 
-use super::*;
+use super::{super::cyclopedia_frame, controls::Filter, *};
+use bevy::text::EditableText;
 
 #[test]
 fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dyn std::error::Error>>
@@ -17,16 +34,17 @@ fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dy
         link,
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
     });
+    let mut preferences = owner.settings.preferences.clone();
+    preferences.visible_panels.push("bosstiary".into());
+    owner.settings.apply(preferences);
     let mut app = App::new();
-    app.init_resource::<Snapshot>()
-        .init_resource::<Removal>()
-        .insert_non_send(owner);
+    app.init_resource::<State>().insert_non_send(owner);
     let entity = app
         .world_mut()
         .spawn((
             Action {
                 generation,
-                kind: Kind::Request(Intent::Catalogue),
+                kind: Kind::Request(Intent::HazardQuery),
             },
             Node::default(),
         ))
@@ -105,9 +123,38 @@ fn bosstiary_toolbar_requests_catalogue_and_projects_window()
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect();
-    assert!(texts.iter().any(|text| text.contains("Confirmed boss")
-        && text.contains("Prowess: 5/5")
-        && text.contains("Mastery: 5/20")));
+    for shown in ["Confirmed boss", "Total Kills", "5", "Track", "1 / 1"] {
+        assert!(texts.iter().any(|text| text == shown), "{shown}");
+    }
+    let mut goals: Vec<String> = app
+        .world_mut()
+        .query_filtered::<&HoverText, With<super::super::bestiary::bars::KillBar>>()
+        .iter(app.world())
+        .map(|text| text.0.trim().to_owned())
+        .collect();
+    goals.sort();
+    assert_eq!(goals, ["5 / 10", "5 / 20", "5 / 5"]);
+    let close = app
+        .world_mut()
+        .query_filtered::<Entity, With<cyclopedia_frame::Close>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(
+        !app.world()
+            .non_send::<HostOwner>()
+            .settings
+            .preferences
+            .panel_visible("bosstiary")
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<Shell>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+
     Ok(())
 }
 #[test]
@@ -151,8 +198,12 @@ fn bosstiary_hazard_buttons_query_and_raise_the_server_hazard_level()
     app.init_resource::<bevy::input_focus::InputFocus>();
     crate::bevy_shell::ui::window_layout::install(&mut app);
     super::super::bestiary::install(&mut app);
+    app.init_resource::<super::super::cyclopedia_navigation::CharmPage>()
+        .init_resource::<super::super::cyclopedia_navigation::History>()
+        .add_systems(Last, super::super::cyclopedia_navigation::update_history);
     install(&mut app);
     app.update();
+    tab(&mut app, BossTab::Encounter)?;
     let press = |app: &mut App, intent: Intent| -> Result<(), Box<dyn std::error::Error>> {
         let entity = app
             .world_mut()
@@ -170,6 +221,8 @@ fn bosstiary_hazard_buttons_query_and_raise_the_server_hazard_level()
             .find_map(|(entity, layer)| (layer.0 == id).then_some(entity))
             .ok_or("window missing")
     };
+    assert!(layers(&mut app, "bosstiary").is_ok());
+    // The Bestiary is a tab of the same window, so it takes the place of the boss page.
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -177,19 +230,32 @@ fn bosstiary_hazard_buttons_query_and_raise_the_server_hazard_level()
         .ok_or("play")?
         .link
         .charm_progression_open();
-    app.update();
-    let bestiary = layers(&mut app, "bestiary")?;
-    app.world_mut()
-        .resource_mut::<bevy::input_focus::InputFocus>()
-        .set(bestiary, bevy::input_focus::FocusCause::Navigated);
-    app.update();
-    press(&mut app, Intent::HazardQuery)?;
+    for _ in 0..2 {
+        app.update();
+    }
+    assert!(layers(&mut app, "bestiary").is_ok());
+    assert!(layers(&mut app, "bosstiary").is_err());
+    assert!(press(&mut app, Intent::HazardQuery).is_err());
     assert!(commands.try_recv().is_err());
-    let boss = layers(&mut app, "bosstiary")?;
-    app.world_mut()
-        .resource_mut::<bevy::input_focus::InputFocus>()
-        .set(boss, bevy::input_focus::FocusCause::Navigated);
-    app.update();
+    crate::bevy_shell::ui::toolbar::open_toolbar(
+        &mut app.world_mut().non_send_mut::<HostOwner>(),
+        crate::bevy_shell::ui::Control::Panel("bosstiary"),
+    );
+    for _ in 0..2 {
+        app.update();
+    }
+    assert!(layers(&mut app, "bestiary").is_err());
+    while let Ok(PlayCommand::Feature(read)) = commands.try_recv() {
+        assert_eq!(read.kind, 133, "opening the page reads only its catalogue");
+        outbox.bevy_bosstiary_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: page.encode().ok_or("catalogue")?,
+        });
+        app.update();
+    }
+    tab(&mut app, BossTab::Encounter)?;
     press(&mut app, Intent::HazardQuery)?;
     let PlayCommand::Feature(query) = commands.try_recv()? else {
         return Err("hazard query missing".into());
@@ -216,6 +282,19 @@ fn bosstiary_hazard_buttons_query_and_raise_the_server_hazard_level()
     assert_eq!((raise.kind, raise.payload), (169, vec![4]));
     Ok(())
 }
+pub(super) fn tab(app: &mut App, tab: BossTab) -> Result<(), Box<dyn std::error::Error>> {
+    app.update();
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &TabButton)>()
+        .iter(app.world())
+        .find_map(|(id, button)| (button.1 == tab).then_some(id))
+        .ok_or("missing tab")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    assert_eq!(app.world().non_send::<HostOwner>().boss_tab, tab);
+    Ok(())
+}
 fn click(app: &mut App, kind: Kind) -> Result<(), Box<dyn std::error::Error>> {
     app.update();
     let entity = app
@@ -226,6 +305,50 @@ fn click(app: &mut App, kind: Kind) -> Result<(), Box<dyn std::error::Error>> {
         .map(|(entity, _)| entity)
         .ok_or("bosstiary control")?;
     app.world_mut().trigger(Activate { entity });
+    Ok(())
+}
+/// Picks the boss with this name in one of the lists, as a press on its row does.
+pub(super) fn pick(
+    app: &mut App,
+    list: usize,
+    name: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    app.update();
+    let index = (app.world().resource::<State>().rows[list].0.iter())
+        .position(|row| row.name == name)
+        .ok_or("boss in the list")?;
+    let source = app
+        .world_mut()
+        .query::<(Entity, &BossList)>()
+        .iter(app.world())
+        .find_map(|(entity, shown)| (shown.0 == list).then_some(entity))
+        .ok_or("boss list")?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: index,
+        is_final: true,
+    });
+    Ok(())
+}
+/// Changes a check box as a click on it does.
+fn check<C: Component>(
+    app: &mut App,
+    wanted: impl Fn(&C) -> bool,
+    value: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    app.update();
+    let source = app
+        .world_mut()
+        .query_filtered::<(Entity, &C), Without<InteractionDisabled>>()
+        .iter(app.world())
+        .find_map(|(entity, component)| wanted(component).then_some(entity))
+        .ok_or("check box")?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value,
+        is_final: true,
+    });
+    app.update();
     Ok(())
 }
 fn window_text(app: &mut App) -> String {
@@ -294,6 +417,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
+    tab(&mut app, BossTab::Encounter)?;
     assert!(window_text(&mut app).contains("Selected boss: Confirmed boss"));
 
     click(&mut app, Kind::Request(Intent::Enter))?;
@@ -333,6 +457,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
 
     let slots = |bosses: [&str; 2]| BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 4,
             bonuses: [4, 0],
             boosted: String::new(),
@@ -346,24 +471,19 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
         ready_at_ms: 0,
         bosses: bosses.map(str::to_owned),
     };
-    click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
+    tab(&mut app, BossTab::Slots)?;
+    // The first visit to the slots tab requests the server snapshot.
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode())
+        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode_for_panel())
     );
     outbox.bevy_bosstiary_result(&accepted(slots(["", ""]).encode().ok_or("slots")?));
-    assert!(window_text(&mut app).contains("Slot 1: Empty"));
-    click(&mut app, Kind::Slot)?;
-    app.world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>()
-        .single_mut(app.world_mut())?
-        .editor_mut()
-        .set_text("Confirmed");
-    click(&mut app, Kind::Search)?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("matched boss")?));
-    app.update();
-    click(&mut app, Kind::SlotBoss(false))?;
-    click(&mut app, Kind::Request(Intent::SlotEquipSelected))?;
+    let text = window_text(&mut app);
+    assert!(text.contains("Slot 1: Select Boss") && text.contains("Slot 2: Locked"));
+    // Nothing is picked yet: the button does nothing.
+    click(&mut app, Kind::Select(0))?;
+    assert!(commands.try_recv().is_err());
+    pick(&mut app, 0, "Confirmed boss")?;
+    click(&mut app, Kind::Select(0))?;
     let PlayCommand::Feature(equip) = commands.try_recv()? else {
         return Err("boss slot command".into());
     };
@@ -381,7 +501,9 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
             .encode()
             .ok_or("slots")?,
     ));
-    assert!(window_text(&mut app).contains("> Slot 1: Confirmed boss | +4% equipment loot"));
+    let text = window_text(&mut app);
+    assert!(text.contains("Slot 1: Confirmed boss"));
+    assert!(text.contains("Equipment loot bonus: 4%"));
     Ok(())
 }
 
@@ -443,27 +565,31 @@ fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    let toggle =
-        |app: &mut App, key: &str| -> Result<(Entity, bool, bool), Box<dyn std::error::Error>> {
-            app.update();
-            let (entity, track) = app
-                .world_mut()
-                .query::<(Entity, &TrackToggle)>()
-                .iter(app.world())
-                .find_map(|(entity, toggle)| (toggle.key == key).then_some((entity, toggle.track)))
-                .ok_or("track toggle")?;
-            let disabled = app
-                .world()
-                .get::<bevy::ui::InteractionDisabled>(entity)
-                .is_some();
-            Ok((entity, track, disabled))
-        };
-    // No kill of Morgaroth yet: the server would refuse, so the toggle is disabled.
-    assert!(toggle(&mut app, "oteryn:creature.morgaroth")?.2);
-    let (entity, track, disabled) = toggle(&mut app, "oteryn:creature.ferumbras")?;
-    assert!(track && !disabled);
-    assert!(window_text(&mut app).contains("Track kills"));
-    app.world_mut().trigger(Activate { entity });
+    let toggle = |app: &mut App, key: &str| -> Result<(bool, bool), Box<dyn std::error::Error>> {
+        app.update();
+        app.world_mut()
+            .query::<(
+                &TrackToggle,
+                Has<bevy::ui::Checked>,
+                Has<InteractionDisabled>,
+            )>()
+            .iter(app.world())
+            .find_map(|(toggle, checked, disabled)| {
+                (toggle.key == key).then_some((checked, disabled))
+            })
+            .ok_or_else(|| "track box".into())
+    };
+    let ferumbras = |toggle: &TrackToggle| toggle.key == "oteryn:creature.ferumbras";
+    // No kill of Morgaroth yet: the server would refuse, so the box is disabled.
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.morgaroth")?,
+        (false, true)
+    );
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.ferumbras")?,
+        (false, false)
+    );
+    check(&mut app, ferumbras, true)?;
     let PlayCommand::Feature(add) = commands.try_recv()? else {
         return Err("tracker add".into());
     };
@@ -478,10 +604,11 @@ fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
     outbox.bevy_cyclopedia_tracker_result(&accepted(
         encode_snapshot(&tracker(&["oteryn:creature.ferumbras"])).ok_or("snapshot")?,
     ));
-    let (entity, track, _) = toggle(&mut app, "oteryn:creature.ferumbras")?;
-    assert!(!track);
-    assert!(window_text(&mut app).contains("Stop tracking kills"));
-    app.world_mut().trigger(Activate { entity });
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.ferumbras")?,
+        (true, false)
+    );
+    check(&mut app, ferumbras, false)?;
     let PlayCommand::Feature(remove) = commands.try_recv()? else {
         return Err("tracker remove".into());
     };
@@ -501,6 +628,11 @@ fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
         },
     );
     assert!(window_text(&mut app).contains("The server refused the tracker action"));
+    // The refused change leaves the box checked.
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.ferumbras")?,
+        (true, false)
+    );
     Ok(())
 }
 
@@ -527,7 +659,8 @@ fn two_boss_page() -> oteryn_client_runtime::boss_encounter::catalogue::Page {
 }
 
 #[test]
-fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::error::Error>> {
+fn the_filters_stay_in_the_client_and_preserve_the_selected_boss()
+-> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = crate::play::play_channel();
@@ -555,68 +688,45 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    click(&mut app, Kind::Stage(0))?;
-    assert!(!window_text(&mut app).contains("Morgaroth"));
-    click(&mut app, Kind::Stage(0))?;
-    click(&mut app, Kind::Rarity(1))?;
-    assert!(!window_text(&mut app).contains("Ferumbras —"));
-    click(&mut app, Kind::Rarity(1))?;
-    {
-        let mut search = app
-            .world_mut()
-            .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>();
-        *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("morga");
-    }
-    click(&mut app, Kind::Search)?;
-    let PlayCommand::Feature(query) = commands.try_recv()? else {
-        return Err("search request".into());
+    let cards = |app: &mut App| {
+        app.update();
+        app.world_mut()
+            .query::<&TrackToggle>()
+            .iter(app.world())
+            .map(|toggle| toggle.key.clone())
+            .collect::<Vec<_>>()
     };
-    assert_eq!(
-        oteryn_client_runtime::boss_encounter::catalogue::Query::decode(&query.payload)
-            .ok_or("query")?
-            .search,
-        "morga"
-    );
-    let mut filtered = page.clone();
-    filtered.entries.remove(0);
-    outbox.bevy_bosstiary_result(&accepted(filtered.encode().ok_or("filtered page")?));
-    app.update();
-    {
-        let mut search = app
-            .world_mut()
-            .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>();
-        *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("");
-    }
-    click(&mut app, Kind::Search)?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    let mut first = page.clone();
-    first.entries.pop();
-    first.next = Some(1);
-    outbox.bevy_bosstiary_result(&accepted(first.encode().ok_or("first")?));
-    app.update();
-    click(&mut app, Kind::Request(Intent::CatalogueNext))?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(filtered.encode().ok_or("second")?));
-    app.update();
-    click(&mut app, Kind::Request(Intent::CataloguePrevious))?;
-    let PlayCommand::Feature(previous) = commands.try_recv()? else {
-        return Err("previous request".into());
-    };
-    assert_eq!(
-        oteryn_client_runtime::boss_encounter::catalogue::Query::decode(&previous.payload)
-            .ok_or("previous")?
-            .after,
-        0
-    );
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("page")?));
-    app.update();
-    click(&mut app, Kind::Boss(false))?;
-    for intent in [Intent::CatalogueNext, Intent::CatalogueRefresh] {
-        click(&mut app, Kind::Request(intent))?;
-        assert!(window_text(&mut app).contains("Selected boss: Ferumbras"));
-    }
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
+    let [ferumbras, morgaroth] = ["oteryn:creature.ferumbras", "oteryn:creature.morgaroth"];
+    let shown = cards(&mut app);
+    assert!(shown.iter().any(|key| key == ferumbras) && shown.iter().any(|key| key == morgaroth));
+    check(
+        &mut app,
+        |filter: &Filter| *filter == Filter::Stage(0),
+        false,
+    )?;
+    assert_eq!(cards(&mut app), [ferumbras]);
+    check(
+        &mut app,
+        |filter: &Filter| *filter == Filter::Stage(0),
+        true,
+    )?;
+    check(
+        &mut app,
+        |filter: &Filter| *filter == Filter::Type(0),
+        false,
+    )?;
+    assert!(cards(&mut app).is_empty());
+    assert!(window_text(&mut app).contains("No bosses match the filters."));
+    check(&mut app, |filter: &Filter| *filter == Filter::Type(0), true)?;
+    // The filters and the pages are the client's own: nothing was sent for them.
+    assert!(commands.try_recv().is_err());
+
+    tab(&mut app, BossTab::Encounter)?;
+    pick(&mut app, SLOT_LISTS, "Morgaroth")?;
+    pick(&mut app, SLOT_LISTS, "Ferumbras")?;
+    tab(&mut app, BossTab::Catalogue)?;
+    tab(&mut app, BossTab::Encounter)?;
+    assert!(window_text(&mut app).contains("Selected boss: Ferumbras"));
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(enter) = commands.try_recv()? else {
         return Err("enter boss room".into());
@@ -630,363 +740,79 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn bosstiary_selection_requests_and_renders_pity()
--> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?
-                .block_on(check_selected_boss_pity())
-        })?
-        .join()
-        .map_err(|_| "Bosstiary pity test thread panicked")?
-}
-
-async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use oteryn_protocol_oteryn::{self as wire, boss_difficulty as difficulty};
-    use oteryn_session::{Admission, CommandStatus, Session, read_frame, write_frame};
-    use std::time::Duration;
-
+fn opening_a_tracked_boss_turns_to_its_page_and_clears_the_search()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_bosstiary_initialize();
+    let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+    owner.phase = Phase::Playing;
+    crate::bevy_shell::ui::toolbar::open_toolbar(
+        &mut owner,
+        crate::bevy_shell::ui::Control::Panel("bosstiary"),
+    );
+    assert!(commands.try_recv().is_ok());
     let mut page = two_boss_page();
-    page.entries[1].key = "oteryn:creature.mimar_haffar".into();
-    page.entries[1].name = "Mimar Haffar".into();
-    page.entries[1].category = 2;
-    let creature = page.entries[1].key.clone();
-    let boss = "oteryn:boss.mimar_haffar";
-    let pity = difficulty::PityTracker {
-        tracker_active: true,
-        kills_without_drop: 4,
-        bonus_permille: 400,
+    let example = page.entries[0].clone();
+    page.entries.extend((0..12).map(|id| {
+        let mut boss = example.clone();
+        boss.key = format!("oteryn:creature.boss_{id:02}");
+        boss.name = format!("Boss {id:02}");
+        boss
+    }));
+    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        oteryn_client_ui_bevy::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .insert_non_send(owner)
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let search = |app: &mut App| -> Result<(Entity, String), Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query_filtered::<(Entity, &EditableText), With<controls::BossSearch>>()
+            .single(app.world())
+            .map(|(entity, field)| (entity, field.value().to_string()))
+            .map_err(|error| error.to_string().into())
     };
-    let reply = difficulty::Reply::Window {
-        context: HANDOFF,
-        boss_key: boss.into(),
-        boss_creature_key: creature,
-        content_revision: "r1".into(),
-        selected_difficulty: 1,
-        personal_highest: 4,
-        unlocked_max: 5,
-        maximum_difficulty: difficulty::boss_maximum(boss).ok_or("boss difficulty maximum")?,
-    };
-    let expected_selection = [117, 225, 492];
-    let mut advertised =
-        crate::play::feature_0179_hotkey_equip::view::supported_capabilities(HANDOFF, None);
-    advertised.sort_unstable();
-    let deadline = Duration::from_secs(5);
-    let (client, mut peer) = tokio::io::duplex(4096);
-    let server = async {
-        let bootstrap = read_frame(&mut peer).await?;
-        let bootstrap = wire::decode_wire_envelope(&bootstrap)?;
-        let offered = bootstrap.client_bootstrap()?.supported_capabilities;
-        let mut selected = Vec::new();
-        for &(id, requires) in wire::capability_tables::BUNDLE_WORLD_OFFERS_V1 {
-            if expected_selection.contains(&id)
-                && offered.contains(&id)
-                && requires.iter().all(|required| selected.contains(required))
-            {
-                selected.push(id);
-            }
-        }
-        assert_eq!(
-            selected, expected_selection,
-            "fresh admission must select 225 and 492 together"
-        );
-        let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
-            game_session_id: wire::GameSessionId::decode(&HANDOFF)?,
-            world_id: wire::WorldId::decode(&HANDOFF)?,
-            channel_id: wire::ChannelId::decode(&HANDOFF)?,
-            connection_generation: 1,
-            current_server_sequence: 0,
-            next_command_id: 1,
-            schema_revision: 1,
-            selected_capabilities: &selected,
-        })?;
-        write_frame(&mut peer, &accepted).await?;
-        let spatial = wire::world_spatial::encode_world_spatial(
-            &wire::world_spatial::WorldSpatialObservation {
-                content_generation: [17; 32],
-                actor_position: wire::world_spatial::ActorPosition {
-                    x: 100,
-                    y: 100,
-                    floor: 7,
-                },
-            },
-        );
-        let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
-            .map_err(|e| format!("snapshot overlay: {e:?}"))?;
-        let domains = [
-            wire::DomainSnapshot {
-                domain_id: 1,
-                revision: 1,
-                snapshot_type: 1,
-                payload: &spatial,
-            },
-            wire::DomainSnapshot {
-                domain_id: 2,
-                revision: 1,
-                snapshot_type: 1,
-                payload: &overlay,
-            },
-        ];
-        for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
-            write_frame(&mut peer, &frame).await?;
-        }
-        let catalogue = read_frame(&mut peer).await?;
-        let catalogue = wire::decode_wire_envelope(&catalogue)?.client_command(1)?;
-        assert_eq!(
-            catalogue.command_type,
-            wire::boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS
-        );
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(
-                1,
-                2,
-                catalogue.command_id,
-                CommandStatus::Accepted,
-                &page.encode().ok_or("catalogue")?,
-            )?,
-        )
-        .await?;
+    let (source, _) = search(&mut app)?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: String::from("ferum"),
+        is_final: false,
+    });
+    let text = window_text(&mut app);
+    assert!(text.contains("1 / 1") && text.contains("Ferumbras") && !text.contains("Boss 00"));
 
-        let open = tokio::time::timeout(deadline, read_frame(&mut peer))
-            .await
-            .map_err(|_| "selecting Mimar Haffar sent no pity request")??;
-        let open = wire::decode_wire_envelope(&open)?.client_command(1)?;
-        assert_eq!(open.command_type, difficulty::COMMAND_TYPE_BOSS_DIFFICULTY);
-        assert_eq!(
-            difficulty::decode_request(open.payload),
-            Ok(difficulty::Request::OpenWithProgress {
-                boss_key: boss.into()
-            }),
-        );
-        let payload = difficulty::encode_reply_with_pity(&reply, Some(&pity))
-            .map_err(|e| format!("pity reply: {e:?}"))?;
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(1, 3, open.command_id, CommandStatus::Accepted, &payload)?,
-        )
-        .await?;
-        let first = read_frame(&mut peer).await?;
-        let first = wire::decode_wire_envelope(&first)?.client_command(1)?;
-        assert_eq!(
-            difficulty::decode_request(first.payload),
-            Ok(difficulty::Request::Preview {
-                context: HANDOFF,
-                difficulty: 3
-            }),
-        );
-        let mut prepared = reply.clone();
-        if let difficulty::Reply::Window {
-            selected_difficulty,
-            ..
-        } = &mut prepared
-        {
-            *selected_difficulty = 3;
-        }
-        let payload = difficulty::encode_reply_with_pity(&prepared, Some(&pity))
-            .map_err(|e| format!("prepared reply: {e:?}"))?;
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(
-                1,
-                4,
-                first.command_id,
-                CommandStatus::Accepted,
-                &payload,
-            )?,
-        )
-        .await?;
-        let next = read_frame(&mut peer).await?;
-        let next = wire::decode_wire_envelope(&next)?.client_command(1)?;
-        assert_eq!(
-            difficulty::decode_request(next.payload),
-            Ok(difficulty::Request::Preview {
-                context: HANDOFF,
-                difficulty: 3
-            }),
-            "reopening Mimar must preserve its prepared context",
-        );
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(1, 5, next.command_id, CommandStatus::Accepted, &payload)?,
-        )
-        .await?;
-        let next = read_frame(&mut peer).await?;
-        let next = wire::decode_wire_envelope(&next)?.client_command(1)?;
-        assert_eq!(next.command_type, difficulty::COMMAND_TYPE_BOSS_DIFFICULTY);
-        assert_eq!(
-            difficulty::decode_request(next.payload),
-            Ok(difficulty::Request::OpenWithProgress {
-                boss_key: "oteryn:boss.ferumbras".into(),
-            }),
-        );
-        Ok(())
-    };
-    let ui = async {
-        let session = Session::admit(
-            client,
-            Admission {
-                appearance_items: None,
-                schema_revision: 1,
-                character_id: wire::CharacterId::decode(&HANDOFF)?,
-                admission_material: b"bosstiary-pity-test",
-                client_build_id: "bosstiary-pity-test",
-                supported_capabilities: &advertised,
-                deadline,
-            },
-        )
-        .await?;
-        assert!(session.is_selected(225) && session.is_selected(492));
-        let mut owner = HostOwner::new(None).map_err(|e| e.to_string())?;
-        let (link, commands, outbox) = crate::play::play_channel();
-        link.use_shared_frontend();
-        let mut session = Box::pin(crate::play::run_session(session, commands, outbox));
-        let advance = |session: std::pin::Pin<&mut _>| {
-            assert!(
-                std::future::Future::poll(
-                    session,
-                    &mut std::task::Context::from_waker(std::task::Waker::noop())
-                )
-                .is_pending()
-            );
-        };
-        advance(session.as_mut());
-        let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-        owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
-        owner.phase = Phase::Playing;
-        crate::bevy_shell::ui::toolbar::open_toolbar(
-            &mut owner,
-            crate::bevy_shell::ui::Control::Panel("bosstiary"),
-        );
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
-            oteryn_client_ui_bevy::GlobalUiPlugin,
-        ))
-        .init_asset::<Image>()
-        .init_asset::<Font>()
-        .insert_non_send(owner)
-        .add_systems(Startup, crate::bevy_shell::ui::setup);
-        install(&mut app);
-        tokio::time::timeout(deadline, async {
-            while !window_text(&mut app).contains("Selected boss: Ferumbras") {
-                advance(session.as_mut());
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .map_err(|_| "catalogue did not reach the Bosstiary")?;
-        click(&mut app, Kind::Boss(false)).map_err(|e| e.to_string())?;
-        assert!(window_text(&mut app).contains("Selected boss: Mimar Haffar"));
-        tokio::time::timeout(deadline + deadline, async {
-            loop {
-                let text = window_text(&mut app);
-                if text.contains("Bad luck bonus: +40.0%") && text.contains("Kills without drop: 4")
-                {
-                    break;
-                }
-                advance(session.as_mut());
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .map_err(|_| "the pity reply did not reach the Bosstiary")?;
-        fn active_link(app: &App) -> Option<&crate::play::PlayLink> {
-            Some(&app.world().non_send::<HostOwner>().play.as_ref()?.link)
-        }
-        let form = crate::play::FeatureForm::all()
-            .iter()
-            .copied()
-            .find(|form| {
-                active_link(&app).is_some_and(|link| form.title(link) == "Boss difficulty")
-            })
-            .ok_or("boss difficulty form")?;
-        let preview = |link: &crate::play::PlayLink| {
-            let mut fields = link.feature_form_view(form).fields;
-            fields[2] = "3".into();
-            link.feature_form_submit(form, 1, fields);
-        };
-        click(&mut app, Kind::Difficulty).map_err(|e| e.to_string())?;
-        assert!(
-            active_link(&app)
-                .ok_or("play link")?
-                .feature_form_view(form)
-                .open
-        );
-        preview(active_link(&app).ok_or("play link")?);
-        tokio::time::timeout(deadline, async {
-            loop {
-                if active_link(&app).is_some_and(|link| {
-                    let panel = link.boss_difficulty_panel();
-                    panel.difficulty == 3 && !panel.pending
-                }) {
-                    break;
-                }
-                advance(session.as_mut());
-                tokio::task::yield_now().await;
-            }
-        })
-        .await?;
-        active_link(&app)
-            .ok_or("play link")?
-            .feature_form_close(form);
-        app.update();
-        assert!(window_text(&mut app).contains("Selected boss: Mimar Haffar"));
-        let link = active_link(&app).ok_or("play link")?;
-        let panel = link.boss_difficulty_panel();
-        assert_eq!(panel.context, Some(HANDOFF));
-        assert_eq!(panel.difficulty, 3);
-        assert!(!panel.open && !panel.pending);
-        click(&mut app, Kind::Difficulty).map_err(|e| e.to_string())?;
-        preview(active_link(&app).ok_or("play link")?);
-        tokio::time::timeout(deadline, async {
-            while active_link(&app).is_some_and(|link| link.boss_difficulty_panel().pending) {
-                advance(session.as_mut());
-                tokio::task::yield_now().await;
-            }
-        })
-        .await?;
-        active_link(&app)
-            .ok_or("play link")?
-            .feature_form_close(form);
-        app.update();
-        click(&mut app, Kind::Boss(true)).map_err(|e| e.to_string())?;
-        let text = window_text(&mut app);
-        assert!(text.contains("Selected boss: Ferumbras"));
-        assert!(!text.contains("Bad luck"));
-        click(&mut app, Kind::Difficulty).map_err(|e| e.to_string())?;
-        let link = active_link(&app).ok_or("play link")?;
-        for action in [1, 2, 3] {
-            let mut fields = link.feature_form_view(form).fields;
-            fields[2] = "3".into();
-            link.feature_form_submit(form, action, fields);
-            assert!(
-                !link.boss_difficulty_panel().pending,
-                "action {action} reused Mimar's context for Ferumbras",
-            );
-        }
-        let view = link.feature_form_view(form);
-        assert!(view.open);
-        assert_eq!(view.fields[0], "oteryn:boss.ferumbras");
-        assert!(view.fields[1].is_empty());
-        link.feature_form_submit(form, 0, view.fields);
-        loop {
-            advance(session.as_mut());
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::time::timeout(deadline + deadline + deadline, async {
-        tokio::select! {
-            result = ui => result,
-            result = server => result,
-        }
-    })
-    .await?
+    // Morgaroth has no kill, so it stands on the second page and no search finds it.
+    let opened = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .is_some_and(|play| play.link.tracked_boss_open("oteryn:creature.morgaroth"));
+    assert!(opened);
+    let text = window_text(&mut app);
+    assert!(text.contains("2 / 2"), "{text}");
+    assert!(
+        app.world_mut()
+            .query::<&TrackToggle>()
+            .iter(app.world())
+            .any(|toggle| toggle.key == "oteryn:creature.morgaroth")
+    );
+    assert_eq!(search(&mut app)?.1, "");
+    assert!(commands.try_recv().is_err());
+    Ok(())
 }
 
 #[path = "audit_cases.rs"]
 mod audit_cases;
+
+mod pity;

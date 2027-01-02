@@ -100,7 +100,8 @@ pub(crate) fn mechanics(root: &Path) -> Result<BTreeMap<String, Value>, String> 
     Ok(facts)
 }
 
-pub(crate) fn safe_path(base: &Path, relative: &str) -> Result<PathBuf, String> {
+/// The path when it has only names in it, no way up or to a root.
+fn names_only(relative: &str) -> Result<&Path, String> {
     let path = Path::new(relative);
     if path
         .components()
@@ -109,6 +110,11 @@ pub(crate) fn safe_path(base: &Path, relative: &str) -> Result<PathBuf, String> 
     {
         return Err(format!("non-relative registration path: {relative}"));
     }
+    Ok(path)
+}
+
+pub(crate) fn safe_path(base: &Path, relative: &str) -> Result<PathBuf, String> {
+    let path = names_only(relative)?;
     let target = base
         .join(path)
         .canonicalize()

@@ -34,6 +34,49 @@ pub const MAX_PLACEMENTS_PER_NPC: usize = 16;
 pub const MAX_NPC_KEY_BYTES: usize = 128;
 const NPC_KEY_PREFIX: &str = "oteryn:npc.";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CakePlacement {
+    pub key: String,
+    pub x: u16,
+    pub y: u16,
+    pub floor: i8,
+    direction: String,
+}
+
+pub static CAKE_PLACEMENT: std::sync::LazyLock<Result<CakePlacement, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/npcs/cake-placement.json"
+        ))
+    });
+
+#[test]
+fn cake_placement_loads() -> Result<(), &'static serde_json::Error> {
+    let data = CAKE_PLACEMENT.as_ref()?;
+    assert!(key_ok(&data.key) && (-15..=0).contains(&data.floor));
+    assert!(data.placement().is_some());
+    Ok(())
+}
+
+impl CakePlacement {
+    fn placement(&self) -> Option<NpcPlacement> {
+        let direction = match self.direction.as_str() {
+            "North" => MovementFacing::North,
+            "South" => MovementFacing::South,
+            "East" => MovementFacing::East,
+            "West" => MovementFacing::West,
+            _ => return None,
+        };
+        Some(NpcPlacement {
+            x: self.x,
+            y: self.y,
+            floor: self.floor,
+            direction,
+        })
+    }
+}
+
 /// One placement of §3.2: native floor (`-z`), `y`, `x` and the initial facing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NpcPlacement {
@@ -355,15 +398,12 @@ impl ChannelRuntimeV1 {
             .validate_current_continuity(&self.continuity)
             .map_err(NpcPlacementError::Carrier)?;
         self.owner_fence().map_err(NpcPlacementError::Carrier)?;
-        let placement = NpcPlacement {
-            x: 33303,
-            y: 32064,
-            floor: -7,
-            direction: MovementFacing::South,
-        };
+        let source = CAKE_PLACEMENT
+            .as_ref()
+            .map_err(|_| NpcPlacementError::InvalidKey)?;
         self.admit_npc(
-            Arc::from("oteryn:npc.brutus_the_baker"),
-            placement,
+            Arc::from(source.key.as_str()),
+            source.placement().ok_or(NpcPlacementError::InvalidKey)?,
             self.pinned_position_context(),
         )
     }
@@ -755,6 +795,25 @@ mod tests {
         assert_eq!(
             runtime.actor_motion(actor),
             Some((snapshot.last_translation_revision(), 250, 0, 0))
+        );
+    }
+
+    #[test]
+    fn an_npc_turns_in_place_through_its_exact_snapshot() {
+        let (mut runtime, actor, _) = movement_fixture();
+        let mut positions = runtime.borrow_movement_position();
+        let placed = positions.read(actor).expect("placed NPC");
+        let turned = positions
+            .commit_turn(placed, MovementFacing::East)
+            .expect("turn");
+        assert_eq!(turned.facing(), Some(MovementFacing::East));
+        assert_eq!(turned.position(), placed.position());
+        assert_eq!(turned.revision(), placed.revision() + 1);
+        assert_eq!(turned.last_translation_revision(), 0);
+        assert_eq!(positions.read(actor), Ok(turned));
+        assert_eq!(
+            positions.commit_turn(placed, MovementFacing::North),
+            Err(CarrierError::PositionSnapshotMismatch)
         );
     }
 

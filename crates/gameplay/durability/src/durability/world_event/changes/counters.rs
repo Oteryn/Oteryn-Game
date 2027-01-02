@@ -651,6 +651,20 @@ pub async fn voice_eligible(
         .fetch_one(&mut **tx).await.map_err(Into::into)
 }
 
+/// The shared deadline of the current gobble period, and whether the gobble that this
+/// transaction just credited called the first servant wave.
+pub(crate) async fn voice_period(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+) -> Result<(i64, bool), DurabilityError> {
+    let state = states(tx, world, false).await?[CounterKind::TheirMastersVoice.index()];
+    let deadline = state
+        .deadline_ms
+        .and_then(|deadline| i64::try_from(deadline).ok())
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    Ok((deadline, state.voice_wave_called()))
+}
+
 /// Called only by the current carried-craft owner after a successful terrain CAS.
 pub(crate) async fn record_extinction(
     tx: &mut Transaction<'_, Postgres>,

@@ -5,7 +5,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
-use super::questpc7_ferumbras_fixtures::{guardian, step, use_at, value, walk};
+use super::questpc7_ferumbras_fixtures::{admit_room_boss, guardian, step, use_at, value, walk};
 
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 
@@ -71,6 +71,32 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .into_iter()
         .map(|((x, y, floor), appearance)| (Position { x, y, floor }, appearance))
         .collect())
+}
+
+async fn bind_waves(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    boss: crate::foundation::ExactActorRef,
+    waves: &oteryn_gameplay_quests::quest::death_objectives::LinkedWaves,
+) -> TestResult {
+    let spawn = |child: &oteryn_gameplay_quests::quest::death_objectives::WaveSpawn| {
+        (
+            child.creature.clone(),
+            super::quest_world_callbacks_fixtures::local(child.position),
+        )
+    };
+    let plan = oteryn_gameplay_entities::LinkedWavePlan {
+        thresholds: waves.thresholds.clone(),
+        companions: waves.companions.iter().map(spawn).collect(),
+        gate: spawn(&waves.gate),
+        heal: waves.heal,
+    };
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_linked_waves(boss, plan)
+        .map_err(debug)?;
+    Ok(())
 }
 
 async fn exercise_waves(
@@ -461,13 +487,17 @@ pub(super) async fn exercise(
             .iter()
             .find(|o| o.key == format!("oteryn:quest-death/questpc7-heart-{name}"))
             .ok_or("objective")?;
-        let target = guardian(
-            owner,
-            objective.guardian.as_ref().ok_or("guardian")?.position,
-        )
-        .await?
-        .ok_or_else(|| format!("native {name}"))?;
-        if objective.guardian.as_ref().is_some_and(|guardian| guardian.linked_waves.is_some()) {
+        let spawn = objective.guardian.as_ref().ok_or("guardian")?;
+        // The boss rooms own these fights; only Outburst comes from its objective.
+        let target = if *name == "outburst" {
+            guardian(owner, spawn.position)
+                .await?
+                .ok_or_else(|| format!("native {name}"))?
+        } else {
+            admit_room_boss(owner, &objective.creature, spawn.position).await?
+        };
+        if let Some(waves) = &spawn.linked_waves {
+            bind_waves(owner, target, waves).await?;
             exercise_waves(owner, a, target, objective).await?;
         }
         super::questpc7_native_deaths_fixtures::lethal_creature(

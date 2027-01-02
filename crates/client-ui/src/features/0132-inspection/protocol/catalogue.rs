@@ -1,5 +1,7 @@
 use super::{InspectedItem, Panel, Reply, Request};
 use oteryn_client_runtime::discovery::inspection::catalogue::Query;
+/// Items one browse keeps while the player scrolls; the server sends them ten at a time.
+const MAX_ITEMS: usize = 2050;
 fn value<'a>(item: Option<&'a InspectedItem>, key: &str) -> Result<Option<&'a str>, &'static str> {
     let mut values = item
         .into_iter()
@@ -23,7 +25,10 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
     match panel.last_request {
         Some(Request::CatalogueQuery(
             query @ Query::Items {
-                after, category, ..
+                after,
+                category,
+                alphabetical,
+                ..
             },
         )) => {
             let next: Option<u32> = value(reply.items.first(), "Catalogue next")?
@@ -42,11 +47,33 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             {
                 return Err("Invalid catalogue categories");
             }
-            if reply.items.iter().any(|item| item.definition_ref <= after)
-                || reply
-                    .items
-                    .windows(2)
-                    .any(|w| w[0].definition_ref >= w[1].definition_ref)
+            let key = |item: &InspectedItem| (item.name.to_lowercase(), item.definition_ref);
+            let invalid = if alphabetical {
+                let mut previous = if after == 0 {
+                    None
+                } else {
+                    Some(key(panel
+                        .catalogue
+                        .get(&after)
+                        .ok_or("Unknown catalogue cursor")?))
+                };
+                let mut seen = std::collections::BTreeSet::new();
+                reply.items.iter().any(|item| {
+                    let current = key(item);
+                    let invalid = item.definition_ref == after
+                        || !seen.insert(item.definition_ref)
+                        || previous.as_ref().is_some_and(|prev| prev >= &current);
+                    previous = Some(current);
+                    invalid
+                })
+            } else {
+                reply.items.iter().any(|item| item.definition_ref <= after)
+                    || reply
+                        .items
+                        .windows(2)
+                        .any(|w| w[0].definition_ref >= w[1].definition_ref)
+            };
+            if invalid
                 || next.is_some_and(|n| {
                     reply
                         .items
@@ -58,15 +85,19 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             }
             panel.catalogue_items_query = Some(query);
             panel.catalogue_loaded = true;
-            panel.catalogue.clear();
             panel.catalogue_query_categories = categories;
             panel.catalogue_next = next;
-            panel.catalogue_drop_next = None;
-            panel.catalogue_market = None;
-            panel.catalogue_definition = reply
-                .items
-                .first()
-                .map_or_else(String::new, |item| item.definition_ref.to_string());
+            // A later page joins the rows the player has scrolled through.
+            if after == 0 {
+                panel.catalogue.clear();
+                panel.catalogue_cut = false;
+                panel.catalogue_drop_next = None;
+                panel.catalogue_market = None;
+                panel.catalogue_definition = reply
+                    .items
+                    .first()
+                    .map_or_else(String::new, |item| item.definition_ref.to_string());
+            }
         }
         Some(Request::CatalogueQuery(Query::Drops { reference, after })) => {
             if reply.items.len() != 1 || reply.items[0].definition_ref != reference {
@@ -103,6 +134,10 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
         }
         _ => return Ok(()),
     }
+    let browse = matches!(
+        panel.last_request,
+        Some(Request::CatalogueQuery(Query::Items { .. }))
+    );
     for item in &mut reply.items {
         if !item
             .attributes
@@ -127,7 +162,7 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
                 "Catalogue next" | "Catalogue categories" | "Catalogue drop next"
             )
         });
-        if panel.catalogue.contains_key(&item.definition_ref) || panel.catalogue.len() < 512 {
+        if panel.catalogue.contains_key(&item.definition_ref) || panel.catalogue.len() < MAX_ITEMS {
             if matches!(
                 panel.last_request,
                 Some(Request::CatalogueQuery(Query::Drops { .. }))
@@ -143,7 +178,12 @@ pub(super) fn apply(panel: &mut Panel, reply: &mut Reply) -> Result<(), &'static
             } else {
                 panel.catalogue.insert(item.definition_ref, item.clone());
             }
+        } else if browse {
+            panel.catalogue_cut = true;
         }
+    }
+    if browse && panel.catalogue.len() >= MAX_ITEMS && panel.catalogue_next.take().is_some() {
+        panel.catalogue_cut = true;
     }
     Ok(())
 }

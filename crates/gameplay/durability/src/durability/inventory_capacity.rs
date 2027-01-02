@@ -25,53 +25,50 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = weights;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run_with_context(&mut context, move |holder, deadline, weights| {
-                Box::pin(async move {
-                    let weights: &dyn ItemWeightLookup = *weights;
-                    let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
-                    observe_recovery_fence(&mut tx, &record).await?;
-                    let current = if let Some(origin) = house_origin {
-                        super::house_hireling::fence::observe_house_custody_fence(
-                            &mut tx, &node, &fence, origin,
-                        )
-                        .await?
-                        .is_some()
-                    } else {
-                        observe_session_fence(&mut tx, &fence, &node).await?.is_ok()
-                    };
-                    if !current {
-                        tx.rollback().await?;
-                        return Ok(None);
-                    }
-                    let capacity =
-                        observe_transfer_capacity_centi_oz(&mut tx, fence.character_id, weights)
-                            .await?;
-                    let world = *fence.runtime_scope.world_id().as_bytes();
-                    let carried =
-                        match observe_carried_weight(&mut tx, fence.character_id, world, weights)
-                            .await
-                        {
-                            Ok(carried) => carried,
-                            Err(LoopError::Durability(error)) => return Err(error),
-                            Err(LoopError::Database(error)) => return Err(error.into()),
-                            Err(_) => {
-                                tx.rollback().await?;
-                                return Ok(None);
-                            }
-                        };
+        self.run_pooled_read_in_turn(&mut context, move |holder, deadline, weights| {
+            Box::pin(async move {
+                let weights: &dyn ItemWeightLookup = *weights;
+                let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
+                observe_recovery_fence(&mut tx, &record).await?;
+                let current = if let Some(origin) = house_origin {
+                    super::house_hireling::fence::observe_house_custody_fence(
+                        &mut tx, &node, &fence, origin,
+                    )
+                    .await?
+                    .is_some()
+                } else {
+                    observe_session_fence(&mut tx, &fence, &node).await?.is_ok()
+                };
+                if !current {
                     tx.rollback().await?;
-                    Ok(Some((capacity, carried)))
-                })
-            })
-            .await
-            .map_err(|error| match error {
-                // This observation is read-only, so callers can retry after SQL yields.
-                DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                    DurabilityError::HolderBusy(super::HolderBusy::deadline())
+                    return Ok(None);
                 }
-                error => error,
+                let capacity =
+                    observe_transfer_capacity_centi_oz(&mut tx, fence.character_id, weights)
+                        .await?;
+                let world = *fence.runtime_scope.world_id().as_bytes();
+                let carried =
+                    match observe_carried_weight(&mut tx, fence.character_id, world, weights).await
+                    {
+                        Ok(carried) => carried,
+                        Err(LoopError::Durability(error)) => return Err(error),
+                        Err(LoopError::Database(error)) => return Err(error.into()),
+                        Err(_) => {
+                            tx.rollback().await?;
+                            return Ok(None);
+                        }
+                    };
+                tx.rollback().await?;
+                Ok(Some((capacity, carried)))
             })
+        })
+        .await
+        .map_err(|error| match error {
+            // This observation is read-only, so callers can retry after SQL yields.
+            DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                DurabilityError::HolderBusy(super::HolderBusy::deadline())
+            }
+            error => error,
+        })
     }
 }

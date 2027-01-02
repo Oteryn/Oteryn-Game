@@ -105,7 +105,8 @@ def npc_program():
          source=SOURCE + "npc/captain_haba_open_sea.lua:54-62", trigger="greet")
     rule("hire", ["mission", "hunt"], [ashore, guard("fish", -1)],
          "Will you join my hunt for the sea serpent?", [topic(1)])
-    rule("accept", ["yes"], [ashore, guard("fish", -1)],
+    rule("accept", ["yes"], [ashore, guard("fish", -1), dict(kind="level", op="ge", value=61),
+                             dict(kind="premium", value=True)],
          "Bring me five fish for bait.", [set_track("fish", 1), topic(0)], topics=[1])
     for stage, (number, reply) in enumerate([
         (3578, "Bring me five northern pike next."),

@@ -1,11 +1,32 @@
 //! Exact Rotten native source children under the existing Instance physical owner.
 use super::*;
 
-const MURCION: &str = "oteryn:creature.murcion";
-const ICHGAHAL: &str = "oteryn:creature.ichgahal";
-const VEMIATH: &str = "oteryn:creature.vemiath";
-const CHAGORZ: &str = "oteryn:creature.chagorz";
-const BAKRAGORE: &str = "oteryn:creature.bakragore";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RottenSources {
+    children: std::collections::HashMap<String, Vec<String>>,
+    icons: std::collections::HashMap<String, IconSourceRole>,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static ROTTEN_SOURCES: std::sync::LazyLock<RottenSources> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/rotten-blood-children.json"
+    ))
+    .expect("invalid embedded RottenSources")
+});
+
+#[test]
+fn loads_rotten_sources() {
+    assert!(
+        !ROTTEN_SOURCES.children.is_empty()
+            && ROTTEN_SOURCES
+                .children
+                .values()
+                .all(|children| !children.is_empty())
+    );
+}
 
 /// A source continuation retained by the Instance callback owner. Constructed
 /// from a registered source parent; it is not an actor reference or a placement grant.
@@ -19,27 +40,10 @@ pub struct RottenBloodSpawnSource {
     family: &'static str,
 }
 fn rotten_blood_child_allowed(parent: &str, child: &str) -> bool {
-    match parent {
-        MURCION | ICHGAHAL => matches!(
-            child,
-            "oteryn:creature.mushroom" | "oteryn:creature.elder_bloodjaw"
-        ),
-        VEMIATH | CHAGORZ => matches!(
-            child,
-            "oteryn:creature.pillar_of_dark_energy" | "oteryn:creature.elder_bloodjaw"
-        ),
-        BAKRAGORE => matches!(
-            child,
-            "oteryn:creature.mushroom"
-                | "oteryn:creature.elder_bloodjaw"
-                | "oteryn:creature.pillar_of_dark_energy"
-                | "oteryn:creature.echo_of_murcion"
-                | "oteryn:creature.echo_of_ichgahal"
-                | "oteryn:creature.echo_of_chagorz"
-                | "oteryn:creature.echo_of_vemiath"
-        ),
-        _ => false,
-    }
+    ROTTEN_SOURCES
+        .children
+        .get(parent)
+        .is_some_and(|allowed| allowed.iter().any(|key| key == child))
 }
 
 impl ChannelRuntimeV1 {
@@ -69,14 +73,10 @@ impl ChannelRuntimeV1 {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         let snapshot = self.companion_snapshot_including_dead(parent)?;
-        let family = match snapshot.state.policy.definition_key.as_str() {
-            MURCION => MURCION,
-            ICHGAHAL => ICHGAHAL,
-            VEMIATH => VEMIATH,
-            CHAGORZ => CHAGORZ,
-            BAKRAGORE => BAKRAGORE,
-            _ => return Err(CarrierError::CreatureTargetMismatch),
-        };
+        let (family, _) = ROTTEN_SOURCES
+            .children
+            .get_key_value(snapshot.state.policy.definition_key.as_str())
+            .ok_or(CarrierError::CreatureTargetMismatch)?;
         if snapshot.state.master.is_some() || self.native_summon_master(parent).is_some() {
             return Err(CarrierError::CreatureTargetMismatch);
         }
@@ -146,7 +146,7 @@ impl ChannelRuntimeV1 {
 
 pub use super::rotten_blood_presentation::RottenBloodIconKey;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
 enum IconSourceRole {
     Area,
     Agony,
@@ -167,27 +167,7 @@ pub struct RottenBloodIconSource {
 }
 
 fn icon_role(key: &str) -> Option<IconSourceRole> {
-    match key {
-        BAKRAGORE | CHAGORZ | VEMIATH => Some(IconSourceRole::Agony),
-        // These fifteen bodies call onRottenMonsterThink, verified against the
-        // full pinned source witness rather than bestiary classes or names.
-        "oteryn:creature.bloated_man_maggot"
-        | "oteryn:creature.converter"
-        | "oteryn:creature.darklight_construct"
-        | "oteryn:creature.darklight_emitter"
-        | "oteryn:creature.darklight_matter"
-        | "oteryn:creature.darklight_source"
-        | "oteryn:creature.darklight_striker"
-        | "oteryn:creature.meandering_mushroom"
-        | "oteryn:creature.mycobiontic_beetle"
-        | "oteryn:creature.oozing_carcass"
-        | "oteryn:creature.rotten_man_maggot"
-        | "oteryn:creature.sopping_carcass"
-        | "oteryn:creature.sopping_corpus"
-        | "oteryn:creature.walking_pillar"
-        | "oteryn:creature.wandering_pillar" => Some(IconSourceRole::Area),
-        _ => None,
-    }
+    ROTTEN_SOURCES.icons.get(key).copied()
 }
 
 impl ChannelRuntimeV1 {

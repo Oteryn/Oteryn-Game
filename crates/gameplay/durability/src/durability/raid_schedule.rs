@@ -114,7 +114,15 @@ pub async fn compare_and_set(
     if current != *transition.before() {
         return Ok(RaidWrite::CompareFailed);
     }
-    storage::write_transition(tx, world, key, transition).await?;
+    // A bare transition does not say which catalogue class its raid has.
+    storage::write_transition(
+        tx,
+        world,
+        key,
+        transition,
+        storage::PublicRaidClass::Unclassified,
+    )
+    .await?;
     Ok(RaidWrite::Applied)
 }
 

@@ -1,8 +1,11 @@
 //! Session-fenced recipient review and Platform-authoritative gifts.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::native_admission_source::coins::{Reply, Request as PlatformRequest};
+use oteryn_gameplay_dispatch_items::gameplay_transport::coin_transfer::{
+    refused_step, reply, step, uuid,
+};
 use oteryn_protocol_oteryn::coin_transfer as wire;
-use serde_json::{Value, json};
+use serde_json::json;
 macro_rules! authority_methods {
     () => {
         fn coin_transfer_command(
@@ -32,36 +35,6 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
-fn reply(v: Value) -> Option<Vec<u8>> {
-    wire::encode_reply(&v.to_string())
-        .map_err(|_| refused_step("reply_encode", "invalid_reply"))
-        .ok()
-}
-/// Names the step that returned no reply; the connection then closes.
-fn refused_step(stage: &'static str, cause: &'static str) {
-    crate::gameplay_transport::operator_event(&format!(
-        "event=coin_transfer_refused stage={stage} cause={cause}"
-    ));
-}
-fn step<T>(
-    stage: &'static str,
-    result: Result<T, crate::durability::DurabilityError>,
-) -> Option<T> {
-    result
-        .map_err(|error| refused_step(stage, super::logout::durability_failure_kind(&error)))
-        .ok()
-}
-fn uuid(v: &[u8; 16]) -> String {
-    let h = v.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &h[..8],
-        &h[8..12],
-        &h[12..16],
-        &h[16..20],
-        &h[20..]
-    )
-}
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,

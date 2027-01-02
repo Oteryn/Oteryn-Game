@@ -97,3 +97,35 @@ environment-specific TOML with migration 3659 and the World and policy
 configuration described above. ADM-G8 is the dependency for future spool
 emission and historical telemetry. This snapshot uses the existing
 property spine.
+
+## `analytics.query` version 1, population
+
+Three R0 queries of `game.analytics.read` over one signed World share one closed
+shape. The names of the metrics are the names Platform uses. The request carries
+`params: {}`, `grain: "day"` and a half-open `from`/`to` interval between UTC
+midnights of at most 400 days. Other targets, dry runs and preview digests return
+`ADM_INVALID_PARAMS`.
+
+| `query_id` | `key` of a row | `value` |
+| --- | --- | --- |
+| `level_distribution_daily` | `1_7`, `8_19`, `20_49`, `50_99`, `100_199`, `200_499`, `500_999`, `1000_plus`, `unknown` | Characters of the World now |
+| `characters_created_daily` | `all` | Characters created on the day |
+| `player_deaths_daily` | Creature key of the final blow, `player` or `unknown` | Deaths on the day |
+
+`value` is a decimal string, or null when fewer than five different accounts are
+behind the number. A null value is withheld and must not be shown as zero. No row
+holds a total, so a withheld number cannot be computed from the others.
+
+The level distribution is a snapshot. Its interval must contain the read time, it
+always has the nine rows, `watermark` is the read time and `bucket_start` its UTC
+day. Deleted characters are not counted, and `unknown` is a character without a
+progression record. Game keeps no levels of earlier days.
+
+The two daily counts read retained receipts. A day is released 24 hours after it
+ended, so the last released day is the one before yesterday. A day without a row has
+no retained event. `watermark` is null. `completeness` is `PARTIAL` for all three.
+More than 2,000 rows return `ADM_LIMIT_EXCEEDED`; ask for a shorter interval.
+
+The reads use the read role only, on views of migration 5249 that hold no account
+or character identifier. Enable them with `analytics_population_enabled = true` in
+the agent's TOML together with the World and policy configuration described above.

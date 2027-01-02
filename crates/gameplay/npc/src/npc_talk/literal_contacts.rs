@@ -75,14 +75,14 @@ pub(super) fn regional_messages(key: &str, dialogue: &NpcBankDialogue) -> Option
     Some(RegionalMessages {
         greet: source
             .greet
-            .message(&dialogue.greet, "Greetings, |PLAYERNAME|.")?,
+            .message(&dialogue.greet, super::LINES.player_greeting)?,
         farewell: source
             .farewell
-            .message(&dialogue.farewell, "Good bye, |PLAYERNAME|.")?,
+            .message(&dialogue.farewell, super::LINES.player_farewell)?,
         walkaway: source
             .walkaway
             .as_ref()
-            .and_then(|reply| reply.message(&dialogue.walkaway, "Good bye.")),
+            .and_then(|reply| reply.message(&dialogue.walkaway, super::LINES.goodbye)),
         keywords: dialogue
             .keywords
             .iter()

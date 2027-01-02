@@ -6,6 +6,7 @@
 //! | List | Why it needs to be alone | What replaces it |
 //! |---|---|---|
 //! | relation locks | the lock excludes every other writer | a shared pass with its owners (`pass_locks`) |
+//! | World lock in a read | a look makes every writer of the World wait | a look on a read connection |
 //! | raw checkouts | no owner is named | a semantic pass with owners |
 //! | `REPEATABLE READ` writers | the snapshot is older than the locks | a lock first, facts in the next statement |
 //! | item writes without a compare | a second write of the item is not noticed | lifecycle, quantity or revision in `WHERE` |
@@ -16,8 +17,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const RELATION_LOCKS: usize = 480;
-const RELATION_LOCKS_NOWAIT: usize = 16;
+// One of them is `write_spent_charges`: the charges of a session without a list have no save
+// that could carry them. Two more belong to messages of the platform: a premium scroll is
+// granted against the open Store units of its character, and a name lock must not appear while
+// an admission proves that there is none.
+const RELATION_LOCKS: usize = 414;
+// One of them is `refund_source_boss_admission`: it gives an entry back after the pass that
+// paid it has ended, and it changes the cooldowns of a whole party.
+const RELATION_LOCKS_NOWAIT: usize = 15;
 const ITEM_WRITES_WITHOUT_COMPARE: usize = 40;
 
 const RAW_CHECKOUTS: &[(&str, usize)] = &[
@@ -31,14 +38,18 @@ const RAW_CHECKOUTS: &[(&str, usize)] = &[
     ),
     ("apps/game-server/src/node/admin_socket/gpo_3.rs", 1),
     ("apps/game-server/src/node/admin_socket/raid/schedule.rs", 1),
+    // The save that an operator asks for, and the pass over the due stages of a maintenance. Both
+    // take the connection only while it is free.
+    ("apps/game-server/src/node/admin_socket/save.rs", 1),
     ("apps/game-server/src/node/admin_socket/spawn.rs", 2),
+    ("apps/game-server/src/node/maintenance_stages.rs", 1),
     ("apps/game-server/src/node/offline_admin.rs", 1),
     (
         "apps/game-server/src/node/serve/qualification_fixture.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/drome_cube_use/kooldown_aid.rs",
+        "crates/gameplay/dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs",
         1,
     ),
     ("crates/gameplay/durability/src/durability/db.rs", 1),
@@ -56,55 +67,55 @@ const REPEATABLE_READ_WRITERS: &[(&str, usize)] = &[
 /// A pass whose closure takes a lock of live memory while its transaction is open.
 const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/primal_callbacks.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/primal_callbacks.rs",
         2,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/primal_callbacks/normal.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/primal_callbacks/normal.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/cake.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/cake.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/feroxa_map.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/feroxa_map.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/raid_live_world/feroxa_spectators.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live_world/feroxa_spectators.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_callbacks/entry.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/soul_war_callbacks/entry.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_callbacks/megalomania/phases/timer.rs",
+        "crates/gameplay/dispatch-monsters/src/gameplay_transport/soul_war_callbacks/megalomania/phases/timer.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/soul_war_world_raid.rs",
+        "crates/gameplay/dispatch-quests/src/gameplay_transport/soul_war_world_raid.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/source_death.rs",
+        "crates/gameplay/dispatch-monsters/src/gameplay_transport/source_death.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
         1,
     ),
 ];
@@ -174,6 +185,142 @@ const TRIGGER_LOCKS: &[(&str, &str)] = &[
     (
         "game_durability_reconnect_sessions",
         "game_world_reset_admission_closed",
+    ),
+];
+
+/// Reads that hold the World lock, each with its reason. Every other read is a look on a read
+/// connection, or its pass names its owners. Only a lock in the function itself is seen.
+const WORLD_LOCKED_READS: &[(&str, &str, &str)] = &[
+    (
+        "activity_handoff/departed_runtime.rs",
+        "departed_activities_after",
+        "locks the page that an earlier look found",
+    ),
+    (
+        "activity_handoff/retirement.rs",
+        "departed_retirements_after",
+        "locks the page that an earlier look found",
+    ),
+    (
+        "activity_handoff/retirement.rs",
+        "retirement_ready",
+        "proves the owner before its retirement starts",
+    ),
+    (
+        "activity_handoff/transfer_recovery.rs",
+        "transfer_recovery",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "character_authority.rs",
+        "read_gameplay_fence",
+        "session fence of a write; its observation takes no lock",
+    ),
+    (
+        "character_authority.rs",
+        "read_gameplay_fence_matching",
+        "session fence of a write",
+    ),
+    (
+        "character_wheel/presentation.rs",
+        "read_wheel_presentation",
+        "takes the Premium latch of the account before the root",
+    ),
+    (
+        "cyclopedia_tracker.rs",
+        "read_cyclopedia_trackers",
+        "only a House session, which proves its custody with locks",
+    ),
+    (
+        "fresh_admission_composition.rs",
+        "compose_fresh_admission",
+        "login fence",
+    ),
+    (
+        "guild_bank.rs",
+        "read_guild_bank_receipt",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "guild_chat.rs",
+        "with_chat_custody",
+        "keeps its locks until the message is queued",
+    ),
+    (
+        "guild_war.rs",
+        "read_guild_war_receipt",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "house_disposition.rs",
+        "read_house_move_out_receipt",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "house_management.rs",
+        "read_house_management_receipt",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "house_ownership/premium.rs",
+        "read_house_bid_receipt",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "house_sale.rs",
+        "read_house_sale_receipt",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "item_decay_retire/retirement_workflow.rs",
+        "reconcile_decay_retire",
+        "waits for an earlier write of unknown outcome",
+    ),
+    (
+        "item_use/carried_inventory.rs",
+        "read_use_admission",
+        "one locked answer for all owners of a USE",
+    ),
+    (
+        "item_use/carried_inventory.rs",
+        "checkout_initial_carried_view",
+        "repairs the carried tree of a death",
+    ),
+    (
+        "quest_world_callback.rs",
+        "check_character_world_callback_gate",
+        "admits the callback that follows it",
+    ),
+    (
+        "runtime_scope_assignment.rs",
+        "read_runtime_scope_predecessor",
+        "ownership fence",
+    ),
+    ("staff/tools/live.rs", "staff_admission_banned", "ban"),
+    (
+        "staff/tools/live.rs",
+        "staff_admission_banned_beyond_namelock",
+        "ban",
+    ),
+    (
+        "store/character_services.rs",
+        "pending_store_character_service",
+        "paid order of unknown outcome",
+    ),
+    (
+        "world_event.rs",
+        "towncryer_announcements",
+        "can write the World change of the day",
+    ),
+    (
+        "world_event/changes/callbacks.rs",
+        "observe_world_callback_gate",
+        "can write the World change of the day",
+    ),
+    (
+        "world_reset/content_preflight.rs",
+        "check",
+        "decides the reset under its lock",
     ),
 ];
 
@@ -343,6 +490,105 @@ fn places_that_need_to_be_alone_only_become_fewer() -> std::io::Result<()> {
         assert!(grown.is_empty(), "{list}:\n{}", grown.join("\n"));
     }
     Ok(())
+}
+
+/// Every function with its name and its text up to the bracket that closes it.
+fn functions(text: &str) -> Vec<(&str, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut functions = Vec::new();
+    let mut at = 0;
+    while let Some(line) = lines.get(at) {
+        let head = line.trim_start();
+        let name = head.split_once("fn ").and_then(|(before, rest)| {
+            let plain = before.split_whitespace().all(|word| {
+                word.starts_with("pub")
+                    || matches!(word, "in" | "const" | "async")
+                    || word.starts_with("crate::")
+            });
+            plain.then(|| word(rest)).filter(|name| !name.is_empty())
+        });
+        let Some(name) = name else {
+            at += 1;
+            continue;
+        };
+        let close = format!("{}}}", &line[..line.len() - head.len()]);
+        let end = if line.trim_end().ends_with('}') {
+            at
+        } else {
+            lines[at..]
+                .iter()
+                .position(|line| *line == close)
+                .map_or(lines.len() - 1, |length| at + length)
+        };
+        functions.push((name, lines[at..=end].join("\n")));
+        at = end + 1;
+    }
+    functions
+}
+
+/// A pass without owners that locks the admission relations and only reads.
+fn is_world_locked_read(function: &str) -> bool {
+    let reads = function.contains("commit_semantic_read(") || function.contains(".commit_read(");
+    let writes =
+        function.contains("commit_semantic_transaction(") || function.contains(".commit(deadline)");
+    let owned = function.contains("owned_pass") || function.contains(".of_owners(");
+    reads && !writes && !owned && calls(function, "lock_admission_relations(") > 0
+}
+
+#[test]
+fn a_read_takes_the_world_lock_only_for_a_listed_reason() -> std::io::Result<()> {
+    let sources = sources()?;
+    let found: BTreeSet<(&str, &str)> = sources
+        .iter()
+        .filter_map(|(file, text)| {
+            let file = file.strip_prefix("crates/gameplay/durability/src/durability/")?;
+            Some((file, text))
+        })
+        .flat_map(|(file, text)| {
+            functions(text)
+                .into_iter()
+                .filter(|(_, function)| is_world_locked_read(function))
+                .map(move |(name, _)| (file, name))
+        })
+        .collect();
+    let listed: BTreeSet<(&str, &str)> = WORLD_LOCKED_READS
+        .iter()
+        .map(|(file, name, _)| (*file, *name))
+        .collect();
+    let new: Vec<_> = found.difference(&listed).collect();
+    assert!(
+        new.is_empty(),
+        "answer these reads with a look, name the owners of their pass, or list the reason: {new:?}"
+    );
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(gone.is_empty(), "remove these rows: {gone:?}");
+    Ok(())
+}
+
+#[test]
+fn the_scan_tells_a_world_locked_read_from_a_look_an_owned_read_and_a_write() {
+    let read = |pass: &str, end: &str| {
+        format!(
+            "    pub async fn read(&self) {{\n        {pass};\n        lock_admission_relations(tx);\n        {end}(tx);\n    }}\n    fn next() {{}}"
+        )
+    };
+    let found = |text: &str| {
+        functions(text)
+            .into_iter()
+            .filter(|(_, function)| is_world_locked_read(function))
+            .count()
+    };
+    let locked = read("issue_semantic_pass()", "commit_semantic_read");
+    assert_eq!(functions(&locked).len(), 2);
+    assert_eq!(found(&locked), 1);
+    assert_eq!(
+        found(&locked.replace("lock_admission_relations(tx);", "")),
+        0
+    );
+    let owned = read("issue_owned_pass_in_turn(keys)", "commit_semantic_read");
+    assert_eq!(found(&owned), 0);
+    let write = read("issue_semantic_pass()", "commit_semantic_transaction");
+    assert_eq!(found(&write), 0);
 }
 
 fn after<'t>(text: &'t str, marker: &str) -> Option<&'t str> {

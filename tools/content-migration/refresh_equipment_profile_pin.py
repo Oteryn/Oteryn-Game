@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import copy
 import importlib
-import imbuement_item_profiles
 import json
 import os
 import re
@@ -15,9 +14,9 @@ import tempfile
 from pathlib import Path
 
 import first_dragon_item_profiles
+import imbuement_item_profiles
 import m01c_key_door_equipment_pin
 import qengine_reward_equipment_pin
-from native_profile_composition import compact_item_profile
 import qready1_clock_equipment_pin
 import qready1_cradle_equipment_pin
 import qready1_craft_equipment_pin
@@ -509,8 +508,12 @@ def source_speed_pin(source, qengine):
             19357: 10,
             20047: None,
             20094: None,
+            # Roshamuul essences and the filled cup are not equipment and carry no speed.
+            20138: None,
+            20139: None,
             20189: None,
             20190: None,
+            20210: None,
             # Hidden Threats key fragments and keys are not equipment and carry no speed.
             27263: None,
             27264: None,
@@ -1048,6 +1051,7 @@ def main():
     )
     # Compare the independently generated source rows after replaying the same
     # qualified Global facts that supersede them in the final native provider.
+    import native_item_consumer_facts
     from forge_item_profiles import owners, project
     from import_cyclopedia_global import load_capture
     from item_detail_source_facts import apply_capture_stats
@@ -1075,6 +1079,8 @@ def main():
                 for row in document["records"]
             ]
     coowners = source_coowners(ROOT)
+    for _, document, _ in (*srx3, *coowners):
+        native_item_consumer_facts.complete(ROOT, document["records"])
     exact_keys = exact_source_keys(json.loads((ROOT / paths[2]).read_bytes()))
     for _, document, _ in (*srx3, *coowners):
         for row in document["records"]:

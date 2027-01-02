@@ -1,0 +1,15 @@
+{
+  "mushroom_key": "oteryn:creature.mushroom",
+  "mushroom_bosses": [
+    "oteryn:creature.bakragore",
+    "oteryn:creature.ichgahal",
+    "oteryn:creature.murcion"
+  ],
+  "trigger_range_tiles": 1,
+  "trigger_delay_ms": 1000,
+  "fuse_ms": 18000,
+  "blast_range_tiles": 3,
+  "blast_drain_min": 2500,
+  "blast_drain_max": 3000,
+  "boss_presence_range_tiles": 15
+}

@@ -17,6 +17,6 @@
   "consumers": [
     "crates/protocol-oteryn/src/target_move.rs",
     "crates/gameplay/dispatch/src/gameplay_transport/connection/serve/target_move.rs",
-    "crates/gameplay/dispatch/src/gameplay_transport/paced_movement/autowalk.rs"
+    "crates/gameplay/dispatch-movement/src/gameplay_transport/paced_movement/autowalk.rs"
   ]
 }

@@ -49,15 +49,9 @@ impl CreatureAiTable {
                 continue;
             };
             let start = snapshot.position();
-            let (target, exact) = match motion.goal {
-                MovementGoal::Chase { at, .. } | MovementGoal::KeepDistance { at, .. } => {
-                    (at, false)
-                }
-                MovementGoal::WalkBack { spawn } => (spawn, true),
-                _ => {
-                    motion.pending = None;
-                    continue;
-                }
+            let Some((target, exact)) = motion.goal.searched() else {
+                motion.pending = None;
+                continue;
             };
             let occupied = PathOccupancy::for_creature(runtime, start, exact);
             // One charge per actual expansion; the admitted maximum is refunded automatically.

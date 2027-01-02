@@ -31,6 +31,8 @@ enum Case {
     LostAck,
     DestroyFence,
     BoughtChair,
+    StoreFurniture,
+    ShopFurniture,
 }
 
 #[test]
@@ -83,6 +85,22 @@ fn bought_chair_kit_is_placed_once_and_then_needs_its_own_wrap() -> TestResult {
     run_case(
         Case::BoughtChair,
         "bought_chair_kit_is_placed_once_and_then_needs_its_own_wrap",
+    )
+}
+
+#[test]
+fn store_furniture_kit_stays_with_its_buyer_in_the_house() -> TestResult {
+    run_case(
+        Case::StoreFurniture,
+        "store_furniture_kit_stays_with_its_buyer_in_the_house",
+    )
+}
+
+#[test]
+fn shop_furniture_is_bought_as_kits_and_unwraps_in_the_house() -> TestResult {
+    run_case(
+        Case::ShopFurniture,
+        "shop_furniture_is_bought_as_kits_and_unwraps_in_the_house",
     )
 }
 
@@ -286,6 +304,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 49, 86, 207])
             .ok_or("kit placement capability")?;
+    let kits = if case == Case::ShopFurniture {
+        buy_shop_furniture(h, &owner, &admitted).await?
+    } else {
+        Vec::new()
+    };
     let mut body = vec![8, 1, 18, u8::try_from(HOUSE.len())?];
     body.extend(HOUSE.as_bytes());
     let (inside, _) = owner
@@ -304,10 +327,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         vec![("oteryn:item.tibia.i3280", 1)]
     } else if case == Case::BoughtChair {
         vec![(CHAIR_KIT, 1), (STATUE_KIT, 1)]
+    } else if case == Case::StoreFurniture {
+        vec![(DECORATION_KIT, 1), (DECORATION_KIT, 1)]
     } else {
         vec![(KIT, 1)]
     };
-    super::item_look_fixtures::seed_main_backpack(h, &entries).await?;
+    if case != Case::ShopFurniture {
+        super::item_look_fixtures::seed_main_backpack(h, &entries).await?;
+    }
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -365,6 +392,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if case == Case::BoughtChair {
         return place_and_wrap_a_bought_chair(h, &owner, admitted, &location).await;
+    }
+
+    if case == Case::StoreFurniture {
+        return place_and_wrap_store_furniture(h, &owner, admitted).await;
+    }
+
+    if case == Case::ShopFurniture {
+        return place_and_wrap_shop_furniture(h, &owner, admitted, &kits).await;
     }
 
     if proven_kit {
@@ -626,6 +661,283 @@ async fn place_and_wrap_a_bought_chair(
     assert_eq!(count().await?, items, "a conversion never adds an item");
 
     installed_kit_pairs_match_the_catalogue(h).await
+}
+
+/// Crystal 201189f8 src/game/game.cpp:4897-5083: a bought kit unwraps into its furniture,
+/// wraps back, and serves nobody but its buyer.
+async fn place_and_wrap_store_furniture(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use wire::Action::{Unwrap, Wrap};
+
+    // Item 71 was bought by this character, item 72 by somebody else.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (item, buyer) in [(71, 41), (72, 99)] {
+        sqlx::query(
+            "INSERT INTO game_item_bindings(item_instance_id,world_id,character_id,cause)
+             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,'STORE_PURCHASE')",
+        )
+        .bind(id(item).as_slice())
+        .bind(id(42).as_slice())
+        .bind(id(buyer).as_slice())
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO game_house_store_kits(item_instance_id,operation_id,target_key)
+             VALUES(encode($1,'hex')::uuid,encode($1,'hex')::uuid,$2)",
+        )
+        .bind(id(item).as_slice())
+        .bind(CHAIR)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    let refused = wire::Reply::Refused(wire::Refusal::NotWrapable);
+    for (action, item, revision, reply, key) in [
+        (Unwrap, 72, 1, refused, DECORATION_KIT),
+        (Unwrap, 71, 1, wire::Reply::Committed(2), CHAIR),
+        (Wrap, 71, 2, wire::Reply::Committed(3), DECORATION_KIT),
+        (Unwrap, 71, 3, wire::Reply::Committed(4), CHAIR),
+    ] {
+        let request = wire::Request {
+            action,
+            item: id(item),
+            expected_revision: revision,
+            acl_revision: 1,
+            position: POSITION,
+        };
+        let command = (wire::COMMAND_WRAP, request.encode());
+        let rows = super::store_fixtures::serve(owner, &mut admitted, &[command]).await?;
+        let replies: Vec<_> = rows
+            .iter()
+            .map(|(_, reply)| wire::Reply::decode(reply))
+            .collect();
+        assert_eq!(replies, [Some(reply)]);
+        let stored: String = sqlx::query_scalar(
+            "SELECT definition_production_key FROM game_item_instances
+             WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1",
+        )
+        .bind(id(item).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(stored, key);
+    }
+    Ok(())
+}
+
+/// Crystal 201189f8 src/game/game.cpp:2761-2767: a shop hands over one kit for each unit of
+/// furniture. Returns the kits of a purchase of one and of a purchase of three.
+async fn buy_shop_furniture(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<Vec<[u8; 16]>> {
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::npc_trade::{
+        NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeOutcome, NpcTradeRequest, NpcTradeSide,
+    };
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
+
+    const GOLD: &str = "oteryn:item.tibia.i3031";
+    let mut entries = vec![(GOLD, 100)];
+    entries.extend([("oteryn:item.tibia.i3028", 1); 13]);
+    super::item_look_fixtures::seed_main_backpack(h, &entries).await?;
+
+    let native = owner
+        .active_generation
+        .and_then(crate::content::ActiveGeneration::native_gameplay)
+        .ok_or("native catalogue")?;
+    let item = |key: &str| TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: key.into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let facts = |key: &str| generation_item_facts(native, &item(key)).map_err(debug);
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let backpack = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await?
+        .ok_or("main backpack")?;
+    let backpack = generation_item_facts(native, &backpack.backpack.definition).map_err(debug)?;
+    let coins = {
+        let runtime = owner.runtime.lock().await;
+        let (gold, platinum, crystal) =
+            crate::gameplay_transport::npc_command::bank_coin_definitions(owner, &runtime)
+                .ok_or("coin definitions")?;
+        NpcTradeCoins {
+            gold,
+            platinum,
+            crystal,
+        }
+    };
+    let kit = facts(DECORATION_KIT)?;
+    let request = |tag: u8, quantity: u32, unit_price: u64| -> TestResult<NpcTradeRequest> {
+        Ok(NpcTradeRequest {
+            shopping_bag: None,
+            include_equipped: false,
+            fluid_subtype: None,
+            full_charges: None,
+            cause: NpcTradeCause {
+                npc_key: "oteryn:npc.john".into(),
+                catalogue_revision: 1,
+                offer_index: 8,
+                side: NpcTradeSide::Buy,
+                occurrence: id(tag),
+            },
+            command: CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(u64::from(tag)).map_err(debug)?,
+            ),
+            quantity,
+            unit_price,
+            offer_count: 1,
+            item: kit.clone(),
+            transaction_id: id(tag + 1),
+            event_id: id(tag + 2),
+            occurred_at_unix_ms: 1_790_000_000_000,
+            output_item_instance_ids: [id(tag + 3), id(tag + 4), id(tag + 5)],
+            coins: coins.clone(),
+            backpack: backpack.clone(),
+        })
+    };
+    let weights = NativeItemWeights(native);
+    let buy = async |request: NpcTradeRequest, target: &str| {
+        h.root.await_ready().await?;
+        TestResult::Ok(
+            owner
+                .root
+                .commit_npc_shop_buy(
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    request,
+                    &weights,
+                    None,
+                    None,
+                    Some(item(target)),
+                )
+                .await,
+        )
+    };
+    // (gold, trades, kits, provenance rows)
+    let state = async || -> TestResult<(i64, i64, i64, i64)> {
+        Ok(sqlx::query_as(
+            "SELECT (SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances
+                     WHERE lifecycle=1 AND definition_production_key=$1),
+                    (SELECT count(*) FROM game_npc_trades),
+                    (SELECT count(*) FROM game_item_instances WHERE definition_production_key=$2),
+                    (SELECT count(*) FROM game_house_shop_kits)",
+        )
+        .bind(GOLD)
+        .bind(DECORATION_KIT)
+        .fetch_one(&h.pool)
+        .await?)
+    };
+    let one = request(100, 1, 10)?;
+    let NpcTradeOutcome::Committed(first) = buy(one.clone(), CHAIR).await?.map_err(debug)? else {
+        return Err("a first purchase commits".into());
+    };
+    assert_eq!(state().await?, (90, 1, 1, 1));
+    // The same command answers with the same kit; another furniture is another purchase.
+    let replay = buy(one.clone(), CHAIR).await?.map_err(debug)?;
+    assert_eq!(replay, NpcTradeOutcome::AlreadyCommitted(first.clone()));
+    let other = buy(one, "oteryn:item.tibia.i2375").await?;
+    assert!(matches!(other, Err(NpcTradeError::ConflictingOccurrence)));
+    // The furniture must be wrappable; the proof of the table refuses the whole trade.
+    let sword = buy(request(110, 1, 10)?, "oteryn:item.tibia.i3264").await?;
+    assert!(matches!(sword, Err(NpcTradeError::Unavailable(_))));
+    assert_eq!(state().await?, (90, 1, 1, 1));
+    // Six places are left at first and one kit took one: six more kits do not fit.
+    let six = buy(request(120, 6, 10)?, CHAIR).await?;
+    assert!(matches!(six, Err(NpcTradeError::DoesNotFit)), "{six:?}");
+    let poor = buy(request(130, 3, 31)?, CHAIR).await?;
+    assert!(
+        matches!(poor, Err(NpcTradeError::InsufficientFunds)),
+        "{poor:?}"
+    );
+    assert_eq!(state().await?, (90, 1, 1, 1));
+    let NpcTradeOutcome::Committed(second) =
+        buy(request(140, 3, 20)?, CHAIR).await?.map_err(debug)?
+    else {
+        return Err("a purchase of three commits".into());
+    };
+    assert_eq!(state().await?, (30, 2, 4, 4));
+    assert!(
+        sqlx::query("UPDATE game_house_shop_kits SET target_key='oteryn:item.tibia.i2375'")
+            .execute(&h.pool)
+            .await
+            .is_err(),
+        "the furniture of a kit cannot be replaced"
+    );
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_house_shop_kits k JOIN game_item_instances i USING(item_instance_id)
+         WHERE k.target_key=$1 AND k.mint_transaction_id=i.minted_transaction_id AND i.quantity=1",
+    )
+    .bind(CHAIR)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(rows, 4);
+    Ok(first
+        .lines
+        .iter()
+        .chain(&second.lines)
+        .filter(|line| line.kind == crate::durability::npc_trade::NpcTradeLineKind::ItemMint)
+        .map(|line| line.item_instance_id)
+        .collect())
+}
+
+/// Two kits of the shop become furniture, and the first one can be wrapped and placed again.
+async fn place_and_wrap_shop_furniture(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    kits: &[[u8; 16]],
+) -> TestResult {
+    use wire::Action::{Unwrap, Wrap};
+
+    let [first, second, ..] = kits else {
+        return Err(format!("four kits expected, got {}", kits.len()).into());
+    };
+    assert_eq!(kits.len(), 4);
+    for (action, item, revision, key) in [
+        (Unwrap, first, 1, CHAIR),
+        (Wrap, first, 2, DECORATION_KIT),
+        (Unwrap, second, 1, CHAIR),
+        (Wrap, second, 2, DECORATION_KIT),
+        (Unwrap, first, 3, CHAIR),
+    ] {
+        let request = wire::Request {
+            action,
+            item: *item,
+            expected_revision: revision,
+            acl_revision: 1,
+            position: POSITION,
+        };
+        let command = (wire::COMMAND_WRAP, request.encode());
+        let rows = super::store_fixtures::serve(owner, &mut admitted, &[command]).await?;
+        let replies: Vec<_> = rows
+            .iter()
+            .map(|(_, reply)| wire::Reply::decode(reply))
+            .collect();
+        assert_eq!(replies, [Some(wire::Reply::Committed(revision + 1))]);
+        let stored: String = sqlx::query_scalar(
+            "SELECT definition_production_key FROM game_item_instances
+             WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1",
+        )
+        .bind(item.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(stored, key);
+    }
+    Ok(())
 }
 
 /// Every kit that a player can own has its donor pair in the database, and no other target.

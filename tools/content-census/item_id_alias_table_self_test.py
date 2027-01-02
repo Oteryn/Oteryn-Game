@@ -3,8 +3,8 @@
 
 Synthetic cases cover each §4.5 rule the verifier enforces. The committed-data case
 verifies the table and derives the named retired keys independently of the table: from
-the string literals of the historical key reproduction in `cw2_b1_import.rs` (the 64
-`native_key` fields and the R7-P04 target).
+the accepted native Item batch that `cw2_b1_import.rs` embeds (its 64 native keys) and
+the R7-P04 target declared there.
 """
 
 from __future__ import annotations
@@ -20,6 +20,10 @@ import item_id_alias_table as table
 
 RUST_SOURCE = (
     table.ROOT / "crates/gameplay/content-promotion/src/content/cw2_b1_import.rs"
+)
+NATIVE_BATCH = (
+    table.ROOT
+    / "docs/agents/evidence/OTV2-20260921-content-world-cw2-native-item-batch.json"
 )
 INDEX = {"retired_ids": [9]}
 UNION = {5, 6, 9, 3031}
@@ -158,7 +162,8 @@ def synthetic_table_checks() -> None:
 
 def named_keys_from_rust() -> set[str]:
     text = RUST_SOURCE.read_text(encoding="utf-8")
-    batch = set(re.findall(r'\bnative_key: "(oteryn:item\.[^"]+)"', text))
+    rows = json.loads(NATIVE_BATCH.read_text(encoding="utf-8"))["binding_map"]
+    batch = {row["native_identity"]["key"] for row in rows}
     assert len(batch) == 64, len(batch)
     gold = re.findall(r'pub const R7_P04_GOLD_COIN_KEY: &str = "([^"]+)";', text)
     assert gold == ["oteryn:item.currency.gold_coin"], gold

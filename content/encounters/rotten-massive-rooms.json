@@ -1,0 +1,20 @@
+{
+  "rooms": [
+    [
+      "oteryn:creature.vemiath",
+      "Energy"
+    ],
+    [
+      "oteryn:creature.chagorz",
+      "Energy"
+    ],
+    [
+      "oteryn:creature.bakragore",
+      "Agony"
+    ]
+  ],
+  "percent": [
+    15,
+    25
+  ]
+}

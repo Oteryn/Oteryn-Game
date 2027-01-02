@@ -1,7 +1,7 @@
 //! Closed official-appearance identities for M20's source-qualified materials.
 //! No OTS server-ID binding is fabricated for an Item absent from that table.
 use super::{ContentError, ItemProfileRecord, invalid};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub(super) fn profiles() -> Result<BTreeMap<String, ItemProfileRecord>, ContentError> {
     let packet: serde_json::Value = serde_json::from_slice(include_bytes!(
@@ -58,14 +58,33 @@ pub(super) fn profiles() -> Result<BTreeMap<String, ItemProfileRecord>, ContentE
             return Err(invalid("M20 Cradle exact official identity"));
         }
     }
-    let expected: BTreeSet<_> = ["40016", "40598", "40601", "40603"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    if result.keys().cloned().collect::<BTreeSet<_>>() != expected {
+    let expected = CRADLE_ITEMS
+        .as_ref()
+        .map_err(|_| invalid("M20 Cradle identity cohort"))?;
+    if !result.keys().eq(&expected.materials) {
         return Err(invalid("M20 Cradle identity cohort"));
     }
     Ok(result)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CradleItems {
+    materials: [String; 4],
+}
+
+static CRADLE_ITEMS: std::sync::LazyLock<Result<CradleItems, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/cradle-materials.json"
+        ))
+    });
+
+#[test]
+fn cradle_items_loads() -> Result<(), &'static serde_json::Error> {
+    let data = CRADLE_ITEMS.as_ref()?;
+    assert!(data.materials.is_sorted());
+    Ok(())
 }
 
 #[cfg(test)]

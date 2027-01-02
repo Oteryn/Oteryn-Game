@@ -29,6 +29,8 @@ pub struct LoginPosition {
     pub arrival: Option<PendingArrival>,
     pub tutorial: Option<StoredTutorialProgress>,
     pub vocation: String,
+    /// A Store Temple Teleport this login has to apply.
+    pub temple_teleport: Option<[u8; 16]>,
 }
 
 impl DurabilityRoot {
@@ -83,6 +85,12 @@ impl DurabilityRoot {
                     .await?
                     .vocation()
                     .to_owned();
+                let temple_teleport = super::store::temple_teleport::waiting(
+                    &mut tx,
+                    character.as_bytes(),
+                    world_id.as_bytes(),
+                )
+                .await?;
                 commit_semantic_read(tx, deadline).await?;
                 Ok(Ok(LoginPosition {
                     respawn,
@@ -91,6 +99,7 @@ impl DurabilityRoot {
                     arrival,
                     tutorial,
                     vocation,
+                    temple_teleport,
                 }))
             })
         })

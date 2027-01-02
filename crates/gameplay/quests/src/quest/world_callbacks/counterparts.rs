@@ -71,7 +71,7 @@ fn apply_text(
             || [entry.entry_effect, entry.teleport_effect]
                 .into_iter()
                 .flatten()
-                .any(|effect| effect == 0 || effect > 255)
+                .any(|effect| effect == 0 || effect > super::MAX_MAGIC_EFFECT)
         {
             return Err(
                 "native counterpart cannot replace a closed binding or feedback owner".into(),
@@ -206,7 +206,7 @@ mod tests {
         bad["counterparts"][1]["native"]["position"]["floor"] = 1.into();
         variants.push(bad);
         let mut bad = doc.clone();
-        bad["counterparts"][1]["entry_effect"] = 256.into();
+        bad["counterparts"][1]["entry_effect"] = 310.into();
         variants.push(bad);
         let mut bad = doc.clone();
         bad["counterparts"][1]["storage"] = serde_json::json!([]);

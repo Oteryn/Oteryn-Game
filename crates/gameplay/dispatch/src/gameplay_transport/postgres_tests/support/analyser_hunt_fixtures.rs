@@ -632,6 +632,8 @@ async fn check_reset(
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(committed, 2, "loot must arrive after the reset commits");
+    // The lost acknowledgement retired the connection; the next commands need a new one.
+    owner.root.await_ready().await?;
 
     let quantity = 37;
     let character = publish_member_loot(owner, member, index, quantity).await?;

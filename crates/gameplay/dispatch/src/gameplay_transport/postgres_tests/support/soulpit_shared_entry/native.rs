@@ -15,10 +15,25 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
 
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 
-pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None, None, false) }
+pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult {
+    scenario_inner(drive_native, capacity, None, None, false, None)
+}
 
-pub(in super::super) fn soulseal_scenario(mode:super::super::soulseal_fights_fixtures::Mode)->TestResult {
-    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode), None, false)
+pub(in super::super) fn soulseal_scenario(
+    mode: super::super::soulseal_fights_fixtures::Mode,
+) -> TestResult {
+    scenario_inner(
+        false,
+        if mode == super::super::soulseal_fights_fixtures::Mode::Capacity {
+            11
+        } else {
+            32
+        },
+        Some(mode),
+        None,
+        false,
+        None,
+    )
 }
 
 pub(in super::super) type ClientEntry = for<'a, 'b, 'c, 'd> fn(
@@ -31,10 +46,21 @@ pub(in super::super) type ClientEntry = for<'a, 'b, 'c, 'd> fn(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
 pub(in super::super) fn client_entry(capacity: usize, client: ClientEntry) -> TestResult {
-    scenario_inner(false, capacity, None, Some(client), false)
+    scenario_inner(false, capacity, None, Some(client), false, None)
 }
 
-fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>, client: Option<ClientEntry>, worker_liveness: bool) -> TestResult {
+pub(in super::super) fn exit_scenario(block_write: bool) -> TestResult {
+    scenario_inner(false, 32, None, None, false, Some(block_write))
+}
+
+fn scenario_inner(
+    drive_native: bool,
+    capacity: usize,
+    soulseals: Option<super::super::soulseal_fights_fixtures::Mode>,
+    client: Option<ClientEntry>,
+    worker_liveness: bool,
+    exit_check: Option<bool>,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -260,6 +286,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 .map_err(|_| "Soulpit USE failed")?
                 .ok_or("Soulpit USE not routed")?;
             if capacity < 12 {
+                assert!(exit_check.is_none(), "an exit regression must enter the Instance");
                 assert_eq!(result.disposition, UseDisposition::Rejected);
                 assert_eq!(entry_counts(&h).await?, (2, 0, 0, 0));
                 assert_eq!(
@@ -362,6 +389,93 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 .await
                 .map_err(debug)?
                 .ok_or("native entry encounter")?;
+            if let Some(block_write) = exit_check {
+                use oteryn_gameplay_dispatch_activities::gameplay_transport::soulpit::handoff_owner::NativeSoulpitOwner;
+                owner
+                    .activity_runtimes
+                    .finish_switch(admitted, switch.destination)
+                    .map_err(|_| "deliver entry barrier")?;
+                let occupant = if block_write {
+                    sqlx::query("ALTER TABLE game_activity_runtime_returns ADD CHECK (false)")
+                        .execute(&h.pool)
+                        .await?;
+                    None
+                } else {
+                    let placement = crate::durability::activity_handoff::ActivityHandoffOwner::new(
+                        h.root.clone(),
+                    )
+                    .read_return_placement(&authority, &h.node, fence)
+                    .await?
+                    .ok_or("authored Soulpit exit")?;
+                    let mut runtime = owner.runtime.lock().await;
+                    let session =
+                        crate::foundation::GameSessionId::decode(&id(96)).map_err(debug)?;
+                    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+                    let occupant = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                    runtime
+                        .initialize_first_entry_position(occupant)
+                        .map_err(debug)?;
+                    let at = runtime.read_actor_position(occupant).map_err(debug)?;
+                    let cell = placement.exit_position.cell;
+                    let exit = MovementLocalPosition {
+                        x: cell.x,
+                        y: cell.y,
+                        floor: cell.floor,
+                    };
+                    runtime
+                        .relocate_arena_player(occupant, session, at, exit)
+                        .map_err(debug)?;
+                    Some((occupant, exit))
+                };
+                let result = crate::gameplay_transport::BossActivityHandoff
+                    .return_from_soulpit(
+                        &destination.activities(),
+                        switch.destination.runtime_actor.ok_or("Instance actor")?,
+                        switch.destination.game_session_id,
+                        switch.destination.continuity.next_command_id,
+                    )
+                    .await;
+                if block_write {
+                    assert!(result.is_err());
+                    let after = h
+                        .root
+                        .read_soulpit_encounter(
+                            &authority,
+                            &h.node,
+                            receipt.handoff,
+                            fence.runtime_scope,
+                            fence.scope_ownership_generation,
+                        )
+                        .await
+                        .map_err(debug)?
+                        .ok_or("encounter after return refusal")?;
+                    assert_eq!(
+                        after.revision, initial.revision,
+                        "refused return preserves membership"
+                    );
+                } else {
+                    result.map_err(|_| "authenticated return to an occupied Soulpit exit")?;
+                    let back = owner
+                        .activity_runtimes
+                        .pending_switch(switch.destination)
+                        .map_err(|_| "return barrier")?
+                        .ok_or("return scope switch")?;
+                    let (occupant, exit) = occupant.ok_or("stationary exit occupant")?;
+                    let returned = back.destination.runtime_actor.ok_or("Channel successor")?;
+                    let runtime = owner.runtime.lock().await;
+                    for actor in [occupant, returned] {
+                        assert_eq!(
+                            runtime.read_actor_position(actor).map_err(debug)?.position(),
+                            exit
+                        );
+                    }
+                }
+                drop(destination);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             if drive_native {
                 owner
                     .activity_runtimes
@@ -727,7 +841,7 @@ fn bundle(obelisk: u32) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
 }
 
 pub(in super::super) fn return_liveness_scenario() -> TestResult {
-    scenario_inner(true, 32, None, None, true)
+    scenario_inner(true, 32, None, None, true, None)
 }
 
 async fn qualify_return_liveness(

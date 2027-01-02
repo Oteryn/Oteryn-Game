@@ -2,10 +2,13 @@
 mod memorial;
 pub use memorial::{MemorialGallery, MemorialOffer, MemorialTab};
 mod input;
+#[path = "state/names.rs"]
+mod names;
 mod protocol;
 mod state;
 mod view;
 pub use input::open_key;
+pub use names::{appearance_name, caption};
 pub use protocol::request;
 pub use state::{Intent, Panel, Preview};
 pub use view::panel_text;

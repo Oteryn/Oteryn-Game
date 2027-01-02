@@ -22,7 +22,7 @@ async fn exchange(
     let (kind, payload) = wire::request(operation, 0).map_err(|_| "map request encoder")?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, &payload)
+        .settled_reply(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("map operation {operation} status={:?}", reply.status).into());
@@ -59,7 +59,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let refused = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_CYCLOPEDIA_MAP_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_INTENT,
             &[1, 2, 0, 0, 0, 0, 0, 0, 0],

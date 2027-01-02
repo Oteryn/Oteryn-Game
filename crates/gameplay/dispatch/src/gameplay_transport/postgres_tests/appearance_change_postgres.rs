@@ -120,8 +120,12 @@ fn appearance_change_case(lose_ack: bool, projection_outage: bool) -> TestResult
             channel.content_generation
         );
         let option = initial.catalogue.outfits.first().ok_or("starter")?;
+        // The Change names what the join sent, so the acceptance below proves domain 105.
+        let sent = Box::pin(joined_content_revision(&owner, dependencies.admitted)).await?;
+        assert_eq!(sent.context, initial.catalogue.context);
+        assert_eq!(sent.content_revision, "content-1");
         let change = appearance::Change {
-            context: initial.catalogue.context,
+            context: sent.context,
             expected_root_revision: 1,
             prior: None,
             selection: appearance::Selection {
@@ -130,7 +134,7 @@ fn appearance_change_case(lose_ack: bool, projection_outage: bool) -> TestResult
                 addons: 0,
                 mount_key: None,
             },
-            content_revision: "content-1".into(),
+            content_revision: sent.content_revision,
         };
         let current = crate::gameplay_transport::character_gameplay_fence::current(
             &owner,
@@ -298,6 +302,38 @@ fn appearance_change_case(lose_ack: bool, projection_outage: bool) -> TestResult
         harness.cleanup().await?;
         Ok(())
     })
+}
+
+/// The content revision in the join snapshot of a client that selects 25 and 804.
+async fn joined_content_revision(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+) -> Result<appearance::content_revision::ContentRevision, Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::appearance_change::RegressionAppearanceWire;
+    use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+
+    let offered = crate::gameplay_transport::appearance_change::offer::offered(
+        owner.offered_capabilities(),
+        owner.appearance_available(),
+    );
+    let mut ids = vec![
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        appearance::CAPABILITY_APPEARANCE_V1,
+    ];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offered, &ids).ok_or("appearance capabilities")?;
+    let (wire, _, _) = RegressionAppearanceWire::initial(owner, admitted)
+        .await
+        .ok_or("join without 804")?;
+    assert!(wire.content_revision().is_none());
+    ids.push(appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1);
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offered, &ids).ok_or("content revision capability")?;
+    let (wire, _, _) = RegressionAppearanceWire::initial(owner, admitted)
+        .await
+        .ok_or("join with 804")?;
+    Ok(wire.content_revision().ok_or("joined content revision")?)
 }
 
 async fn lost_appearance_ack(

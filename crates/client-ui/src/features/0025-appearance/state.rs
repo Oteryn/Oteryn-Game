@@ -17,6 +17,9 @@ pub struct Panel {
     pub summary: String,
     pub catalogue: Option<oteryn_client_runtime::appearance::Catalogue>,
     pub confirmed: Option<oteryn_client_runtime::appearance::Selected>,
+    /// The server's revision of the active content (804); a change names it in field 4.
+    pub content_revision:
+        Option<oteryn_client_runtime::appearance::content_revision::ContentRevision>,
 }
 impl Panel {
     pub fn begin(&mut self, kind: u32) -> bool {
@@ -38,6 +41,20 @@ impl Panel {
         self.riding_after_apply = None;
         self.pending = false;
         self.feedback = message.into();
+    }
+}
+
+impl Panel {
+    /// Fills the revision only while it belongs to the content of the shown catalogue.
+    pub fn use_content_revision(&mut self) {
+        let Some(revision) = &self.content_revision else {
+            return;
+        };
+        self.fields[4] = self
+            .catalogue
+            .as_ref()
+            .filter(|catalogue| catalogue.context == revision.context)
+            .map_or_else(String::new, |_| revision.content_revision.clone());
     }
 }
 

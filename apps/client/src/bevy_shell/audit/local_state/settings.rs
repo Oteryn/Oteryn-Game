@@ -28,6 +28,7 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "levels": p.console.levels,
             "line_limit": p.console.line_limit,
             "mode_labels": p.console.mode_labels,
+            "others_status": p.console.others_status,
             "seconds": p.console.seconds,
             "status": p.console.status,
             "timestamps": p.console.timestamps,
@@ -88,6 +89,7 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "chat_drag_locked": p.chat_drag_locked,
             "confirm_copy_link": p.confirm_copy_link,
             "cursor_crosshair": p.cursor_crosshair,
+            "crosshair_style": p.crosshair_style,
             "expiry_containers": p.expiry_containers,
             "expiry_inventory": p.expiry_inventory,
             "expiry_unused": p.expiry_unused,
@@ -124,6 +126,7 @@ pub(super) fn read(p: &ReferencePreferences) -> Value {
             "reward_chest": p.screenshots.reward_chest,
         },
     });
+    settings["hud"]["minimap_zoom"] = json!(p.minimap_zoom);
     settings["confirm_store_purchase"] = p.confirm_store_purchase.into();
     settings
 }

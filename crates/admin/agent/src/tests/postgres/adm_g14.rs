@@ -21,7 +21,7 @@ async fn kills_by_creature_is_disabled_by_default() -> Result<(), WireError> {
     Ok(())
 }
 
-fn analytics_request(params: Value) -> Result<Request, WireError> {
+pub(super) fn analytics_request(params: Value) -> Result<Request, WireError> {
     let mut r = request()?;
     let id = uuid::Uuid::now_v7();
     r.request_id = id.to_string();
@@ -330,7 +330,7 @@ async fn pg_combat_query(pool: &sqlx::PgPool) -> Result<(), WireError> {
     Ok(())
 }
 
-fn configure(config: &mut crate::config::Config, policy: &mut crate::policy::Policy) {
+pub(super) fn configure(config: &mut crate::config::Config, policy: &mut crate::policy::Policy) {
     let op = Operation::AnalyticsQuery;
     config.worlds = vec![WORLD.into(), OTHER_WORLD.into()];
     policy.operations.insert(

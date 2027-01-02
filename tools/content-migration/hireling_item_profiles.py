@@ -4,14 +4,14 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/content-schema/native-gameplay'))
 from build_spell_item_identities import historical_binding_bytes
-
 from native_profile_composition import encode_native_profile
 
 PATH = "tools/content-schema/native-gameplay/hireling-item-profiles.json"
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
-CATALOGUE = "crates/gameplay/domain/src/domain/hireling/catalogue/generated.rs"
+CATALOGUE = "rulesets/economy/hireling-trade.json"
 LAMP = "oteryn:item.tibia.i29432"
 VALUE_GROUPS = ("physical", "stack", "container", "charges")
 RICH_GROUPS = ("equipment", "weapon", "protection", "skill_modifiers", "imbuement",

@@ -68,7 +68,7 @@ message HouseOwnershipTransferV1 {
   bytes recipient = 3;
   bytes seller_account = 4;
   bytes recipient_account = 5;
-  uint32 action = 6; // 3 offer, 4 cancel, 5 accept, 6 reject, 7 handover
+  uint32 action = 6; // 3 offer, 4 cancel, 5 accept, 6 reject, 7 handover, 8 unanswered offer ended by deadline or ownership release
   uint32 state = 7; // 1 offered, 2 accepted, 3 cancelled, 4 rejected, 5 handed over
   uint64 price = 8;
   uint64 rent = 9;

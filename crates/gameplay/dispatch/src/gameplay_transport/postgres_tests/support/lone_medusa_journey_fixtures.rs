@@ -229,7 +229,7 @@ async fn play(h: &Harness) -> TestResult {
     // Arrange a classed adventurer before first entry loads the live build and vitals.
     owner.admit_progression_session(&mut admitted).await;
     let (_, build) =
-        super::party_xp_fixtures::initialize_build(&owner, session, "knight", 119).await?;
+        super::character_build_fixtures::initialize_build(&owner, session, "knight", 119).await?;
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 2000).await?;
     admit(h, &owner, &request, session, &mut admitted, false).await?;
     assert!(owner.session_premium_gate(session).await.premium_current());

@@ -59,7 +59,7 @@ async fn friends(
     .map_err(|error| format!("step=vip-encode observed={error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(vip::CAPABILITY_VIP_V1, kind, &bytes)
+        .settled_reply(vip::CAPABILITY_VIP_V1, kind, &bytes)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!(

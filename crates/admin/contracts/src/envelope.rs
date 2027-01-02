@@ -123,7 +123,11 @@ pub enum ErrorCode {
     CursorStale,
     DeletionScheduleSuperseded,
     DeletionStatusUnavailable,
+    EventCleanupUnsafe,
+    EventDefinitionUnapproved,
     EventFamilyDenied,
+    EventScheduleConflict,
+    EventTransitionInvalid,
     EvidenceCutIncomplete,
     InvalidItemDefinition,
     InventoryCapacity,
@@ -141,6 +145,7 @@ pub enum ErrorCode {
     SessionTerminationUnconfirmed,
     TemplateStale,
     WindowOutsideRetention,
+    WorldNotReady,
 }
 impl ErrorCode {
     pub fn legacy_result_code(self) -> Self {
@@ -157,6 +162,18 @@ impl ErrorCode {
         }
     }
 
+    /// The code a receiver gets for an event refusal until its pin holds the event codes.
+    pub fn event_fallback(self) -> Self {
+        match self {
+            Self::EventCleanupUnsafe
+            | Self::EventDefinitionUnapproved
+            | Self::EventScheduleConflict
+            | Self::EventTransitionInvalid => Self::AdmPreconditionFailed,
+            Self::WorldNotReady => Self::AdmTargetUnavailable,
+            code => code,
+        }
+    }
+
     pub fn retryable(self) -> bool {
         matches!(
             self,
@@ -167,6 +184,7 @@ impl ErrorCode {
                 | Self::BroadcastRateLimited
                 | Self::SessionTerminationUnconfirmed
                 | Self::DeletionStatusUnavailable
+                | Self::WorldNotReady
         )
     }
 }

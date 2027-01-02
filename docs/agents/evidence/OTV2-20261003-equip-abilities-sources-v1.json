@@ -6,7 +6,7 @@
   },
   "fallback_items": 27,
   "holds": 12,
-  "items": 768,
+  "items": 782,
   "timed_items": 154
  },
  "facts_packet": {
@@ -17778,6 +17778,210 @@
     }
    ],
    "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i53288",
+   "sources": [
+    {
+     "captured_item_id": 53288,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Skill Boost": "hard drinking"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i53423",
+   "sources": [
+    {
+     "captured_item_id": 53423,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical -20%",
+      "Skill Boost": "critical hit chance 1%"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55131",
+   "sources": [
+    {
+     "captured_item_id": 55131,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical +7%, energy +5%, holy +2%",
+      "Skill Boost": "speed +20, sword fighting +2, axe fighting +2, club fighting +2"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55132",
+   "sources": [
+    {
+     "captured_item_id": 55132,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical +5%, holy +2%",
+      "Skill Boost": "distance fighting +2, speed +20"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55228",
+   "sources": [
+    {
+     "captured_item_id": 55228,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical +4%, holy +2%",
+      "Skill Boost": "fist fighting +4, speed +20"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55229",
+   "sources": [
+    {
+     "captured_item_id": 55229,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "ice +9%, holy +2%",
+      "Skill Boost": "magic level +4"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55230",
+   "sources": [
+    {
+     "captured_item_id": 55230,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "earth +9%, holy +2%",
+      "Skill Boost": "magic level +4"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55495",
+   "sources": [
+    {
+     "captured_item_id": 55495,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "energy +2%"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55496",
+   "sources": [
+    {
+     "captured_item_id": 55496,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "energy +2%"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55497",
+   "sources": [
+    {
+     "captured_item_id": 55497,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "energy +2%"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55498",
+   "sources": [
+    {
+     "captured_item_id": 55498,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "energy +3%"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55504",
+   "sources": [
+    {
+     "captured_item_id": 55504,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical +3%, death +3%"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55505",
+   "sources": [
+    {
+     "captured_item_id": 55505,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical +2%",
+      "Skill Boost": "magic level +3, earth magic level +1"
+     }
+    }
+   ],
+   "timed": false
+  },
+  {
+   "fallback": [],
+   "item_key": "oteryn:item.tibia.i55506",
+   "sources": [
+    {
+     "captured_item_id": 55506,
+     "class": "TIBIA_GLOBAL_CYCLOPEDIA",
+     "values": {
+      "Protection": "physical +2%",
+      "Skill Boost": "magic level +3, death magic level +1"
+     }
+    }
+   ],
+   "timed": false
   }
  ],
  "policy": {
@@ -17807,8 +18011,8 @@
   },
   "stats_packet": {
    "path": "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-   "sha256": "4500df307b90e1b3c00b14161894436ba25cacbfdf2975698ea5fcd99c38bd88"
+   "sha256": "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62"
   },
-  "wiki_snapshot_sha256": "241f197052d19638b40c075e58bcbee515bffaf6e8a5667cf84293de51bd6b6d"
+  "wiki_snapshot_sha256": "a769bceab016a1f26cb36cca6406dd8c8ec7bddad67123eb5001e1640b6d0e96"
  }
 }

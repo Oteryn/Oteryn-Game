@@ -113,10 +113,10 @@ fn source_capacity(vocation: crate::spell::Vocation, level: u32) -> TestResult<u
     Ok(u32::try_from((factor * i64::from(level) + offset) * 100)?)
 }
 
-async fn stats(client: &mut DevClientSession) -> TestResult<GeneralStats> {
+pub(super) async fn stats(client: &mut DevClientSession) -> TestResult<GeneralStats> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[CharacterTab::GeneralStats as u8, 0, 0, 50],
@@ -161,7 +161,7 @@ async fn stats(client: &mut DevClientSession) -> TestResult<GeneralStats> {
 async fn skills(client: &mut DevClientSession) -> TestResult<SkillProgressSnapshot> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             skill_progress::CAPABILITY_SKILL_PROGRESS_V1,
             skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
             &[],
@@ -302,12 +302,104 @@ async fn kill(
     Ok(())
 }
 
-fn melee_progress(before: &SkillProgressSnapshot, after: &SkillProgressSnapshot) -> bool {
-    // Fist, club, sword and axe are indices 1..=4; the equipped starter weapon decides which.
-    (1..=4).any(|index| {
-        after.skills[index].level > before.skills[index].level
-            || after.skills[index].progress > before.skills[index].progress
+// content/items/definitions/items-19500-19999.json identifies this starter sword
+// as SWORD. The SkillProgress wire order puts sword at index 3.
+const STARTER_SWORD: u32 = 3272;
+const SWORD_SKILL: usize = 3;
+
+async fn equip_training_sword(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+
+    let sword = provisioning::item_reference(&provisioning::item_index()?, STARTER_SWORD)?;
+    let hands = [EquipmentSlot::RightHand, EquipmentSlot::LeftHand];
+    full_e2ef5::unequip(client, &hands).await?;
+    let (moved, _, _) = character_prep::equip_unless_busy(client, sword).await?;
+    if moved.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("C14 starter sword equip refused: {moved:?}").into());
+    }
+    character_prep::await_state(client, "C14 worn starter sword", |client, _| {
+        let inventory = client.inventory()?;
+        inventory
+            .equipment
+            .iter()
+            .any(|item| hands.contains(&item.slot) && item.item.item_definition_ref == sword)
+            .then_some(())
     })
+    .await
+}
+
+fn melee_progress(
+    family: usize,
+    before: &SkillProgressSnapshot,
+    after: &SkillProgressSnapshot,
+) -> bool {
+    let (before, after) = (before.skills[family], after.skills[family]);
+    (after.level, after.progress) > (before.level, before.progress)
+}
+
+fn rat_base_experience() -> TestResult<i64> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/creatures/definitions/creatures-01000-01499.json"
+    )))?;
+    source["records"]
+        .as_array()
+        .and_then(|records| {
+            records
+                .iter()
+                .find(|record| record["definition"]["identity"]["key"] == "oteryn:creature.rat")
+        })
+        .and_then(|record| record["authoring"]["profile"]["experience"].as_i64())
+        .filter(|xp| *xp > 0)
+        .ok_or_else(|| "missing authored rat experience".into())
+}
+
+pub(super) async fn premium_active(client: &mut DevClientSession) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::{character_info, premium_overview};
+
+    let reply = character_prep::command_unless_busy(
+        client,
+        character_info::CAPABILITY_CHARACTER_INFO_V1,
+        character_info::COMMAND_TYPE_CHARACTER_INFO,
+        &[premium_overview::OPERATION],
+    )
+    .await?;
+    let overview = premium_overview::Overview::decode(&reply.payload)
+        .filter(|view| {
+            reply.status == CommandStatus::Accepted
+                && view.state != premium_overview::State::Unavailable
+        })
+        .ok_or("C14 needs the account Premium state for the stamina multiplier")?;
+    Ok(overview.state == premium_overview::State::Active && overview.valid_for_us > 0)
+}
+
+fn expected_rat_award(
+    base: i64,
+    before: GeneralStats,
+    premium: bool,
+    rate: u32,
+) -> TestResult<u64> {
+    use oteryn_gameplay_characters::hunting_experience::hunting_experience_for_shares;
+
+    // A solo, ordinary rat gives the whole share, with no Prey or XP boost activated
+    // here. Hunting XP uses the pre-kill level and the stamina band after the debit.
+    // C15's first-hunt rule can debit two minutes. Start far enough inside the green
+    // band that this kill cannot cross the 39-hour threshold.
+    if before.stamina_minutes <= 2342 {
+        return Err("step=exact-kill-experience needs a hunter with over 39h02m stamina".into());
+    }
+    let event_share = base * i64::from(rate) / 100;
+    let earned = hunting_experience_for_shares(
+        event_share,
+        (base, 0),
+        0,
+        0,
+        i32::from(before.stamina_minutes),
+        premium,
+        before.level,
+    )
+    .map_err(|_| "invalid C14 hunting XP inputs")?;
+    Ok(u64::try_from(earned)?)
 }
 
 fn learned(
@@ -341,10 +433,23 @@ async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let world = qualification_world(clients)?;
     let positions = rat_spawns()?;
+    let mut seed = connect_character(clients, 0xe2, 0).await?;
+    character_prep::declare_seeded(
+        "C14.full",
+        "one starter sword",
+        "the default vocation kit can carry a wand; the skill step needs a known melee weapon",
+    );
+    character_prep::grant_item(&seed, STARTER_SWORD, 1).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    wait_character_released(clients, 0).await?;
     let mut client = connect_character(clients, 0xe2, 0).await?;
     let old_session = client.join_snapshot().game_session_id;
     let capacity_before = admitted_capacity(&mut client).await?;
+    equip_training_sword(&mut client).await?;
     let vocation = full_e2ef5::current_vocation(&mut client).await?;
+    let base_xp = rat_base_experience()?;
+    let premium = premium_active(&mut client).await?;
     let baseline = progress(&mut client).await?;
     let spells_before = learned(&mut client)?;
 
@@ -360,12 +465,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("non-attackable-refusal", format!("reply={:?}", refusal.disposition));
 
     let mut previous = baseline;
-    let mut exact_xp = None;
     let mut levelled = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(420);
     while levelled.is_none() {
         let target = approach_rat(&mut client, world, &positions).await?;
         row.pass("walk-to-weak-spawn", format!("target={:?}", target.entity));
+        let rate = oteryn_gameplay_foundation::scheduled_events::current_rates().experience;
         kill(&mut client, target).await?;
         let after = progress(&mut client).await?;
         let delta = after.stats.experience.checked_sub(previous.stats.experience).ok_or(
@@ -374,16 +479,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         if delta == 0 {
             return Err("step=exact-kill-experience observed=zero-delta need=creature-experience".into());
         }
-        if let Some(expected) = exact_xp {
-            if delta != expected {
-                return Err(format!("step=exact-kill-experience observed={delta} expected={expected} need=stable-exact-rat-award").into());
-            }
-        } else {
-            exact_xp = Some(delta);
-            row.pass("exact-kill-experience", format!("creature=oteryn:creature.rat delta={delta}"));
+        let expected = expected_rat_award(base_xp, previous.stats, premium, rate)?;
+        if delta != expected {
+            return Err(format!(
+                "step=exact-kill-experience observed={delta} expected={expected} authored-base={base_xp} rate={rate}"
+            ).into());
         }
-        if melee_progress(&baseline.skills, &after.skills) {
-            row.pass("melee-skill-progress", format!("before={:?} after={:?}", baseline.skills.skills, after.skills.skills));
+        row.pass("exact-kill-experience", format!("creature=oteryn:creature.rat delta={delta}"));
+        if melee_progress(SWORD_SKILL, &baseline.skills, &after.skills) {
+            row.pass(
+                "melee-skill-progress",
+                format!(
+                    "sword before={:?} after={:?}",
+                    baseline.skills.skills[SWORD_SKILL], after.skills.skills[SWORD_SKILL]
+                ),
+            );
         }
         if after.stats.level > baseline.stats.level {
             levelled = Some(after);
@@ -475,9 +585,10 @@ mod tests {
         let before = SkillProgressSnapshot::default();
         let mut after = before;
         after.skills[4].progress = 1;
-        assert!(melee_progress(&before, &after));
+        assert!(melee_progress(4, &before, &after));
+        assert!(!melee_progress(3, &before, &after));
         after = before;
         after.skills[5].progress = 1;
-        assert!(!melee_progress(&before, &after));
+        assert!(!melee_progress(4, &before, &after));
     }
 }

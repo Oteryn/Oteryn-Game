@@ -1,20 +1,53 @@
 //! Source identities for Pocaro's Recifar investigation.
-use super::world_callbacks::Callback;
+use super::world_callbacks::{Callback, Position};
 
 pub mod gong;
 
-pub const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
-pub const THALASSARA: &str = "oteryn:quest-progress/make-believe/thalassara";
-pub const CULT_CORPSE_USE: &str =
-    "oteryn:quest-callback/authored-make-believe/cult-initiate-corpse";
-pub const CULT_PORTAL: &str = "oteryn:quest-callback/authored-make-believe/recifar-portal";
-pub const CULT_INITIATE: &str = "oteryn:creature.cult_initiate";
-pub const MOONSILVER_CUSTODIAN: &str = "oteryn:creature.moonsilver_custodian";
-pub const CULT_CORPSE: &str = "oteryn:item.tibia.i54568";
-pub const CULT_LOOK: u32 = 1952;
+super::const_facts::facts!(include_str!("../../../../../content/quests/make-believe-encounters.json"),
+    quest: Key,
+    thalassara: Key,
+    cult_corpse_use: Key,
+    cult_portal: Key,
+    cult_initiate: Key,
+    moonsilver_custodian: Key,
+    cult_corpse: Key,
+    mimar_fight: Key,
+    mimar: Key,
+    left_cannon: Key,
+    right_cannon: Key,
+    trapped_soul: Key,
+    maior_fight: Key,
+    maior: Key,
+    maior_guardian: Key,
+    phosphorus_fight: Key,
+    cult_look: u32,
+    recifar: (i32,i32,i32,i32,i16),
+    use_range: u8,
+    portals: [Key; 3],
+    mimar_lever: (Position,u8,u16),
+    maior_lever: (Position,u8,u16),
+    phosphorus_lever: (Position,u8,u16),
+    minimum_level: u32,
+    party_size: usize,
+    seats: [Position; 5],
+    phosphorus: Key,
+    protector: Key,
+    protectors: usize,
+    trapped_souls: usize,
+);
+
+pub const QUEST: &str = DATA.quest;
+pub const THALASSARA: &str = DATA.thalassara;
+pub const CULT_CORPSE_USE: &str = DATA.cult_corpse_use;
+pub const CULT_PORTAL: &str = DATA.cult_portal;
+pub const CULT_INITIATE: &str = DATA.cult_initiate;
+pub const MOONSILVER_CUSTODIAN: &str = DATA.moonsilver_custodian;
+pub const CULT_CORPSE: &str = DATA.cult_corpse;
+pub const CULT_LOOK: u32 = DATA.cult_look;
 
 pub fn recifar(x: i32, y: i32, floor: i16) -> bool {
-    floor == 7 && (34090..=34118).contains(&x) && (32585..=32636).contains(&y)
+    let (west, east, north, south, z) = DATA.recifar;
+    floor == z && (west..=east).contains(&x) && (north..=south).contains(&y)
 }
 
 pub(super) fn qualifies_corpse_use(callback: &Callback) -> bool {
@@ -23,29 +56,24 @@ pub(super) fn qualifies_corpse_use(callback: &Callback) -> bool {
         && callback.selector.target_definition.as_deref() == Some(CULT_CORPSE)
         && callback.actor_kind == super::world_callbacks::ActorKind::Player
         && callback.item_on_target.is_none()
-        && callback.use_range == 1
+        && callback.use_range == DATA.use_range
         && !callback.is_read_only()
 }
 
-pub const MIMAR_FIGHT: &str = "oteryn:quest-callback/authored-make-believe/mimar-fight";
-pub const MIMAR: &str = "oteryn:creature.mimar_haffar";
-pub const LEFT_CANNON: &str = "oteryn:creature.energy_cannon";
-pub const RIGHT_CANNON: &str = "oteryn:creature.energy_cannon_right";
-pub const TRAPPED_SOUL: &str = "oteryn:creature.trapped_soul";
+pub const MIMAR_FIGHT: &str = DATA.mimar_fight;
+pub const MIMAR: &str = DATA.mimar;
+pub const LEFT_CANNON: &str = DATA.left_cannon;
+pub const RIGHT_CANNON: &str = DATA.right_cannon;
+pub const TRAPPED_SOUL: &str = DATA.trapped_soul;
 
 pub fn mimar_floor_portal(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:quest-callback/authored-make-believe/mimar-ascend"
-            | "oteryn:quest-callback/authored-make-believe/mimar-descend-south"
-            | "oteryn:quest-callback/authored-make-believe/mimar-descend-north"
-    )
+    DATA.portals.contains(&key)
 }
 
 /// The published excavation switch admits a party of one to five onto the
 /// native arena floor. Only this source uses the cannon encounter owner.
 pub fn mimar_encounter(callback: &Callback) -> bool {
-    use super::world_callbacks::{ActorKind, Position, Trigger};
+    use super::world_callbacks::{ActorKind, Trigger};
     if callback.key != MIMAR_FIGHT
         || callback.quest != QUEST
         || callback.trigger != Trigger::Use
@@ -57,38 +85,33 @@ pub fn mimar_encounter(callback: &Callback) -> bool {
         || callback.item_on_target.is_some()
         || !callback.offerings.is_empty()
         || callback.selector.native.as_ref().is_none_or(|source| {
-            source.position
-                != (Position {
-                    x: 33810,
-                    y: 32690,
-                    floor: -15,
-                })
-                || source.ordinal != 1
-                || source.appearance != 8911
+            (source.position, source.ordinal, source.appearance) != DATA.mimar_lever
         })
     {
         return false;
     }
     callback.effects.encounter.as_ref().is_some_and(|room| {
-        room.minimum_level == 300
-            && room.players.len() == 5
+        room.minimum_level == DATA.minimum_level
+            && room.players.len() == DATA.party_size
             && room.phase.is_none()
             && room.timing.is_none()
             && room
                 .monsters
                 .iter()
                 .map(|monster| monster.creature.as_str())
-                .eq([MIMAR, LEFT_CANNON, RIGHT_CANNON, TRAPPED_SOUL, TRAPPED_SOUL])
+                .eq([MIMAR, LEFT_CANNON, RIGHT_CANNON]
+                    .into_iter()
+                    .chain(std::iter::repeat_n(TRAPPED_SOUL, DATA.trapped_souls)))
     })
 }
 
-pub const MAIOR_FIGHT: &str = "oteryn:quest-callback/authored-make-believe/maior-fight";
-pub const MAIOR: &str = "oteryn:creature.maior_domus";
-pub const MAIOR_GUARDIAN: &str = "oteryn:creature.moonsilver_guardian";
+pub const MAIOR_FIGHT: &str = DATA.maior_fight;
+pub const MAIOR: &str = DATA.maior;
+pub const MAIOR_GUARDIAN: &str = DATA.maior_guardian;
 
 /// Only the published inner-sanctum lever may arm Maior's party rules.
 pub fn maior_encounter(callback: &Callback) -> bool {
-    use super::world_callbacks::{ActorKind, Position, Trigger};
+    use super::world_callbacks::{ActorKind, Trigger};
     if callback.key != MAIOR_FIGHT
         || callback.quest != QUEST
         || callback.trigger != Trigger::Use
@@ -100,21 +123,14 @@ pub fn maior_encounter(callback: &Callback) -> bool {
         || callback.item_on_target.is_some()
         || !callback.offerings.is_empty()
         || callback.selector.native.as_ref().is_none_or(|source| {
-            source.position
-                != (Position {
-                    x: 33679,
-                    y: 32686,
-                    floor: -15,
-                })
-                || source.ordinal != 2
-                || source.appearance != 8911
+            (source.position, source.ordinal, source.appearance) != DATA.maior_lever
         })
     {
         return false;
     }
     callback.effects.encounter.as_ref().is_some_and(|room| {
-        room.minimum_level == 300
-            && room.players.len() == 5
+        room.minimum_level == DATA.minimum_level
+            && room.players.len() == DATA.party_size
             && room.phase.is_none()
             && room.timing.is_none()
             && room.monsters.len() == 1
@@ -122,16 +138,12 @@ pub fn maior_encounter(callback: &Callback) -> bool {
     })
 }
 
-pub const PHOSPHORUS_FIGHT: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-lever";
+pub const PHOSPHORUS_FIGHT: &str = DATA.phosphorus_fight;
 
 /// The final trial is admitted only by its native lever and five staging tiles.
 pub fn phosphorus_encounter(callback: &Callback) -> bool {
-    use super::world_callbacks::{ActorKind, Position, Trigger};
-    let lever = Position {
-        x: 33679,
-        y: 32749,
-        floor: -15,
-    };
+    use super::world_callbacks::{ActorKind, Trigger};
+
     if callback.key != PHOSPHORUS_FIGHT
         || callback.quest != QUEST
         || callback.trigger != Trigger::Use
@@ -143,35 +155,21 @@ pub fn phosphorus_encounter(callback: &Callback) -> bool {
         || callback.item_on_target.is_some()
         || !callback.offerings.is_empty()
         || callback.selector.native.as_ref().is_none_or(|source| {
-            source.position != lever || source.ordinal != 2 || source.appearance != 8911
+            (source.position, source.ordinal, source.appearance) != DATA.phosphorus_lever
         })
     {
         return false;
     }
     callback.effects.encounter.as_ref().is_some_and(|room| {
-        room.minimum_level == 300
-            && room
-                .players
-                .iter()
-                .map(|seat| (seat.from.x, seat.from.y, seat.from.floor))
-                .eq([
-                    (33679, 32750, -15),
-                    (33677, 32751, -15),
-                    (33678, 32751, -15),
-                    (33680, 32751, -15),
-                    (33681, 32751, -15),
-                ])
+        room.minimum_level == DATA.minimum_level
+            && room.players.iter().map(|seat| seat.from).eq(DATA.seats)
             && room.phase.is_none()
             && room.timing.is_none()
             && room
                 .monsters
                 .iter()
                 .map(|m| m.creature.as_str())
-                .eq(
-                    std::iter::once("oteryn:creature.phosphorus").chain(std::iter::repeat_n(
-                        "oteryn:creature.moonsilver_protector",
-                        4,
-                    )),
-                )
+                .eq(std::iter::once(DATA.phosphorus)
+                    .chain(std::iter::repeat_n(DATA.protector, DATA.protectors)))
     })
 }

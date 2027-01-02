@@ -73,6 +73,11 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
     }
     link(&app)?.open_imbue();
     app.update();
+    let pick = control(app.world_mut(), |kind| {
+        matches!(kind, Kind::Pick(Picker::Item))
+    })?;
+    app.world_mut().trigger(Activate { entity: pick });
+    app.update();
     let item = control(app.world_mut(), |kind| matches!(kind, Kind::Item(ITEM)))?;
     app.world_mut().trigger(Activate { entity: item });
     while link(&app)?.imbue_panel().details.is_none() {
@@ -80,15 +85,19 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
         tokio::task::yield_now().await;
     }
     app.update();
-    let offer = control(app.world_mut(), |kind| matches!(kind, Kind::Offer(0)))?;
-    app.world_mut().trigger(Activate { entity: offer });
-    app.update();
+    // The first slot is occupied, and the offers of the second open on the first level.
     let slot = control(app.world_mut(), |kind| matches!(kind, Kind::Slot(1)))?;
     app.world_mut().trigger(Activate { entity: slot });
     app.update();
     if affordability {
-        assert!(text_contains(app.world_mut(), "Insufficient gold"));
         assert!(text_contains(app.world_mut(), "Gold cost covered"));
+    }
+    level(&mut app, 2)?;
+    let offer = control(app.world_mut(), |kind| matches!(kind, Kind::Offer(0)))?;
+    app.world_mut().trigger(Activate { entity: offer });
+    app.update();
+    if affordability {
+        assert!(text_contains(app.world_mut(), "Insufficient gold"));
         let apply = control(app.world_mut(), |kind| matches!(kind, Kind::Apply))?;
         assert!(
             app.world()
@@ -112,13 +121,14 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
             details::IMBUEMENT_PROTECTION_REFUSAL
         ));
         assert_eq!(link(&app)?.imbue_panel().window, panel_with_offers().window);
+        level(&mut app, 1)?;
         let funded_offer = control(app.world_mut(), |kind| matches!(kind, Kind::Offer(1)))?;
         app.world_mut().trigger(Activate {
             entity: funded_offer,
         });
         app.update();
     } else {
-        assert!(text_contains(app.world_mut(), "Balance: not supplied"));
+        assert!(!text_contains(app.world_mut(), "Insufficient gold"));
         assert!(!text_contains(app.world_mut(), "Request protection"));
     }
     let apply = control(app.world_mut(), |kind| matches!(kind, Kind::Apply))?;
@@ -136,6 +146,17 @@ async fn shrine(affordability: bool) -> Result<(), Error> {
         .map_err(|_| "shrine peer stopped before completion")?;
     peer.await??;
     task.await?;
+    Ok(())
+}
+
+/// Chooses the level whose offers are shown.
+fn level(app: &mut App, tier: u8) -> Result<(), Error> {
+    let level = control(
+        app.world_mut(),
+        |kind| matches!(kind, Kind::BaseType(found) if found == tier),
+    )?;
+    app.world_mut().trigger(Activate { entity: level });
+    app.update();
     Ok(())
 }
 

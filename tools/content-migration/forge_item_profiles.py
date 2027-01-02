@@ -14,7 +14,6 @@ import json
 from itertools import chain
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('tools/content-migration/forge-item-profile-evidence.tsv')
 CORRECTIONS = Path('tools/content-migration/forge-item-profile-corrections.json')
@@ -49,6 +48,10 @@ def project(document, admitted):
         identity = owner['definition']['identity']
         if record['production_binding']['target'] != identity:
             raise ValueError('FORGE_NATIVE_BINDING_CONFLICT')
+        if 'equipment' not in record['semantics'] and 'forge' not in record['authoring']:
+            # A compact record without an equipment fact cannot be worn, so the
+            # Forge has nothing to improve on it.
+            continue
         profile = owner['authoring']['forge']
         existing = record['authoring'].get('forge')
         if existing is not None and existing != profile:

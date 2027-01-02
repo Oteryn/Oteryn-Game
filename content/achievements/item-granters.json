@@ -1,0 +1,19 @@
+{
+  "source": "Crystal 201189f skinning.lua:176-201,317-321, fishing.lua:290-314, mechanical_fishing.lua:348-372, register_actions.lua:6,411-420; TibiaWiki 62798@753222, 62794@753351, 62638@753138",
+  "dough": ["6276", "8018"],
+  "bundles": ["oteryn:item.tibia.i6506", "oteryn:item.tibia.i6507", "oteryn:item.tibia.i6508"],
+  "shovels": [
+    "oteryn:item.tibia.i3457",
+    "oteryn:item.tibia.i5710",
+    "oteryn:item.tibia.i9594",
+    "oteryn:item.tibia.i9596",
+    "oteryn:item.tibia.i9598"
+  ],
+  "piles": [593, 606, 608, 867, 21341],
+  "rods": ["oteryn:item.tibia.i3483", "oteryn:item.tibia.i9306"],
+  "fish": 3578,
+  "rare_fish": [7158, 3580, 7159],
+  "knives": ["oteryn:item.tibia.i5908", "oteryn:item.tibia.i5942"],
+  "dust": [5905, 5906],
+  "figurines": [10427, 10429]
+}

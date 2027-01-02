@@ -12,16 +12,17 @@ Corpse48416 has container+corpse flags and no XML overrides. No other corpse,
 identity or unknown gameplay callback is admitted by this closed capture.
 """
 from __future__ import annotations
+
 import argparse
 import copy
 import hashlib
 import importlib.util
 import json
-
-from native_profile_composition import encode_native_profile
 import re
 import sys
 from pathlib import Path
+
+from native_profile_composition import encode_native_profile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/content-schema/native-gameplay'))
@@ -46,7 +47,7 @@ CRYSTAL_HASHES = {
  'data/libs/functions/boss_lever.lua': '0a91d34c17c8fb2a20cdfddd3bb57df23d52ddafbc2053b03c938ee9162edd03',
  'data/scripts/creaturescripts/monster/boss_lever_death.lua': '25155bf01a3b717408842c593af196bd19011ba5012d6e23a3380c3534ffbcf7',
 }
-CAPTURE_SHA256 = 'c2e8827ef7baf9f0b27bb7d9bdd700bce5ea0276ee9a127fe7eb64ac90eef4f0'
+CAPTURE_SHA256 = '6cd0a56e83765ca8cec101c397904ae6f9dd36b4264abd2a4949ae952b35d63f'
 
 
 def canonical(value):

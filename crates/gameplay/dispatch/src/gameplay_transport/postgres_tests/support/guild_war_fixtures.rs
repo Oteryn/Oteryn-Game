@@ -326,13 +326,17 @@ fn scenario(
         let accepted_id = opponent.continuity.next_command_id;
         assert_eq!(command(&owner, &mut opponent, accept).await?, declared);
         {
-            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let held =
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let payload = encode_guild_war_intent(&accept).map_err(debug)?;
             let replay = owner.guild_war_wire(opponent, accepted_id, &payload).await;
             // A dropped pass returns its holder later; the next step makes a single checkout.
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             assert!(
-                matches!(replay, crate::gameplay_transport::guild_intent::GuildReply::Unavailable),
+                matches!(
+                    replay,
+                    crate::gameplay_transport::guild_intent::GuildReply::Unavailable
+                ),
                 "holder refusal must leave the committed war command available for replay"
             );
         }
@@ -672,6 +676,15 @@ async fn refund_and_timeout_cases(
         war
     );
     assert_eq!(balances(h, declaring, opposing).await?, opening);
+    // A refused Guild is not asked again for seven days.
+    rejected(owner, leader, declaration).await?;
+    assert_eq!(balances(h, declaring, opposing).await?, opening);
+    sqlx::query(
+        "UPDATE game_guild_wars SET ends_at=ends_at-604800001 WHERE war_id=encode($1,'hex')::uuid",
+    )
+    .bind(war.as_slice())
+    .execute(&h.pool)
+    .await?;
 
     fund(
         h,

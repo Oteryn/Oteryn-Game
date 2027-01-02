@@ -381,9 +381,14 @@ class CloudRunSummaryTests(unittest.TestCase):
                 if row in replay.INLINE_REPLAYS:
                     self.assertNotIn(row, targets)
                     name = row.split('.')[0].lower()
-                    source = replay.PHASES / f'client_row_{name}.rs'
+                    source = (replay.PHASES / f'client_row_{name}.rs').read_text()
+                    if replay.INLINE_REPLAYS[row] == 'live_map':
+                        # The row reads the doors from the live client's map and says so.
+                        self.assertRegex(source, r'\bexpect_map_pose\(')
+                        self.assertIn(f'{name.upper()}_LIVE_MAP door-poses PASS', source)
+                        continue
                     # The row itself feeds its captured bytes to the client before it passes.
-                    self.assertRegex(source.read_text(), r'\breplay\(&\[')
+                    self.assertRegex(source, r'\breplay\(&\[')
                     continue
                 self.assertTrue(targets.get(row), 'no registered replay')
                 for test, found in targets[row]:
@@ -432,6 +437,21 @@ class CloudRunSummaryTests(unittest.TestCase):
                     f'SEAM_EVIDENCE e2e_all scenario=I11.client status={status}\n')
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
                 self.assertRegex(result.stdout.strip(), rf'replay=\w+ status={verdict}$')
+                self.assertEqual(calls, [])
+
+    def test_a_door_row_passes_only_with_its_live_map_proof(self):
+        verdict = 'SEAM_EVIDENCE e2e_all scenario=M05.client status=PASS\n'
+        proof = 'SEAM_EVIDENCE M05_LIVE_MAP door-poses PASS\n'
+        for log, status, code in (
+            (proof + verdict, 'PASS', 0),
+            (verdict, 'FAIL cause=live-map-missing', 1),
+            (proof * 2 + verdict, 'FAIL cause=live-map-missing', 1),
+            (proof + verdict.replace('PASS', 'FAIL'), 'FAIL cause=server-failed', 1),
+        ):
+            with self.subTest(log=log), tempfile.TemporaryDirectory() as tmp:
+                result, calls = self.run_replay(tmp, self.row_batch('M05.client'), log)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertRegex(result.stdout.strip(), rf'replay=live_map status={status}$')
                 self.assertEqual(calls, [])
 
     def test_the_server_library_replays_its_own_observer_row(self):

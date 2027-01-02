@@ -18,6 +18,8 @@ use super::native_actor_states;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CasterPremium {
     Current,
+    /// Current Premium of a promoted Character: the promoted vocation's spells are open too.
+    Promoted,
     NotCurrent,
     #[allow(
         dead_code,
@@ -34,13 +36,21 @@ impl CasterPremium {
             Self::NotCurrent
         }
     }
+    /// A promotion counts only while Premium is current.
+    pub const fn from_projection(current: bool, promoted: bool) -> Self {
+        if current && promoted {
+            Self::Promoted
+        } else {
+            Self::from_current(current)
+        }
+    }
     pub fn is_current(self) -> bool {
-        self == Self::Current
+        matches!(self, Self::Current | Self::Promoted)
     }
     /// A Premium spell needs `Current` (§1.3). WHEEL0-PS-1 lets a `wheel_unlock` spell skip the
     /// check under `NotActivated`; until W-1 applies it inside the gate, it fails closed too.
     pub fn admits(self, spell: &SpellDefinition) -> bool {
-        !spell.premium || self == Self::Current
+        !spell.premium || self.is_current()
     }
 }
 
@@ -67,6 +77,15 @@ pub struct CasterState {
     /// The Harmony multiplier a spender's damage bounds take (§A.2 step 3b), from the monk's
     /// current charges and Serene; [`HarmonyMultiplier::ONE`] for anyone else.
     pub harmony_multiplier: HarmonyMultiplier,
+}
+
+impl CasterState {
+    /// Whether the caster's vocation, or the one its current promotion gives, has `spell`.
+    pub fn vocation_has(&self, spell: &SpellDefinition) -> bool {
+        spell.vocations.contains(&self.vocation)
+            || self.premium == CasterPremium::Promoted
+                && spell.vocations.contains(&self.vocation.promoted())
+    }
 }
 
 /// Runtime-only movement pacification, kept in the existing cooldown owner. This is not a

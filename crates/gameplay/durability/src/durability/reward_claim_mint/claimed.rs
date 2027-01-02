@@ -1,4 +1,5 @@
 //! Read the existing once-claim owner; a gate never creates a shadow quest track.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 
@@ -20,7 +21,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -100,15 +101,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_item_only_fence(
-                        &mut tx, &fence, &node,
+                    if super::super::character_progression::observe_item_only_fence(
+                        tx, &fence, &node,
                     )
                     .await?
                     .is_err()
@@ -127,9 +123,8 @@ impl DurabilityRoot {
                     .bind(claim)
                     .bind(fence.game_session_id.as_bytes().as_slice())
                     .bind(command.map(|id| id.to_string()))
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(claimed))
                 })
             })

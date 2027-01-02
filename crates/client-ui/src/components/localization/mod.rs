@@ -67,13 +67,59 @@ pub fn with_language<T>(language: Language, render: impl FnOnce() -> T) -> T {
     render()
 }
 pub fn translate(language: Language, source: &'static str) -> &'static str {
-    catalog_text(language, source).unwrap_or(source)
+    CATALOG
+        .binary_search_by_key(&source, |(entry, _)| *entry)
+        .map_or(source, |index| CATALOG[index].1[language as usize])
+}
+/// The catalogue's own copy of a source text that comes from an interface file.
+pub fn known(source: &str) -> Option<&'static str> {
+    CATALOG
+        .binary_search_by_key(&source, |(entry, _)| *entry)
+        .ok()
+        .map(|index| CATALOG[index].0)
 }
 pub fn tr(source: &'static str) -> &'static str {
     translate(current(), source)
 }
-
+/// The current language's words for a text built at run time, when the catalogue knows it.
+fn words(source: &str) -> Option<&'static str> {
+    known(source).map(tr)
+}
+// The macros of this file are in reach only below it.
 include!(concat!(env!("OUT_DIR"), "/localized_messages.rs"));
+
+/// What an action answered: a known text, or `action: outcome`, `action refused` and
+/// `action unavailable` with known parts. Anything else, such as the server's words, stays.
+pub fn feedback(text: &str) -> String {
+    if let Some(whole) = words(text) {
+        return whole.to_owned();
+    }
+    let parts = text
+        .split_once(": ")
+        .and_then(|(action, outcome)| Some(format!("{}: {}", words(action)?, words(outcome)?)));
+    let refused = || Some(lfmt!("{} refused", words(text.strip_suffix(" refused")?)?));
+    let unavailable = || {
+        Some(lfmt!(
+            "{} unavailable",
+            words(text.strip_suffix(" unavailable")?)?
+        ))
+    };
+    parts
+        .or_else(refused)
+        .or_else(unavailable)
+        .unwrap_or_else(|| text.to_owned())
+}
+
+#[cfg(test)]
+#[test]
+fn every_catalog_text_is_found_in_every_language() {
+    for (source, targets) in &CATALOG {
+        for (language, target) in Language::ALL.into_iter().zip(targets) {
+            assert_eq!(translate(language, source), *target, "{source}");
+        }
+    }
+    assert_eq!(translate(Language::Pl, "no such text"), "no such text");
+}
 
 #[cfg(test)]
 #[test]
@@ -87,5 +133,23 @@ fn raw_xp_labels_describe_experience_before_bonuses() {
     ] {
         assert_eq!(translate(language, "Raw XP"), raw);
         assert!(translate(language, "Raw XP/h: {}").starts_with(raw));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_polish_player_reads_what_an_action_answered_in_polish() {
+    let polish = |text: &str| with_language(Language::Pl, || feedback(text));
+    assert_eq!(
+        polish("Use with: nothing to use here"),
+        "Użyj na: nie ma tu czego użyć"
+    );
+    assert_eq!(polish("Use refused"), "Użyj: odmowa");
+    assert_eq!(polish("Bed unavailable"), "Łóżko: niedostępne");
+    assert_eq!(polish("You are exhausted."), "Musisz chwilę odczekać.");
+    // The server's own words and the English client stay as they were.
+    assert_eq!(polish("Use: Ferumbras said so"), "Use: Ferumbras said so");
+    for text in ["Use with: nothing to use here", "Use refused", ""] {
+        assert_eq!(with_language(Language::En, || feedback(text)), text);
     }
 }

@@ -235,9 +235,13 @@ async fn play(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     owner.admit_progression_session(&mut admitted).await;
-    let (facts, build) =
-        super::party_xp_fixtures::initialize_build(&owner, admitted.game_session_id, "monk", 90)
-            .await?;
+    let (facts, build) = super::character_build_fixtures::initialize_build(
+        &owner,
+        admitted.game_session_id,
+        "monk",
+        90,
+    )
+    .await?;
     let level = entry.minimum_level.ok_or("exhibition level gate")?;
     assert!(facts.level < level);
     {

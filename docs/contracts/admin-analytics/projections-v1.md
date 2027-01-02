@@ -10,9 +10,13 @@ access policy.
 | Projection | Stored dimensions and purpose |
 | --- | --- |
 | Activity spool | Session, death and level observations pair with World, Channel and producer scope. The worker removes operational actor and session identifiers and issues epoch-scoped actor IDs. Activity metrics disclose aggregate counts and elapsed durations. |
+| Kills and loot | Kills per World, UTC day and creature, and dropped units per World, UTC day, creature and item, from the minute counts of the spool. The counts have no actor or session. Loot counts when it drops, so what nobody took is included. |
 | Item custody flow | Signed quantity delta per World and canonical definition across live instances and virtual stash balances. Net deltas capture supply changes in the recorded custody scope. A move within that scope can produce cancelling rows. |
 | Currency flow | World, source, direction and total gold units, from authoritative movement rows. Source, sink and transfer classifications remain distinct. |
 | Market execution | World, canonical definition, quantity and execution unit price. An execution is keyed by settlement, including when two character history sides exist. |
+
+The corpse and loot of an ordinary kill that nobody touches is never stored, so
+the item custody flow does not see it. The loot counts do.
 
 Durable projections begin when Game control enables prospective capture. The
 producer's transaction commits each projected row with the source change.

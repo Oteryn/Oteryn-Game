@@ -1,0 +1,9 @@
+{
+  "creatures": {
+    "oteryn:creature.lord_retro": "FormalDress",
+    "oteryn:creature.boreth": "Boreth",
+    "oteryn:creature.rum_barrel": "RumBarrel",
+    "oteryn:creature.weak_spot": "WeakSpotSpeech",
+    "oteryn:creature.herald_of_fire": "DurableOwner"
+  }
+}

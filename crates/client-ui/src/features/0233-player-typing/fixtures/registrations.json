@@ -5,7 +5,7 @@
     "id": "0233-player-typing-open",
     "status": "supported",
     "context": "gameplay",
-    "chord": "CTRL+SHIFT+T",
+    "chord": "CTRL+O",
     "entry": "input.rs::open_key"
   },
   {

@@ -21,6 +21,7 @@ use {
     oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
 };
 
+mod companion_walk_tests;
 mod creature_cadence_tests;
 mod creature_movement_measure;
 mod creature_movement_tests;
@@ -29,6 +30,7 @@ mod creature_return_tests;
 mod creature_snapshot_tests;
 mod creature_think_hook_tests;
 mod entry_index_tests;
+mod faction_tests;
 mod movement_timer_fixture;
 mod planned_think_tests;
 mod reserved_current_think_tests;
@@ -81,6 +83,17 @@ fn abilities() -> BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring> {
     [(
         serde_json::from_value(reference("bite")).expect("reference"),
         serde_json::from_value(json!({"details":{"kind":"Melee","range_tiles":1,"needs_target":true,"needs_direction":false}}))
+            .expect("ability profile"),
+    )]
+    .into_iter()
+    .collect()
+}
+
+/// As [`abilities`], but a spell: the melee clock swings by itself and proposes nothing.
+fn spells() -> BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring> {
+    [(
+        serde_json::from_value(reference("bite")).expect("reference"),
+        serde_json::from_value(json!({"details":{"kind":"Spell","range_tiles":1,"needs_target":true,"needs_direction":false}}))
             .expect("ability profile"),
     )]
     .into_iter()

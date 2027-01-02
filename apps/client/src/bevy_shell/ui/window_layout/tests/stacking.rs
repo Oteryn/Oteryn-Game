@@ -1,6 +1,7 @@
 use super::super::{
     MAX_ZOOM, MIN_ZOOM, WINDOWS, WindowId, WindowLayer, WindowLayouts, WindowStack, install, menu,
-    resize::ResizeGrip, stack::BAND,
+    resize::ResizeGrip,
+    stack::{BAND, OVER_ENTRY},
 };
 use super::TestResult;
 use crate::bevy_shell::{
@@ -291,6 +292,11 @@ pub(in crate::bevy_shell) fn ui_layout(app: &mut App, size: UVec2) {
 }
 
 fn click_menu_row(app: &mut App, row: usize) -> TestResult {
+    press_at(app, Vec2::new(180., 77. + 22. * row as f32))
+}
+
+/// Moves the pointer there, presses and releases the left button.
+fn press_at(app: &mut App, position: Vec2) -> TestResult {
     use bevy::{
         camera::RenderTarget,
         picking::pointer::{PointerAction, PointerInput},
@@ -304,7 +310,7 @@ fn click_menu_row(app: &mut App, row: usize) -> TestResult {
         target: RenderTarget::default()
             .normalize(Some(primary))
             .ok_or("primary target")?,
-        position: Vec2::new(180., 77. + 22. * row as f32),
+        position,
     };
     for action in [
         PointerAction::Move { delta: Vec2::ZERO },
@@ -445,7 +451,7 @@ fn character_frame_menu_is_above_the_picker() -> TestResult {
     app.update();
     let overlay = app
         .world_mut()
-        .query_filtered::<Entity, With<crate::bevy_shell::selection::Picker>>()
+        .query_filtered::<Entity, With<crate::bevy_shell::game_ui::CharacterPicker>>()
         .single(app.world())?;
     show(&mut app, overlay)?;
     let panel = app
@@ -491,6 +497,7 @@ fn the_window_menu_zooms_75_to_200_percent_and_resets_the_layout() -> TestResult
         .filter_map(|child| app.world().get::<menu::Entry>(child))
         .map(|entry| match entry {
             menu::Entry::Zoom(label, _) | menu::Entry::Reset(label) => *label,
+            menu::Entry::Lock(_) => "Lock",
         })
         .collect();
     assert_eq!(
@@ -563,6 +570,24 @@ fn the_window_menu_zooms_75_to_200_percent_and_resets_the_layout() -> TestResult
         0,
         "a press outside closes the menu"
     );
+    Ok(())
+}
+
+#[test]
+fn a_window_without_a_layout_offers_no_zoom_that_does_nothing() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    ui_layout(&mut app, UVec2::new(301, 201));
+    let (results, panel) = window(&mut app, "weekly_results", 157);
+    show(&mut app, results)?;
+    right_click(&mut app, panel);
+    let entries: Vec<_> = app
+        .world_mut()
+        .query::<&menu::Entry>()
+        .iter(app.world())
+        .copied()
+        .collect();
+    assert_eq!(entries, [menu::Entry::Reset("Reset window layout")]);
     Ok(())
 }
 
@@ -643,5 +668,141 @@ fn bestiary_prey_and_market_stack_raise_on_click_and_close_front_to_back() -> Te
     assert!(!open(&app, market) && open(&app, prey));
     escape(&mut app);
     assert!(!open(&app, prey));
+    Ok(())
+}
+
+#[test]
+fn a_window_lifted_over_the_entry_screens_stays_there_until_it_is_let_down() -> TestResult {
+    let mut app = app();
+    let (options, _) = window(&mut app, "options", OVER_ENTRY.0);
+    show(&mut app, options)?;
+    assert_eq!(depth(&app, options)?, OVER_ENTRY.0);
+
+    app.world_mut()
+        .entity_mut(options)
+        .insert(GlobalZIndex(100));
+    app.update();
+    assert_eq!(depth(&app, options)?, BAND.0);
+    Ok(())
+}
+
+#[test]
+fn window_menu_ignores_custom_focusable_battle_rows_and_their_children() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    let (window, panel) = window(&mut app, "market", 157);
+    show(&mut app, window)?;
+    app.world_mut().entity_mut(panel).insert(WindowId("market"));
+    let row = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            ChildOf(panel),
+        ))
+        .id();
+    let caption = app.world_mut().spawn((Node::default(), ChildOf(row))).id();
+    for target in [row, caption] {
+        right_click(&mut app, target);
+        assert_eq!(
+            app.world_mut()
+                .query::<&menu::WindowMenu>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+    }
+    right_click(&mut app, panel);
+    assert_eq!(
+        app.world_mut()
+            .query::<&menu::WindowMenu>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+/// The presses that reached the content of the window.
+#[derive(Resource, Default)]
+struct Pressed(u32);
+
+#[test]
+fn an_open_window_menu_takes_the_press_and_escape_and_goes_with_its_window() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    ui_layout(&mut app, UVec2::new(301, 201));
+    app.world_mut().spawn((
+        Window {
+            resolution: (301, 201).into(),
+            ..default()
+        },
+        bevy::window::PrimaryWindow,
+    ));
+    let menus = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&menu::WindowMenu>().iter(world).count()
+    };
+    let (market, panel) = window(&mut app, "market", 157);
+    show(&mut app, market)?;
+
+    app.init_resource::<Pressed>();
+    app.world_mut()
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(301.),
+                height: px(201.),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .observe(|_: On<PointerPress>, mut pressed: ResMut<Pressed>| pressed.0 += 1);
+    right_click(&mut app, panel);
+    assert_eq!(menus(&mut app), 1);
+    app.update();
+    // The menu is 128 x 138 pixels at (173, 63); this point is left of it.
+    press_at(&mut app, Vec2::new(40., 40.))?;
+    assert_eq!(menus(&mut app), 0, "the press closes the menu");
+    assert_eq!(app.world().resource::<Pressed>().0, 0, "and does no more");
+    press_at(&mut app, Vec2::new(40., 40.))?;
+    assert_eq!(app.world().resource::<Pressed>().0, 1);
+
+    right_click(&mut app, panel);
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code: KeyCode::Escape,
+            logical_key: bevy::input::keyboard::Key::Escape,
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    app.update();
+    assert_eq!(menus(&mut app), 0, "Escape closes the menu");
+    assert!(open(&app, market), "and not the window under it");
+
+    right_click(&mut app, panel);
+    assert_eq!(menus(&mut app), 1);
+    app.world_mut().entity_mut(market).despawn();
+    app.update();
+    assert_eq!(menus(&mut app), 0, "the menu of a closed window");
+    Ok(())
+}
+
+#[test]
+fn a_window_without_its_own_layout_offers_no_zoom() -> TestResult {
+    let mut app = app();
+    app.insert_resource(skins());
+    let (blessings, panel) = window(&mut app, "blessings", 100);
+    show(&mut app, blessings)?;
+    right_click(&mut app, panel);
+    let world = app.world_mut();
+    let entries: Vec<_> = world
+        .query::<&menu::Entry>()
+        .iter(world)
+        .map(|entry| matches!(entry, menu::Entry::Reset(_)))
+        .collect();
+    assert_eq!(entries, [true], "a zoom that changes nothing is offered");
     Ok(())
 }

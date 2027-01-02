@@ -4,6 +4,7 @@ use super::{
     connection::AdmittedSession,
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::battle_instinct_status::actor_is_current;
 use oteryn_protocol_oteryn::battle_instinct_status::{
     BattleInstinctStatus, CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
 };
@@ -58,32 +59,6 @@ pub(in crate::gameplay_transport) fn project(
     })
 }
 
-pub(in crate::gameplay_transport) fn actor_is_current(
-    runtime: &ChannelRuntimeV1,
-    admitted: AdmittedSession,
-) -> bool {
-    let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
-        return false;
-    };
-    let binding = runtime.binding();
-    fence.game_session_id == admitted.game_session_id
-        && fence.connection_generation.get() == admitted.continuity.connection_generation
-        && binding.world_id() == admitted.world_id
-        && binding.channel_id() == Some(admitted.channel_id)
-        && binding.runtime_scope() == fence.runtime_scope
-        && binding.scope_generation() == fence.scope_ownership_generation
-        && runtime.owner_fence().is_ok()
-        && runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        && runtime
-            .bound_attacker_lease(actor, admitted.game_session_id)
-            .is_ok_and(|lease| {
-                lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                    && lease.generation() == fence.character_lease_generation
-            })
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn battle_instinct_status_page(
         &self,
@@ -99,6 +74,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = admitted.runtime_actor?;
         {
             let runtime = self.runtime.lock().await;
+            if let Some(fence) = admitted.item_fence
+                && fence.runtime_scope != actor.runtime_scope()
+            {
+                if fence.connection_generation.get() != admitted.continuity.connection_generation {
+                    return None;
+                }
+                let states = self.states.spell_states.try_lock().ok()?;
+                let state =
+                    states.house_spell_state(&runtime, actor, admitted.game_session_id, fence)?;
+                // House custody has no combat monsters in its physical census.
+                return BattleInstinctStatus {
+                    active: state
+                        .wheel_effects_at(self.owner_now().get())
+                        .is_some_and(|effects| {
+                            effects.active_unique_perks.contains("battle_instinct")
+                        }),
+                    melee: 0,
+                    shielding: 0,
+                }
+                .encode();
+            }
             if !actor_is_current(&runtime, admitted) {
                 return None;
             }

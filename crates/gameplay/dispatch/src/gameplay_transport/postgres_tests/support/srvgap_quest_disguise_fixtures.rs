@@ -1,13 +1,11 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
-};
+use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -37,7 +35,6 @@ pub(super) async fn exercise(
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
     let track = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline";
-    let key = "oteryn:quest-transition/srvgap-disguise-fixture-stage";
     let canonical = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
     let content_revision = canonical.content_revision().to_owned();
     let definition = canonical
@@ -45,37 +42,8 @@ pub(super) async fn exercise(
         .cloned()
         .ok_or("source quest track")?;
     owner.quest_catalogue = Some(std::sync::Arc::new(
-        QuestStateCatalogue::new(
-            canonical.content_revision(),
-            vec![definition.clone()],
-            vec![
-                QuestTransition {
-                    key: key.into(),
-                    quest: definition.quest.clone(),
-                    effects: vec![QuestEffect {
-                        track: track.into(),
-                        from: QuestComparison::Eq(definition.initial),
-                        effect: QuestEffectKind::Set(2),
-                    }],
-                    completes: false,
-                    experience: None,
-                    world_change: None,
-                },
-                QuestTransition {
-                    key: format!("{key}-leave-stage"),
-                    quest: definition.quest.clone(),
-                    effects: vec![QuestEffect {
-                        track: track.into(),
-                        from: QuestComparison::Eq(2),
-                        effect: QuestEffectKind::Set(3),
-                    }],
-                    completes: false,
-                    experience: None,
-                    world_change: None,
-                },
-            ],
-        )
-        .map_err(debug)?,
+        QuestStateCatalogue::new(canonical.content_revision(), vec![definition], Vec::new())
+            .map_err(debug)?,
     ));
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -115,7 +83,14 @@ pub(super) async fn exercise(
         true,
     )
     .await?;
-    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, key, 9800).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(track.to_owned(), 2)],
+        204,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
@@ -178,9 +153,15 @@ pub(super) async fn exercise(
         state.advance_batch_revision().map_err(debug)?;
     }
     let (use_command, use_bytes) = use_crate(owner, admitted).await?;
-    let (end, replayed, _) =
-        super::rust_lottery_fixtures::exchange(owner, *admitted, use_command, &use_bytes, None, None)
-            .await?;
+    let (end, replayed, _) = super::rust_lottery_fixtures::exchange(
+        owner,
+        *admitted,
+        use_command,
+        &use_bytes,
+        None,
+        None,
+    )
+    .await?;
     *admitted = end;
     assert_eq!(replayed, UseDisposition::Committed);
 
@@ -382,11 +363,12 @@ pub(super) async fn exercise(
             .count(),
         1
     );
-    super::qengine_outfit_stories_fixtures::commit_fixture(
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
         owner,
         admitted,
-        &format!("{key}-leave-stage"),
-        9801,
+        &[(track.to_owned(), 3)],
+        205,
     )
     .await?;
     owner
@@ -460,9 +442,15 @@ async fn use_crate(
     )
     .map_err(debug)?;
     let command = admitted.continuity.next_command_id;
-    let (end, result, actual) =
-        super::rust_lottery_fixtures::exchange(owner, *admitted, command, &payload, Some(reference), None)
-            .await?;
+    let (end, result, actual) = super::rust_lottery_fixtures::exchange(
+        owner,
+        *admitted,
+        command,
+        &payload,
+        Some(reference),
+        None,
+    )
+    .await?;
     *admitted = end;
     assert_eq!(
         result,

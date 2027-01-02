@@ -5,15 +5,10 @@ use super::RoomPosition;
 use oteryn_gameplay_quests::quest::rotten_blood::RottenBloodState;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SPECTATOR_RANGE_TILES: u16 = 15;
-pub const HAZARD_REFRESH_SECONDS: u64 = 8;
-pub const PARTY_CACHE_SECONDS: u64 = 10;
-pub use oteryn_gameplay_quests::quest::rotten_blood::area_icons::AREA_STEP_SECONDS;
-pub const AREA_MAX_COUNT: u8 = 100;
-pub const CROSS_STEP_SECONDS: u64 = 1;
-pub const CROSS_TRIGGER_COUNT: u8 = 111;
-pub const CROSS_DAMAGE_MIN: u32 = 1_300;
-pub const CROSS_DAMAGE_MAX: u32 = 1_500;
+pub use oteryn_gameplay_quests::quest::rotten_blood::area_icons::{
+    AREA_MAX_COUNT, AREA_STEP_SECONDS, CROSS_DAMAGE_MAX, CROSS_DAMAGE_MIN, CROSS_STEP_SECONDS,
+    CROSS_TRIGGER_COUNT, HAZARD_REFRESH_SECONDS, PARTY_CACHE_SECONDS, SPECTATOR_RANGE_TILES,
+};
 
 /// The 15 creature keys whose think runs this helper (sorted).
 pub use oteryn_gameplay_quests::quest::rotten_blood::area_icons::minions as rotten_area_minions;

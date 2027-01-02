@@ -189,3 +189,34 @@ fn fresh_material_craft_epoch_starts_at_zero_without_changing_legacy_tracks() ->
     );
     Ok(())
 }
+
+#[test]
+fn two_altars_pay_one_item_once() -> Result<(), String> {
+    let mut row = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/gravedigger-brain-heater")
+        .ok_or("altar fixture")?;
+    // Crystal actions_brain.lua:3-11: one brain on each of the two tiles pays the item.
+    row.effects.carried_inputs.clear();
+    row.offerings = [(33_020, 32_332), (33_025, 32_332)]
+        .map(|(x, y)| Offering {
+            position: Position { x, y, floor: -10 },
+            item: "oteryn:item.tibia.i9659".into(),
+            count: 1,
+        })
+        .into();
+    let document = |c: &Callback| serde_json::json!({"schema":1,"callbacks":[c]}).to_string();
+    parse(&document(&row))?;
+    // Without a track that closes the row, the altars would pay again and again.
+    let mut endless = row.clone();
+    for write in &mut endless.storage {
+        write.set = write.maximum;
+    }
+    assert!(parse(&document(&endless)).is_err());
+    let mut kept = row;
+    for write in &mut kept.storage {
+        write.preserve = true;
+    }
+    assert!(parse(&document(&kept)).is_err());
+    Ok(())
+}

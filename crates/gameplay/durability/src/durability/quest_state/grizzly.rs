@@ -2,6 +2,7 @@
 //! Rules run against the complete bounded snapshot read under the Character root lock;
 //! callers supply an action, never a proposed storage delta. Item delivery remains with MINT.
 
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use oteryn_gameplay_quests::quest::grizzly_adams::{
@@ -207,12 +208,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     // The primary key is Character: the Demon task can earn this only once.
                     let row = sqlx::query(
                         "SELECT transition_key,item_source_id,claim_key,content_revision \
@@ -220,7 +217,7 @@ impl DurabilityRoot {
                          WHERE character_id=encode($1,'hex')::uuid AND state='PENDING'",
                     )
                     .bind(character.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
                     let reward = row
                         .map(|row| -> StoredResult<PendingGrizzlyReward> {
@@ -235,7 +232,6 @@ impl DurabilityRoot {
                             })
                         })
                         .transpose()?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(reward))
                 })
             })
@@ -435,13 +431,14 @@ pub(super) async fn evaluate<G: GrizzlyPremiumGate, const N: usize>(
              WHERE character_id=encode($1,'hex')::uuid \
                AND committed_character_revision > $3::text::numeric \
                AND cause_kind='command' \
-               AND quest_key='oteryn:quest.killing_in_the_name_of_quest' \
+               AND quest_key=$4 \
                AND transition_key LIKE 'oteryn:quest-transition/grizzly/%' \
                AND values_after[array_position(track_keys,$2)] = 0)",
         )
         .bind(character.as_bytes().as_slice())
         .bind(rules::storage_track(boss.kill_storage))
         .bind(observed_revision.to_string())
+        .bind(super::writer::WRITER.grizzly)
         .fetch_one(&mut **tx)
         .await?;
         if reset {
@@ -667,7 +664,7 @@ pub(super) async fn earn(
     content_revision: &str,
 ) -> StoredResult<()> {
     if let Some(item) = &plan.item {
-        if item.source_id != 9388 || item.count != 1 {
+        if item.source_id != QUEST_ITEMS.holy_icon || item.count != 1 {
             return Err(DurabilityError::InvalidStoredState);
         }
         let (cause, ordinal) = request.cause.key();

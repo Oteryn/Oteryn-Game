@@ -92,7 +92,7 @@ fn recovery_logout_stops_in_flight_container_transfer() -> Result<(), Error> {
             fixture_for(&[21], &Default::default(), &views, Some(character)).await?;
         app.init_resource::<ButtonInput<KeyCode>>();
         crate::bevy_shell::game_ui::inventory::bulk::install(&mut app);
-        activate_named(&mut app, "inventory.bulk.open")?;
+        move_contents(&mut app)?;
         app.update();
         activate_named(&mut app, "inventory.bulk.destination")?;
         let first = read_frame(&mut peer).await?;
@@ -132,7 +132,7 @@ fn recovery_logout_refusal_cannot_resume_paginated_container_transfer() -> Resul
         views.views[0].entries = vec![all[12]];
         send_page(&mut peer, 1, 1, 1, 12, 12, &views).await?;
         until(&mut app, |app| slot(app, all[12]).is_some()).await?;
-        activate_named(&mut app, "inventory.bulk.open")?;
+        move_contents(&mut app)?;
         app.update();
         activate_named(&mut app, "inventory.bulk.destination")?;
         command(&mut peer, 6375, &[4, 0, 0, 20]).await?;
@@ -281,13 +281,20 @@ fn recovery_logout_discards_carried_use_on_refusal() -> Result<(), Error> {
         app.update();
 
         let entity = slot(&mut app, carried).ok_or("carried slot")?.0;
+        // The right click of Classic uses the item.
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .controls
+            .scheme = crate::play::MouseScheme::Classic;
         app.world_mut().trigger(PointerClick {
             entity,
             pointer: pointer(),
-            button: PointerButton::Primary,
+            button: PointerButton::Secondary,
             hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
             duration: Duration::ZERO,
-            count: 2,
+            count: 1,
         });
         refuse_logout(&mut app, &mut peer, 1, 1).await?;
         // A fresh logout provides an ordered wire receipt after the refusal.

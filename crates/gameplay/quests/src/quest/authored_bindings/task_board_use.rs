@@ -21,17 +21,36 @@ pub struct TaskBoardUse {
 #[serde(rename_all = "snake_case")]
 pub enum Programme {
     Weekly,
+    /// A Hunting Task Shop offer that a player buys once: an outfit, an addon or a mount.
+    Purchase {
+        offer: u16,
+    },
 }
 
 impl Programme {
     pub fn accepts(self, action: &crate::quest::task_board::full::TaskBoardAction) -> bool {
-        matches!(
-            (self, action),
-            (
-                Self::Weekly,
-                crate::quest::task_board::full::TaskBoardAction::StartWeekly { difficulty: 0..=3 }
-            )
-        )
+        use crate::quest::task_board::full::TaskBoardAction;
+        match (self, action) {
+            (Self::Weekly, TaskBoardAction::StartWeekly { difficulty }) => *difficulty <= 3,
+            (Self::Purchase { offer }, TaskBoardAction::BuyShop { offer: bought }) => {
+                offer == *bought
+            }
+            _ => false,
+        }
+    }
+
+    fn valid(self) -> bool {
+        use crate::quest::task_board::full::{SHOP_OFFERS, TaskBoardShopKind};
+        match self {
+            Self::Weekly => true,
+            Self::Purchase { offer } => SHOP_OFFERS.iter().any(|entry| {
+                entry.id == offer
+                    && matches!(
+                        entry.kind,
+                        TaskBoardShopKind::Mount | TaskBoardShopKind::Outfit
+                    )
+            }),
+        }
     }
 }
 
@@ -39,6 +58,7 @@ impl TaskBoardUse {
     pub(super) fn validate(&self, quest: &BoundQuest) -> Result<(), String> {
         if !crate::quest::valid_quest_key(&self.key)
             || !self.key.starts_with(PREFIX)
+            || !self.programme.valid()
             || self.storage.is_empty()
             || self.storage.len() > crate::quest::QUESTSTATE0_RL_02
             || self.sources.is_empty()

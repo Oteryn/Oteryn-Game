@@ -239,13 +239,6 @@
           "set": 1
         },
         {
-          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/sheet_of_paper",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/small_crystal_bell",
           "minimum": 1,
           "maximum": 1,
@@ -259,7 +252,8 @@
       "failure_message": "There is nothing more to take.",
       "success_message": "You take a vial of blood from the hollow red crystal.",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_cursed_crystal/actions_Misc.lua:100-108:sha256:75a5e9a37a0e48a82a760797dfe6dd20eeb41ad2e32ace8e053f125bd96ba2f1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_cursed_crystal/actions_Misc.lua:100-108:sha256:75a5e9a37a0e48a82a760797dfe6dd20eeb41ad2e32ace8e053f125bd96ba2f1",
+        "https://tibia.fandom.com/index.php?curid=69490&oldid=1103758 (Method): the paper is optional. Only the bell is needed from the two piles of bones."
       ],
       "requires_world_admission": true,
       "effects": {

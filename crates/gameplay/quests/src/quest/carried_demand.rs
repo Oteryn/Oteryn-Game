@@ -96,9 +96,22 @@ pub struct SeasonalItem {
     pub closes: i32,
     pub bonus_ends: i32,
     pub world_goal: i64,
+    /// Stages the quest log counts after the last care cycle.
+    pub return_stages: i64,
+    /// Granted on every return; the last one only from `last_achievement_returns` seasons on.
+    pub achievements: [&'static str; 3],
+    pub last_achievement_returns: i64,
+    pub bonus_percent: i64,
+    pub care_topic: &'static str,
+    pub return_topic: &'static str,
 }
 
 impl SeasonalItem {
+    /// The stored stage of a returned item.
+    pub fn last_stage(&self) -> i64 {
+        i64::from(self.rules.goal) + self.return_stages
+    }
+
     pub fn demand(&self, satisfied: u8) -> &Demand {
         &self.demands[usize::from(satisfied) % self.demands.len()]
     }
@@ -106,45 +119,67 @@ impl SeasonalItem {
 
 // Keep the three targets of the authored quest and repeat them over the six
 // source-documented care cycles. Each ration is one unit, as in the authored route.
+super::const_facts::facts!(include_str!("../../../../../content/quests/demons-lullaby-care.json"),
+    quest: Key,
+    npc: Key,
+    track: Key,
+    item: u32,
+    goal: u8,
+    rest_ms: i64,
+    attention_ms: i64,
+    demands: [(u32,u8,bool,Key); 3],
+    rewards: [u32; 7],
+    month: i32,
+    starts: i32,
+    closes: i32,
+    bonus_ends: i32,
+    world_goal: i64,
+    return_stages: i64,
+    achievements: [Key; 3],
+    last_achievement_returns: i64,
+    bonus_percent: i64,
+    care_topic: Key,
+    return_topic: Key,
+);
+
+const fn demand((item, quantity, consumes, prompt): (u32, u8, bool, Key)) -> Demand {
+    Demand {
+        item,
+        quantity,
+        consumes,
+        prompt,
+    }
+}
+
 pub const DEMONS_LULLABY: SeasonalItem = SeasonalItem {
-    quest: "oteryn:quest.authored.demon_s_lullaby",
-    item: 12178,
+    quest: DATA.quest,
+    item: DATA.item,
     rules: Rules {
-        goal: 6,
-        rest_ms: 20 * 60 * 60 * 1000,
-        attention_ms: 15_000,
+        goal: DATA.goal,
+        rest_ms: DATA.rest_ms,
+        attention_ms: DATA.attention_ms,
     },
     demands: &[
-        Demand {
-            item: 3120,
-            quantity: 1,
-            consumes: true,
-            prompt: "The infant wants mouldy cheese.",
-        },
-        Demand {
-            item: 3583,
-            quantity: 1,
-            consumes: true,
-            prompt: "The infant wants dragon ham.",
-        },
-        Demand {
-            item: 2966,
-            quantity: 1,
-            consumes: false,
-            prompt: "The infant wants to hear a war drum.",
-        },
+        demand(DATA.demands[0]),
+        demand(DATA.demands[1]),
+        demand(DATA.demands[2]),
     ],
-    rewards: &[12575, 12576, 12577, 12578, 30362, 30363, 30364],
-    month: 5,
-    starts: 7,
-    closes: 14,
-    bonus_ends: 21,
-    world_goal: 500,
+    rewards: &DATA.rewards,
+    month: DATA.month,
+    starts: DATA.starts,
+    closes: DATA.closes,
+    bonus_ends: DATA.bonus_ends,
+    world_goal: DATA.world_goal,
+    return_stages: DATA.return_stages,
+    achievements: DATA.achievements,
+    last_achievement_returns: DATA.last_achievement_returns,
+    bonus_percent: DATA.bonus_percent,
+    care_topic: DATA.care_topic,
+    return_topic: DATA.return_topic,
 };
 
-pub const LULLABY_NPC: &str = "oteryn:npc.demon_mother";
-
-pub const LULLABY_TRACK: &str = "oteryn:quest-progress/demon-s-lullaby/care";
+pub const LULLABY_NPC: &str = DATA.npc;
+pub const LULLABY_TRACK: &str = DATA.track;
 
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
@@ -155,7 +190,7 @@ pub(super) fn extend(
         quest: DEMONS_LULLABY.quest.into(),
         initial: 0,
         min: 0,
-        max: i64::from(DEMONS_LULLABY.rules.goal) + 2,
+        max: DEMONS_LULLABY.last_stage(),
     });
     super::QuestStateCatalogue::new(
         catalogue.content_revision,

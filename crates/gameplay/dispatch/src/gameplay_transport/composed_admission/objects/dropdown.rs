@@ -3,68 +3,9 @@
 use super::*;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::connection::UseOutcome;
-use crate::gameplay_transport::world_map::{MapHandleTarget, MapViewSource};
-use crate::map::view::{EntrySource, MapFacts, compose_tile};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
-fn sewer(
-    map: &crate::map::boot::BundleMap,
-    generation: [u8; 32],
-    epoch: u64,
-    object: Option<&WorldObjectTarget>,
-    item: Option<ItemKey>,
-) -> Option<TilePos> {
-    let facts = map.facts.pinned();
-    let source = MapViewSource {
-        overlay: &map.overlay,
-        facts: &facts,
-        content_generation: generation,
-        reset_epoch: epoch,
-    };
-    let target = if let Some(object) = object {
-        let target = crate::gameplay_transport::world_map::resolve_map_target(
-            &source,
-            object,
-            |_| None::<()>,
-        )
-        .ok()?;
-        MapHandleTarget::Base {
-            pos: target.pos,
-            ordinal: target.ordinal,
-            placement_key: target.placement_key,
-        }
-    } else {
-        crate::gameplay_transport::world_map::resolve_map_handle(&source, item?).ok()?
-    };
-    let pos = match target {
-        MapHandleTarget::Base { pos, .. } | MapHandleTarget::Added { pos, .. } => pos,
-        MapHandleTarget::Ground { .. } => return None,
-    };
-    if facts.house_tile(pos) {
-        return None;
-    }
-    compose_tile(&map.overlay, &facts, pos)
-        .ok()??
-        .entries
-        .iter()
-        .any(|entry| {
-            entry.facts.appearance_id == 435
-                && match (target, entry.source) {
-                    (
-                        MapHandleTarget::Base {
-                            placement_key: wanted,
-                            ..
-                        },
-                        EntrySource::Base { placement_key, .. },
-                    ) => wanted == placement_key,
-                    (MapHandleTarget::Added { id, .. }, EntrySource::Added(actual)) => {
-                        id == actual.get()
-                    }
-                    _ => false,
-                }
-        })
-        .then_some(pos)
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::objects::dropdown::sewer;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_bundle_dropdown(
@@ -141,9 +82,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     floor: i16::from(floor),
                 };
                 let snow = if destination != from {
-                    let Ok(snow) =
-                        snow_departures(map, actor, command.game_session_id, expected, now.get())
-                    else {
+                    let Ok(snow) = snow_departures(
+                        map,
+                        actor,
+                        command.game_session_id,
+                        expected,
+                        now.get(),
+                        runtime
+                            .actor_staff_visibility(actor)
+                            .is_ok_and(|(ghost, _, _)| ghost),
+                    ) else {
                         return UseDisposition::Rejected;
                     };
                     snow
@@ -241,21 +189,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return UseDisposition::Rejected;
                     };
                     let mut committed = false;
-                    self.commit_snowbunny_departure(
-                        pass,
-                        &permit,
-                        command.game_session_id,
-                        actor,
-                        pin,
-                        &snow,
-                        || {
-                            let (runtime, (positions, ())) = staged.publish();
-                            publish_snow_departures(&states, map, now.get(), &snow);
-                            finish(runtime, &mut states, positions[0]);
-                            committed = true;
-                        },
-                    )
-                    .await;
+                    let _ = self
+                        .commit_snowbunny_departure(
+                            pass,
+                            &permit,
+                            command.game_session_id,
+                            actor,
+                            pin,
+                            &snow,
+                            || {
+                                let (runtime, (positions, ())) = staged.publish();
+                                publish_snow_departures(&states, map, now.get(), &snow);
+                                finish(runtime, &mut states, positions[0]);
+                                committed = true;
+                            },
+                        )
+                        .await;
                     if !committed {
                         return UseDisposition::Rejected;
                     }

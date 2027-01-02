@@ -38,7 +38,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let selection = general_stats::selected(&client);
     let stats = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             general::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             general::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[1, 0, 0, 1],
@@ -46,7 +46,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .await?;
     let skills = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             progress::CAPABILITY_SKILL_PROGRESS_V1,
             progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
             &[],

@@ -35,6 +35,21 @@ JIMMY_DOOR = {
     "source": "https://tibia.fandom.com/index.php?curid=31073&oldid=1050120",
 }
 
+QUEST_STATE = Path("content/quests/missions/quest-state.json")
+TRACK_ROOT = "oteryn:quest-progress/"
+# Doors whose only live writer uses the unprefixed track.
+LIVE_TRACK_ACTIONS = {42507}
+# The donor predicate accepts any value except -1. These tracks also carry 0
+# while the door is still closed.
+MINIMUMS = {(32860, 32517, 11): 1, (34072, 32345, 14): 1}
+# The same callback writes the donor storage and this quest track. Characters who
+# took the step before that storage existed carry only the quest track.
+STEP_TRACKS = {
+    (32147, 32186, 9): TRACK_ROOT + "quest/u9_1/the_rookie_guard/mission10",
+    (34072, 32345, 14): TRACK_ROOT
+    + "crystalserver/quest/u14_10/no_rest_for_the_wicked/forge_master/access_door",
+}
+
 
 def canonical(value):
     return (json.dumps(value, separators=(",", ":"), sort_keys=True) + "\n").encode()
@@ -146,6 +161,23 @@ def capture(
     }
 
 
+def catalogue_track(row, catalogue):
+    """Name the quest-catalogue identity of a donor storage.
+
+    Tracks imported from Crystal carry a `crystalserver/` namespace. A track the
+    catalogue does not know under either name keeps the donor name.
+    """
+    track = row["track"]
+    namespaced = f"{TRACK_ROOT}crystalserver/{track.removeprefix(TRACK_ROOT)}"
+    if (
+        row["action"] in LIVE_TRACK_ACTIONS
+        or track in catalogue
+        or namespaced not in catalogue
+    ):
+        return track
+    return namespaced
+
+
 def capture_sources(crystal, canary):
     document = capture(crystal)
     other = capture(
@@ -182,6 +214,15 @@ def capture_sources(crystal, canary):
         if row["track"] in aliases and row["track"] != aliases[row["track"]]:
             row["track_alias"] = row["track"]
             row["track"] = aliases[row["track"]]
+    catalogue = {
+        track["key"]
+        for quest in json.loads((ROOT / QUEST_STATE).read_bytes())["quests"]
+        for track in quest.get("tracks", [])
+    }
+    for position, row in by_position.items():
+        row["track"] = STEP_TRACKS.get(position) or catalogue_track(row, catalogue)
+        if position in MINIMUMS:
+            row["minimum"] = MINIMUMS[position]
     tracks = {}
     for row in by_position.values():
         if tracks.setdefault(row["action"], row["track"]) != row["track"]:

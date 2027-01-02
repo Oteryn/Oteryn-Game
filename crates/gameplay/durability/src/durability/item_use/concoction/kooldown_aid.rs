@@ -3,13 +3,22 @@
 //! `data/libs/systems/concoctions.lua:179-205`: instant effect, per-kind 24h cooldown.
 //! Receipt reads are historical evidence, never permission to reset current actor state.
 
-use super::super::super::db::{begin_semantic_transaction, commit_semantic_read};
+use crate::durability::character_progression::assert_item_only_fence;
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::pass_locks::PassKeys;
+use super::super::super::db::{
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
+};
 use super::super::*;
 use crate::durability::command_replay::encode_receipt_fence;
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 
-pub const KOOLDOWN_AID_KEY: &str = "oteryn:item.tibia.i36723";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../content/items/kooldown-aid-use.json"),
+    kooldown_aid_key: Key,
+);
+
+pub const KOOLDOWN_AID_KEY: &str = PROFILE.kooldown_aid_key;
 
 impl DurabilityRoot {
     /// Read the exact original intent before resolving a possibly consumed source handle.
@@ -67,14 +76,14 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
                     if let Some(node) = live_node {
-                        lock_admission_relations(&mut tx).await?;
                         match assert_item_only_fence(&mut tx, &fence, &node).await? {
                             Ok(_) => {}
                             Err(CharacterProgressionError::Unavailable(error)) => {
@@ -206,15 +215,16 @@ async fn read_receipt(
                            LEFT JOIN game_character_concoction_effects e USING(transaction_id)
                           WHERE u.game_session_id=encode($1,'hex')::uuid
                             AND u.command_id=$2::text::numeric AND u.cause_kind=527
-                            AND u.source_definition_production_key='oteryn:item.tibia.i36723'",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(encode_receipt_fence(fence))
-                    .bind(wire)
-                    .fetch_optional(connection)
-                    .await?;
+                            AND u.source_definition_production_key=$6",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(encode_receipt_fence(fence))
+    .bind(wire)
+    .bind(KOOLDOWN_AID_KEY)
+    .fetch_optional(connection)
+    .await?;
     match matches {
         None => Ok(false),
         Some(true) => Ok(true),

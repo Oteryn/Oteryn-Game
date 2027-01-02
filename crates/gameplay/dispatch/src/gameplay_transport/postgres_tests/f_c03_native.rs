@@ -349,7 +349,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         })
         .await;
     let (facts, build) =
-        super::party_xp_fixtures::initialize_build(&owner, session, "monk", 90).await?;
+        super::character_build_fixtures::initialize_build(&owner, session, "monk", 90).await?;
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;

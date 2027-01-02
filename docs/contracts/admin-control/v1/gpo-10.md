@@ -58,3 +58,42 @@ supports the operation and its version.
 [Pinned phase-2 catalogue](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L220-L240)
 · [Other advertised operations](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/catalog.rs#L384-L394)
 · [Pinned hello validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L340-L368)
+
+## 9. Activity list
+
+`incident.evidence.activity.list` version **1** shows when a Character entered and left the World and which sanctions changed. It is a separate operation. The receipt timeline of section 8 keeps its schemas, its events and its revisions.
+
+It is a `query`, **R1**, permission `game.incident.evidence.read`. The params are the params of section 8, and the rules of section 8 for request and authority, page and cursor, audit, replay, recovery and refusals apply. The differences are below. [Params](incident.evidence.activity.list.params.schema.json) · [Result](incident.evidence.activity.list.result.schema.json) · [Signed vectors](fixtures/gpo-10/activity/activity-list.v1.json)
+
+- `event_families` holds `session_transition`, `sanction_transition` or both, each once. `case_linked_game_receipt`, a repeated family and a family the scope does not collect return `EVENT_FAMILY_DENIED`.
+- `subject_type` is `character`. An `account` subject returns `CASE_SCOPE_REQUIRED`.
+- `watermark.source_revision` counts the activity events of the scope. It is not comparable with the revision of the receipt timeline.
+- `covered_from` is the start of the coverage. A window that starts earlier returns `EVIDENCE_CUT_INCOMPLETE`.
+
+Each event has a closed `transition`:
+
+| `event_type` | `kind` | Detail |
+| --- | --- | --- |
+| `session_transition` | `STARTED` | `session_generation` |
+| `session_transition` | `ENDED` | none |
+| `sanction_transition` | `APPLIED`, `REVOKED`, `EXPIRED` | `sanction_kind`: `ban_character`, `jail`, `mute`, `namelock`, `notation`, `staff_disconnect`, `staff_mute`, `staff_warning` |
+
+`occurred_at` is the Game database time when the event enters the projection, as in section 8. Game writes the event in the transaction of the login, logout or sanction.
+
+The capture never refuses its owner and waits at most 100 ms for a lock. If it fails, the login, logout or sanction still commits, and Game writes a warning with the SQLSTATE and records the time of the lost event as a gap of the scope. From then on a window of a lost family over that time returns `EVIDENCE_CUT_INCOMPLETE`, also for a cursor that was given out before. A window that ends before the gap or starts after it is complete and can be read. If the gap itself cannot be recorded, the owner still commits and only the second warning in the database log shows the loss.
+
+- One stay is one `STARTED` and one `ENDED`. Entering or leaving a private activity or a house, a lost connection and a reconnect add no event.
+- `EXPIRED` appears when Game stores the expiry. A sanction that only runs out, such as a staff ban, changes no row and gives no event.
+- A later decision on an active sanction gives a second `APPLIED`.
+- An account-wide sanction names no Character and is not in the list.
+- `ENDED` can be the first event of a scope if the Character was online when the coverage started.
+
+A masked event has no `restricted` member. With `include_restricted: true` and the grant, `source_event_ref` is the ID of the Game session, the sanction stream or the staff operation, and `evidence_ref` is the SHA-256 digest of the recorded facts in lowercase hex. The result never carries chat, addresses, device data, tokens, other Characters, the text of a sanction or the reason a session ended.
+
+### Collection and retention
+
+The database owner adds a row in `incident_activity_scopes` for a case scope of section 8. Without that row Game collects nothing and the operation returns `EVENT_FAMILY_DENIED`. `families` lists what is collected. A new family starts the coverage of the scope again, and every change ends the current cursors. Add the row in a transaction of its own.
+
+`retention_hours` is required and has no default, because the owner has not decided the retention of these families. The read refuses an older window with `WINDOW_OUTSIDE_RETENTION`. **No purge exists**: `incident_evidence_purge_expired()` does not delete activity events. A purge must be added and scheduled before a scope is enabled in an environment with real players.
+
+The agent offers the operation in `/hello` only when its policy has an R1 rule for it in a served World. The operator adds the rule after Platform has confirmed that it accepts the operation.

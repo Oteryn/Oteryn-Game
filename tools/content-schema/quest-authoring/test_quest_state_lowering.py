@@ -168,18 +168,22 @@ class QuestStateLoweringTests(unittest.TestCase):
         self.assertEqual((report['bound'], quest['transitions']), ([], []))
         self.assertIn('outside the track bounds [0, 1]', report['unbound'][0]['reason'])
 
-    def test_the_committed_lowering_binds_exactly_the_two_canary_chests(self):
+    def test_the_committed_lowering_binds_exactly_the_four_canary_chests(self):
         payload = json.loads(tool.expected(ROOT)[tool.OUTPUT])
         self.assertEqual(payload['counts']['chest_bindings']['bound'], [
+            'quest/u6_4/demon_helmet/rewards/demon_helmet', 'quest/u7_24/the_annihilator/reward',
             'quest/u7_8/the_shattered_isles/dragahs_spellbook', 'quest/u8_4/the_hidden_city_of_beregar/firewalker_boots'])
         self.assertEqual(payload['counts']['chest_bindings']['unbound'], [])
         chest = [t for q in payload['quests'] for t in q['transitions'] if t['source']['owner'] == 'chest']
         canary = [t for t in chest if t['source'].get('servers') == ['canary']]
         self.assertEqual({t['key'] for t in canary}, {
+            # Avar Tar reads both marks for the Demon Outfits rewards.
+            'oteryn:quest-transition/quest/u6_4/demon_helmet/rewards/demon_helmet/chest',
+            'oteryn:quest-transition/quest/u7_24/the_annihilator/reward/chest',
             'oteryn:quest-transition/quest/u7_8/the_shattered_isles/dragahs_spellbook/chest',
             'oteryn:quest-transition/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots/chest',
         })
-        self.assertEqual(len(canary), 2)
+        self.assertEqual(len(canary), 4)
         native = [t for t in chest if t['source'].get('basis') == 'OTERYN_STANDALONE_ONCE_CLAIM_COMPLETION']
         self.assertEqual({t['key'] for t in native}, {
             'oteryn:quest-transition/kv/adoreduh/chest',
@@ -189,7 +193,7 @@ class QuestStateLoweringTests(unittest.TestCase):
             'oteryn:quest-transition/kv/captain_iglues/chest',
         })
         self.assertTrue(all(t['completes'] for t in native))
-        self.assertEqual(len(chest), 7)
+        self.assertEqual(len(chest), 9)
 
     def test_committed_lowering_is_current_and_has_no_source_store_key(self):
         files = tool.expected(ROOT)

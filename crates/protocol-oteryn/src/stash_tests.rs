@@ -46,8 +46,27 @@ fn stash_strict_codecs_and_limits() -> Result<(), Error> {
         definition_revision: "r1".into(),
         quantity: MAX_STASH_UNITS,
         migration_required: true,
+        marketable: None,
         stack_maximum: None,
     };
+    for marketable in [None, Some(true), Some(false)] {
+        let item = StashRow {
+            migration_required: false,
+            marketable,
+            ..row.clone()
+        };
+        assert_eq!(item.can_open_market(), marketable != Some(false));
+        let reply = StashReply {
+            outcome: StashOutcome::Opened,
+            stowed_quantity: 0,
+            transaction: None,
+            page: 0,
+            has_more: false,
+            rows: vec![item],
+        };
+        assert_eq!(decode_stash_reply(&encode_stash_reply(&reply)?)?, reply);
+    }
+    assert!(!row.can_open_market());
     for outcome in [
         StashOutcome::Opened,
         StashOutcome::Committed,
@@ -89,6 +108,7 @@ fn stash_strict_codecs_and_limits() -> Result<(), Error> {
                 definition_revision: "r".repeat(512),
                 stack_maximum: Some(100),
                 migration_required: false,
+                marketable: None,
                 ..row.clone()
             })
             .collect(),
@@ -115,6 +135,8 @@ fn stash_view_criteria_are_bounded_and_preserve_base_conversion_identity() -> Re
         category: "rune".into(),
         trader: "Sam".into(),
         stock_order: true,
+        stock_ascending: false,
+        include_marketability: true,
     };
     let bytes = encode_stash_query(intent, Some(&filter))?;
     assert_eq!(decode_stash_query(&bytes)?, (intent, Some(filter.clone())));
@@ -148,6 +170,7 @@ fn stash_stock_order_crosses_the_wire_without_reordering_handles() -> Result<(),
                 definition_revision: "r1".into(),
                 quantity: 9,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: None,
             },
             StashRow {
@@ -156,6 +179,7 @@ fn stash_stock_order_crosses_the_wire_without_reordering_handles() -> Result<(),
                 definition_revision: "r1".into(),
                 quantity: 2,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: None,
             },
         ],

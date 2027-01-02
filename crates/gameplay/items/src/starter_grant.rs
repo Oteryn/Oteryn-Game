@@ -20,7 +20,7 @@ impl StartingLoadout {
     ) -> Option<Self> {
         Some(Self {
             vocation: vocation.into(),
-            backpack: definition(2854)?,
+            backpack: definition(MAIN_BACKPACK.0)?,
             items: starting_loadout::items(vocation)?
                 .iter()
                 .map(|&(id, quantity, slot)| Some((definition(id)?, quantity, slot)))
@@ -33,8 +33,8 @@ impl StartingLoadout {
         let Some(source) = starting_loadout::items(&self.vocation) else {
             return false;
         };
-        self.backpack.family == "Item"
-            && self.backpack.production_key == "oteryn:item.tibia.i2854"
+        self.backpack.family == MAIN_BACKPACK.1.definition.family
+            && self.backpack.production_key == MAIN_BACKPACK.1.definition.production_key
             && source.len() == self.items.len()
             && source.iter().zip(&self.items).all(
                 |(&(id, quantity, slot), (definition, count, destination))| {
@@ -60,17 +60,84 @@ impl StarterTemplate {
     /// `oteryn:starter-template.main` (record `oteryn:starter.main_backpack`): one backpack
     /// `oteryn:item.tibia.i2854` into the `container` slot.
     pub fn main() -> Self {
-        Self {
-            key: "oteryn:starter-template.main".to_owned(),
-            revision: "starter-kit-r1".to_owned(),
-            definition: TypedDefinitionRef {
-                family: "Item".to_owned(),
-                production_key: "oteryn:item.tibia.i2854".to_owned(),
-                revision_ref: "definition-r1".to_owned(),
-            },
-            quantity: 1,
-        }
+        MAIN_BACKPACK.1.clone()
     }
+}
+
+#[allow(clippy::expect_used)]
+static MAIN_BACKPACK: std::sync::LazyLock<(u32, StarterTemplate)> =
+    std::sync::LazyLock::new(|| {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Shard {
+            family: String,
+            schema: String,
+            shard: serde::de::IgnoredAny,
+            records: [Record; 1],
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Record {
+            definition: Definition,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Definition {
+            destination: String,
+            identity: Identity,
+            item: Item,
+            quantity: u32,
+            template: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Identity {
+            #[serde(rename = "key")]
+            _key: String,
+            revision: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Item {
+            family: String,
+            key: String,
+            revision: String,
+        }
+        let shard: Shard = serde_json::from_str(include_str!(
+            "../../../../content/starter/starter-kits-00000-00000.json"
+        ))
+        .expect("starter kit");
+        assert_eq!(shard.family, "StarterKit");
+        assert_eq!(shard.schema, "OTERYN_STARTER_KIT_SHARD/v1");
+        let _ = shard.shard;
+        let [Record { definition: kit }] = shard.records;
+        assert_eq!(kit.destination, "container_slot");
+        assert_eq!(kit.item.family, "Item");
+        assert!(kit.quantity > 0);
+        let id = kit
+            .item
+            .key
+            .strip_prefix("oteryn:item.tibia.i")
+            .and_then(|s| s.parse().ok())
+            .expect("starter item id");
+        (
+            id,
+            StarterTemplate {
+                key: kit.template,
+                revision: kit.identity.revision,
+                definition: TypedDefinitionRef {
+                    family: kit.item.family,
+                    production_key: kit.item.key,
+                    revision_ref: kit.item.revision,
+                },
+                quantity: kit.quantity,
+            },
+        )
+    });
+
+#[test]
+fn loads_main_backpack() {
+    std::sync::LazyLock::force(&MAIN_BACKPACK);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,33 +167,66 @@ pub struct NewhavenStarterItem {
     pub destination: NewhavenStarterDestination,
 }
 
+// Vocation aliases, weapon, shield, mana and health counts, rune grant.
+type Kit<'a> = ([&'a str; 2], u32, Option<u32>, u32, u32, bool);
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Newhaven<'a> {
+    #[serde(borrow)]
+    vocations: Vec<Kit<'a>>,
+    equipment: [(u32, u8); 5],
+    mana: u32,
+    health: u32,
+    supplies: [(u32, u32); 2],
+    rune: u32,
+    quiver: u32,
+    arrows: (u32, u32, usize),
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static NEWHAVEN: std::sync::LazyLock<Newhaven<'static>> = std::sync::LazyLock::new(|| {
+    let data: Newhaven =
+        serde_json::from_str(include_str!("../../../../content/starter/newhaven.json"))
+            .expect("invalid newhaven content");
+    assert!(
+        !data.vocations.is_empty()
+            && data.arrows.2 > 0
+            && data
+                .vocations
+                .iter()
+                .all(|row| row.1 > 0 && row.3 > 0 && row.4 > 0)
+    );
+    data
+});
+
+pub fn newhaven_quiver() -> u32 {
+    NEWHAVEN.quiver
+}
+
+#[test]
+fn loads_newhaven() {
+    std::sync::LazyLock::force(&NEWHAVEN);
+}
+
 /// CrystalServer 9f5a72c6 `data-global/lib/others/newhaven.lua:3-95,126-129`.
 /// The task admits this kit at first entry as well as the donor's Newhaven portal.
 pub fn newhaven_starter_items(vocation: &str) -> Option<Vec<NewhavenStarterItem>> {
     use NewhavenStarterDestination::{Backpack, Equipment, Quiver};
-    let (weapon, shield, mana, health, rune) = match vocation {
-        "sorcerer" | "master_sorcerer" => (21348, Some(21400), 10, 2, true),
-        "druid" | "elder_druid" => (21350, Some(21400), 10, 2, true),
-        "paladin" | "royal_paladin" => (3350, Some(35562), 7, 5, false),
-        "knight" | "elite_knight" => (3272, Some(3412), 2, 10, false),
-        "monk" | "exalted_monk" => (50166, None, 5, 7, false),
-        _ => return None,
-    };
-    let mut items: Vec<_> = [
-        (3355, 1),
-        (3561, 2),
-        (3559, 3),
-        (3552, 4),
-        (34017, 10),
-        (weapon, 5),
-    ]
-    .into_iter()
-    .map(|(tibia_id, slot)| NewhavenStarterItem {
-        tibia_id,
-        quantity: 1,
-        destination: Equipment(slot),
-    })
-    .collect();
+    let &(_, weapon, shield, mana, health, rune) = NEWHAVEN
+        .vocations
+        .iter()
+        .find(|row| row.0.contains(&vocation))?;
+    let mut items: Vec<_> = NEWHAVEN
+        .equipment
+        .into_iter()
+        .chain([(weapon, 5)])
+        .map(|(tibia_id, slot)| NewhavenStarterItem {
+            tibia_id,
+            quantity: 1,
+            destination: Equipment(slot),
+        })
+        .collect();
     if let Some(tibia_id) = shield {
         items.push(NewhavenStarterItem {
             tibia_id,
@@ -134,7 +234,10 @@ pub fn newhaven_starter_items(vocation: &str) -> Option<Vec<NewhavenStarterItem>
             destination: Equipment(6),
         });
     }
-    for (tibia_id, quantity) in [(268, mana), (266, health), (3031, 50), (3578, 1)] {
+    for (tibia_id, quantity) in [(NEWHAVEN.mana, mana), (NEWHAVEN.health, health)]
+        .into_iter()
+        .chain(NEWHAVEN.supplies)
+    {
         items.push(NewhavenStarterItem {
             tibia_id,
             quantity,
@@ -143,16 +246,17 @@ pub fn newhaven_starter_items(vocation: &str) -> Option<Vec<NewhavenStarterItem>
     }
     if rune {
         items.push(NewhavenStarterItem {
-            tibia_id: 21351,
+            tibia_id: NEWHAVEN.rune,
             quantity: 1,
             destination: Backpack,
         });
     }
-    if shield == Some(35562) {
-        for _ in 0..2 {
+    if shield == Some(NEWHAVEN.quiver) {
+        let (tibia_id, quantity, stacks) = NEWHAVEN.arrows;
+        for _ in 0..stacks {
             items.push(NewhavenStarterItem {
-                tibia_id: 3447,
-                quantity: 100,
+                tibia_id,
+                quantity,
                 destination: Quiver,
             });
         }

@@ -1,0 +1,414 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/fa/flute-wall",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/bone-flute",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute_wall.lua:2-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3451-3454"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/fa/spirit-animal",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/fa/sin-devourer-driven-out",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/purified-soul-receipt",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_purified_soul.lua:1-16"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/essence",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
+      "keywords": [
+        "demonic essence",
+        "demonic essences",
+        "essence"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you have 30 demonic essences to offer to the demonic messenger?"
+      ],
+      "failure_reply": [
+        "You already have access to the Abodes of Torment."
+      ],
+      "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:94-96"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/exchange",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "failure_topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i6499",
+          "count": 30
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this teleportation rod. Use it on each part of the Godbreaker to send it to me."
+      ],
+      "failure_reply": [
+        "You need 30 demonic essences for the exchange."
+      ],
+      "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-108",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:243-250",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:831-837",
+        "tools/content-schema/world-authoring/samples/quest-door-bindings.json:4185-4235",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:1-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/mission",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I need 30 {demonic essences} to secure your passage."
+      ],
+      "failure_reply": [
+        "You already have access to the Abodes of Torment."
+      ],
+      "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:92-93"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-mazarius/short",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "minimum_level": 150,
+      "requires_premium": true,
+      "keywords": [
+        "short"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "My studies indicate that without all doubt Ferumbras the fiendish is in the process of accumulating nearly godlike powers. We have to stop him. ...",
+        "Therefore I need you to enter a hellish dimension and acquire the parts of a weapon, the {godbreaker}, powerful enough to stop him once and for all. Are you willing to help me in this dire mission?"
+      ],
+      "failure_reply": [
+        "You already have access to the Abodes of Torment."
+      ],
+      "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest:2025-07-13",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
+        "tibiawiki-fandom:Mazarius/Transcripts:2015-11-12:short",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:86-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-flute/bear",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "carried_item": "oteryn:item.tibia.i22254",
+      "creature_target": "oteryn:creature.bear",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22254",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally this one reveal your spirit animal."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-flute/lion",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "carried_item": "oteryn:item.tibia.i22254",
+      "creature_target": "oteryn:creature.lion",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22254",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally this one reveal your spirit animal."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-flute/pig",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "carried_item": "oteryn:item.tibia.i22254",
+      "creature_target": "oteryn:creature.pig",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22254",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally this one reveal your spirit animal."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-flute/seagull",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "carried_item": "oteryn:item.tibia.i22254",
+      "creature_target": "oteryn:creature.seagull",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22254",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally this one reveal your spirit animal."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-flute/snake",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "carried_item": "oteryn:item.tibia.i22254",
+      "creature_target": "oteryn:creature.snake",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22254",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally this one reveal your spirit animal."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/ferumbras-purified-soul/sin-devourer",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "npc": "oteryn:npc.mazarius",
+      "repeatable": true,
+      "carried_item": "oteryn:item.tibia.i22698",
+      "creature_target": "oteryn:creature.sin_devourer",
+      "capture_creature": true,
+      "driven_out": {
+        "says": "The Sin Devourer has been driven out!",
+        "summoned": true
+      },
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/sin-devourer-driven-out",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i22698",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_HOLYAREA",
+          "target": "creature"
+        }
+      ],
+      "reply": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_purified_soul.lua:1-16"
+      ]
+    }
+  ]
+}

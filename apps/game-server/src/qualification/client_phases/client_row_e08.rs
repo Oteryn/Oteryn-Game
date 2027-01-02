@@ -23,7 +23,7 @@ async fn search_command(
     let payload = wire::encode_request(request).map_err(|error| format!("encode {error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DEPOT_SEARCH_V1,
             wire::COMMAND_TYPE_DEPOT_SEARCH,
             &payload,
@@ -44,7 +44,7 @@ async fn depot_intent(
         depot::encode_depot_intent(intent).map_err(|error| format!("depot encode {error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(depot::CAPABILITY_DEPOT_V1, depot::COMMAND_TYPE_DEPOT_INTENT, &payload)
+        .settled_reply(depot::CAPABILITY_DEPOT_V1, depot::COMMAND_TYPE_DEPOT_INTENT, &payload)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot status {:?}", response.status).into());

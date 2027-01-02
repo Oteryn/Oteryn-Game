@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.gnomevisor",
+      "keywords": [
+        "shellodon"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/too-hot/shellodon",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Have you finished Too Hot to Handle? Would you like to trade an Eldritch Crystal for a Shellodon?"
+      ]
+    }
+  ]
+}

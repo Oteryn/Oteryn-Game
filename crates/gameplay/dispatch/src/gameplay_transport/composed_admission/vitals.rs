@@ -32,46 +32,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)
     }
 
-    pub(in crate::gameplay_transport) async fn observe_house_actor_vitals(
-        &self,
-        actor: ExactActorRef,
-        fence: CurrentCharacterItemFence,
-    ) -> Option<(u64, actor_spell::ActorVitals)> {
-        let session = fence.game_session_id;
-        let (runtime, mut states) = self.runtime_with_spell_states().await;
-        if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
-            return None;
-        }
-        self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
-        states.house_vitals(&runtime, actor, session, fence)
-    }
-
     pub(in crate::gameplay_transport) async fn await_current_join_transport(
         &self,
         actor: ExactActorRef,
         admitted: AdmittedSession,
     ) -> Option<tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>> {
-        let session = admitted.game_session_id;
-        let generation = admitted.continuity.connection_generation;
-        loop {
-            let decision = {
-                let (runtime, states) = self.runtime_with_spell_states().await;
-                // An evicted generation entry defaults to the fresh generation.
-                // Require exact runtime custody even when that lookup agrees.
-                if states.cooldown_transport_generation(actor, session) != generation
-                    || (runtime.player_control_facts(actor, session).is_err()
-                        && runtime.house_actor_state(actor, session).is_err())
-                {
-                    return None;
-                }
-                let Some(decision) = states.transport_view_pause(actor, session, generation) else {
-                    return Some(states);
-                };
-                decision
-            };
-            super::connection::join_leaf_wait(crate::durability::ROOT_RECOVERY_WINDOW, decision)
-                .await?;
-        }
+        self.owners
+            .await_current_join_transport(actor, admitted)
+            .await
     }
 
     pub(in crate::gameplay_transport) async fn observe_actor_join(
@@ -195,6 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
         if ready
+            && !self.stands_still()
             && self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
@@ -239,6 +208,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.active_generation?.native_gameplay()?;
+        if self.stands_still() {
+            return None;
+        }
         let session = admitted.game_session_id;
         let mut runtime = self.runtime.try_lock().ok()?;
         let mut states = self.states.spell_states.try_lock().ok()?;
@@ -323,7 +295,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_attack_and_rewards(actor, game_session_id)
             .await;
         self.apply_soul_kills(actor, game_session_id).await;
-        self.drain_source_item_deadlines().await;
+        self.drain_overdue_item_deadlines().await;
         self.drain_source_party_deadlines_bounded().await;
         // Publish lethal vitals before moving the actor or replacing them with respawn vitals.
         let (death, lethal) = {
@@ -350,6 +322,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return self
                 .tick_player_death(actor, game_session_id, generation, death, turn)
                 .await;
+        }
+        // Conditions, rest and familiars go on after a hold, like all other play.
+        if self.stands_still() {
+            return None;
         }
         self.refresh_level_up_vitals(actor, game_session_id).await;
         self.refresh_marked_titles(actor, game_session_id).await;
@@ -430,10 +406,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let soul_interval = states
                 .get(&runtime, actor, game_session_id)
                 .map_or(120, |state| {
-                    super::super::resting_area::soul_interval(
-                        state.character_facts().vocation,
-                        premium,
-                    )
+                    super::super::resting_area::soul_interval(state.effective_vocation(), premium)
                 });
             let (stamina_due, soul_due) = self.states.resting_areas.cadence_at(
                 game_session_id,
@@ -446,14 +419,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     soul_interval,
                 },
             );
-            if stamina_due {
-                states.gain_resting_stamina(actor, game_session_id);
-            }
-            if inside {
+            let stamina_gained = stamina_due && states.gain_resting_stamina(actor, game_session_id);
+            let restored = if inside {
                 states.apply_resting_soul(&runtime, actor, game_session_id, soul_due)
             } else {
                 None
+            };
+            let messages = &self.states.server_messages;
+            for notice in
+                super::super::resting_area::resting_notices(stamina_gained, restored.is_some())
+            {
+                messages.send_current(game_session_id, notice);
             }
+            if let Some(state) = states.get(&runtime, actor, game_session_id) {
+                messages.announce_levels(game_session_id, state.trained_levels());
+            }
+            restored
         };
         let _ = self
             .save_periodic_spell_training(actor, game_session_id)

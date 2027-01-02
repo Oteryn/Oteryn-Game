@@ -56,9 +56,15 @@ impl ItemSummary {
             p.rows
                 .iter()
                 .filter(|r| {
-                    self.location.is_none_or(|l| r.quantities[l as usize] > 0)
-                        && (r.definition.to_lowercase().contains(&search)
-                            || self.display_name(r).to_lowercase().contains(&search))
+                    self.location.is_none_or(|location| {
+                        // Only the server can determine Store origin; it filters before paging.
+                        let bucket = match location {
+                            Location::StoreInbox => Location::Inbox,
+                            other => other,
+                        };
+                        r.quantities[bucket as usize] > 0
+                    }) && (r.definition.to_lowercase().contains(&search)
+                        || self.display_name(r).to_lowercase().contains(&search))
                 })
                 .collect()
         })

@@ -1,0 +1,23 @@
+{
+  "boss": "oteryn:creature.mimar_haffar",
+  "fight_limit_ms": 900000,
+  "crystal": "oteryn:item.tibia.i54267",
+  "charge_per_crystal": 10,
+  "full_charge": 100,
+  "vulnerability_ms": 45000,
+  "cannons": [
+    [
+      33864,
+      "oteryn:creature.energy_cannon"
+    ],
+    [
+      33878,
+      "oteryn:creature.energy_cannon_right"
+    ]
+  ],
+  "cannon_y": 32689,
+  "floor": 15,
+  "soul": "oteryn:creature.trapped_soul",
+  "max_souls": 5,
+  "attack_per_soul": 10
+}

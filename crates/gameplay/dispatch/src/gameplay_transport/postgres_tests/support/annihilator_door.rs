@@ -36,7 +36,7 @@ async fn use_target(
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
 }
 
-async fn east(
+async fn south(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command: u64,
@@ -47,7 +47,7 @@ async fn east(
         admitted,
         command,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-        encode_step_intent(StepDirection::East),
+        encode_step_intent(StepDirection::South),
     )
     .await?;
     assert_eq!(
@@ -162,17 +162,15 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(map.facts.object_revision(door_key), 2);
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position()
-            .x,
-        initial.position().x
-    );
+    let pushed = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    // The tile east of the door holds a quest chest, so the closing door pushes south.
+    assert_eq!(pushed.position().x, inside.position().x);
+    assert_eq!(pushed.position().y, inside.position().y + 1);
     assert_eq!(
         use_target(owner, admitted, 3, &target(2)).await?,
         UseDisposition::Committed
@@ -186,7 +184,8 @@ pub(super) async fn exercise(
         UseDisposition::NotPossible
     );
     assert_eq!(map.facts.object_revision(door_key), 3);
-    east(owner, admitted, 6).await?;
+    // The tiles east and west of the door hold quest chests, which nobody can stand on.
+    south(owner, admitted, 6).await?;
     assert_eq!(map.facts.object_revision(door_key), 4);
     let before = owner
         .runtime

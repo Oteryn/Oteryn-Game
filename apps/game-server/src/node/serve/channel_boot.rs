@@ -4,9 +4,13 @@ use crate::node::quest_log_content::load_boot_quest_catalogue;
 pub(super) struct ChannelBoot<'a> {
     pub(super) root: &'a DurabilityRoot,
     pub(super) material: &'a Material,
+    pub(super) part: &'a channel_set::ChannelPart<'a>,
     pub(super) proof: &'a NodeIncarnationProof,
     pub(super) assignment: &'a RuntimeScopeAssignment,
+    /// The checked bundle, for the first Channel only.
     pub(super) bundle: Option<crate::map::boot::CheckedBundle>,
+    /// The prepared first Channel, whose content and World the next ones share.
+    pub(super) first: Option<&'a PreparedChannel>,
     pub(super) npc_boot: Option<&'a bundle_npcs::NpcBoot>,
     pub(super) reset_epoch: u64,
     pub(super) signalled: &'a CancellationToken,
@@ -31,8 +35,7 @@ pub(super) struct PreparedChannel {
     pub(super) quest_log_content: crate::gameplay_transport::quest_log::QuestLogLines,
     pub(super) door: Mutex<crate::world_runtime::LocalObjectRuntime>,
     pub(super) chest: crate::content::CanonicalReferencePlayableContent,
-    pub(super) runtime: Mutex<ChannelRuntimeV1>,
-    pub(super) timed_npcs: bundle_npcs::TimedNpcSpawns,
+    pub(super) runtime: std::sync::Arc<Mutex<ChannelRuntimeV1>>,
     pub(super) required_capabilities: std::sync::Arc<
         crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities,
     >,
@@ -40,25 +43,32 @@ pub(super) struct PreparedChannel {
 
 pub(super) async fn prepare_channel(
     boot: ChannelBoot<'_>,
-) -> Result<Option<PreparedChannel>, BootError> {
+) -> Result<Option<(PreparedChannel, bundle_npcs::TimedNpcSpawns)>, BootError> {
     let ChannelBoot {
         root,
         material,
+        part,
         proof,
         assignment,
         bundle,
+        first,
         npc_boot,
         reset_epoch,
         signalled,
     } = boot;
-    let config = &material.config;
-    let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    let config = part.config;
+    let scope = RuntimeScopeRefV1::channel(material.world, part.channel);
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
     boot_report::start(Step::Activation);
     let (active_content, content) = boot_report::complete(
         Step::Activation,
-        activate_content(root, material.world, material.channel, reset_epoch).await,
+        match first {
+            Some(first) => {
+                activate_further_content(root, material.world, part.channel, first).await
+            }
+            None => activate_content(root, material.world, part.channel, reset_epoch).await,
+        },
     )?;
     let qualified_room = content.qualified_room().clone();
 
@@ -125,7 +135,11 @@ pub(super) async fn prepare_channel(
             let checked =
                 daily_world_changes::prepare_content_map(checked, material.world, &daily, gameplay)
                     .map_err(BootError::WorldBundle)?;
-            boot_bundle_world(checked, material.world, material.channel, gameplay)
+            boot_bundle_world(checked, material.world, part.channel, gameplay)
+        })
+        .or_else(|| {
+            let first = first?.bundle.as_ref()?;
+            Some(further_bundle_world(first, material.world, part.channel))
         })
         .transpose()?;
     if let Some(world) = &bundle {
@@ -162,7 +176,7 @@ pub(super) async fn prepare_channel(
             proof,
             crate::durability::content_activation::ActivationTempleCatalogue {
                 world: material.world,
-                channel: material.channel,
+                channel: part.channel,
                 sequence: channel_pin.activation_sequence(),
                 artifact: channel_pin.server_artifact_digest(),
                 map: world.map_revision_digest(),
@@ -361,7 +375,7 @@ pub(super) async fn prepare_channel(
     check_chest_quest_transitions(&chest, &quest_catalogue)?;
     let mut channel_runtime = ChannelRuntimeV1::from_committed_assignment(
         material.world,
-        material.channel,
+        part.channel,
         fact.node_id(),
         fact.registration_revision(),
         assignment.ownership_generation,
@@ -498,15 +512,6 @@ pub(super) async fn prepare_channel(
             (realized, u64::from(realized > 0))
         }
     };
-    if let Some(world) = &bundle {
-        daily_world_changes::horse_station::project_boot(
-            root,
-            &mut channel_runtime,
-            world,
-            reset_epoch,
-        )
-        .await?;
-    }
     boot_report::loaded(Step::Monsters, spawned_monsters);
     crate::node::raid_scheduler::world_changes::project(
         &mut channel_runtime,
@@ -542,27 +547,29 @@ pub(super) async fn prepare_channel(
         assignment.source_revision,
         config.scope.preproduction_actor_capacity
     ));
-    Ok(Some(PreparedChannel {
-        soulpit_template,
-        activity_templates,
-        active_content,
-        qualified_room,
-        movement_cells,
-        bundle,
-        house_catalogue,
-        combat_room,
-        spells,
-        imported_charms,
-        _wheel_gem_data,
-        achievements,
-        quest_catalogue,
-        quest_log_content,
-        door,
-        chest,
-        runtime,
+    Ok(Some((
+        PreparedChannel {
+            soulpit_template,
+            activity_templates,
+            active_content,
+            qualified_room,
+            movement_cells,
+            bundle,
+            house_catalogue,
+            combat_room,
+            spells,
+            imported_charms,
+            _wheel_gem_data,
+            achievements,
+            quest_catalogue,
+            quest_log_content,
+            door,
+            chest,
+            runtime: std::sync::Arc::new(runtime),
+            required_capabilities,
+        },
         timed_npcs,
-        required_capabilities,
-    }))
+    )))
 }
 
 // Epoch zero has no committed day. Never manufacture a local activation roll here.
@@ -616,7 +623,7 @@ pub(super) fn timed_npc_spawns(
             seasonal,
             |position| {
                 bundle.is_some_and(|world| {
-                    if (position.x, position.y, position.floor) == (33303, 32064, -7) {
+                    if bundle_npcs::is_brutus_tile(position) {
                         // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:470 force=true bypasses collision on
                         // this exact source tile. A plain captured tile needs no
                         // floor/teleport redirection; unresolved redirects refuse

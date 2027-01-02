@@ -15,6 +15,118 @@
   ],
   "rules": [
     {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/alverus",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "alverus"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "It happened while he carried out an experiment concerning the creation of the elemental shrines. I still get goose bumps just by thinking of it. ...",
+        "You need to know about the process of creating an elemental shrine to understand it completely, but I don't want to go into detail now. ...",
+        "Anyway, his spell had a different outcome than he had planned. He accidentally created an Ice Overlord, pure living elemental ice, who froze him in a blink of an eye."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:85-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/shrines",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "shrine",
+        "shrines"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "The creation of the elemental shrines is a really complex matter. They are actually nodes, locations where the matching elemental sphere is very close. ...",
+        "The shrine itself is like a portal between our world and the elemental sphere and enables us to use the elemental energy emerging from it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:92-97"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/sphere",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "sphere"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "There are four spheres we know of: ice, fire, earth and energy. ....<mumbles> Hmmm, should I ask or not?....The heck with it! Now that you know about the spheres ...",
+        "I found a way to visit them. It's VERY dangerous and there is a decent chance that you won't come back BUT if you succeed you'll write history!!! Ask me about that mission if you're interested."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:98-103"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/inexperienced",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 80
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "I'm sorry this task is highly dangerous and I need experienced people for it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:136-140"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/elemental_spheres/arkulius/sorcerer-offer",
       "quest": "oteryn:quest.elemental_spheres_quest",
       "npc": "oteryn:npc.arkulius",
@@ -42,6 +154,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -87,6 +259,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -139,6 +371,12 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage",
+          "op": "eq",
+          "value": 1
         }
       ],
       "effects": [
@@ -158,7 +396,8 @@
         "When you use an obsidian knife on it's corpse you hopefully get some of the precious neutral matter. It's the only way to revive my dear friend Alverus!!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua:24-26"
       ]
     },
     {
@@ -206,6 +445,10 @@
         {
           "kind": "set_topic",
           "value": 0
+        },
+        {
+          "kind": "achievement",
+          "name": "Lord of the Elements"
         }
       ],
       "reply": [
@@ -213,7 +456,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:162"
-      ]
+      ],
+      "completes": true
     },
     {
       "key": "oteryn:quest-npc/elemental_spheres/arkulius/druid-offer",
@@ -243,6 +487,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -288,6 +592,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -340,6 +704,12 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage",
+          "op": "eq",
+          "value": 1
         }
       ],
       "effects": [
@@ -359,7 +729,8 @@
         "When you use an obsidian knife on it's corpse you hopefully get some of the precious neutral matter. It's the only way to revive my dear friend Alverus!!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua:24-26"
       ]
     },
     {
@@ -407,6 +778,10 @@
         {
           "kind": "set_topic",
           "value": 0
+        },
+        {
+          "kind": "achievement",
+          "name": "Lord of the Elements"
         }
       ],
       "reply": [
@@ -414,7 +789,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:162"
-      ]
+      ],
+      "completes": true
     },
     {
       "key": "oteryn:quest-npc/elemental_spheres/arkulius/paladin-offer",
@@ -444,6 +820,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -489,6 +925,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -541,6 +1037,12 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage",
+          "op": "eq",
+          "value": 1
         }
       ],
       "effects": [
@@ -560,7 +1062,8 @@
         "When you use an obsidian knife on it's corpse you hopefully get some of the precious neutral matter. It's the only way to revive my dear friend Alverus!!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua:24-26"
       ]
     },
     {
@@ -608,6 +1111,10 @@
         {
           "kind": "set_topic",
           "value": 0
+        },
+        {
+          "kind": "achievement",
+          "name": "Lord of the Elements"
         }
       ],
       "reply": [
@@ -615,7 +1122,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:162"
-      ]
+      ],
+      "completes": true
     },
     {
       "key": "oteryn:quest-npc/elemental_spheres/arkulius/knight-offer",
@@ -645,6 +1153,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -690,6 +1258,66 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i940",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i941",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i944",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i945",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51276",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i51259",
+          "count": 1,
+          "op": "lt"
         }
       ],
       "effects": [
@@ -742,6 +1370,12 @@
         {
           "kind": "premium",
           "value": true
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage",
+          "op": "eq",
+          "value": 1
         }
       ],
       "effects": [
@@ -761,7 +1395,8 @@
         "When you use an obsidian knife on it's corpse you hopefully get some of the precious neutral matter. It's the only way to revive my dear friend Alverus!!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:144",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua:24-26"
       ]
     },
     {
@@ -809,6 +1444,10 @@
         {
           "kind": "set_topic",
           "value": 0
+        },
+        {
+          "kind": "achievement",
+          "name": "Lord of the Elements"
         }
       ],
       "reply": [
@@ -816,6 +1455,183 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:162"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/sorcerer-missing-soil",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.sorcerer"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i946",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You need some kind of pure elemental soil from the Fire Overlord. Come back when you've got it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:158"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/druid-missing-soil",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.druid"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i947",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You need some kind of pure elemental soil from the Earth Overlord. Come back when you've got it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:158"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/paladin-missing-soil",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.paladin"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i942",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You need some kind of pure elemental soil from the Ice Overlord. Come back when you've got it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:158"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/elemental_spheres/arkulius/knight-missing-soil",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "npc": "oteryn:npc.arkulius",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "quest"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "vocation",
+          "value": "oteryn:vocation.knight"
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i948",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You need some kind of pure elemental soil from the Energy Overlord. Come back when you've got it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arkulius.lua:158"
       ]
     }
   ],

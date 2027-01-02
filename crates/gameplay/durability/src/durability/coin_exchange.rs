@@ -1,4 +1,5 @@
 //! Command-retained banker and native item-use conversion of carried coins only.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
 use super::character_progression::CurrentCharacterGameplayFence;
@@ -697,8 +698,13 @@ impl DurabilityRoot {
     }
 }
 
-pub const MAGIC_CONVERTER_INACTIVE: &str = "oteryn:item.tibia.i28525";
-pub const MAGIC_CONVERTER_ACTIVE: &str = "oteryn:item.tibia.i28526";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/converter-keys.json"),
+    magic_converter_inactive: Key,
+    magic_converter_active: Key,
+);
+
+pub const MAGIC_CONVERTER_INACTIVE: &str = PROFILE.magic_converter_inactive;
+pub const MAGIC_CONVERTER_ACTIVE: &str = PROFILE.magic_converter_active;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod magic_toggle_fault {
@@ -755,7 +761,7 @@ struct ConverterCharge {
 
 fn converter_keys(tool: CoinConverter) -> &'static [&'static str] {
     match tool {
-        CoinConverter::Gold(_) => &["oteryn:item.tibia.i23722", "oteryn:item.tibia.i25719"],
+        CoinConverter::Gold(_) => &CUSTODY_ITEMS.converters,
         CoinConverter::Magic(_) => &[MAGIC_CONVERTER_ACTIVE],
     }
 }
@@ -911,7 +917,7 @@ async fn plan<C: ItemLoopContent>(
         Err(reason) => return refuse(reason),
     };
     // The main backpack and its nested tree are the only roots. Depot and bank are never read.
-    let rows = sqlx::query("WITH RECURSIVE tree AS (SELECT b.item_instance_id,NULL::uuid AS parent,0::numeric AS ordinal,0 AS depth FROM game_item_container_slots b WHERE b.character_id=encode($1,'hex')::uuid AND b.world_id=encode($2,'hex')::uuid UNION ALL SELECT e.item_instance_id,e.parent_item_instance_id,e.placement_ordinal,t.depth+1 FROM tree t JOIN (SELECT item_instance_id,parent_item_instance_id,placement_ordinal FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id,parent_item_instance_id,placement_ordinal FROM game_item_nested_entries) e ON e.parent_item_instance_id=t.item_instance_id WHERE t.depth<8) SELECT to_jsonb(i) AS before,i.item_instance_id::text AS item,t.parent::text,t.ordinal::text,t.depth,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states s WHERE s.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts s WHERE s.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements s WHERE s.item_instance_id=i.item_instance_id) AS plain FROM tree t JOIN game_item_instances i USING(item_instance_id) WHERE i.lifecycle=1 AND i.world_id=encode($2,'hex')::uuid ORDER BY t.depth,t.ordinal DESC,i.item_instance_id LIMIT 502 FOR UPDATE OF i")
+    let rows = sqlx::query("WITH RECURSIVE tree AS (SELECT b.item_instance_id,NULL::uuid AS parent,0::numeric AS ordinal,0 AS depth FROM game_item_container_slots b WHERE b.character_id=encode($1,'hex')::uuid AND b.world_id=encode($2,'hex')::uuid UNION ALL SELECT e.item_instance_id,e.parent_item_instance_id,e.placement_ordinal,t.depth+1 FROM tree t JOIN (SELECT item_instance_id,parent_item_instance_id,placement_ordinal FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id,parent_item_instance_id,placement_ordinal FROM game_item_nested_entries) e ON e.parent_item_instance_id=t.item_instance_id WHERE t.depth<8) SELECT to_jsonb(i) AS before,i.item_instance_id::text AS item,t.parent::text,t.ordinal::text,t.depth,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states s WHERE s.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts s WHERE s.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements s WHERE s.item_instance_id=i.item_instance_id) AS plain FROM tree t JOIN game_item_instances i USING(item_instance_id) WHERE i.lifecycle=1 AND i.world_id=encode($2,'hex')::uuid ORDER BY t.depth,t.ordinal DESC,i.item_instance_id LIMIT 502 FOR UPDATE OF i")
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_all(&mut ***tx).await?;
     if rows.is_empty() {
         return refuse(ExchangeRefusal::InsufficientCoins);

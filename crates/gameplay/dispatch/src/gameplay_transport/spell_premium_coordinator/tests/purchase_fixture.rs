@@ -1,5 +1,6 @@
 //! Reuse the native gate's private clock and evidence; no second fixture implementation.
 use super::*;
+use crate::durability::DurabilityError;
 
 pub(in crate::gameplay_transport) fn current(
     account: [u8; 16],

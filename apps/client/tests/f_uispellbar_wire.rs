@@ -18,7 +18,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const HEAL: NonZeroU32 = NonZeroU32::MIN;
 const PRIOR_CAST: NonZeroU32 = NonZeroU32::MIN.saturating_add(2);
 /// Item definition ref of the Sudden Death rune in the active item catalogue.
-const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(18937);
+const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(18938);
 /// Its Tibia source id, which the spell catalogue names as `rune_item`.
 const RUNE_SOURCE: u32 = 3155;
 const UNKNOWN: NonZeroU32 = NonZeroU32::MIN.saturating_add(98);
@@ -445,6 +445,17 @@ async fn scenario() -> Result<(), Error> {
         assert_eq!(link.actor_vitals(), Some(vitals(30)));
     }
 
+    // The mixed slot skips a spell on a known cooldown, so wait until the heal is ready again.
+    tokio::time::timeout(WAIT, async {
+        while link
+            .cooldown_bar_icons_at(std::time::Instant::now())
+            .iter()
+            .any(|icon| icon.remaining_ms > 0 && (icon.group || icon.id == HEAL.get()))
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await?;
     link.cast_spell_slot(HEAL);
     cast_command(&mut peer, 2, 9, HEAL).await?;
     // Generation 1 vitals with zero mana, arriving while generation 2 awaits its result.

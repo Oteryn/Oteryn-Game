@@ -157,6 +157,9 @@ def build():
                     'storage': [{'track': track, 'minimum': 0, 'maximum': 0, 'set': 1}],
                     'take': [], 'give': None, 'outfit': None, 'achievement': None,
                     'reply': ['Next: ' + recipe['stages'][1]['objective']], 'sources': sources}
+        if slug == 'machinery_of_war_quest':
+            callback['keywords'].insert(0, 'orc war')
+            sources.append('https://tibia.fandom.com/index.php?curid=25591&oldid=898558#First_Meeting')
         if recipe['requirements']['min_level']:
             callback['minimum_level'] = recipe['requirements']['min_level']
         if recipe['requirements']['premium']:

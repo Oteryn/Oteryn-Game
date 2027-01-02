@@ -1,6 +1,6 @@
 //! Exercise the production feature scanner without editing any existing registration list.
 
-#[path = "../build_support/play_features.rs"]
+#[path = "../../../crates/client-play/build_support/play_features.rs"]
 mod play_features;
 
 use serde_json::json;
@@ -92,5 +92,5 @@ fn duplicate_events_invalid_symbols_and_unknown_mechanics_are_rejected() -> Resu
     Ok(())
 }
 
-#[path = "../src/features/0016-quest-log/tests/recorded.rs"]
+#[path = "../../../crates/client-play/src/features/0016-quest-log/tests/recorded.rs"]
 mod quest_log;

@@ -3,11 +3,11 @@
 //! Chest placement oracle: the served binding owner in
 //! `crates/gameplay/content/src/content/world_reward_claims.rs:207`. Reward quantities
 //! come from authored claim content. USE and once-per-character custody are owned by
-//! `crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs:101`.
+//! `crates/gameplay/dispatch-items/src/gameplay_transport/bundle_chest.rs:108`.
 //! Shrine placement and opening are owned by
-//! `crates/gameplay/dispatch/src/gameplay_transport/daily_reward.rs:184` and :223.
+//! `crates/gameplay/dispatch-progression/src/gameplay_transport/daily_reward.rs:139` and :223.
 //! Document oracle: exact authored paragraphs in order. Map LOOK's reading path is
-//! `crates/gameplay/dispatch/src/gameplay_transport/item_look.rs:610`.
+//! `crates/gameplay/dispatch-items/src/gameplay_transport/item_look.rs:460`.
 
 use super::*;
 use crate::content::daily_reward::DailyRewardContent;
@@ -712,7 +712,7 @@ async fn read_report(
     .map_err(|error| format!("bestiary-request: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             charm::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
             charm::COMMAND_TYPE_CHARM_PROGRESSION,
             &request,
@@ -1408,7 +1408,7 @@ async fn request_document_text(
         .map_err(|error| format!("look-encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             look::ITEM_LOOK_CAPABILITY_ID.ok_or("LOOK capability unallocated")?,
             look::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command unallocated")?,
             &payload,
@@ -1805,7 +1805,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<DailyRewardWall> {
     // the opening and reset assertions cannot be satisfied by the query.
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             daily::CAPABILITY_DAILY_REWARD_V2,
             daily::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],
@@ -1823,7 +1823,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<DailyRewardWall> {
 async fn claim_daily(client: &mut DevClientSession, disposition: u8) -> TestResult {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             daily::CAPABILITY_DAILY_REWARD_V2,
             daily::COMMAND_TYPE_DAILY_REWARD_CLAIM,
             &[],

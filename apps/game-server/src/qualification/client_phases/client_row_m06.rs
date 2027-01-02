@@ -1,7 +1,5 @@
-//! M06 client replay capture: a real key USE-WITH produces the domain-2 overlay payload consumed
-//! by `Session::apply_state_delta` in `crates/session/src/domain_dispatch.rs`; the resulting entry
-//! is exposed by `Session::world_object_overlay` in `crates/session/src/session_access.rs` and by
-//! `DevClientSession::world_object_overlay` in `tools/dev-client/src/lib.rs`.
+//! M06: a matching key opens an authored locked door in the player’s view.
+//! Legacy sessions retain their overlay replay capture.
 
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
@@ -12,6 +10,7 @@ use oteryn_protocol_oteryn::world_object::{
 struct Door {
     at: TilePos,
     ordinal: u8,
+    number: u16,
 }
 
 fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
@@ -24,12 +23,15 @@ fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
                 floor: sector.floor,
             };
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance = crate::map::palette_appearance(
-                    &manifest.palette[item.palette as usize].key,
-                );
-                if appearance == Some(1628) && world.facts().doors().at(at) {
+                let appearance =
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
+                if appearance == Some(1628)
+                    && world.facts().doors().at(at)
+                    && let Some(number) = item.attrs.action.filter(|number| *number != 0)
+                {
                     found.push(Door {
                         at,
+                        number,
                         ordinal: u8::try_from(ordinal).map_err(|_| {
                             oteryn_world_bundle::Error::Limit("M06 client ordinal".into())
                         })?,
@@ -43,8 +45,8 @@ fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
 }
 
 fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
-    let key = crate::map::view::placement_key(door.at, door.ordinal)
-        .ok_or("M06 client placement key")?;
+    let key =
+        crate::map::view::placement_key(door.at, door.ordinal).ok_or("M06 client placement key")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     Ok(WorldObjectTarget {
@@ -55,7 +57,9 @@ fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
 
 fn capture(path: &Path, name: &str, bytes: &[u8]) {
     if let Err(error) = std::fs::write(path.join(name), bytes) {
-        evidence(&format!("M06_CLIENT_CAPTURE_WRITE name={name} error={error}"));
+        evidence(&format!(
+            "M06_CLIENT_CAPTURE_WRITE name={name} error={error}"
+        ));
     }
 }
 
@@ -70,33 +74,53 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0xc6).await?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = key_doors(&bytes, world)?
-        .into_iter()
-        .find_map(|door| {
-            route(world, from, |at| {
-                at.floor == door.at.floor
-                    && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
-            })
-            .map(|path| (door, path))
-        })
-        .ok_or("M06 client has no reachable authored key door")?;
-    walk(&mut client, world, &path).await?;
-    let carried = client
+    let (door, beside) = super::client_row_m05::nearest_public_door(
+        world,
+        from,
+        key_doors(&bytes, world)?.into_iter(),
+        |door| door.at,
+    )
+    .ok_or("M06 client has no public authored key door")?;
+    // The native M06 key fixture uses the authored copper key definition i2967.
+    const COPPER_KEY: u32 = 2967;
+    let item_index = provisioning::item_index()?;
+    let key_ref = provisioning::item_reference(&item_index, COPPER_KEY)?;
+    character_prep::declare_seeded(
+        "M06.client",
+        &format!("copper key {} matching the authored door", door.number),
+        "exercise the live key-to-door interaction independently of the quest that supplies a key",
+    );
+    character_prep::seed_numbered_key(clients, 1, &mut client, COPPER_KEY, door.number).await?;
+    client = connect_world(clients, 0xc7).await?;
+    super::client_row_m05::stand_beside(clients, &mut client, "M06.client", 0xc7, beside).await?;
+    let bundle_map = client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1);
+    if bundle_map {
+        super::client_row_m05::expect_map_pose(&mut client, door.at, door.ordinal, 1628, 0).await?;
+    }
+    let inventory = client
         .inventory()
-        .and_then(|inventory| inventory.entries.first())
-        .copied()
-        .ok_or("M06 client has no carried key candidate")?;
+        .ok_or("M06 client has no inventory snapshot")?;
+    let mut keys = inventory
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == key_ref);
+    let carried = keys
+        .next()
+        .ok_or("M06 seeded key is not visible in the backpack")?
+        .handle;
+    if keys.next().is_some() {
+        return Err("M06 seeded key has an ambiguous backpack handle".into());
+    }
     let intent = UseIntent {
-        target: UseTarget::Item(carried.handle),
+        target: UseTarget::Item(carried),
         use_with: None,
         use_with_map_item: Some(MapUseTarget::Object(target(world, door)?)),
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
-    let result = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let result = client.session_mut().world_context_use(&payload).await?;
     let disposition = crate::qualification::decode_use_reply(&result.payload)
         .map_err(|error| format!("{error:?}"))?;
     if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -106,6 +130,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    if bundle_map {
+        // The authored key family is [locked 1628, closed 1629, open 1630].
+        // Matching key USE on a locked door opens it in one revision.
+        let open = crate::map::door::open_of(1629)
+            .and_then(|id| u16::try_from(id).ok())
+            .ok_or("M06 authored key door has no open counterpart")?;
+        super::client_row_m05::expect_map_pose(&mut client, door.at, door.ordinal, open, 1).await?;
+        evidence("M06_LIVE_MAP door-poses PASS");
+        return Ok(());
+    }
     let delta = client
         .session_mut()
         .read_gated_delta(
@@ -113,10 +147,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             1,
         )
         .await?;
-    let entry = oteryn_protocol_oteryn::world_object::decode_world_object_overlay_delta(
-        &delta.payload,
-    )
-    .map_err(|error| format!("{error:?}"))?;
+    let entry =
+        oteryn_protocol_oteryn::world_object::decode_world_object_overlay_delta(&delta.payload)
+            .map_err(|error| format!("{error:?}"))?;
+    if entry.placement != target(world, door)?.placement {
+        return Err("M06 client overlay names another placement than the unlocked door".into());
+    }
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = Path::new(&root);
         capture(root, "m06-overlay.bin", &delta.payload);

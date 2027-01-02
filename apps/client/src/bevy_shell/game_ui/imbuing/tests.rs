@@ -101,18 +101,21 @@ fn imbuing_widgets_render_model_and_disable_apply_until_selected()
     );
     assert!(text.iter().any(|text| text == "Insufficient funds"));
     assert!(
-        text.iter()
-            .any(|text| text.contains("Apply total: 500 gold")
-                && text.contains("Success: 75% — failure: 25%"))
+        text.iter().any(|text| text
+            == "+15% critical extra damage, +5% critical hit chance. Success rate: 75%.")
     );
-    assert!(
-        text.iter()
-            .any(|text| text.contains("Protection: unavailable"))
-    );
-    assert!(
-        text.iter()
-            .any(|text| text.contains("Balance: not supplied"))
-    );
+    for technical in [
+        "Apply total",
+        "requirements, not",
+        "Protection:",
+        "Balance:",
+        "session",
+    ] {
+        assert!(
+            text.iter().all(|text| !text.contains(technical)),
+            "{technical}"
+        );
+    }
     let mut controls = world.query::<(&Control, Option<&bevy::ui::InteractionDisabled>)>();
     assert!(
         controls
@@ -124,11 +127,12 @@ fn imbuing_widgets_render_model_and_disable_apply_until_selected()
 #[derive(Resource)]
 struct TestPanel(ImbuePanel);
 fn render_fixture(mut commands: Commands, skins: Res<Skins>, panel: Res<TestPanel>) {
+    let (_, window) = widgets::shell(&mut commands, &skins);
     widgets::build(
         &mut commands,
         &skins,
-        0,
-        1,
+        window,
+        (0, 1),
         (&panel.0, None),
         &[],
         &Selection {
@@ -474,6 +478,9 @@ fn parity_a_apply_case() -> TestResult {
 }
 
 mod affordability;
+mod batch16_clicks;
+mod batch40_stock;
+mod pictures;
 
 #[derive(Resource)]
 struct ShrineWidgetFixture {
@@ -487,17 +494,19 @@ fn render_shrine_widget(
     skins: Res<Skins>,
     fixture: Res<ShrineWidgetFixture>,
 ) {
+    let (_, window) = widgets::shell(&mut commands, &skins);
     widgets::build(
         &mut commands,
         &skins,
-        0,
-        1,
+        window,
+        (0, 1),
         (&fixture.panel, None),
         &fixture.items,
         &fixture.selection,
     );
 }
 
+/// The texts of the window and the hints under the pointer.
 fn shrine_widget_text(fixture: ShrineWidgetFixture) -> Vec<String> {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
@@ -510,11 +519,14 @@ fn shrine_widget_text(fixture: ShrineWidgetFixture) -> Vec<String> {
         );
     app.update();
     let world = app.world_mut();
-    world
+    let mut shown: Vec<String> = world
         .query::<&Text>()
         .iter(world)
         .map(|text| text.0.clone())
-        .collect()
+        .collect();
+    let mut hints = world.query::<&super::super::parts::HoverText>();
+    shown.extend(hints.iter(world).map(|hint| hint.0.clone()));
+    shown
 }
 
 #[test]
@@ -653,6 +665,28 @@ fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
+    let pick = app
+        .world_mut()
+        .query::<(Entity, &Control, &Node)>()
+        .iter(app.world())
+        .find_map(|(entity, c, node)| {
+            if matches!(c.kind, Kind::Pick(Picker::Item)) {
+                assert_eq!(node.width, px(96.));
+                assert_eq!(node.height, px(64.));
+                Some(entity)
+            } else {
+                None
+            }
+        })
+        .ok_or("missing item picker")?;
+    assert!(
+        !app.world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .any(|c| matches!(c.kind, Kind::Item(_)))
+    );
+    app.world_mut().trigger(Activate { entity: pick });
+    app.update();
     let items = app
         .world_mut()
         .query::<(Entity, &Control)>()
@@ -678,8 +712,8 @@ fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
     Ok(())
 }
 
-impl crate::play::PlayLink {
-    pub(crate) fn fixture_activate_bound_imbue_apply(self) -> Result<Self, String> {
+impl crate::window_tests::ImbueFixture for crate::play::PlayLink {
+    fn fixture_activate_bound_imbue_apply(self) -> Result<Self, String> {
         let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
         let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(101, 200), 7, &[])
             .map_err(|error| error.to_string())?;
@@ -695,4 +729,122 @@ impl crate::play::PlayLink {
         click(&owner, &mut state, Kind::Confirm);
         Ok(owner.play.take().ok_or("active shrine play")?.link)
     }
+}
+
+#[test]
+fn imbuing_polish_labels_and_costs() {
+    use oteryn_client_ui::localization::{Language, tr, with_language};
+    with_language(Language::Pl, || {
+        let p = panel();
+        assert_eq!(slot_label(&p, 1), "Gniazdo 2: puste");
+        assert!(offer_rows(&p, Some(2))[0].1.contains("500 szt. złota"));
+        let quote = costs::summary(&p, Some(0));
+        assert!(quote.contains("Szansa powodzenia: 75%"));
+        assert!(!quote.contains('\n'), "one line: {quote}");
+        assert_eq!(
+            widgets::message(tr("Select an item to imbue")),
+            "Wybierz przedmiot do nasycenia."
+        );
+        assert_eq!(widgets::message("E-123"), "E-123");
+    });
+}
+
+#[test]
+fn imbuing_picker_keeps_blank_scroll_separate() {
+    let scroll = ItemEntry {
+        appearance_id: 51_442,
+        handle: ItemHandle::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let item = ItemEntry {
+        appearance_id: 17,
+        ..scroll
+    };
+    assert!(widgets::matches_picker(&scroll, Picker::Scroll));
+    assert!(!widgets::matches_picker(&scroll, Picker::Item));
+    assert!(widgets::matches_picker(&item, Picker::Item));
+    assert!(!widgets::matches_picker(&item, Picker::Scroll));
+}
+
+#[test]
+fn every_scrolled_part_of_the_shrine_remembers_its_own_place() {
+    use crate::bevy_shell::game_ui::dialog::RememberScroll;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_resource(TestPanel(panel()))
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, render_fixture).chain(),
+        );
+    app.update();
+    let world = app.world_mut();
+    let mut roles: Vec<u32> = (world.query::<(&Name, &RememberScroll)>())
+        .iter(world)
+        .map(|(_, role)| role.1)
+        .collect();
+    assert!(roles.contains(&u32::MAX), "the page itself");
+    let count = roles.len();
+    roles.sort_unstable();
+    roles.dedup();
+    assert_eq!(roles.len(), count);
+}
+
+#[test]
+fn an_answer_keeps_the_shrine_and_an_equal_one_its_buttons() -> TestResult {
+    type Shown = Result<(Entity, bool), Box<dyn std::error::Error>>;
+    fn named(app: &mut App, wanted: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == wanted).then_some(entity))
+            .ok_or_else(|| wanted.into())
+    }
+    fn refresh(app: &mut App) -> Shown {
+        app.world_mut()
+            .query::<(Entity, &Control, Has<bevy::ui::InteractionDisabled>)>()
+            .iter(app.world())
+            .find_map(|(entity, control, stopped)| {
+                matches!(control.kind, Kind::Refresh).then_some((entity, stopped))
+            })
+            .ok_or_else(|| "refresh".into())
+    }
+    let (owner, mut commands, outbox) = host()?;
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.imbue_item(NonZeroU64::MIN);
+    link.open_imbue();
+    publish(&outbox, &panel());
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    while commands.try_recv().is_ok() {}
+    let overlay = named(&mut app, "imbuing.overlay")?;
+    let window = named(&mut app, "imbuing.window")?;
+    // The first click only clears what the player has chosen.
+    let (button, stopped) = refresh(&mut app)?;
+    assert!(!stopped);
+    app.world_mut().trigger(Activate { entity: button });
+    assert!(commands.try_recv().is_ok(), "the slots are asked for");
+    app.update();
+    let (button, stopped) = refresh(&mut app)?;
+    assert!(stopped);
+    publish(&outbox, &panel());
+    app.update();
+    assert_eq!(refresh(&mut app)?, (button, false));
+
+    let mut changed = panel();
+    changed.window.as_mut().ok_or("window")?.clear_gold = 4321;
+    publish(&outbox, &changed);
+    app.update();
+    assert_eq!(named(&mut app, "imbuing.overlay")?, overlay);
+    assert_eq!(named(&mut app, "imbuing.window")?, window);
+    Ok(())
 }

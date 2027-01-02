@@ -120,6 +120,11 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         self.world_transfer_receipts_enabled = enabled;
         self
     }
+    /// Execute fresh World transfers. Needs the receipt reconciliation above.
+    pub fn with_world_transfer(mut self, enabled: bool) -> Self {
+        self.world_transfer_enabled = enabled;
+        self
+    }
     /// Explicit deployment negotiation for the successor evidence endpoint.
     pub fn with_world_transfer_recovery(mut self, enabled: bool) -> Self {
         self.world_transfer_recovery_enabled = enabled;

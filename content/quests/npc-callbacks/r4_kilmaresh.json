@@ -1,0 +1,231 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/kilmaresh/oracle",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Aspiring_Oracle"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/kilmaresh/shark",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#A_Shark_in_Need"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/kilmaresh/oracle-accept",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.taya",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/oracle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Suon be praised. Ask Narsai in Issavi about it. I guess she knows more."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Aspiring_Oracle"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh/oracle-offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.taya",
+      "keywords": [
+        "oracle"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/oracle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I want to be an oracle and join the Midnight Flame. Would you help me?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Aspiring_Oracle"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh/oracle-parts",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.narsai",
+      "keywords": [
+        "oracle"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/oracle",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The Eye of Suon has two parts. Look for the golden frame in the Salt Caves and the red gem in the ruins of Krailos."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Aspiring_Oracle"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh/shark",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.ninev",
+      "keywords": [
+        "shark"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/shark",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "My shark is sick. Mix greasy wool from a sheep with the balm north of the boat exit. Bring me the {box with waterproof balm}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#A_Shark_in_Need"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh/shark-delivery",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.ninev",
+      "keywords": [
+        "box with waterproof balm"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/shark",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i31634",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i31911",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for helping my shark. Take this golden sea horse figurine."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#A_Shark_in_Need",
+        "https://tibia.fandom.com/wiki/Golden_Sea_Horse_Figurine"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/kilmaresh/shark-mixture",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.ninev",
+      "keywords": [
+        "balm"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/shark",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i31725",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i31726",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i31634",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You mix the greasy wool into the balm to make it waterproof."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#A_Shark_in_Need",
+        "https://tibia.fandom.com/wiki/Greasy_Wool",
+        "https://tibia.fandom.com/wiki/Box_with_Balm",
+        "https://tibia.fandom.com/wiki/Box_with_Waterproof_Balm"
+      ],
+      "requires_premium": true,
+      "carried_item": "oteryn:item.tibia.i31725",
+      "carried_target": "oteryn:item.tibia.i31726"
+    }
+  ]
+}

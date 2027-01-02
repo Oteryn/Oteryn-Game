@@ -83,3 +83,14 @@ fn energy_ring_unequipped_and_agony_hits_do_not_absorb() {
     let (next, _) = stage_creature_hit(&state, 5, 0).unwrap();
     assert_eq!((next.health, next.mana), (995, 101));
 }
+
+#[test]
+fn shield_only_hit_retains_mana_spent_for_pvp() -> Result<(), String> {
+    let mut state = actor();
+    state.install_equipped_mana_shield(true);
+    let (_, hit) =
+        stage_preprocessed_player_hit(&state, 5, 0).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(hit.applied, 0);
+    assert_eq!(hit.shield_mana_spent, 10);
+    Ok(())
+}

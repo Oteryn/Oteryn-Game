@@ -59,7 +59,7 @@ fn srv9b_charges_postgres_source_purchase_and_replay() -> TestResult {
 }
 
 #[test]
-fn packed_fluid_and_full_charge_quotes_buy_one_and_refuse_two() -> TestResult {
+fn packed_fluids_and_full_charges_are_bought_two_at_once() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -531,18 +531,30 @@ async fn verify_packed_quote(
     window: NpcTradeWindow,
     charged: bool,
 ) -> TestResult {
-    let window = owner.npc_quote_window(command.game_session_id, &window).ok_or("packed quote")?;
+    let window = owner
+        .npc_quote_window(command.game_session_id, &window)
+        .ok_or("packed quote")?;
     let (npc_actor, catalogue_revision) = window.open.ok_or("open subtype shop")?;
     let offer = &window.offers[0];
     assert_eq!(offer.side, NpcTradeSide::Buy);
-    let quantity = window.details[0].packed.ok_or("packed subtype quote")?.maximum_quantity;
-    assert_eq!(quantity, 1);
+    let quantity = window.details[0]
+        .packed
+        .ok_or("packed subtype quote")?
+        .maximum_quantity;
+    // Two shopping bags of single items.
+    assert_eq!(quantity, 40);
     let request = NpcTradeIntent {
-        npc_actor, catalogue_revision, offer_index: 0, side: offer.side, quantity,
+        npc_actor,
+        catalogue_revision,
+        offer_index: 0,
+        side: offer.side,
+        quantity: 2,
         expected_unit_price: offer.unit_price,
     };
     assert!(matches!(
-        owner.npc_trade_with_delivery(actor, command, request, true).await,
+        owner
+            .npc_trade_with_delivery(actor, command, request, true)
+            .await,
         NpcTradeStep::Traded,
     ));
     let trades = "SELECT count(*) FROM game_npc_trades";
@@ -550,16 +562,46 @@ async fn verify_packed_quote(
                    WHERE lifecycle=1 ORDER BY item_instance_id";
     let receipt: (i64, Option<i16>, Option<i32>) = sqlx::query_as(
         "SELECT item_units::bigint, fluid_subtype, full_charges FROM game_npc_trades",
-    ).fetch_one(&h.pool).await?;
-    assert_eq!(receipt, if charged { (1, None, Some(500)) } else { (1, Some(3), None) });
-    let purchased = sqlx::query_as::<_, (String, i64)>(custody).fetch_all(&h.pool).await?;
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        receipt,
+        if charged {
+            (2, None, Some(500))
+        } else {
+            (2, Some(3), None)
+        }
+    );
+    // Each bought item is an instance of its own and has the recorded state.
+    let bought: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), sum(i.quantity)::bigint, count(*) FILTER (WHERE f.fluid_subtype=3)
+           FROM game_npc_trade_lines l JOIN game_item_instances i USING(item_instance_id)
+           LEFT JOIN game_item_fluid_states f USING(item_instance_id) WHERE l.line_kind=4",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(bought, (2, 2, if charged { 0 } else { 2 }));
+    let purchased = sqlx::query_as::<_, (String, i64)>(custody)
+        .fetch_all(&h.pool)
+        .await?;
     assert!(matches!(
         owner.npc_trade_with_delivery(
-            actor, UseCommand { command_id: 4, ..command }, NpcTradeIntent { quantity: 2, ..request }, true,
+            actor, UseCommand { command_id: 4, ..command }, NpcTradeIntent { quantity: 41, ..request }, true,
         ).await,
-        NpcTradeStep::Refused(refusal) if refusal.disposition == NpcIntentDisposition::Rejected,
+        NpcTradeStep::Refused(refusal) if refusal.disposition == NpcIntentDisposition::InsufficientCapacity,
     ));
-    assert_eq!(sqlx::query_scalar::<_, i64>(trades).fetch_one(&h.pool).await?, 1);
-    assert_eq!(sqlx::query_as::<_, (String, i64)>(custody).fetch_all(&h.pool).await?, purchased);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(trades)
+            .fetch_one(&h.pool)
+            .await?,
+        1
+    );
+    assert_eq!(
+        sqlx::query_as::<_, (String, i64)>(custody)
+            .fetch_all(&h.pool)
+            .await?,
+        purchased
+    );
     Ok(())
 }

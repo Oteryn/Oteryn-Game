@@ -33,9 +33,15 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod session_revocation;
+mod signed_job;
+#[cfg(test)]
+mod signed_job_tests;
 mod staff;
+mod world_event;
 mod world_maintenance;
 pub use activity::*;
+pub use world_event::*;
 pub use world_maintenance::*;
 mod sql_read;
 mod staff_rename;
@@ -67,7 +73,9 @@ pub use placement::*;
 pub use schema::{result_schema_v2, schemas};
 use serde::Serialize;
 use serde_json::Value;
+pub use session_revocation::*;
 use sha2::{Digest, Sha256};
+pub use signed_job::MAX_JOB_STAGES;
 pub use sql_read::*;
 pub use staff::*;
 pub use staff_rename::{NamelockRef, StaffRenameParams, StaffRenameResult, staff_rename_reference};
@@ -83,7 +91,7 @@ pub type WireError = Box<dyn std::error::Error + Send + Sync>;
 /// JCS uses ECMAScript number formatting and UTF-16 property ordering.
 /// Integers outside the interoperable range must be encoded as decimal strings.
 pub fn canonical<T: Serialize>(value: &T) -> Result<Vec<u8>, WireError> {
-    let bytes = serde_jcs::to_vec(value)?;
+    let bytes = serde_jcs::strict::to_vec(value)?;
     let value = serde_json::to_value(value)?;
     fn check(v: &Value) -> Result<(), WireError> {
         match v {

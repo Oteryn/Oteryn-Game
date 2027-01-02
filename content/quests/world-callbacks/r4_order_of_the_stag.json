@@ -1,0 +1,937 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/certificate",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32401,
+            "y": 32469,
+            "floor": -5
+          },
+          "ordinal": 2,
+          "appearance": 28905
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The frozen chest is empty.",
+      "success_message": "You have found an ice-covered certificate of ancestry.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32401,
+            "y": 32469,
+            "floor": -5
+          },
+          "effect": 44
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i52586",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/bounac_cathedral.lua:132-153",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/others/order_of_the_stag.lua:14-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/others/order_of_the_stag.lua:34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/others/order_of_the_stag.lua:55",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:99"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/mines-west-7",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33866,
+          "y": 32188,
+          "floor": -7
+        },
+        "position_aliases": [
+          {
+            "x": 33866,
+            "y": 32189,
+            "floor": -7
+          },
+          {
+            "x": 33866,
+            "y": 32190,
+            "floor": -7
+          },
+          {
+            "x": 33866,
+            "y": 32191,
+            "floor": -7
+          },
+          {
+            "x": 33866,
+            "y": 32192,
+            "floor": -7
+          },
+          {
+            "x": 33866,
+            "y": 32193,
+            "floor": -7
+          }
+        ]
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Your questlog has been updated. You have found your way through the mines.",
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:61-88"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/mines-west-6",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33866,
+          "y": 32188,
+          "floor": -6
+        },
+        "position_aliases": [
+          {
+            "x": 33866,
+            "y": 32189,
+            "floor": -6
+          },
+          {
+            "x": 33866,
+            "y": 32190,
+            "floor": -6
+          },
+          {
+            "x": 33866,
+            "y": 32191,
+            "floor": -6
+          },
+          {
+            "x": 33866,
+            "y": 32192,
+            "floor": -6
+          },
+          {
+            "x": 33866,
+            "y": 32193,
+            "floor": -6
+          },
+          {
+            "x": 33866,
+            "y": 32194,
+            "floor": -6
+          },
+          {
+            "x": 33866,
+            "y": 32195,
+            "floor": -6
+          }
+        ]
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Your questlog has been updated. You have found your way through the mines.",
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:61-88"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/mines-south-6",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33867,
+          "y": 32195,
+          "floor": -6
+        },
+        "position_aliases": [
+          {
+            "x": 33868,
+            "y": 32195,
+            "floor": -6
+          },
+          {
+            "x": 33869,
+            "y": 32195,
+            "floor": -6
+          },
+          {
+            "x": 33870,
+            "y": 32195,
+            "floor": -6
+          },
+          {
+            "x": 33871,
+            "y": 32195,
+            "floor": -6
+          },
+          {
+            "x": 33872,
+            "y": 32195,
+            "floor": -6
+          },
+          {
+            "x": 33873,
+            "y": 32195,
+            "floor": -6
+          },
+          {
+            "x": 33874,
+            "y": 32195,
+            "floor": -6
+          }
+        ]
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Your questlog has been updated. You have found your way through the mines.",
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:61-88"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/mines-north-6",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33866,
+          "y": 32187,
+          "floor": -6
+        },
+        "position_aliases": [
+          {
+            "x": 33867,
+            "y": 32187,
+            "floor": -6
+          },
+          {
+            "x": 33868,
+            "y": 32187,
+            "floor": -6
+          },
+          {
+            "x": 33869,
+            "y": 32187,
+            "floor": -6
+          },
+          {
+            "x": 33870,
+            "y": 32187,
+            "floor": -6
+          }
+        ]
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Your questlog has been updated. You have found your way through the mines.",
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:61-88"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-1-from-0",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33858,
+          "y": 32117,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (1/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33858,
+            "y": 32117,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-1-from-2",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33858,
+          "y": 32117,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (2/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33858,
+            "y": 32117,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-1-from-4",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33858,
+          "y": 32117,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (2/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33858,
+            "y": 32117,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-1-from-6",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33858,
+          "y": 32117,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You have set fire to all three corpses. Return to Eldoran the Ambitious.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33858,
+            "y": 32117,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-2-from-0",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33870,
+          "y": 32113,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (1/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33870,
+            "y": 32113,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-2-from-1",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33870,
+          "y": 32113,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (2/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33870,
+            "y": 32113,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-2-from-4",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33870,
+          "y": 32113,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (2/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33870,
+            "y": 32113,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-2-from-5",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33870,
+          "y": 32113,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You have set fire to all three corpses. Return to Eldoran the Ambitious.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33870,
+            "y": 32113,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-3-from-0",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33869,
+          "y": 32134,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (1/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33869,
+            "y": 32134,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-3-from-1",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33869,
+          "y": 32134,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (2/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33869,
+            "y": 32134,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-3-from-2",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33869,
+          "y": 32134,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You set fire to the corpse. (2/3)",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33869,
+            "y": 32134,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/corpse-3-from-3",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33869,
+          "y": 32134,
+          "floor": -5
+        },
+        "appearance": 52741
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/corpses",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You have set fire to all three corpses. Return to Eldoran the Ambitious.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33869,
+            "y": 32134,
+            "floor": -5
+          },
+          "effect": 7
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:90-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/lever-room-entry",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33833,
+          "y": 32137,
+          "floor": -4
+        },
+        "native": {
+          "position": {
+            "x": 33833,
+            "y": 32137,
+            "floor": -4
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "teleport": {
+        "x": 33836,
+        "y": 32141,
+        "floor": -3
+      },
+      "effects": {
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:152-174",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/others/order_of_the_stag.lua:75-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-stag/lever-room-exit",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33833,
+          "y": 32137,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33833,
+            "y": 32137,
+            "floor": -3
+          },
+          "ordinal": 1,
+          "appearance": 37001
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "teleport": {
+        "x": 33834,
+        "y": 32140,
+        "floor": -4
+      },
+      "effects": {
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_the_stag/isle_of_ada.lua:152-174",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/others/order_of_the_stag.lua:75-79"
+      ]
+    }
+  ]
+}

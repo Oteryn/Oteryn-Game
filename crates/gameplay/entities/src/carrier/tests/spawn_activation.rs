@@ -389,3 +389,95 @@ fn disconnected_present_players_block_respawns_and_staff_ghosts_do_not() {
         }
     }
 }
+
+#[test]
+fn an_occupied_den_respawns_its_creature_on_the_nearest_free_cell_beside_it() {
+    let beside = |x, y| MovementLocalPosition { x, y, floor: 7 };
+    // North of the den stands the other rat, so its diagonal neighbour is the first free cell.
+    let cases: [(&[MovementLocalPosition], Option<MovementLocalPosition>); 4] = [
+        (
+            &[beside(2, -1), beside(3, -1), beside(3, 0)],
+            Some(beside(3, -1)),
+        ),
+        (&[beside(1, 0)], Some(beside(1, 0))),
+        // Neither cell between the den and this corner admits a creature.
+        (&[beside(3, 1)], None),
+        (&[], None),
+    ];
+    for (open, expected) in cases {
+        let mut runtime = spawned_runtime(den_definition());
+        let dead = den_creature(&runtime).expect("live rat");
+        kill_creature(&mut runtime, dead);
+        let point = runtime.spawn_point_creatures()[0].0;
+        place_creature(&mut runtime, DEN);
+        let mut drive = |now| {
+            runtime
+                .drive_spawn_respawns_at_world_time(now, None, reference_view, |at| {
+                    open.contains(&at)
+                })
+                .expect("drive")
+        };
+        drive(0);
+        drive(SPAWN_DELAY);
+        let report = drive(SPAWN_DELAY + spawn::SPAWN_WARNING_MICROS);
+        let placed = report.admitted.first().map(|&actor| {
+            runtime
+                .read_actor_position(actor)
+                .expect("respawned position")
+                .position()
+        });
+        assert_eq!(placed, expected);
+        assert_eq!(report.retried, usize::from(expected.is_none()));
+        assert_eq!(runtime.spawn_point_creatures()[0].1, DEN, "home cell");
+        assert_eq!(runtime.pending_respawn(point).is_none(), expected.is_some());
+    }
+}
+
+#[test]
+fn a_warning_queues_three_teleport_flashes_1400_ms_apart_and_each_is_taken_once() {
+    let mut runtime = spawned_runtime(den_definition());
+    let dead = den_creature(&runtime).expect("live rat");
+    kill_creature(&mut runtime, dead);
+    runtime
+        .drive_spawn_respawns(0, reference_view)
+        .expect("observe");
+    assert!(runtime.take_due_spawn_flashes(SPAWN_DELAY).is_empty());
+    runtime
+        .drive_spawn_respawns(SPAWN_DELAY, reference_view)
+        .expect("warn");
+    for flash in 0..3 {
+        let due = SPAWN_DELAY + flash * 1_400_000;
+        if flash > 0 {
+            assert!(runtime.take_due_spawn_flashes(due - 1).is_empty());
+        }
+        assert_eq!(runtime.take_due_spawn_flashes(due), vec![DEN]);
+        assert!(runtime.take_due_spawn_flashes(due).is_empty());
+    }
+    let admitted = runtime
+        .drive_spawn_respawns(SPAWN_DELAY + spawn::SPAWN_WARNING_MICROS, reference_view)
+        .expect("admit");
+    assert_eq!(admitted.admitted.len(), 1);
+    assert!(runtime.take_due_spawn_flashes(u64::MAX).is_empty());
+}
+
+#[test]
+fn a_spawned_and_a_respawned_creature_face_north() {
+    let mut runtime = spawned_runtime(den_definition());
+    let facing = |runtime: &ChannelRuntimeV1| {
+        let actor = den_creature(runtime).expect("live rat");
+        runtime
+            .read_movement_actor_position(actor)
+            .expect("position")
+            .facing()
+    };
+    assert_eq!(facing(&runtime), Some(MovementFacing::North));
+    let dead = den_creature(&runtime).expect("live rat");
+    kill_creature(&mut runtime, dead);
+    for at in [0, SPAWN_DELAY, SPAWN_DELAY + spawn::SPAWN_WARNING_MICROS] {
+        runtime
+            .drive_spawn_respawns(at, reference_view)
+            .expect("drive");
+    }
+    assert_ne!(den_creature(&runtime), Some(dead));
+    assert_eq!(facing(&runtime), Some(MovementFacing::North));
+}

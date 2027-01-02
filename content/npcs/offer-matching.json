@@ -1,0 +1,18 @@
+{
+  "source": "offers.rs:154-179, Explorer Society shared speakers",
+  "phrases": [
+    [
+      "oteryn:npc.skjaar",
+      []
+    ],
+    [
+      "oteryn:npc.jorge",
+      [
+        "souvenir"
+      ]
+    ]
+  ],
+  "weekday": "oteryn:npc.rashid",
+  "leader": "oteryn:npc.angus",
+  "shared_leader": "oteryn:npc.mortimer"
+}

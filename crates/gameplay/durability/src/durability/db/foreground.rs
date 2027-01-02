@@ -1,4 +1,5 @@
 //! Bounded foreground preference for the single ready durability holder.
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -7,15 +8,39 @@ use std::time::{Duration, Instant};
 struct State {
     foreground: usize,
     until: Option<Instant>,
+    /// The last sign that a foreground owner is about to use the holder: it asked, or a pass
+    /// ended whose owner may bring the next one.
+    active: Option<Instant>,
     background_turn_until: Option<Instant>,
     active_background: Option<Weak<OnceLock<Instant>>>,
+    /// When each scheduled job that waits for a turn was first refused since its last pass.
+    refused: HashMap<super::Site, Instant>,
 }
 
 pub(super) const BACKGROUND_HANDOFF: Duration = Duration::from_millis(100);
 
+/// How long an idle holder is kept for foreground owners that only have demand. Such an owner
+/// may hold its demand over long waits that need no holder; without this limit the scheduled
+/// work of a World with players shared one pass per window while the holder stood idle.
+const FOREGROUND_QUIET: Duration = Duration::from_millis(100);
+
+/// How long one scheduled job may be refused before its next attempt waits for a turn. All
+/// scheduled jobs share one turn per foreground window, so without this limit a job that asks
+/// less often than the others never got one while the World was busy.
+const BACKGROUND_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long such an attempt waits for the holder's return; foreground owners wait behind it.
+pub(super) const OVERDUE_WAIT: Duration = Duration::from_secs(1);
+
 impl State {
     fn prefers_foreground(&self, now: Instant) -> bool {
-        self.foreground > 0 && self.until.is_some_and(|until| now < until)
+        self.foreground > 0
+            && self.until.is_some_and(|until| now < until)
+            && self.active.is_none_or(|active| now <= active + FOREGROUND_QUIET)
+    }
+
+    fn touch(&mut self, now: Instant) {
+        self.active = Some(self.active.map_or(now, |active| active.max(now)));
     }
 
     fn background_has_turn(&self, now: Instant) -> bool {
@@ -160,16 +185,17 @@ impl HolderPriority {
         // Arrivals never extend a window, even if the previous demand just ended.
         // Only a successful background checkout can renew or clear it.
         state.until.get_or_insert(now + window);
+        state.touch(now);
         Some(ForegroundDemand {
             priority: Some(Arc::clone(self)),
         })
     }
 
     pub(super) fn background_can_attempt(&self, now: Instant) -> bool {
-        match self.current_grant().and_then(|grant| grant.get().copied()) {
-            Some(until) => now < until,
-            None => self.state.lock().is_ok_and(|state| !state.prefers_foreground(now)),
-        }
+        self.current_grant()
+            .and_then(|grant| grant.get().copied())
+            .is_some_and(|until| now < until)
+            || self.state.lock().is_ok_and(|state| !state.prefers_foreground(now))
     }
 
     pub(super) fn foreground_can_attempt(&self, now: Instant) -> bool {
@@ -183,19 +209,24 @@ impl HolderPriority {
         now: Instant,
         acquire: impl FnOnce() -> Option<T>,
     ) -> Option<T> {
-        let state = self.state.lock().ok()?;
+        let mut state = self.state.lock().ok()?;
+        state.touch(now);
         if state.background_has_turn(now) {
             return None;
         }
         acquire()
     }
 
+    /// The holder came back: whoever waits for it, or has its next pass ready, goes first.
+    pub(super) fn returned(&self, now: Instant) {
+        if let Ok(mut state) = self.state.lock() {
+            state.touch(now);
+        }
+    }
+
     // A scheduled owner that actually encounters a busy holder can wait for one
     // return. Foreground cannot repeatedly win that return after its window.
     pub(super) fn reserve_background_turn(&self, now: Instant, until: Instant) -> bool {
-        if self.current_grant().and_then(|grant| grant.get().copied()).is_some_and(|until| now >= until) {
-            return false;
-        }
         let Ok(mut state) = self.state.lock() else { return false };
         if state.prefers_foreground(now) {
             return false;
@@ -204,6 +235,29 @@ impl HolderPriority {
             state.background_turn_until = Some(until);
         }
         true
+    }
+
+    /// Records a refusal of the scheduled job at `site`; whether it has waited too long.
+    pub(super) fn refused_too_long(&self, site: super::Site, now: Instant) -> bool {
+        self.state.lock().is_ok_and(|mut state| {
+            let since = *state.refused.entry(site).or_insert(now);
+            now.saturating_duration_since(since) >= BACKGROUND_PATIENCE
+        })
+    }
+
+    pub(super) fn had_turn(&self, site: super::Site) {
+        if let Ok(mut state) = self.state.lock() {
+            state.refused.remove(&site);
+        }
+    }
+
+    /// Ends the foreground window and keeps the next return of the holder for scheduled work.
+    /// The background checkout that takes it starts a new foreground window.
+    pub(super) fn claim_background_turn(&self, now: Instant, until: Instant) {
+        if let Ok(mut state) = self.state.lock() {
+            state.until = Some(now);
+            state.background_turn_until = Some(until);
+        }
     }
 
     fn current_grant(&self) -> Option<Arc<OnceLock<Instant>>> {
@@ -217,6 +271,9 @@ impl HolderPriority {
     }
 
     /// Check priority and take an already-idle holder in one short critical section.
+    /// An operation whose grant ended has no priority left, but it may still take a holder that
+    /// no foreground owner is preferred for, like any new operation. Refused then, an operation
+    /// of several passes would never finish on a store where the first pass takes the grant.
     /// A continuous foreground stream still permits one background operation per window.
     pub(super) fn background<T>(
         &self,
@@ -228,9 +285,8 @@ impl HolderPriority {
         let grant = self.current_grant();
         let granted = match grant.as_ref().and_then(|grant| grant.get()) {
             Some(until) if now < *until => true,
-            Some(_) => return None,
-            None if state.prefers_foreground(now) => return None,
-            None => false,
+            _ if state.prefers_foreground(now) => return None,
+            _ => false,
         };
         let holder = acquire()?;
         state.background_turn_until = None;
@@ -239,7 +295,9 @@ impl HolderPriority {
                 for (priority, observer) in observers { if std::ptr::eq(self, Arc::as_ptr(priority)) { observer.store(true, Ordering::Relaxed); } }
             });
             state.until = (state.foreground > 0).then_some(now + window);
+            state.touch(now);
             if let Some(grant) = grant {
+                // Set once: a later pass outside the grant brings no new one.
                 // Both sides observe the same cutoff. An expired operation
                 // cannot reacquire with priority over the queued foreground head.
                 let _ = grant.set(now + BACKGROUND_HANDOFF);
@@ -255,6 +313,29 @@ mod tests {
     use super::*;
 
     const WINDOW: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_job_refused_for_too_long_gets_the_next_turn() {
+        let priority = Arc::new(HolderPriority::default());
+        let site = std::panic::Location::caller();
+        let start = Instant::now();
+        let demand = priority.foreground(start, WINDOW);
+        assert!(demand.is_some());
+        assert!(!priority.refused_too_long(site, start));
+        assert!(!priority.refused_too_long(site, start + BACKGROUND_PATIENCE / 2));
+        let now = start + BACKGROUND_PATIENCE;
+        // Another scheduled job took the turn of this window.
+        assert_eq!(priority.background(now, WINDOW, || Some(())), Some(()));
+        assert_eq!(priority.background(now, WINDOW, || Some(())), None);
+        assert!(priority.refused_too_long(site, now));
+        priority.claim_background_turn(now, now + WINDOW);
+        assert!(!priority.foreground_can_attempt(now));
+        assert_eq!(priority.background(now, WINDOW, || Some(())), Some(()));
+        priority.had_turn(site);
+        assert!(priority.foreground_can_attempt(now));
+        assert_eq!(priority.background(now, WINDOW, || Some(())), None);
+        assert!(!priority.refused_too_long(site, now));
+    }
 
     #[test]
     fn expired_background_operation_cannot_reuse_its_grant()
@@ -276,8 +357,65 @@ mod tests {
         Ok(())
     }
 
+    /// On a slow store the first pass alone takes the whole grant.
     #[test]
-    fn own_operation_replaces_a_spent_turn_but_waits_behind_foreground()
+    fn an_expired_operation_still_takes_a_holder_nobody_else_wants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        runtime.block_on(async {
+            let priority = Arc::new(HolderPriority::default());
+            let start = Instant::now();
+            let expired = start + BACKGROUND_HANDOFF;
+            operation(&priority, async {
+                assert_eq!(priority.background(start, WINDOW, || Some(())), Some(()));
+                assert!(priority.background_can_attempt(expired));
+                assert!(priority.reserve_background_turn(expired, expired + BACKGROUND_HANDOFF));
+                assert_eq!(priority.background(expired, WINDOW, || Some(())), Some(()));
+                // It takes no priority with it: a foreground owner that asks now goes first.
+                let demand = priority.foreground(expired, WINDOW);
+                assert!(demand.is_some());
+                assert!(priority.foreground_can_attempt(expired));
+                assert!(!priority.background_can_attempt(expired));
+                assert!(!priority.reserve_background_turn(expired, expired + BACKGROUND_HANDOFF));
+                assert_eq!(priority.background(expired, WINDOW, || Some(())), None);
+                // One pass for each window, as for a new operation.
+                let later = expired + WINDOW;
+                assert_eq!(priority.background(later, WINDOW, || Some(())), Some(()));
+                assert_eq!(priority.background(later, WINDOW, || Some(())), None);
+            })
+            .await;
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn an_idle_holder_is_kept_for_a_foreground_owner_only_while_it_is_active() {
+        let priority = Arc::new(HolderPriority::default());
+        let start = Instant::now();
+        let demand = priority.foreground(start, WINDOW);
+        assert!(demand.is_some());
+        let quiet = Duration::from_millis(1);
+        assert_eq!(priority.background(start + FOREGROUND_QUIET, WINDOW, || Some(())), None);
+        // The foreground owner asks, and its pass ends later: each keeps the holder for it.
+        let asked = start + FOREGROUND_QUIET;
+        assert_eq!(priority.foreground_checkout(asked, || Some(())), Some(()));
+        assert_eq!(priority.background(asked + FOREGROUND_QUIET, WINDOW, || Some(())), None);
+        let ended = asked + FOREGROUND_QUIET;
+        priority.returned(ended);
+        assert_eq!(priority.background(ended + FOREGROUND_QUIET, WINDOW, || Some(())), None);
+        // It waits for something else now, and the holder stands idle.
+        let idle = ended + FOREGROUND_QUIET + quiet;
+        assert!(priority.background_can_attempt(idle));
+        assert_eq!(priority.background(idle, WINDOW, || Some(())), Some(()));
+        // The end of that pass is the next chance of the foreground owner.
+        priority.returned(idle);
+        assert_eq!(priority.background(idle + quiet, WINDOW, || Some(())), None);
+        drop(demand);
+        assert_eq!(priority.background(idle + quiet, WINDOW, || Some(())), Some(()));
+    }
+
+    #[test]
+    fn own_operation_starts_a_new_turn_but_waits_behind_foreground()
     -> Result<(), Box<dyn std::error::Error>> {
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         runtime.block_on(async {
@@ -287,12 +425,13 @@ mod tests {
             let spent = start + BACKGROUND_HANDOFF;
             operation(&priority, async {
                 assert_eq!(priority.background(start, WINDOW, || Some(())), Some(()));
-                assert_eq!(priority.background(spent, WINDOW, || Some(())), None);
                 own_operation(&priority, async {
                     assert_eq!(priority.background(spent, WINDOW, || Some(())), Some(()));
+                    // The turn of the step, not the spent one of its caller.
+                    assert!(!priority.foreground_can_attempt(spent));
                 })
                 .await;
-                assert_eq!(priority.background(spent, WINDOW, || Some(())), None);
+                assert!(priority.foreground_can_attempt(spent));
                 let demand = priority.foreground(start, WINDOW);
                 assert!(demand.is_some());
                 own_operation(&priority, async {

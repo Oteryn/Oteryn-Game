@@ -1,9 +1,16 @@
 use super::driver::{Output, Player};
-use crate::play::{AudioSettings, Outbox, PlayLink, PlayView, SoundCue, UiSound, play_channel};
+use crate::play::{
+    AudioSettings, Outbox, PlayLink, PlayView, SoundCue, SoundPlace, UiSound, play_channel,
+};
 use oteryn_session::{
     AppliedDelta, PresentationEvent, PresentationEventKind, PresentationSource, SessionEvent,
 };
 use std::{cell::RefCell, rc::Rc};
+
+mod batch11_volumes;
+mod batch33_sound_boxes;
+mod batch9_sound_wire;
+mod click;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[derive(Debug, Clone, PartialEq)]
@@ -93,7 +100,9 @@ fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResu
         [SoundCue {
             id: 101,
             source: PresentationSource::Own,
-            ambient: false
+            ambient: false,
+            // The player's own sounds stay in the middle while he walks.
+            place: SoundPlace::Here,
         }]
     );
     play.events(vec![spatial])?;
@@ -102,7 +111,8 @@ fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResu
         [SoundCue {
             id: 202,
             source: PresentationSource::Others,
-            ambient: false
+            ambient: false,
+            place: SoundPlace::Away { east: 8, south: 9 },
         }]
     );
     assert!(play.view.take_sound_cues().is_empty());
@@ -129,12 +139,14 @@ fn double_sound_remains_paired_and_plays_neither_half_twice() -> TestResult {
             SoundCue {
                 id: 301,
                 source: PresentationSource::Others,
-                ambient: false
+                ambient: false,
+                place: SoundPlace::Away { east: 3, south: 4 },
             },
             SoundCue {
                 id: 302,
                 source: PresentationSource::Others,
-                ambient: false
+                ambient: false,
+                place: SoundPlace::Away { east: 3, south: 4 },
             },
         ]
     );
@@ -154,7 +166,8 @@ fn ambient_updates_recover_latest_area_then_silence_without_retaining_old_area()
         [SoundCue {
             id: 0,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     assert!(play.view.take_sound_cues().is_empty());
@@ -177,7 +190,8 @@ fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defec
         [SoundCue {
             id: 51,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     Ok(())
@@ -204,7 +218,7 @@ fn confirmed_queues_reach_output_once_with_accepted_settings_and_ui_filters() ->
     let mut play = Play::new()?;
     let mut preferences = play.view.preferences().clone();
     preferences.audio.master_volume = 40;
-    preferences.audio.ui_sounds[UiSound::Chat as usize] = false;
+    preferences.audio.ui_sounds[3] = false;
     play.view.set_preferences(preferences.clone())?;
     play.events(vec![sound(41)])?;
     play.chat()?;
@@ -215,6 +229,7 @@ fn confirmed_queues_reach_output_once_with_accepted_settings_and_ui_filters() ->
         id: 41,
         source: PresentationSource::Own,
         ambient: false,
+        place: SoundPlace::Here,
     };
     assert!(
         log.borrow()
@@ -275,7 +290,8 @@ fn focus_drops_transients_and_resumes_only_the_latest_confirmed_ambient() -> Tes
         [SoundCue {
             id: 8,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     assert!(ui.is_empty());
@@ -309,7 +325,8 @@ fn device_and_generation_changes_stop_old_stream_and_never_replay_old_session_cu
         [SoundCue {
             id: 7,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     let mut next = Play::new()?;
@@ -320,7 +337,8 @@ fn device_and_generation_changes_stop_old_stream_and_never_replay_old_session_cu
         [SoundCue {
             id: 51,
             source: PresentationSource::Own,
-            ambient: false
+            ambient: false,
+            place: SoundPlace::Here,
         }]
     );
     player.poll(None, true, |device| open(&log, device));
@@ -412,7 +430,8 @@ fn transient_output_failure_retries_after_backoff_and_restores_ambient() -> Test
         [SoundCue {
             id: 7,
             source: PresentationSource::Global,
-            ambient: true
+            ambient: true,
+            place: SoundPlace::Here,
         }]
     );
     player.poll_at(
@@ -545,6 +564,53 @@ fn a_recovered_cue_clears_the_reported_stream_error() -> TestResult {
     rendered.recv_timeout(timeout)?;
     while output.status().is_some() {
         output.update(settings, vec![], vec![]);
+        assert!(Instant::now() < deadline, "the old failure stayed");
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
+/// The options page shows the failure above its sliders, so a retry must not hide it for a moment.
+#[test]
+fn a_failure_stays_reported_while_the_device_is_tried_again() -> TestResult {
+    use std::{
+        sync::{Arc, Mutex, mpsc},
+        time::{Duration, Instant},
+    };
+    struct Silent;
+    impl Output for Silent {
+        fn update(&mut self, _: AudioSettings, _: Vec<SoundCue>, _: Vec<UiSound>) {}
+        fn stop(&mut self) {}
+    }
+    let mut play = Play::new()?;
+    let mut player = Player::default();
+    let (answer, answers) = mpsc::channel::<Result<(), String>>();
+    let answers = Arc::new(Mutex::new(answers));
+    let open = |device: &str| {
+        let answers = answers.clone();
+        super::worker::WorkerOutput::start(device.to_owned(), move |_, _| {
+            let answers = answers.lock().map_err(|error| error.to_string())?;
+            answers.recv().map_err(|error| error.to_string())??;
+            Ok(Silent)
+        })
+    };
+    let now = Instant::now();
+    let deadline = now + Duration::from_secs(5);
+    answer.send(Err("no device".into()))?;
+    while player.status().is_none() {
+        player.poll_at(Some((1, &mut play.view)), true, open, now);
+        assert!(Instant::now() < deadline, "the failure was not reported");
+        std::thread::yield_now();
+    }
+    // The second attempt waits for its answer.
+    let retry = now + Duration::from_secs(1);
+    for _ in 0..3 {
+        player.poll_at(Some((1, &mut play.view)), true, open, retry);
+        assert_eq!(player.status(), Some("no device"));
+    }
+    answer.send(Ok(()))?;
+    while player.status().is_some() {
+        player.poll_at(Some((1, &mut play.view)), true, open, retry);
         assert!(Instant::now() < deadline, "the old failure stayed");
         std::thread::yield_now();
     }

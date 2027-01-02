@@ -1,24 +1,38 @@
 //! Crystal elder_bloodjaw.lua:104-127 and monster_ai.lua:303-401 for the Elder Bloodjaw.
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/elder-bloodjaw.json",
+    elder_bloodjaw_key: Key,
+    rotten_blood_bosses: [Key; 5],
+    boss_presence_range_tiles: u16,
+    target_search_range_tiles: u16,
+    low_health_percent: u32,
+    low_health_bonus: u16,
+    unknown_vocation_priority: u16,
+    base_bloodjaws: u8,
+    max_bloodjaws: u8,
+    taint_first: u8,
+    taint_second: u8,
+    taint_third: u8,
+    knight_priority: u16,
+    paladin_priority: u16,
+    caster_priority: u16,
+}
+
 use super::RoomPosition;
 use oteryn_gameplay_content::content::spell_data::Vocation;
 
-pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
+pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
 /// The five bosses whose presence keeps a bloodjaw alive (sorted).
-pub const ROTTEN_BLOOD_BOSSES: [&str; 5] = [
-    "oteryn:creature.bakragore",
-    "oteryn:creature.chagorz",
-    "oteryn:creature.ichgahal",
-    "oteryn:creature.murcion",
-    "oteryn:creature.vemiath",
-];
-pub const BOSS_PRESENCE_RANGE_TILES: u16 = 15;
-pub const TARGET_SEARCH_RANGE_TILES: u16 = 10;
-pub const LOW_HEALTH_PERCENT: u32 = 30;
-pub const LOW_HEALTH_BONUS: u16 = 30;
-pub const UNKNOWN_VOCATION_PRIORITY: u16 = 50;
-pub const BASE_BLOODJAWS: u8 = 2;
-pub const MAX_BLOODJAWS: u8 = 5;
+pub const ROTTEN_BLOOD_BOSSES: [&str; 5] = FACTS.rotten_blood_bosses;
+pub const BOSS_PRESENCE_RANGE_TILES: u16 = FACTS.boss_presence_range_tiles;
+pub const TARGET_SEARCH_RANGE_TILES: u16 = FACTS.target_search_range_tiles;
+pub const LOW_HEALTH_PERCENT: u32 = FACTS.low_health_percent;
+pub const LOW_HEALTH_BONUS: u16 = FACTS.low_health_bonus;
+pub const UNKNOWN_VOCATION_PRIORITY: u16 = FACTS.unknown_vocation_priority;
+pub const BASE_BLOODJAWS: u8 = FACTS.base_bloodjaws;
+pub const MAX_BLOODJAWS: u8 = FACTS.max_bloodjaws;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BloodjawCandidate {
@@ -45,13 +59,13 @@ pub struct ElderBloodjawThink {
 /// rotten_blood_boss_mechanics.lua:53-83; `max_room_taint` is the donor taint level 0-9.
 pub const fn bloodjaw_target_count(max_room_taint: u8) -> u8 {
     let mut count = BASE_BLOODJAWS;
-    if max_room_taint >= 5 {
+    if max_room_taint >= FACTS.taint_first {
         count += 1;
     }
-    if max_room_taint >= 8 {
+    if max_room_taint >= FACTS.taint_second {
         count += 1;
     }
-    if max_room_taint >= 9 {
+    if max_room_taint >= FACTS.taint_third {
         count += 1;
     }
     if count > MAX_BLOODJAWS {
@@ -64,14 +78,14 @@ pub const fn bloodjaw_target_count(max_room_taint: u8) -> u8 {
 /// monster_ai.lua:28-39; `Vocation::None` gives 50.
 pub const fn vocation_priority(vocation: Vocation) -> u16 {
     match vocation {
-        Vocation::Knight | Vocation::EliteKnight => 100,
-        Vocation::Paladin | Vocation::RoyalPaladin => 75,
+        Vocation::Knight | Vocation::EliteKnight => FACTS.knight_priority,
+        Vocation::Paladin | Vocation::RoyalPaladin => FACTS.paladin_priority,
         Vocation::Druid
         | Vocation::ElderDruid
         | Vocation::Sorcerer
         | Vocation::MasterSorcerer
         | Vocation::Monk
-        | Vocation::ExaltedMonk => 70,
+        | Vocation::ExaltedMonk => FACTS.caster_priority,
         Vocation::None => UNKNOWN_VOCATION_PRIORITY,
     }
 }

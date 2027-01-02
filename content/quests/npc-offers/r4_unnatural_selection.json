@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.thanita",
+      "keywords": [
+        "skull"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "What the.. what is that thing?! Is that supposed to be from a human? And what are you doing with it up here? I'm not sure if I want to know... do whatever you need to do, I pretend not to notice, lalala!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.thanita",
+      "keywords": [
+        "zao"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Zao? I never heard of that place. But if you say there are THAT many orcs I don't really know if I want to go there."
+      ]
+    }
+  ]
+}

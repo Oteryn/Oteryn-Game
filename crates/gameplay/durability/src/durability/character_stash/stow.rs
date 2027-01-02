@@ -7,10 +7,10 @@ const MAX_CARRIED_ITEMS: usize = 500;
 const MAX_INPUTS_PER_ENTRY: usize = 20;
 
 pub(super) struct StowInput {
-    definition: TypedDefinitionRef,
-    count: u32,
-    parent: Vec<u8>,
-    line: Value,
+    pub(super) definition: TypedDefinitionRef,
+    pub(super) count: u32,
+    pub(super) parent: Vec<u8>,
+    pub(super) line: Value,
 }
 
 pub(super) async fn select<C: ItemLoopContent>(
@@ -63,9 +63,11 @@ pub(super) async fn select<C: ItemLoopContent>(
                i.definition_family, i.definition_production_key AS definition_key,
                i.definition_revision_ref AS definition_revision, i.quantity,
                to_jsonb(i) AS before_item,
-               NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
+               -- A balance has no owner: a Store or daily reward item stays an item.
+               NOT EXISTS(SELECT 1 FROM game_item_bindings WHERE item_instance_id=i.item_instance_id)
+               AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_tiers WHERE item_instance_id=i.item_instance_id)
-               AND NOT EXISTS(SELECT 1 FROM game_item_timed_states WHERE item_instance_id=i.item_instance_id)
+               AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=i.item_instance_id)
                AND NOT EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id)
@@ -150,7 +152,7 @@ pub(super) async fn select<C: ItemLoopContent>(
     Ok(Ok(batches))
 }
 
-fn eligible<C: ItemLoopContent>(
+pub(super) fn eligible<C: ItemLoopContent>(
     row: &sqlx::postgres::PgRow,
     native: &NativeGameplayState,
     content: &C,

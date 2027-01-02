@@ -82,12 +82,19 @@ pub(super) fn premium_chest(claim: &str) -> bool {
     matches!(
         claim,
         "oteryn:reward-claim.kv.bananapremium"
+            | "oteryn:reward-claim.kv.doublehero1"
+            | "oteryn:reward-claim.kv.doublehero2"
             | "oteryn:reward-claim.kv.honeyflower"
+            | "oteryn:reward-claim.kv.poisondaggers"
+            | "oteryn:reward-claim.kv.shamantreasure"
             | "oteryn:reward-claim.kv.stealhring1"
             | "oteryn:reward-claim.kv.stealhring2"
             | "oteryn:reward-claim.kv.trollcave1"
             | "oteryn:reward-claim.kv.weddingring1"
             | "oteryn:reward-claim.kv.weddingring2"
+            | "oteryn:reward-claim.quest.u7_2.parchment_room.bag"
+            | "oteryn:reward-claim.quest.u7_5.elephant_tusk"
+            | "oteryn:reward-claim.quest.u8_5.lone_medusa"
     )
 }
 

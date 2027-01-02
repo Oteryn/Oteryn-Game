@@ -1,0 +1,13 @@
+{
+  "oteryn:quest.nightmare_isles_mini_world_change": {
+    "groups": [
+      [
+        "kv/nightmare_teddy_quest"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s4": 20
+    }
+  }
+}

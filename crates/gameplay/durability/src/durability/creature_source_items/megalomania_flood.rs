@@ -3,19 +3,14 @@ use super::*;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::content::native_soul_war_callbacks::realm::{MEGALOMANIA_FORMS, MEGALOMANIA_ROOM};
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use crate::foundation::{
     ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1, ThinkOccurrence,
 };
 use oteryn_gameplay_entities::carrier::soul_war::SoulWarSpawnSource;
 
-const ENCOUNTER: &str = "oteryn:encounter.goshnars_megalomania";
-const REMAINS: &str = "oteryn:item.tibia.i33984";
 const RULE: &[u8] = b"oteryn:megalomania-flood:retire-encounter-remains:v1";
-const FORMS: [&str; 3] = [
-    "oteryn:creature.goshnar_s_megalomania_purple",
-    "oteryn:creature.goshnar_s_megalomania_green",
-    "oteryn:creature.goshnar_s_megalomania_blue",
-];
 
 #[derive(Debug)]
 pub struct MegalomaniaFloodCleanup {
@@ -51,7 +46,7 @@ impl MegalomaniaFloodCleanup {
             || boss.health <= 0
             || boss.state.master.is_some()
             || runtime.native_summon_master(actor).is_some()
-            || !FORMS.contains(&boss.state.policy.definition_key.as_str())
+            || !MEGALOMANIA_FORMS.contains(&boss.state.policy.definition_key.as_str())
             || boss.state.policy.definition_revision != "definition-r1"
         {
             return Err(SpellItemError::Rejected(
@@ -73,9 +68,9 @@ impl MegalomaniaFloodCleanup {
             .chain_update(pin.frame_binding_digest())
             .chain_update(pin.map_revision_digest());
         for &cell in cells {
-            if !(33701..=33719).contains(&cell.x)
-                || !(31626..=31642).contains(&cell.y)
-                || cell.floor != 14
+            if !(MEGALOMANIA_ROOM.0..=MEGALOMANIA_ROOM.2).contains(&cell.x)
+                || !(MEGALOMANIA_ROOM.1..=MEGALOMANIA_ROOM.3).contains(&cell.y)
+                || cell.floor != MEGALOMANIA_ROOM.4
             {
                 return Err(SpellItemError::Rejected("Flood cell outside Megalomania"));
             }
@@ -91,7 +86,7 @@ impl MegalomaniaFloodCleanup {
             scope_generation: binding.scope_generation().get(),
             source_items: vec![TypedDefinitionRef {
                 family: "Item".into(),
-                production_key: REMAINS.into(),
+                production_key: SOUL_RULES.remains.into(),
                 revision_ref: "definition-r1".into(),
             }],
             placement: actor.placement_identity(),
@@ -103,7 +98,7 @@ impl MegalomaniaFloodCleanup {
             },
             ability: TypedDefinitionRef {
                 family: "Encounter".into(),
-                production_key: ENCOUNTER.into(),
+                production_key: FLOOD.encounter.into(),
                 revision_ref: "definition-r1".into(),
             },
             event_rule: None,
@@ -190,7 +185,7 @@ impl MegalomaniaFloodCleanup {
             .bind(&frame.map_revision)
             .bind(&frame.content_revision)
             .bind(&frame.placement_context)
-            .bind(REMAINS)
+            .bind(SOUL_RULES.remains)
             .fetch_all(&mut **tx)
             .await?;
             for row in rows {
@@ -242,4 +237,25 @@ impl MegalomaniaFloodCleanup {
         )
         .await
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FloodRules {
+    encounter: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FLOOD: std::sync::LazyLock<FloodRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/megalomania-flood.json"
+    ))
+    .expect("invalid encounters/bosses/megalomania-flood.json")
+});
+
+#[test]
+fn loads_flood() {
+    std::sync::LazyLock::force(&FLOOD);
+    assert!(MEGALOMANIA_ROOM.0 <= MEGALOMANIA_ROOM.2 && MEGALOMANIA_ROOM.1 <= MEGALOMANIA_ROOM.3);
 }

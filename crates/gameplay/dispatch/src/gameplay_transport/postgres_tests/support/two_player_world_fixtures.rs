@@ -32,8 +32,29 @@ const FIELD: MovementLocalPosition = MovementLocalPosition {
 };
 
 /// Run `exercise` in this world. Without the PostgreSQL route there is nothing to run.
+/// The scenario whose ground carries tile facts.
+pub(super) const ATTACK_FIELD: &str = "monster_beside_lane";
+
+/// The scenario with one more free tile, east of the two fields.
+pub(super) const STEP_FIELD: &str = "step_beside_writes";
+
 pub(super) fn run_two_players(
     name: &'static str,
+    exercise: impl for<'a, 'f, 's> AsyncFnOnce(
+        &ComposedFreshAdmission<'a, 'f, 's>,
+        &Harness,
+        [AdmittedSession; 2],
+    ) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
+    run_two_players_with_reads(name, 0, exercise)
+}
+
+/// [`run_two_players`] on a root with `reads` read connections beside the write connection.
+pub(super) fn run_two_players_with_reads(
+    name: &'static str,
+    reads: u32,
     exercise: impl for<'a, 'f, 's> AsyncFnOnce(
         &ComposedFreshAdmission<'a, 'f, 's>,
         &Harness,
@@ -48,12 +69,13 @@ pub(super) fn run_two_players(
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         name,
         super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES,
-        move || scenario(name, exercise),
+        move || scenario(name, reads, exercise),
     )
 }
 
 fn scenario(
     name: &'static str,
+    reads: u32,
     exercise: impl for<'a, 'f, 's> AsyncFnOnce(
         &ComposedFreshAdmission<'a, 'f, 's>,
         &Harness,
@@ -61,7 +83,10 @@ fn scenario(
     ) -> TestResult,
 ) -> TestResult {
     run(async move |admin| {
-        let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
+        let mut harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
+        if reads > 0 {
+            harness.root = harness.root.clone().with_test_read_connections(reads);
+        }
         super::reset();
         prepare_current_session(&harness).await?;
         let now: i64 =
@@ -104,6 +129,11 @@ fn scenario(
             (COIN, reference(COIN).ok_or("coin ref")?.get() - 1),
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+        if name == ATTACK_FIELD {
+            // Only a ground of the source map has the tile facts an attack asks for.
+            let grass = bundle.manifest.palette.first_mut().ok_or("ground")?;
+            grass.key = "oteryn:terrain.tibia.i409".into();
+        }
         let sector = bundle.sectors.first_mut().ok_or("sector")?;
         let tile = sector
             .tiles
@@ -111,6 +141,18 @@ fn scenario(
             .find(|tile| tile.x == 7)
             .ok_or("field")?;
         tile.items.truncate(1);
+        let field = tile.items.clone();
+        let mut free = tile.clone();
+        free.x += 1;
+        if name == ATTACK_FIELD {
+            // The attacker stands beside the field, and its own tile needs the facts as well.
+            for beside in sector.tiles.iter_mut().filter(|tile| tile.x == 6) {
+                beside.items.clone_from(&field);
+            }
+        }
+        if name == STEP_FIELD {
+            sector.tiles.push(free);
+        }
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
                 .map_err(debug)?;
@@ -167,7 +209,8 @@ fn scenario(
             1,
             1,
             "runtime-scope-assignment:1",
-            4,
+            // Creatures leave room for players to enter.
+            16,
             content_pin,
         )
         .map_err(debug)?;

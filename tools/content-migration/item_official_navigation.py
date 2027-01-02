@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -34,12 +33,10 @@ def decoded_digest(appearance):
 
 def admission_ids(text, expected):
     # Inspect the existing explicit native admission cohort, never infer it from a key.
-    declaration = re.search(
-        r"const APPEARANCE_ONLY_ITEM_IDS: \[u64; \d+\] = \[([\d,\s]+)\];", text
-    )
-    if not declaration:
-        raise ValueError("OFFICIAL_NAVIGATION_NATIVE_ADMISSION")
-    ids = [int(value) for value in declaration[1].split(",") if value.strip()]
+    try:
+        ids = json.loads(text)["appearance_only"]
+    except (ValueError, KeyError):
+        raise ValueError("OFFICIAL_NAVIGATION_NATIVE_ADMISSION") from None
     digest = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
     if (
         len(ids) != expected["explicit_rule_only_count"]

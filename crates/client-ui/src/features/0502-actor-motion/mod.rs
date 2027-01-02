@@ -47,6 +47,13 @@ pub fn mount_key(events: &[NormalizedInputEvent]) -> bool {
     ))
 }
 
+/// `OTERYN_TRACE_MOTION` prints when each step came and how long the last one was drawn.
+#[must_use]
+pub fn trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OTERYN_TRACE_MOTION").is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

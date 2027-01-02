@@ -86,7 +86,7 @@ impl DurabilityRoot {
             if let Some((transaction,before,expires,count,observed_at_unix_ms))=prior {
                 if before!=intent {return Ok(None)}
                 let result=Receipt {transaction_id:crate::durability::item_mint::uuid_text(&transaction)?,expires_at_unix_ms:expires,observed_at_unix_ms,active_count:count.try_into().map_err(|_|DurabilityError::InvalidStoredState)?,replayed:true};
-                tx.commit(deadline).await?;return Ok(Some(result));
+                tx.commit_read(deadline).await?;return Ok(Some(result));
             }
             assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence.item_fence(),Some(command),native.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
             if !super::context_is_current(&mut tx,permit,fence,&request.context).await? {return Ok(None)}

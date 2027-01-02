@@ -1,0 +1,9 @@
+{
+  "abilities": [
+    "oteryn:ability.creature.lisa.field-fill-lisa_heal",
+    "oteryn:ability.creature.tyrn.field-fill-tyrn_heal",
+    "oteryn:ability.spell.glooth_fairy_healing"
+  ],
+  "silent": "oteryn:creature.tyrn",
+  "effect": 13
+}

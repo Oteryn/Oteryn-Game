@@ -1,0 +1,7 @@
+{
+  "potion_cooldown_ms": 1000,
+  "food_cooldown_ms": 200,
+  "world_action_ms": 200,
+  "world_use_with_seconds": 1,
+  "wheel_action_ms": 490
+}

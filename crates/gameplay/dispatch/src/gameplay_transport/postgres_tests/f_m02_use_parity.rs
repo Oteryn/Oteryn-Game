@@ -549,7 +549,7 @@ async fn exercise_move(
     let coin = coin_from_snapshot(client).await?;
     let destination = if matches!(case, Case::MoveSource) {
         ItemMoveDestination::Ground(WorldTilePosition {
-            x: 7,
+            x: 27,
             y: 5,
             floor: 7,
         })

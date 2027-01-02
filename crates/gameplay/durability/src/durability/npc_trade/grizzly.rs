@@ -14,13 +14,7 @@ pub(super) async fn permitted(
         NpcTradeSide::Buy => ProjectV2ServiceOfferDirection::SellToPlayer,
         NpcTradeSide::Sell => ProjectV2ServiceOfferDirection::BuyFromPlayer,
         NpcTradeSide::Exchange => {
-            return Ok(matches!(
-                request.cause.npc_key.as_str(),
-                "oteryn:npc.al_dee"
-                    | "oteryn:npc.seymour"
-                    | sinatuki_exchange::NPC
-                    | "oteryn:npc.uzgod"
-            ));
+            return Ok(is_fixed_exchange(&request.cause.npc_key));
         }
     };
     let minimum = match grizzly_shop::required_points(

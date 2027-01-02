@@ -14,10 +14,45 @@ pub struct HouseAclQuery {
 pub struct HouseAclView {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
+    pub member_names: Vec<String>,
     pub guild_selectors: Option<Vec<String>>,
     pub rules: Option<oteryn_protocol_oteryn::house::HouseAclRules>,
 }
+/// Whether this access role puts an item on a House tile from outside. Crystal
+/// `HouseTile::queryAdd` refuses a guest and a player without an invitation.
+fn role_throws_in(role: Option<&str>) -> bool {
+    matches!(role, Some("OWNER" | "SUBOWNER"))
+}
+
 impl DurabilityRoot {
+    /// Whether the current access of this Channel character lets it put an item on a tile of
+    /// `house` from outside. A look: it writes no row.
+    pub async fn house_admits_outside_item(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: HouseId,
+    ) -> Result<bool> {
+        if house.world_id() != fence.runtime_scope.world_id() {
+            return Err(HouseManagementError::Rejected);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| HouseManagementError::Rejected)?;
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(Err(HouseManagementError::Rejected));
+                }
+                let role = observe_house_access(tx, &house, fence.character_id).await?;
+                Ok(Ok(role_throws_in(role.as_deref())))
+            })
+        })
+        .await?
+    }
+
     pub async fn read_house_acl(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -59,8 +94,15 @@ impl DurabilityRoot {
                 let role = observe_house_access(tx, &house, fence.character_id).await?;
                 if role.as_deref() != Some("SUBOWNER") || list != HouseManagementList::Guest { return Ok(Err(HouseManagementError::Rejected)); }
             }
-            let ids: Vec<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(character_id) FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3 ORDER BY character_id LIMIT 201")
+            let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
+                "SELECT uuid_send(a.character_id), COALESCE(r.name,'') FROM game_house_acl_entries a
+                 LEFT JOIN game_character_roots r ON r.character_id=a.character_id
+                     AND r.world_id=a.world_id AND r.lifecycle=1
+                 WHERE a.world_id=encode($1,'hex')::uuid AND a.house_key=$2 AND a.list_key=$3
+                 ORDER BY a.character_id LIMIT 201",
+            )
                 .bind(&world).bind(key).bind(&list_key).fetch_all(&mut **tx).await?;
+            let (ids, member_names): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
             if ids.len() > HOUSE_ACL_MEMBERS_MAX { return Ok(Err(HouseManagementError::Rejected)); }
             let Ok(members) = ids.into_iter().map(|id| id.try_into()).collect::<std::result::Result<Vec<[u8;16]>,_>>() else {
                 return Ok(Err(HouseManagementError::Rejected));
@@ -116,8 +158,23 @@ impl DurabilityRoot {
                 rules,
                 revision: numeric_u64(&property, "acl_revision")?,
                 members,
+                member_names,
                 guild_selectors,
             }))
         })).await?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::role_throws_in;
+
+    #[test]
+    fn only_the_owner_and_a_subowner_put_an_item_in_from_outside() {
+        assert!(role_throws_in(Some("OWNER")));
+        assert!(role_throws_in(Some("SUBOWNER")));
+        assert!(!role_throws_in(Some("GUEST")));
+        // A guest that the owner took off the lists has no role left.
+        assert!(!role_throws_in(None));
     }
 }

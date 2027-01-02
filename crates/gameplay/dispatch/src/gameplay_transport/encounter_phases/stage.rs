@@ -1,181 +1,20 @@
 //! What a room fight reads from the world around its runtime, and what it publishes.
-use super::*;
-use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
-use crate::map::boot::BundleMap;
+#[cfg(test)]
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-use oteryn_gameplay_world::map::overlay::TilePos;
 
-pub(super) type Player = (
-    ExactActorRef,
-    crate::foundation::MovementPositionSnapshot,
-    Option<GameSessionId>,
-);
-
-pub(super) const SAY: u8 = 36;
-pub(super) const YELL: u8 = 37;
-
-/// Everything outside the runtime that a fight tick asks for.
-#[allow(clippy::type_complexity)]
-pub(super) struct Stage<'a> {
-    pub inside: &'a dyn Fn(MovementLocalPosition) -> bool,
-    pub dead: &'a dyn Fn(ExactActorRef) -> bool,
-    pub walkable: &'a dyn Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
-    pub eject: &'a dyn Fn(
-        &mut ChannelRuntimeV1,
-        Vec<Player>,
-        MovementLocalPosition,
-    ) -> Result<(), CarrierError>,
-    /// The appearance of the mirror now on this tile, if one of the given ids is there.
-    pub mirror: &'a dyn Fn(Position, [u16; 4]) -> Option<u16>,
-}
-
-impl Stage<'_> {
-    /// Living players with a session inside the room.
-    pub(super) fn players(&self, runtime: &ChannelRuntimeV1) -> Result<Vec<Player>, CarrierError> {
-        Ok(runtime
-            .positioned_melee_player_rows()?
-            .into_iter()
-            .filter(|(actor, at, session)| {
-                session.is_some() && !(self.dead)(*actor) && (self.inside)(at.position())
-            })
-            .collect())
-    }
-}
-
-/// One presentation or map effect of a tick, published after the fight ran.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Cue {
-    Say(ExactActorRef, u8, &'static str),
-    Effect(MovementLocalPosition, u16),
-    /// A fight-owned item on a tile.
-    Item {
-        at: MovementLocalPosition,
-        appearance: u16,
-        remove: bool,
-    },
-    /// Transform the ground of a tile.
-    Ground {
-        at: Position,
-        appearance: u16,
-    },
-    /// Transform the mirror on a tile.
-    Mirror {
-        at: Position,
-        ids: [u16; 4],
-        appearance: u16,
-    },
-}
-
-fn local(at: Position) -> MovementLocalPosition {
-    super::opposed_forces::local(at)
-}
-
-fn tile(at: MovementLocalPosition) -> Option<TilePos> {
-    Some(TilePos {
-        x: u16::try_from(at.x).ok()?,
-        y: u16::try_from(at.y).ok()?,
-        floor: i8::try_from(at.floor.checked_neg()?).ok()?,
-    })
-}
-
-fn bundle(cells: &crate::content::NativeEntryMovementCells) -> Option<&BundleMap> {
-    match cells.index() {
-        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-            Some(index.map())
-        }
-        _ => None,
-    }
-}
-
-fn mirror_at(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<(u64, u16)> {
-    tile_entries(map, local(at))?
-        .entries
-        .into_iter()
-        .find(|(_, facts)| ids.contains(&facts.appearance_id))
-        .map(|(key, facts)| (key, facts.appearance_id))
-}
-
-/// Run one fight tick against the live room.
-pub(super) fn drive(
-    states: &ChannelSpellStates,
-    room: &Encounter,
-    cells: &crate::content::NativeEntryMovementCells,
-    run: impl FnOnce(&Stage<'_>) -> Result<bool, CarrierError>,
-) -> Result<bool, CarrierError> {
-    let inside = |at| crate::gameplay_transport::quest_callbacks::room_contains(room, at);
-    let dead = |actor| states.is_dead(actor);
-    let walkable = |runtime: &ChannelRuntimeV1, at| super::placement(cells, runtime, at);
-    let eject = |runtime: &mut ChannelRuntimeV1, players: Vec<Player>, to| {
-        super::eject_room(runtime, cells, players, to)
-    };
-    let mirror =
-        |at, ids| bundle(cells).and_then(|map| mirror_at(map, at, ids).map(|found| found.1));
-    run(&Stage {
-        inside: &inside,
-        dead: &dead,
-        walkable: &walkable,
-        eject: &eject,
-        mirror: &mirror,
-    })
-}
-
-pub(super) fn publish(
-    cells: &crate::content::NativeEntryMovementCells,
-    runtime: &ChannelRuntimeV1,
-    owner: u64,
-    cues: Vec<Cue>,
-) {
-    if let Some(map) = bundle(cells) {
-        publish_map(map, runtime, owner, cues);
-    }
-}
-
-pub(super) fn publish_map(map: &BundleMap, runtime: &ChannelRuntimeV1, owner: u64, cues: Vec<Cue>) {
-    for cue in cues {
-        // Presentation is best effort: a refused cue never stops the fight.
-        match cue {
-            Cue::Say(speaker, talk, text) => {
-                if let Some(line) =
-                    crate::map::facts::MovementSpeech::capture_monster(runtime, speaker, talk, text)
-                {
-                    map.facts.emit_movement_speech(line);
-                }
-            }
-            Cue::Effect(at, effect) => {
-                if let Some(at) = tile(at) {
-                    map.facts.emit_movement_effect(at, effect);
-                }
-            }
-            Cue::Item {
-                at,
-                appearance,
-                remove,
-            } => {
-                if let Some(at) = tile(at) {
-                    map.facts
-                        .project_encounter_item(owner, at, appearance, false, remove);
-                }
-            }
-            Cue::Ground { at, appearance } => {
-                if let Some(&(key, _)) = tile_entries(map, local(at))
-                    .as_ref()
-                    .and_then(|tile| tile.entries.first())
-                {
-                    map.facts.transform_movement_item(key, appearance);
-                }
-            }
-            Cue::Mirror {
-                at,
-                ids,
-                appearance,
-            } => {
-                if let Some((key, _)) = mirror_at(map, at, ids) {
-                    map.facts.transform_movement_item(key, appearance);
-                }
-            }
-        }
-    }
-}
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::stage::Cue;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::stage::drive;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::stage::{
+    Player, Stage,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::stage::publish;
 
 /// Runtime, player and room fixtures of the fight tick tests.
 #[cfg(test)]
@@ -358,6 +197,7 @@ pub(super) mod fixture {
         pub dead: RefCell<Vec<ExactActorRef>>,
         pub ejected: RefCell<Vec<(ExactActorRef, MovementLocalPosition)>>,
         pub mirrors: RefCell<BTreeMap<(u16, u16), u16>>,
+        pub vocations: RefCell<BTreeMap<[u8; 16], &'static str>>,
     }
 
     impl Room {
@@ -386,12 +226,19 @@ pub(super) mod fixture {
                     .copied()
                     .filter(|id| ids.contains(id))
             };
+            let vocation = |_: &ChannelRuntimeV1, actor: ExactActorRef, _: GameSessionId| {
+                self.vocations
+                    .borrow()
+                    .get(&actor.placement_identity())
+                    .copied()
+            };
             run(&Stage {
                 inside: &inside,
                 dead: &dead,
                 walkable: &walkable,
                 eject: &eject,
                 mirror: &mirror,
+                vocation: &vocation,
             })
         }
     }

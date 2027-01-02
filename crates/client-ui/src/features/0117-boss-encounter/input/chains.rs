@@ -7,27 +7,40 @@ pub enum EndgameChain {
     RottenBlood,
 }
 
+// Soul War entries (purple Megalomania), Rotten Blood entries, then flag labels in wire order.
+type Chains = ([&'static str; 6], [&'static str; 5], [&'static str; 4]);
+static CHAINS: std::sync::LazyLock<Chains> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/encounters/bosses/endgame-chains.json"
+    )))
+    .unwrap_or_else(|error| unreachable!("Invalid endgame chains: {error}"))
+});
+
+pub(super) fn defeated_labels() -> &'static [&'static str] {
+    &CHAINS.2
+}
+
 impl EndgameChain {
     fn bosses(self) -> &'static [&'static str] {
-        // Crystal 201189f Soul War entrances start Megalomania in its purple phase.
         match self {
-            Self::SoulWar => &[
-                "oteryn:creature.goshnar_s_cruelty",
-                "oteryn:creature.goshnar_s_greed",
-                "oteryn:creature.goshnar_s_hatred",
-                "oteryn:creature.goshnar_s_malice",
-                "oteryn:creature.goshnar_s_spite",
-                "oteryn:creature.goshnar_s_megalomania_purple",
-            ],
-            Self::RottenBlood => &[
-                "oteryn:creature.ichgahal",
-                "oteryn:creature.murcion",
-                "oteryn:creature.vemiath",
-                "oteryn:creature.chagorz",
-                "oteryn:creature.bakragore",
-            ],
+            Self::SoulWar => &CHAINS.0,
+            Self::RottenBlood => &CHAINS.1,
         }
     }
+}
+
+#[test]
+fn endgame_chains_load() {
+    for chain in [EndgameChain::SoulWar, EndgameChain::RottenBlood] {
+        assert!(
+            chain
+                .bosses()
+                .iter()
+                .all(|key| key.starts_with("oteryn:creature."))
+        );
+    }
+    assert!(defeated_labels().iter().all(|name| !name.is_empty()));
 }
 
 /// Choose a boss to submit with Enter. Selection never sends a command or skips

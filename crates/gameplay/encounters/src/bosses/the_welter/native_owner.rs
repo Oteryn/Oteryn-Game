@@ -1,3 +1,13 @@
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/welter.json",
+    interval_micros: u64,
+    chance_ppm: u64,
+    participants: [(Key,Key,Key); 3],
+    health: u64,
+    range: u64,
+}
+
 use oteryn_gameplay_entities::carrier::Slot;
 use oteryn_gameplay_entities::*;
 pub trait WelterCarrierExt {
@@ -104,13 +114,13 @@ impl WelterCarrierExt for ChannelRuntimeV1 {
         spawn_key: &str,
         spawn_name: &str,
     ) -> Result<WelterSourceRegistration, WelterConsumeError> {
-        if boss_key != "oteryn:creature.the_welter"
-            || boss_name != "The Welter"
-            || max_health != 25000
-            || egg_key != "oteryn:creature.egg"
-            || egg_name != "Egg"
-            || spawn_key != "oteryn:creature.spawn_of_the_welter"
-            || spawn_name != "Spawn of the Welter"
+        if boss_key != FACTS.participants[0].0
+            || boss_name != FACTS.participants[0].1
+            || max_health != FACTS.health
+            || egg_key != FACTS.participants[1].0
+            || egg_name != FACTS.participants[1].1
+            || spawn_key != FACTS.participants[2].0
+            || spawn_name != FACTS.participants[2].1
         {
             return Err(WelterConsumeError::WrongBossDefinition);
         }
@@ -156,7 +166,7 @@ impl WelterCarrierExt for ChannelRuntimeV1 {
         {
             return Err(WelterConsumeError::RegistrationContentPinMismatch);
         }
-        if !self.matches_live_creature_identity(caster, b"oteryn:creature.the_welter") {
+        if !self.matches_live_creature_identity(caster, FACTS.participants[0].0.as_bytes()) {
             return Err(WelterConsumeError::Carrier(
                 CarrierError::StaleActorGeneration,
             ));
@@ -204,7 +214,7 @@ fn commit_welter_consume_inner(
             health,
             position: Some(p),
             ..
-        } if target_identity.as_ref() == b"oteryn:creature.the_welter"
+        } if target_identity.as_ref() == FACTS.participants[0].0.as_bytes()
             && *health > 0
             && p.context == context =>
         {
@@ -212,7 +222,7 @@ fn commit_welter_consume_inner(
         }
         Slot::CreatureOccupied {
             target_identity, ..
-        } if target_identity.as_ref() != b"oteryn:creature.the_welter" => {
+        } if target_identity.as_ref() != FACTS.participants[0].0.as_bytes() => {
             return Err(WelterConsumeError::WrongBossDefinition);
         }
         Slot::CreatureOccupied { health, .. } if *health <= 0 => {
@@ -256,12 +266,12 @@ fn commit_welter_consume_inner(
                 } if *health > 0
                     && p.context == context
                     && p.position.floor == at.floor
-                    && i64::from(p.position.x).abs_diff(i64::from(at.x)) <= 10
-                    && i64::from(p.position.y).abs_diff(i64::from(at.y)) <= 10 =>
+                    && i64::from(p.position.x).abs_diff(i64::from(at.x)) <= FACTS.range
+                    && i64::from(p.position.y).abs_diff(i64::from(at.y)) <= FACTS.range =>
                 {
                     let prey = match target_identity.as_ref() {
-                        b"oteryn:creature.egg" => WelterPrey::Egg,
-                        b"oteryn:creature.spawn_of_the_welter" => WelterPrey::Spawn,
+                        id if id == FACTS.participants[1].0.as_bytes() => WelterPrey::Egg,
+                        id if id == FACTS.participants[2].0.as_bytes() => WelterPrey::Spawn,
                         _ => return None,
                     };
                     Some((
@@ -294,7 +304,9 @@ fn commit_welter_consume_inner(
         ));
     }
     let after = if selected.is_some() {
-        before.saturating_add(25000).min(registration.max_health)
+        before
+            .saturating_add(registration.max_health)
+            .min(registration.max_health)
     } else {
         before
     };

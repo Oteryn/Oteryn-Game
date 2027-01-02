@@ -229,8 +229,7 @@ pub fn gift_result(p: &mut StorePanel, response: &GatedCommandResult) {
             p.gift_reviewed = None;
             let receipt = &v["receipt"]["receipt"];
             p.gift.receipt = format!(
-                "Gift receipt: {}\r\nAmount: {}\r\nBalance after: {}\r\nTime: {}",
-                operation,
+                "Gift receipt:\r\nAmount: {}\r\nBalance after: {}\r\nTime: {}",
                 receipt["amount"].as_str().unwrap_or("?"),
                 balance(receipt, "transferable_after", "non_transferable_after"),
                 receipt["occurred_at"].as_str().unwrap_or("?")
@@ -238,7 +237,7 @@ pub fn gift_result(p: &mut StorePanel, response: &GatedCommandResult) {
             p.feedback = Some(p.gift.receipt.clone());
             return;
         }
-        let mut message = format!("Gift {operation} is pending. Retry uses the same confirmation.");
+        let mut message = "The gift is pending. Retry uses the same confirmation.".to_owned();
         if let Some(error) = v["error"].as_str().filter(|error| !error.is_empty()) {
             message.push(' ');
             message.push_str(gift_refusal(error));

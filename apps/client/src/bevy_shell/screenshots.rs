@@ -48,9 +48,14 @@ impl Writes {
             self.active = None;
             match result {
                 Completion::Manual(generation, result) if generation == owner.generation() => {
-                    owner.status = match result {
-                        Ok(path) => format!("Screenshot saved: {}", path.display()),
-                        Err(error) => format!("Screenshot failed: {error}"),
+                    match result {
+                        Ok(path) => {
+                            owner.status = lfmt!("Screenshot saved: {}", path.display());
+                        }
+                        Err(error) => {
+                            owner
+                                .report_failure(lfmt!("Screenshot failed: {error}", error = error));
+                        }
                     }
                 }
                 Completion::Audit(Err(error)) => {
@@ -89,7 +94,7 @@ pub(super) fn request(
         ..
     } = request;
     let crop = game_only.then_some(viewport);
-    owner.status = "Capturing screenshot…".into();
+    owner.status = tr!("Capturing screenshot…").into();
     let entity = readback.unwrap_or_else(|| commands.spawn(Screenshot::primary_window()).id());
     commands.entity(entity).observe(
         move |event: On<ScreenshotCaptured>,
@@ -103,7 +108,7 @@ pub(super) fn request(
             if !writes.push(Box::new(move || {
                 Completion::Manual(generation, save(image, &directory, crop))
             })) {
-                owner.status = "Screenshot failed: write queue is full".into();
+                owner.report_failure(tr!("Screenshot failed: write queue is full").into());
             }
         },
     );
@@ -195,6 +200,10 @@ fn save_audit(
 
 #[cfg(all(test, unix))]
 mod audit_tests;
+#[cfg(test)]
+mod batch21_level;
+#[cfg(test)]
+mod batch31_triggers;
 #[cfg(test)]
 mod observer_tests;
 #[cfg(test)]

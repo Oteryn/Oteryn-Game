@@ -17,6 +17,15 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
         panel.feedback = Some(tr!("Waiting for the server"));
         return None;
     }
+    let other_death = panel
+        .browse
+        .as_ref()
+        .is_some_and(|page| page.death != panel.death);
+    if other_death && matches!(intent, Intent::Take | Intent::CollectGroup) {
+        // The rewards on the screen belong to another death than the chosen one.
+        panel.feedback = Some(tr!("Browse this death first"));
+        return None;
+    }
     let command = match intent {
         Intent::Browse => BossRewardsCommand::Browse(boss_rewards::BrowseRequest {
             death: panel.death,
@@ -48,7 +57,13 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
         panel.feedback = Some(tr!("Enter a valid nonzero death id and reward ordinal"));
         return None;
     }
+    if other_death && intent == Intent::Browse {
+        // A refused answer must not leave the rewards of the death before.
+        panel.browse = None;
+        panel.item_names.clear();
+    }
     panel.pending = true;
+    panel.taking = matches!(intent, Intent::Take).then_some(panel.selected_ordinal);
     panel.collection_receipt = None;
     panel.feedback = None;
     Some(command)
@@ -56,6 +71,7 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
 
 pub fn apply_result(panel: &mut BossRewardsPanel, response: &BossRewardsResponse) -> bool {
     panel.pending = false;
+    let taken = panel.taking.take();
     panel.feedback = match response.status {
         CommandStatus::Accepted | CommandStatus::DuplicateReplay => None,
         CommandStatus::Rejected => Some(tr!("The server refused the boss reward action")),
@@ -88,6 +104,17 @@ pub fn apply_result(panel: &mut BossRewardsPanel, response: &BossRewardsResponse
                 panel.death = page.death;
                 panel.browse = Some(page.clone());
                 panel.item_names.clone_from(&response.item_names);
+            } else if let Some(ordinal) = taken.filter(|_| value.moved > 0) {
+                // The reply counts only the taken reward; the others of the page remain.
+                if let Some(page) = &mut panel.browse
+                    && page.death == panel.death
+                {
+                    page.rows.retain(|row| row.ordinal != ordinal);
+                    if page.rows.is_empty() {
+                        panel.browse = None;
+                        panel.item_names.clear();
+                    }
+                }
             } else if value.moved > 0 || value.remaining == 0 {
                 panel.browse = None;
                 panel.item_names.clear();

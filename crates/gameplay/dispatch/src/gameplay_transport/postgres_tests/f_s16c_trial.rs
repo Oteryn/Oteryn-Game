@@ -335,7 +335,7 @@ fn scenario(case: Case) -> TestResult {
                 .map_err(debug)?;
         }
         if matches!(case, Case::Boundary { level: 20, .. }) {
-            super::party_xp_fixtures::initialize_build(&owner, session, "druid", 92).await?;
+            super::character_build_fixtures::initialize_build(&owner, session, "druid", 92).await?;
         }
         // Position the test Character through the same admission fixture as the first-vocation
         // case. Movement below uses the durably activated equipment catalogue.

@@ -1,0 +1,15 @@
+{
+  "table": "oteryn:loot.creature.the_mutated_pumpkin",
+  "entries": [
+    {
+      "item": "oteryn:item.tibia.i3594",
+      "count": 5,
+      "source": "https://tibia.fandom.com/wiki/The_Mutated_Pumpkin#History (2013 cooperative loot, Pumpkin)"
+    },
+    {
+      "item": "oteryn:item.tibia.i8177",
+      "count": 10,
+      "source": "https://tibia.fandom.com/wiki/The_Mutated_Pumpkin#History (2013 cooperative loot, Yummy Gummy Worm)"
+    }
+  ]
+}

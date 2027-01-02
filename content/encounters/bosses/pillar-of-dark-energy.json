@@ -1,0 +1,10 @@
+{
+  "pillar_key": "oteryn:creature.pillar_of_dark_energy",
+  "pillar_bosses": [
+    "oteryn:creature.bakragore",
+    "oteryn:creature.chagorz",
+    "oteryn:creature.vemiath"
+  ],
+  "pillar_lifetime_thinks": 10,
+  "boss_presence_range_tiles": 15
+}

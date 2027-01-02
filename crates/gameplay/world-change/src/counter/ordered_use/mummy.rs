@@ -1,26 +1,44 @@
 //! Crystal 201189f8 startup/tables/item.lua and horestis_jars.lua. The owner
 //! retained only the immediate Horestis spawn and the two executable wall timers.
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../../../content/encounters/world-changes/mummy-mechanics.json",
+    key: Key,
+    jar: u16,
+    broken: u16,
+    wall: u16,
+    barrier: u16,
+    wall_ms: u64,
+    barrier_ms: u64,
+    boss: Key,
+    guard: Key,
+    steps: u8,
+    chance_denominator: u64,
+    failed_cooldown_ms: u64,
+    guard_count: u8,
+}
+
 use std::sync::OnceLock;
 
 use serde::Deserialize;
 
 use super::{Death, Rules, State};
 
-pub const KEY: &str = "the_mummy_s_curse";
-pub const JAR: u16 = 12511;
-pub const BROKEN: u16 = 12506;
-pub const WALL: u16 = 1603;
-pub const BARRIER: u16 = 3514;
-pub const WALL_MS: u64 = 277_000;
-pub const BARRIER_MS: u64 = 1_200_000;
-pub const BOSS: &str = "oteryn:creature.horestis";
-pub const GUARD: &str = "oteryn:creature.honour_guard";
+pub const KEY: &str = FACTS.key;
+pub const JAR: u16 = FACTS.jar;
+pub const BROKEN: u16 = FACTS.broken;
+pub const WALL: u16 = FACTS.wall;
+pub const BARRIER: u16 = FACTS.barrier;
+pub const WALL_MS: u64 = FACTS.wall_ms;
+pub const BARRIER_MS: u64 = FACTS.barrier_ms;
+pub const BOSS: &str = FACTS.boss;
+pub const GUARD: &str = FACTS.guard;
 pub const RULES: Rules = Rules {
-    steps: 5,
-    chance_denominator: 10,
-    failed_cooldown_ms: 1_800_000,
+    steps: FACTS.steps,
+    chance_denominator: FACTS.chance_denominator,
+    failed_cooldown_ms: FACTS.failed_cooldown_ms,
     final_step_guaranteed: true,
-    guard_count: 4,
+    guard_count: FACTS.guard_count,
 };
 
 pub type Cell = (i32, i32, i16);

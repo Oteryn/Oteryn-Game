@@ -1,0 +1,175 @@
+{
+  "braindeath_coffin": "oteryn:quest-callback/authored-braindeath-coffin",
+  "skinning_knife": "oteryn:item.tibia.i5908",
+  "realm_trial": "oteryn:quest-callback/m07/realm-trial",
+  "realm_quest": "oteryn:quest.chayenne_realm",
+  "ordinary_coffin": "oteryn:quest-callback/inquisition-vampire-hunt-coffin",
+  "ordinary_side": "oteryn:quest-callback/inquisition-vampire-hunt-coffin-side",
+  "weakened_coffin": "oteryn:quest-callback/inquisition-weakened-coffin",
+  "weakened_side": "oteryn:quest-callback/inquisition-weakened-coffin-side",
+  "coffin_questline": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+  "realm_action": 55021,
+  "skinning_count": 1,
+  "horn_targets": [
+    "oteryn:quest-callback/barbarian-test/fill-horn",
+    "oteryn:quest-callback/barbarian-test/stun-bear"
+  ],
+  "battle_passages": [
+    "oteryn:quest-callback/children-of-the-revolution-battle-passage-1",
+    "oteryn:quest-callback/children-of-the-revolution-battle-passage-2"
+  ],
+  "children_quest": "oteryn:quest.children_of_the_revolution_quest",
+  "teleport_access": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/teleport_access",
+  "access_bounds": [
+    1,
+    1,
+    1
+  ],
+  "library_quest": "oteryn:quest.the_secret_library_quest",
+  "library_prefix": "oteryn:quest-callback/secret-library/",
+  "hive": "hive_born",
+  "tinder_entries": [
+    "oteryn:quest-callback/authored-tinder-box",
+    "oteryn:quest-callback/authored-tinder-box-bones",
+    "oteryn:quest-callback/tinder-box-summit-entry"
+  ],
+  "tinder_event": "tinder_box",
+  "creep_exits": [
+    "oteryn:quest-callback/last-creep-native-return",
+    "oteryn:quest-callback/last-creep-native-exit"
+  ],
+  "creep_prefix": "oteryn:quest-callback/last-creep-native-",
+  "creep_event": "last_creep_standing",
+  "serpent_entries": [
+    "oteryn:quest-callback/fire-feathered-native-darkness",
+    "oteryn:quest-callback/fire-feathered-native-life",
+    "oteryn:quest-callback/fire-feathered-native-light"
+  ],
+  "serpent_event": "the_fire_feathered_serpent",
+  "serpent_stage": 3,
+  "grimvale_entry": "oteryn:quest-callback/grimvale-full-moon-entry",
+  "grimvale_event": "grimvale",
+  "roshamuul_entry": "oteryn:quest-callback/roshamuul-cross-traverse",
+  "roshamuul_event": "roshamuul",
+  "tower_entry": "oteryn:quest-callback/mages-tower-entry",
+  "tower_event": "the_mage_s_tower",
+  "poacher_entry": "oteryn:quest-callback/worldchg-m31/poacher_caves/survey",
+  "poacher_event": "poacher_caves",
+  "traverse_stage": 2,
+  "upper_entries": [
+    "oteryn:quest-callback/roshamuul-cross-wall",
+    "oteryn:quest-callback/roshamuul-upper-passage"
+  ],
+  "upper_stage": 3,
+  "observe_game": "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game",
+  "observe_stage": 2,
+  "deepling_bosses": [
+    "oteryn:quest-callback/deeplings-native-boss-28574",
+    "oteryn:quest-callback/deeplings-native-boss-28575",
+    "oteryn:quest-callback/deeplings-native-boss-28576",
+    "oteryn:quest-callback/deeplings-boss-28574",
+    "oteryn:quest-callback/deeplings-boss-28575",
+    "oteryn:quest-callback/deeplings-boss-28576"
+  ],
+  "deepling_event": "deeplings",
+  "deepling_stage": 3,
+  "mortar": "oteryn:quest-callback/roshamuul-handover-mortar",
+  "mortar_stage": 0,
+  "resonance": "oteryn:quest-callback/roshamuul-resonance-chamber",
+  "resonance_stage": 1,
+  "mammoth": "oteryn:quest-callback/qm48/mammoth",
+  "vengoth_entries": [
+    "oteryn:quest-callback/q115-feaster-zarganash-32962",
+    "oteryn:quest-callback/q115-feaster-zarganash-32963"
+  ],
+  "vengoth_positions": [
+    [
+      32962,
+      31497,
+      -7
+    ],
+    [
+      32963,
+      31497,
+      -7
+    ]
+  ],
+  "vengoth_appearances": [
+    977,
+    976
+  ],
+  "vengoth_lines": [
+    2,
+    3
+  ],
+  "feaster_quest": "oteryn:quest.feaster_of_souls_quest",
+  "vengoth_destination": [
+    33647,
+    31438,
+    -10
+  ],
+  "vengoth_level": 250,
+  "depths_quest": "oteryn:quest.dangerous_depths_quest",
+  "depths_prefix": "oteryn:quest-callback/dangerous-depths-daily/",
+  "cartography_quest": "oteryn:quest.authored.cartography_101_quest",
+  "cartography_prefix": "oteryn:quest-callback/cartography-101/",
+  "survey_tool": "oteryn:item.tibia.i22107",
+  "mound_prefix": "oteryn:quest-callback/spike/mound-",
+  "charts": [
+    "oteryn:item.tibia.i27307",
+    "oteryn:item.tibia.i27308"
+  ],
+  "feaster_entries": [
+    "oteryn:quest-callback/questpc7-feaster-entry",
+    "oteryn:quest-callback/questpc7-feaster-purification-entry"
+  ],
+  "empty_tools": [
+    "oteryn:quest-callback/dangerous-depths-daily/charting-tool-empty",
+    "oteryn:quest-callback/dangerous-depths-daily/measurements-tool-empty"
+  ],
+  "forest_gates": [
+    "oteryn:quest-callback/galthen-forest-entry",
+    "oteryn:quest-callback/galthen-forest-return"
+  ],
+  "monk_items": [
+    50267,
+    50271,
+    50269,
+    50273,
+    50274,
+    50272,
+    50268
+  ],
+  "monk_spells": [
+    "candidate:spell/mystic_repulse",
+    "candidate:spell/forceful_uppercut",
+    "candidate:spell/focus_harmony"
+  ],
+  "m01b_prefix": "oteryn:quest-callback/m01b/",
+  "anniversary_prefix": "oteryn:quest-callback/qm03/anniversary",
+  "anniversary_return": "oteryn:quest-callback/qm03/anniversary-return-",
+  "time_machine_prefix": "oteryn:quest-callback/m03/time-machine-entry-",
+  "pits_entry": "oteryn:quest-callback/m03/pits-of-inferno-entry",
+  "journal_prefix": "oteryn:quest-callback/worldchg-m31/",
+  "bewitched_quest": "oteryn:quest.authored.bewitched",
+  "bewitched_contribution": "oteryn:quest-callback/qready1-bewitched-contribution",
+  "pits_quest": "oteryn:quest.the_pits_of_inferno_quest",
+  "pits_prefix": "oteryn:quest-progress/crystalserver/pits-of-inferno/",
+  "pits_added_tracks": [
+    "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+    "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+    "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_lever_door"
+  ],
+  "tinder_quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+  "tinder_cooldown": "oteryn:quest-progress/chosen/tinder-box/claimed-at",
+  "tinder_obedience": "oteryn:quest-progress/chosen/tinder-box/obedience",
+  "summit_maximum": 1,
+  "tinder_prefix": "oteryn:quest-callback/tinder-box/",
+  "brotherhood_rank": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+  "tower_cells": [
+    "oteryn:quest-callback/dreamer-dread-lord-tower-3054",
+    "oteryn:quest-callback/dreamer-dread-lord-tower-3055",
+    "oteryn:quest-callback/dreamer-dread-lord-tower-3056"
+  ],
+  "nightmare_rank": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits"
+}

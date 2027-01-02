@@ -1,0 +1,168 @@
+{
+  "schema": 2,
+  "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+  "premium_required": true,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/authored/devovorga_s_essence_mini_world_change/victory",
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76217&oldid=944253"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/devovorga-essence/dread-guardian/anmothra",
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "npc": "oteryn:npc.dread_guardian",
+      "trigger": "say",
+      "keywords": [
+        "anmothra"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "reply": [
+        "The offering for Anmothra is 2 tentacle pieces."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76216&oldid=845419",
+        "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
+        "https://tibia.fandom.com/wiki/Dread_Guardian"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/devovorga-essence/dread-guardian/devovorga",
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "npc": "oteryn:npc.dread_guardian",
+      "trigger": "say",
+      "keywords": [
+        "devovorga"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [],
+      "reply": [
+        "She slumbers, and she dreams... at least what is left of her essence."
+      ],
+      "effects": [],
+      "sources": [
+        "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
+        "https://tibia.fandom.com/wiki/Dread_Guardian/Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/devovorga-essence/dread-guardian/essence",
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "npc": "oteryn:npc.dread_guardian",
+      "trigger": "say",
+      "keywords": [
+        "essence"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "reply": [
+        "The essence of Devovorga is trapped in this realm. Are you here to help me fight them?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76216&oldid=845419",
+        "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
+        "https://tibia.fandom.com/wiki/Dread_Guardian/Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/devovorga-essence/dread-guardian/realm",
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "npc": "oteryn:npc.dread_guardian",
+      "trigger": "say",
+      "keywords": [
+        "realm"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [],
+      "reply": [
+        "This is the realm of Devovorga."
+      ],
+      "effects": [],
+      "sources": [
+        "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
+        "https://tibia.fandom.com/wiki/Dread_Guardian/Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/devovorga-essence/dread-guardian/yes",
+      "quest": "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
+      "npc": "oteryn:npc.dread_guardian",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "premium",
+          "value": true
+        }
+      ],
+      "reply": [
+        "Name the incarnation you want to fight: Anmothra."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:devovorga-s-essence-mini-world-change:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=76216&oldid=845419",
+        "https://tibia.fandom.com/index.php?curid=76217&oldid=944253",
+        "https://tibia.fandom.com/wiki/Dread_Guardian"
+      ]
+    }
+  ]
+}

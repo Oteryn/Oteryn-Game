@@ -66,6 +66,7 @@ fn srx3_tyrn_native_callback_publishes_shared_marker_and_heals_postgres() -> Tes
                     let mut runtime = owner.runtime.lock().await;
                     runtime.set_test_creature_health(tyrn, 2_399).map_err(debug)?;
                 }
+                let before = std::time::Instant::now();
                 owner.drain_monster_melee().await;
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
@@ -83,6 +84,9 @@ fn srx3_tyrn_native_callback_publishes_shared_marker_and_heals_postgres() -> Tes
                     assert!((7_399..=12_000).contains(&health), "actual selected source heal5000..7500 (plus independently selected native heal) must publish HP: {health}");
                     drop(states);
                     drop(runtime);
+                    // The same instant again: on a slow machine Tyrn's next turn would be due by
+                    // now, with a heal of its own.
+                    owner.clock_origin += before.elapsed();
                     owner.drain_monster_melee().await;
                     assert_eq!(owner.runtime.lock().await.live_creature_health(tyrn),Some(health),"same native occurrence cannot heal twice");
                     break;

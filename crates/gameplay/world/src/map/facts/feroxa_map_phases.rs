@@ -1,4 +1,17 @@
 //! M52: atomic Channel-local scenery snapshots for the retained full-moon maps.
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../../content/movement/feroxa-room.json",
+    room_x: (u16,u16),
+    room_y: (u16,u16),
+    portal_x: u16,
+    portal_y: u16,
+    destination_x: u16,
+    destination_y: u16,
+    portal: u16,
+    spent: u16,
+    room_floor: i8,
+}
+
 use super::*;
 use crate::content::bundle_spell_tiles::{BundleSpellTiles, BundleTilePhases, tile_pos};
 use crate::content::{LogicalCell, QualifiedSpellTile, SpellTileLookupError};
@@ -149,9 +162,9 @@ impl BundleFacts {
         let mut footprint = 0;
         for tile in tiles {
             let p = tile.position;
-            if !(33413..=33447).contains(&p.x)
-                || !(31520..=31554).contains(&p.y)
-                || p.floor != -11
+            if !(FACTS.room_x.0..=FACTS.room_x.1).contains(&p.x)
+                || !(FACTS.room_y.0..=FACTS.room_y.1).contains(&p.y)
+                || p.floor != FACTS.room_floor
                 || self.house_tile(p)
                 || tile.entries.is_empty()
                 || tile.entries.len() > 64
@@ -188,20 +201,20 @@ impl BundleFacts {
             if let Some((ordinal, destination)) = tile.teleport
                 && (p
                     != (TilePos {
-                        x: 33430,
-                        y: 31537,
-                        floor: -11,
+                        x: FACTS.portal_x,
+                        y: FACTS.portal_y,
+                        floor: FACTS.room_floor,
                     })
                     || destination
                         != (TilePos {
-                            x: 33457,
-                            y: 31531,
-                            floor: -11,
+                            x: FACTS.destination_x,
+                            y: FACTS.destination_y,
+                            floor: FACTS.room_floor,
                         })
                     || tile
                         .entries
                         .get(usize::from(ordinal))
-                        .is_none_or(|e| e.appearance_id != 1949 || !e.bound))
+                        .is_none_or(|e| e.appearance_id != FACTS.portal || !e.bound))
             {
                 return false;
             }
@@ -386,13 +399,13 @@ impl CallbackStates {
             // The source portal's1949->22761 handoff changes identity and routing,
             // but neither object changes the independently qualified tile flags.
             if after != *before
-                && !(before.appearance_id == 1949
-                    && after.appearance_id == 22761
+                && !(before.appearance_id == FACTS.portal
+                    && after.appearance_id == FACTS.spent
                     && pos
                         == (TilePos {
-                            x: 33430,
-                            y: 31537,
-                            floor: -11,
+                            x: FACTS.portal_x,
+                            y: FACTS.portal_y,
+                            floor: FACTS.room_floor,
                         })
                     && after.bound
                     && !after.pickupable
@@ -450,7 +463,7 @@ impl BundleFacts {
                 .changed
                 .get(&key)
                 .map_or(tile.entries.get(usize::from(ordinal))?, |(_, e)| e);
-            (!s.hidden.contains(&key) && current.appearance_id == 1949).then_some(to)
+            (!s.hidden.contains(&key) && current.appearance_id == FACTS.portal).then_some(to)
         }))
     }
 }

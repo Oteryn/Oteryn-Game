@@ -35,6 +35,12 @@ impl NativeRetainedCallbackTeleport {
     }
 }
 impl ChannelRuntimeV1 {
+    pub fn retained_teleport_ability(key: &str) -> bool {
+        RETAINED_TELEPORTS
+            .as_ref()
+            .is_ok_and(|data| data.keys.iter().any(|candidate| candidate == key))
+    }
+
     /// Capture the issuer of an actual source teleport while alive. This proof
     /// cannot authorize a different actor or a new callback after death.
     pub fn capture_native_retained_callback_teleport(
@@ -44,10 +50,8 @@ impl ChannelRuntimeV1 {
         stamp: RuntimeWorkStamp,
     ) -> Result<NativeRetainedCallbackTeleport, CarrierError> {
         let entry = source.entry();
-        if !matches!(
-            entry.ability.key.as_str(),
-            "oteryn:ability.spell.maxxenteleport" | "oteryn:ability.spell.zamulosh_tp"
-        ) || source.content() != self.content_pin().server_artifact_digest()
+        if !Self::retained_teleport_ability(&entry.ability.key)
+            || source.content() != self.content_pin().server_artifact_digest()
             || !self.owner_fence()?.accepts_stamp(stamp)
         {
             return Err(CarrierError::CreatureTargetMismatch);
@@ -112,3 +116,24 @@ impl ChannelRuntimeV1 {
 #[cfg(test)]
 #[path = "native_retained_teleport_tests.rs"]
 mod tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetainedTeleports {
+    keys: Vec<String>,
+}
+
+static RETAINED_TELEPORTS: std::sync::LazyLock<Result<RetainedTeleports, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/abilities/source-imports/retained-teleports.json"
+        ))
+    });
+
+#[test]
+fn retained_teleports_loads() -> Result<(), &'static serde_json::Error> {
+    let data = RETAINED_TELEPORTS.as_ref()?;
+    assert!(!data.keys.is_empty());
+    assert!(data.keys.iter().all(|key| !key.is_empty()));
+    Ok(())
+}

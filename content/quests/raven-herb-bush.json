@@ -1,0 +1,10 @@
+{
+  "bush": [
+    33497,
+    32196,
+    -7
+  ],
+  "appearance": 25783,
+  "big_plants": 51,
+  "harvest": "oteryn:quest-callback/qready1-threatened-raven-herb"
+}

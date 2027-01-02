@@ -49,6 +49,23 @@ fn publish(outbox: &crate::play::Outbox, revision: u64, price: u32) {
         },
     })]);
 }
+/// Opens the options menu and finds one of its entries.
+fn option_entry(
+    app: &mut App,
+    wanted: impl Fn(Kind) -> bool,
+) -> std::result::Result<Entity, Box<dyn std::error::Error>> {
+    let find = |app: &mut App, wanted: &dyn Fn(Kind) -> bool| {
+        app.world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| wanted(action.kind).then_some(entity))
+    };
+    let button =
+        find(app, &|kind| matches!(kind, Kind::Options)).ok_or("the options button is missing")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    find(app, &wanted).ok_or_else(|| "the option is missing".into())
+}
 #[test]
 fn idle_shop_frame_skips_catalogue_formatting() -> Result {
     test_large_buy_catalogue(None, "", 1024)
@@ -201,12 +218,7 @@ fn test_large_buy_catalogue(
         );
         return Ok(());
     }
-    let toggle = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(e, action)| matches!(action.kind, Kind::IgnoreCapacity).then_some(e))
-        .ok_or("ignore capacity")?;
+    let toggle = option_entry(&mut app, |kind| matches!(kind, Kind::IgnoreCapacity))?;
     app.world_mut().trigger(Activate { entity: toggle });
     app.update();
     assert!(
@@ -251,12 +263,13 @@ fn npc_shop_actual_activate_emits_exact_retained_trade_and_pending_blocks_repeat
         .ok_or("play")?
         .link
         .bevy_item_details_selected(true);
-    let inspect = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(e, a)| matches!(a.kind, Kind::Cyclopedia).then_some(e))
-        .ok_or("cyclopedia")?;
+    // The entry of the menu that a right click on the goods opens.
+    let state = app.world().resource::<State>();
+    let inspect = Action {
+        generation: state.generation.ok_or("generation")?,
+        kind: Kind::InspectAt(state.selection.ok_or("selection")?),
+    };
+    let inspect = app.world_mut().spawn(inspect).observe(activate).id();
     app.world_mut().trigger(Activate { entity: inspect });
     let inspected = app
         .world()
@@ -464,13 +477,7 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
         .query_filtered::<Entity, With<Panel>>()
         .single(app.world())?;
     assert!(app.world().get::<super::super::GameModal>(panel).is_none());
-    let option = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find(|(_, action)| matches!(action.kind, Kind::IgnoreCapacity))
-        .map(|(e, _)| e)
-        .ok_or("capacity option")?;
+    let option = option_entry(&mut app, |kind| matches!(kind, Kind::IgnoreCapacity))?;
     app.world_mut().trigger(Activate { entity: option });
     assert!(
         app.world()
@@ -484,8 +491,12 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
             .options
             .ignore_capacity
     );
+    // The chosen menu still takes the input until the frame ends.
+    app.update();
+    let option = option_entry(&mut app, |kind| matches!(kind, Kind::IgnoreCapacity))?;
+    // The options menu is a layer of its own; a dialog above it still takes the input.
     app.world_mut()
-        .spawn((super::super::GameModal, GlobalZIndex(180), Node::default()));
+        .spawn((super::super::GameModal, GlobalZIndex(300), Node::default()));
     app.world_mut().trigger(Activate { entity: option });
     assert!(
         app.world()
@@ -572,8 +583,8 @@ fn npc_shop_explains_backpack_purchase_contract_limit() -> Result {
             widgets::build(&mut commands, &skins, 1, false);
         });
     app.update();
-    assert!(app.world_mut().query::<&Text>().iter(app.world()).any(|text|
-        text.0 == "Buy in backpacks: unavailable from this server. Purchases use your existing backpack."));
+    assert!(app.world_mut().query::<&HoverText>().iter(app.world()).any(|text|
+        text.0.ends_with("Buy in backpacks: unavailable from this server. Purchases use your existing backpack.")));
     Ok(())
 }
 
@@ -596,10 +607,9 @@ fn npc_dialog_uses_global_geometry() -> Result {
         .iter(app.world())
         .find_map(|(name, node)| (name.as_str() == "npc-shop.dialog").then(|| node.clone()))
         .ok_or("npc dialog")?;
-    // NpcDialog.qml: width 600, resizable from a 350px minimum height.
     assert_eq!(
         (dialog.width, dialog.height, dialog.min_height),
-        (px(600.), Val::Auto, px(350.))
+        (px(597.), Val::Auto, px(394.))
     );
     let trade = app
         .world_mut()
@@ -607,7 +617,7 @@ fn npc_dialog_uses_global_geometry() -> Result {
         .iter(app.world())
         .find_map(|(name, node)| (name.as_str() == "npc-shop.trade").then_some(node.width))
         .ok_or("trade addon")?;
-    assert_eq!(trade, px(180.));
+    assert_eq!(trade, px(177.));
     assert!(
         !app.world_mut()
             .query::<&Text>()
@@ -629,6 +639,7 @@ fn npc_shop_decoded_names_and_extended_amounts_reach_rows_and_commands() -> Resu
         .live
         .window;
     window.details = vec![npc_service::NpcQuoteDetails {
+        nested_sell_units: 0,
         name: "meat".into(),
         packed: None,
         maximum_quantity: 150,
@@ -723,6 +734,7 @@ fn price_button_sorts_rows_without_changing_quote_identity() -> Result {
     });
     window.details = ["apple", "Zebra"]
         .map(|name| npc_service::NpcQuoteDetails {
+            nested_sell_units: 0,
             name: name.into(),
             packed: None,
             maximum_quantity: 10,
@@ -748,18 +760,12 @@ fn price_button_sorts_rows_without_changing_quote_identity() -> Result {
     install(&mut app);
     app.update();
     for (by_price, expected) in [(true, [1, 0]), (false, [0, 1])] {
-        let button = app
-            .world_mut()
-            .query::<(Entity, &Action)>()
-            .iter(app.world())
-            .find_map(|(e, a)| {
-                matches!(
-                    (a.kind, by_price),
-                    (Kind::SortPrice, true) | (Kind::SortName, false)
-                )
-                .then_some(e)
-            })
-            .ok_or("sort by price")?;
+        let button = option_entry(&mut app, |kind| {
+            matches!(
+                (kind, by_price),
+                (Kind::SortPrice, true) | (Kind::SortName, false)
+            )
+        })?;
         app.world_mut().trigger(Activate { entity: button });
         app.update();
         let state = app.world().resource::<State>();
@@ -842,7 +848,9 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
         app.update();
         Ok(())
     };
-    click(&mut app, |k| matches!(k, Kind::SortWeight))?;
+    let entry = option_entry(&mut app, |kind| matches!(kind, Kind::SortWeight))?;
+    app.world_mut().trigger(Activate { entity: entry });
+    app.update();
     for (item, weight) in [(42, "4.20 oz"), (43, "1.12 oz")] {
         let PlayCommand::Feature(command) = commands.try_recv()? else {
             return Err("weight request".into());
@@ -900,9 +908,9 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
     assert!(commands.try_recv().is_err());
     assert!(
         app.world_mut()
-            .query::<&Text>()
+            .query::<&HoverText>()
             .iter(app.world())
-            .any(|text| text.contains("12.60 oz") && text.contains("9.00 oz"))
+            .any(|text| text.0.contains("12.60 oz") && text.0.contains("9.00 oz"))
     );
     if pays_with_coins {
         let coin = oteryn_session::ItemEntry {
@@ -935,7 +943,9 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
         ]);
         app.update();
     } else {
-        click(&mut app, |k| matches!(k, Kind::IgnoreCapacity))?;
+        let entry = option_entry(&mut app, |kind| matches!(kind, Kind::IgnoreCapacity))?;
+        app.world_mut().trigger(Activate { entity: entry });
+        app.update();
     }
     click(&mut app, |k| matches!(k, Kind::Trade))?;
     assert!(matches!(commands.try_recv()?, PlayCommand::NpcTrade(_)));

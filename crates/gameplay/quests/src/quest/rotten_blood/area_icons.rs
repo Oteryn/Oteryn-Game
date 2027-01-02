@@ -1,26 +1,55 @@
 //! Crystal201189f monster_onthink_area_icons.lua120-174 persistent player KV.
 use crate::quest::QuestStateCatalogue;
 use crate::quest::mechanic_tables::{self, List};
-pub const QUEST: &str = "oteryn:quest/rotten-blood/area-icons";
-pub const PREFIX: &str = "oteryn:quest-transition/rotten-blood/area-icons/";
-pub const TRACKS: [&str; 3] = [
-    "oteryn:quest-progress/rotten-blood/area-icons/last-hazard-update",
-    "oteryn:quest-progress/rotten-blood/area-icons/last-upper-left-update",
-    "oteryn:quest-progress/rotten-blood/area-icons/last-lower-left-update",
-];
+use crate::quest::native_facts::facts;
+
 // Rotten Blood Quest/Spoiler, curid 102953, oldid 1107075, Rotten Charges.
-pub const AREA_STEP_SECONDS: u64 = 20;
-pub const SECONDS: [i64; 3] = [8, AREA_STEP_SECONDS as i64, 1];
+facts! {
+    "../../../../../../content/quests/native-facts/area-icons.json",
+    pub QUEST: text,
+    pub PREFIX: text,
+    pub AREA_STEP_SECONDS: u64,
+    pub SPECTATOR_RANGE_TILES: u16,
+    pub PARTY_CACHE_SECONDS: u64,
+    pub AREA_MAX_COUNT: u8,
+    pub CROSS_TRIGGER_COUNT: u8,
+    pub CROSS_DAMAGE_MIN: u32,
+    pub CROSS_DAMAGE_MAX: u32,
+    HAZARD: text,
+    UPPER_LEFT: text,
+    LOWER_LEFT: text,
+    HAZARD_SECONDS: i64,
+    LOWER_SECONDS: i64,
+    MIN_FLOOR: i16,
+    MAX_FLOOR: i16,
+    WEST: i32,
+    UPPER_EAST: i32,
+    UPPER_NORTH: i32,
+    UPPER_SOUTH: i32,
+    LOWER_EAST: i32,
+    LOWER_NORTH: i32,
+    LOWER_SOUTH: i32,
+}
+
+pub const TRACKS: [&str; 3] = [HAZARD, UPPER_LEFT, LOWER_LEFT];
+const _: () = assert!(HAZARD_SECONDS >= 0 && LOWER_SECONDS >= 0);
+pub const HAZARD_REFRESH_SECONDS: u64 = HAZARD_SECONDS as u64;
+pub const CROSS_STEP_SECONDS: u64 = LOWER_SECONDS as u64;
+pub const SECONDS: [i64; 3] = [HAZARD_SECONDS, AREA_STEP_SECONDS as i64, LOWER_SECONDS];
 
 pub fn minions() -> &'static [&'static str] {
     mechanic_tables::get().list(List::RottenAreaMinions)
 }
 
 pub fn in_upper_left_source_cell(x: i32, y: i32, floor: i16) -> bool {
-    (14..=15).contains(&floor) && (33800..=33941).contains(&x) && (31653..=31771).contains(&y)
+    (MIN_FLOOR..=MAX_FLOOR).contains(&floor)
+        && (WEST..=UPPER_EAST).contains(&x)
+        && (UPPER_NORTH..=UPPER_SOUTH).contains(&y)
 }
 pub fn in_lower_left_source_cell(x: i32, y: i32, floor: i16) -> bool {
-    (14..=15).contains(&floor) && (33800..=33937).contains(&x) && (31809..=31931).contains(&y)
+    (MIN_FLOOR..=MAX_FLOOR).contains(&floor)
+        && (WEST..=LOWER_EAST).contains(&x)
+        && (LOWER_NORTH..=LOWER_SOUTH).contains(&y)
 }
 
 pub fn transition(mask: u8) -> Option<String> {
@@ -77,6 +106,8 @@ mod tests {
     #[test]
     fn srx3_rotten_area_three_persistent_kv_clocks_use_exact_database_time_thresholds()
     -> Result<(), String> {
+        assert_eq!(SECONDS, [8, 20, 1]);
+        assert_eq!((HAZARD_REFRESH_SECONDS, CROSS_STEP_SECONDS), (8, 1));
         let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = loaded.catalogue();

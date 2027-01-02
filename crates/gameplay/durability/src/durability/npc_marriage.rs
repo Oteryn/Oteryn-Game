@@ -19,7 +19,51 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, types::Uuid};
 
-pub const NPC_KEY: &str = "oteryn:npc.lynda";
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Lines<'a> {
+    pub(super) proposed: &'a str,
+    pub(super) engaged: &'a str,
+    pub(super) cancelled: &'a str,
+    pub(super) married: &'a str,
+    pub(super) divorced: &'a str,
+    pub(super) no_partner: &'a str,
+    pub(super) different_world: &'a str,
+    pub(super) stage_unavailable: &'a str,
+    pub(super) missing_items: &'a str,
+    pub(super) backpack: &'a str,
+    pub(super) required_items: &'a str,
+    pub(super) missing_weight: &'a str,
+    pub(super) overweight: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+pub(super) static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../content/npcs/lynda-marriage.json");
+    assert!(source.trim_start().starts_with('{'));
+    serde_json::from_str(source).expect("invalid lynda-marriage text")
+});
+
+#[test]
+fn embedded_lynda_marriage_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/marriage-items.json"),
+    npc_key: Key,
+    ring: Key,
+    outfit_box: Key,
+    engraved: Key,
+    honeymoon_window_ms: i64,
+);
+
+pub const RING: &str = PROFILE.ring;
+pub const OUTFIT_BOX: &str = PROFILE.outfit_box;
+pub const ENGRAVED: &str = PROFILE.engraved;
+pub const NPC_KEY: &str = PROFILE.npc_key;
 pub const GRANT_KEY: &str = oteryn_gameplay_content::content::native_gameplay::MARRIAGE_GRANT_KEY;
 pub const PROVENANCE: &str = oteryn_gameplay_content::content::native_gameplay::MARRIAGE_PROVENANCE;
 
@@ -189,35 +233,22 @@ fn transition(
     }
     let (sa, sb) = (status(a)?, status(b)?);
     let (op, as_, bs, reply) = match action {
-        MarriageAction::Marry(_) if sa == 0 && sb == 0 => {
-            (1, 1, None, "Your marriage proposal has been recorded.")
+        MarriageAction::Marry(_) if sa == 0 && sb == 0 => (1, 1, None, LINES.proposed),
+        MarriageAction::Marry(_) if sa == 0 && sb == 1 && partner(b)? == Some(actor) => {
+            (2, 3, Some(3), LINES.engaged)
         }
-        MarriageAction::Marry(_) if sa == 0 && sb == 1 && partner(b)? == Some(actor) => (
-            2,
-            3,
-            Some(3),
-            "You are now engaged. Prepare for the celebration.",
-        ),
-        MarriageAction::Cancel if sa == 1 && partner(a)? == Some(target) => (
-            3,
-            0,
-            None,
-            "Your proposal has been removed. Your wedding ring and outfit box have been returned.",
-        ),
+        MarriageAction::Cancel if sa == 1 && partner(a)? == Some(target) => {
+            (3, 0, None, LINES.cancelled)
+        }
         MarriageAction::Celebrate
             if sa == 3 && sb == 3 && partner(a)? == Some(target) && partner(b)? == Some(actor) =>
         {
-            (
-                4,
-                2,
-                Some(2),
-                "You are now married. Take your engraved wedding ring.",
-            )
+            (4, 2, Some(2), LINES.married)
         }
         MarriageAction::Divorce
             if sa == 2 && sb == 2 && partner(a)? == Some(target) && partner(b)? == Some(actor) =>
         {
-            (5, 0, Some(0), "You are now divorced.")
+            (5, 0, Some(0), LINES.divorced)
         }
         _ => return Ok(None),
     };
@@ -314,7 +345,7 @@ impl DurabilityRoot {
                     .bind(name).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_optional(&mut **tx).await?,
                 _=>partner(&first)?,
             };
-            let Some(target)=target.filter(|id|*id!=actor) else {return Ok(Ok(MarriageOutcome::Refused("No eligible partner or pending marriage stage was found.".into())));};
+            let Some(target)=target.filter(|id|*id!=actor) else {return Ok(Ok(MarriageOutcome::Refused(LINES.no_partner.into())));};
             // Consent is pair-owned. Lock both roots in identity order BEFORE the actor fence.
             let participants=vec![actor,target];
             let roots:Vec<Uuid>=sqlx::query_scalar("SELECT character_id FROM game_character_roots WHERE character_id=ANY($1) ORDER BY character_id FOR UPDATE")
@@ -324,7 +355,7 @@ impl DurabilityRoot {
             if root.revision==u64::MAX {return Ok(Err(CharacterProgressionError::InvalidInput));}
             let world_matches:bool=sqlx::query_scalar("SELECT world_id=encode($2,'hex')::uuid AND lifecycle=1 FROM game_character_roots WHERE character_id=$1")
                 .bind(target).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-            if !world_matches {return Ok(Ok(MarriageOutcome::Refused("Your partner must belong to this world.".into())));}
+            if !world_matches {return Ok(Ok(MarriageOutcome::Refused(LINES.different_world.into())));}
             let state=sqlx::query("SELECT character_revision::text,level,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=$1 FOR UPDATE")
                 .bind(actor).fetch_optional(&mut **tx).await?;
             let Some(state)=state else {return Ok(Err(CharacterProgressionError::MissingProgressionState));};
@@ -332,15 +363,15 @@ impl DurabilityRoot {
             if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1)").bind(actor).fetch_one(&mut **tx).await? {return Ok(Err(CharacterProgressionError::RespawnPending));}
             let (a,b)=(relation(&mut tx,actor).await?,relation(&mut tx,target).await?);
             let occurrence=Uuid::from_bytes(request.occurrence);
-            let Some(effect)=transition(&a,&b,actor,target,occurrence,&request.action)? else {return Ok(Ok(MarriageOutcome::Refused("This marriage stage is not available. Existing proposals and couples cannot be overwritten.".into())));};
+            let Some(effect)=transition(&a,&b,actor,target,occurrence,&request.action)? else {return Ok(Ok(MarriageOutcome::Refused(LINES.stage_unavailable.into())));};
             let occurred:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;
             let items=match super::item_craft::marriage::prepare(&mut tx,fence.item_fence(),&request,effect.operation,occurred,*content).await? {
                 Ok(items)=>items,Err(line)=>return Ok(Ok(MarriageOutcome::Refused(line.into()))),
             };
-            sqlx::query("INSERT INTO game_character_marriage_receipts(purchase_occurrence_id,character_id,account_id,command_session_id,command_id,request_binding,npc_key,npc_identity,npc_generation,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at,partner_id,operation,wire_binding,actor_before,actor_after,partner_before,partner_after,consent_receipt,reply,world_id) SELECT $1,s.character_id,r.account_id,encode($2,'hex')::uuid,$3::text::numeric,$4,'oteryn:npc.lynda',$5,$6::text::numeric,s.character_revision,s.character_revision+1,s.level,s.level,s.total_experience,s.total_experience,s.profile_revision,s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,s.declaration_revision,s.policy_revision,s.reward_revision,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,r.world_id FROM game_character_progression_state s JOIN game_character_roots r USING(character_id) WHERE s.character_id=$17")
+            sqlx::query("INSERT INTO game_character_marriage_receipts(purchase_occurrence_id,character_id,account_id,command_session_id,command_id,request_binding,npc_key,npc_identity,npc_generation,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at,partner_id,operation,wire_binding,actor_before,actor_after,partner_before,partner_after,consent_receipt,reply,world_id) SELECT $1,s.character_id,r.account_id,encode($2,'hex')::uuid,$3::text::numeric,$4,$18,$5,$6::text::numeric,s.character_revision,s.character_revision+1,s.level,s.level,s.total_experience,s.total_experience,s.profile_revision,s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,s.declaration_revision,s.policy_revision,s.reward_revision,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,r.world_id FROM game_character_progression_state s JOIN game_character_roots r USING(character_id) WHERE s.character_id=$17")
                 .bind(occurrence).bind(request.command.game_session_id().as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(binding)
                 .bind(request.npc_identity.as_slice()).bind(request.npc_generation.to_string()).bind(occurred).bind(target).bind(effect.operation).bind(request.wire_binding.as_slice())
-                .bind(&a).bind(&effect.actor).bind(&b).bind(&effect.partner).bind(effect.consent).bind(effect.reply).bind(actor).execute(&mut **tx).await?;
+                .bind(&a).bind(&effect.actor).bind(&b).bind(&effect.partner).bind(effect.consent).bind(effect.reply).bind(actor).bind(NPC_KEY).execute(&mut **tx).await?;
             if let Some(items)=items {super::item_craft::marriage::apply(&mut tx,fence.item_fence(),&request,items,occurred).await?;}
             if effect.operation==2 {super::character_appearance::grant_marriage_outfits(&mut tx,&participants,request.occurrence).await?;}
             // TibiaWiki Commitment Phobic credits the spouse who files the divorce.
@@ -366,7 +397,7 @@ pub(super) async fn eligible_for_honeymoon(
     connection: &mut PgConnection,
     fence: CurrentCharacterGameplayFence,
 ) -> Result<bool, DurabilityError> {
-    const HONEYMOON_WINDOW_MS: i64 = 24 * 60 * 60 * 1_000;
+    const HONEYMOON_WINDOW_MS: i64 = PROFILE.honeymoon_window_ms;
     let eligible = sqlx::query_scalar(
         "WITH db_time AS (
             SELECT floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint AS now_ms

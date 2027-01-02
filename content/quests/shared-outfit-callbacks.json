@@ -35,7 +35,7 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "You already taken the outfit, ask about mission for Chrak.",
       "effects": {
         "transform": null,
         "facing": null,
@@ -49,8 +49,10 @@
         }
       },
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_new_frontier/action_outfit.lua:sha256:02f08dcaefb333bc83c8a99786d97ff2689995644af7b6b28a22dc5788b70d70"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_new_frontier/action_outfit.lua:sha256:02f08dcaefb333bc83c8a99786d97ff2689995644af7b6b28a22dc5788b70d70",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_outfit.lua:5-18"
+      ],
+      "success_message": "You have gained your new outfit and may leave the reward room now!"
     },
     {
       "key": "oteryn:quest-callback/l1-wayfarer-wardrobe",
@@ -82,11 +84,18 @@
           "minimum": -1,
           "maximum": 1,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 34,
+          "maximum": 34,
+          "set": 34,
+          "preserve": true
         }
       ],
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "The wardrobe is empty.",
       "effects": {
         "transform": null,
         "facing": null,
@@ -101,8 +110,10 @@
       },
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/wrath_of_the_emperor/actions_mission12_just_rewards.lua:sha256:f4b5e3fdb2daa7e1ab892dfa6983e58b20a2d85874c3911f87ac32fe6a3a17bf",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/izsh.lua:56-76",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:sha256:677bffd2482d16a5c73633e3f7324c4dc16cf1e00fbb5368e56ce4b6d60402fd"
-      ]
+      ],
+      "success_message": "You have found some clothes in wardrobe"
     }
   ]
 }

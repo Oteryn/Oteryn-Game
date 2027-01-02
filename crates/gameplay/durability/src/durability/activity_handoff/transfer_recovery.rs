@@ -22,6 +22,7 @@ pub(crate) use mismatch::OfflineActivityMismatchRelease;
 #[derive(Clone)]
 pub struct ActivityTransferRecovery {
     security_revocation_freshness_required: bool,
+    connection_source: super::super::platform_streams::ip_ban_wire::ConnectionSource,
     pub handoff_id: [u8; 16],
     pub return_id: Option<[u8; 16]>,
     pub source_session: GameSessionId,
@@ -43,6 +44,15 @@ impl ActivityTransferRecovery {
     /// Apply the current consumer policy again inside the deciding transaction.
     pub fn with_security_revocation_freshness(mut self, required: bool) -> Self {
         self.security_revocation_freshness_required = required;
+        self
+    }
+
+    /// The address gate of the current connection, evaluated in the same transaction.
+    pub fn with_connection_source(
+        mut self,
+        source: super::super::platform_streams::ip_ban_wire::ConnectionSource,
+    ) -> Self {
+        self.connection_source = source;
         self
     }
 
@@ -253,9 +263,11 @@ impl ActivityHandoffOwner {
                     return Err(DurabilityError::Unavailable);
                 }
 
-                if candidate.security_revocation_freshness_required
-                    && !super::super::platform_streams::revocation_fresh_in_transaction(&mut tx).await?
-                {
+                if !super::super::platform_streams::admits_in_transaction(
+                    &mut tx,
+                    candidate.security_revocation_freshness_required,
+                    candidate.connection_source,
+                ).await? {
                     return Err(DurabilityError::Unavailable);
                 }
                 commit_semantic_transaction(tx, deadline).await?;
@@ -314,9 +326,11 @@ impl ActivityHandoffOwner {
             // explicit recovery receipt now closes that awaiting-controller state.
             // A later real loss starts through the ordinary loss owner.
 
-            if candidate.security_revocation_freshness_required
-                && !super::super::platform_streams::revocation_fresh_in_transaction(&mut tx).await?
-            {
+            if !super::super::platform_streams::admits_in_transaction(
+                &mut tx,
+                candidate.security_revocation_freshness_required,
+                candidate.connection_source,
+            ).await? {
                 return Err(DurabilityError::Unavailable);
             }
             let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=$2::text::numeric,current_transport_ref=$3,session_state=2,control_loss_epoch=NULL,original_grace_deadline=NULL,predecessor_generation=NULL WHERE game_session_id=encode($1,'hex')::uuid AND current_generation=$4::text::numeric AND prepared_attempt_ref IS NULL AND attempt_count=0 AND session_state IN(1,2)")
@@ -484,6 +498,7 @@ async fn load(
     };
     Ok(Some(ActivityTransferRecovery {
         security_revocation_freshness_required: false,
+        connection_source: Default::default(),
         handoff_id: bytes16(row.try_get("handoff")?)?,
         return_id,
         source_session: GameSessionId::decode(&bytes16(row.try_get("source")?)?)

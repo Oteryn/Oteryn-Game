@@ -37,7 +37,11 @@ pub struct RepairChangeFacts {
     pub backpack: ItemDefinitionFacts,
 }
 
-pub const REPAIR_PRICE: u64 = 10_000;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/timed-repair-price.json"),
+    repair_price: u64,
+);
+
+pub const REPAIR_PRICE: u64 = PROFILE.repair_price;
 pub const REPAIR_COIN_INPUTS_MAX: usize = 19;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

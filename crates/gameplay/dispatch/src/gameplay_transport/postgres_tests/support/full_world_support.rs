@@ -991,7 +991,7 @@ pub(super) async fn reopen_journey_session(
     assert!(owner.track_restored(old_session, old_actor, &AdmissionPosition::FirstLogin, old));
     if wire_logout {
         let command = admitted.continuity.next_command_id;
-        let reply = super::quest_world_callbacks_fixtures::wire(
+        let reply = super::quest_command_wire_fixtures::wire(
             owner,
             admitted,
             command,
@@ -1195,7 +1195,7 @@ pub(super) async fn venore_journey_log(
     };
     let payload = encode_quest_log_query(&query).map_err(debug)?;
     let Some(completed) = completed else {
-        let reply = super::quest_world_callbacks_fixtures::wire(
+        let reply = super::quest_command_wire_fixtures::wire(
             owner,
             admitted,
             *command,

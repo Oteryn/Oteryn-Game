@@ -8,9 +8,9 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::hireling::management;
 
 #[path = "hireling_food_readback.rs"]
-mod hireling_food_readback;
+pub(super) mod hireling_food_readback;
 #[path = "hireling_lifecycle_checks.rs"]
-mod hireling_lifecycle_checks;
+pub(super) mod hireling_lifecycle_checks;
 
 use hireling_lifecycle_checks as lifecycle;
 
@@ -55,7 +55,7 @@ async fn management_command(
 ) -> Result<(u64, CommandStatus, Option<management::Reply>), StepFailure> {
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             management::CAPABILITY_HIRELING_MANAGEMENT_V1,
             management::COMMAND_TYPE_HIRELING_MANAGEMENT,
             &request.encode(),
@@ -74,7 +74,7 @@ async fn management_command(
     Ok((response.command_id, response.status, reply))
 }
 
-async fn talk(
+pub(super) async fn talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
     text: &str,
@@ -87,7 +87,7 @@ async fn talk(
     .map_err(|error| format!("encode {text} talk: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,

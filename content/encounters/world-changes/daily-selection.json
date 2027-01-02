@@ -1,0 +1,21 @@
+{
+  "thawing_percent": 10,
+  "their_masters_voice_percent": 20,
+  "oriental_trader_percent": 33,
+  "grimvale_day": 13,
+  "ice_flower": 13842,
+  "stampede_permille": 125,
+  "fire_earth_permille": 199,
+  "river_permille": 269,
+  "down_the_drain_permille": 307,
+  "nomads_permille": 799,
+  "flower_start": [
+    6,
+    1
+  ],
+  "flower_end": [
+    7,
+    1
+  ],
+  "trader_npc": "oteryn:npc.yasir"
+}

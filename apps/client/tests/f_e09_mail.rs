@@ -133,7 +133,6 @@ fn inbox_full_reply_explains_why_posting_failed_and_preserves_the_form() -> Resu
                         link.mail_open();
                         link.mail_edit(0, "7".into());
                         link.mail_edit(1, "9".into());
-                        link.mail_edit(2, "Inbox Reader".into());
                         let fields = link.mail_panel().fields;
                         link.mail_request(Intent::Post);
                         while link.mail_panel().pending {

@@ -3,7 +3,7 @@ use oteryn_client_runtime::attack::{
     ActorCombatState, ChaseMode, EntityKind, FightMode, FightModes, WorldSpatialEntity,
 };
 use oteryn_client_runtime::combat::{CombatCommand, EntityRef};
-use oteryn_input_actions::{ButtonState, Modifier, Modifiers, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 
 #[path = "state/metadata.rs"]
 mod metadata;

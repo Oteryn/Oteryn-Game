@@ -1,0 +1,57 @@
+{
+  "quest": "oteryn:quest.dreamer_s_challenge_quest",
+  "ignite": "oteryn:quest-callback/dreamers-challenge-fire-bug-ignite",
+  "ignition_effect": 8,
+  "ignition_positions": [
+    [
+      32848,
+      32230
+    ],
+    [
+      32849,
+      32230
+    ],
+    [
+      32847,
+      32231
+    ],
+    [
+      32848,
+      32231
+    ],
+    [
+      32849,
+      32231
+    ],
+    [
+      32850,
+      32231
+    ],
+    [
+      32848,
+      32232
+    ],
+    [
+      32849,
+      32232
+    ]
+  ],
+  "source": [
+    32849,
+    32233,
+    -9
+  ],
+  "destination": [
+    32857,
+    32234,
+    -11
+  ],
+  "item": "oteryn:item.tibia.i5467",
+  "citation": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:99-109,172-173",
+  "ordinal": 1,
+  "count": 1,
+  "appearance": 3134,
+  "unique": 2243,
+  "transform": 1949,
+  "reset_ms": 300000
+}

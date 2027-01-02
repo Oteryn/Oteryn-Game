@@ -108,10 +108,12 @@ fn fuzz_entity_snapshot_and_delta_decoders() {
         for light in [false, true] {
             let fields = EntityFields {
                 native_icons: false,
+                npc_service: false,
                 native_objects: false,
                 actor_motion: false,
                 display_names: false,
                 guild_emblems: false,
+                health_hidden: false,
                 inventory_capacity: false,
                 item_handles,
                 light,

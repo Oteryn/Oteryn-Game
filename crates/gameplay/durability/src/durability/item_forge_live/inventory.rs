@@ -1,4 +1,5 @@
 //! Current carried custody and physical Forge materials, using the existing item rows.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::domain::death::EquipmentSlot;
 use crate::domain::item_definition::{ItemDefinitionFacts, ProjectV2ItemForgeProfile};
@@ -15,7 +16,6 @@ use crate::durability::item_fee_burn::bank_part;
 use crate::durability::item_mint_audit::{Type2EventTuple, Type2Transaction};
 
 /// The Exaltation Chest a successful native pair delivers its surviving items in.
-const EXALTATION_CHEST_KEY: &str = "oteryn:item.tibia.i37561";
 
 #[derive(Debug, Clone)]
 pub(super) struct Item {
@@ -108,7 +108,7 @@ pub(super) async fn read(
     let Ok(bag_facts) = generation_item_facts(native, &bag_definition) else {
         return Ok(None);
     };
-    let rows = sqlx::query(for_plan(lock, "WITH RECURSIVE carried(item_instance_id,parent,ordinal,depth,kind) AS (SELECT e.item_instance_id,e.parent_item_instance_id,e.placement_ordinal,1,1 FROM game_item_container_entries e WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND e.parent_item_instance_id=$3::uuid UNION ALL SELECT n.item_instance_id,n.parent_item_instance_id,n.placement_ordinal,c.depth+1,2 FROM carried c JOIN game_item_nested_entries n ON n.parent_item_instance_id=c.item_instance_id AND n.world_id=encode($2,'hex')::uuid WHERE c.depth<8) SELECT i.item_instance_id::text,to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,COALESCE(t.tier,0)::smallint AS tier,jsonb_build_object('kind',c.kind,'parent',c.parent,'ordinal',c.ordinal::text,'depth',c.depth) AS location,EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AS imbued,game_forge_pending_item_timer(i.item_instance_id) AS scheduled,NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts x WHERE x.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states d WHERE d.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AND t.item_instance_id IS NULL AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id=i.item_instance_id) AS plain FROM carried c JOIN game_item_instances i USING(item_instance_id) LEFT JOIN game_item_tiers t USING(item_instance_id) WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i"))
+    let rows = sqlx::query(for_plan(lock, "WITH RECURSIVE carried(item_instance_id,parent,ordinal,depth,kind) AS (SELECT e.item_instance_id,e.parent_item_instance_id,e.placement_ordinal,1,1 FROM game_item_container_entries e WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND e.parent_item_instance_id=$3::uuid UNION ALL SELECT n.item_instance_id,n.parent_item_instance_id,n.placement_ordinal,c.depth+1,2 FROM carried c JOIN game_item_nested_entries n ON n.parent_item_instance_id=c.item_instance_id AND n.world_id=encode($2,'hex')::uuid WHERE c.depth<8) SELECT i.item_instance_id::text,to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,COALESCE(t.tier,0)::smallint AS tier,jsonb_build_object('kind',c.kind,'parent',c.parent,'ordinal',c.ordinal::text,'depth',c.depth) AS location,EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AS imbued,game_forge_pending_item_timer(i.item_instance_id) AS scheduled,NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_texts x WHERE x.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states d WHERE d.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) AND t.item_instance_id IS NULL AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules t WHERE t.item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id=i.item_instance_id) AS plain FROM carried c JOIN game_item_instances i USING(item_instance_id) LEFT JOIN game_item_tiers t USING(item_instance_id) WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i"))
         .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&bag_identity)
         .fetch_all(&mut **tx).await?;
     if rows.len() > 500 {
@@ -237,12 +237,19 @@ pub(super) async fn consume_material(
 }
 
 impl Inventory {
-    pub fn free_slot(&self, inputs: &[Value]) -> Option<(String, i16, u64)> {
+    pub fn free_slot(
+        &self,
+        content: &dyn ItemLoopContent,
+        inputs: &[Value],
+    ) -> Option<(String, i16, u64)> {
         let candidates = std::iter::once((&self.bag_identity, &self.bag_facts, 1_i16)).chain(
             self.items
                 .iter()
                 .filter(|item| {
+                    let definition = &item.facts.definition;
                     item.facts.container_capacity.is_some()
+                        && !content.is_quiver(definition)
+                        && definition.production_key != CUSTODY_ITEMS.pouch
                         && item.location["depth"]
                             .as_u64()
                             .is_some_and(|depth| depth < 8)
@@ -409,7 +416,7 @@ impl Inventory {
                 queue.extend(entries.iter().filter_map(|(_, item)| {
                     let definition = &item.facts.definition;
                     if content.is_quiver(definition)
-                        || definition.production_key == "oteryn:item.tibia.i23721"
+                        || definition.production_key == CUSTODY_ITEMS.pouch
                     {
                         return None;
                     }
@@ -446,7 +453,7 @@ pub(super) async fn chest_output(
     inputs: &[Value],
     gold: u64,
 ) -> NativeResult<std::result::Result<Value, actions::Rejection>> {
-    let Some(definition) = current_definition(native, EXALTATION_CHEST_KEY) else {
+    let Some(definition) = current_definition(native, CUSTODY_ITEMS.exaltation_chest) else {
         return Ok(Err(chest_rejection("UNSUPPORTED_ITEM")));
     };
     let location = match inventory.chest_location(
@@ -477,7 +484,7 @@ pub(super) async fn chest_weight_preflight(
     content: &dyn ItemLoopContent,
     inputs: &[Value],
 ) -> NativeResult<std::result::Result<(), actions::Rejection>> {
-    let Some(chest) = current_definition(native, EXALTATION_CHEST_KEY)
+    let Some(chest) = current_definition(native, CUSTODY_ITEMS.exaltation_chest)
         .and_then(|definition| content.loop_facts(&definition))
         .and_then(|facts| facts.weight)
     else {
@@ -578,7 +585,7 @@ pub(super) async fn produce(
     let mut outputs = Vec::new();
     if remaining > 0 {
         // PR2785 Q3: a fresh output needs a slot before consuming any source.
-        let Some((parent, kind, ordinal)) = inventory.free_slot(&[]) else {
+        let Some((parent, kind, ordinal)) = inventory.free_slot(content, &[]) else {
             return Ok(Err((RefusalReason::NoRoom, "NO_ROOM")));
         };
         if remaining > maximum

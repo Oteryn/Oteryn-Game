@@ -8,10 +8,22 @@ use super::{
     mechanic_tables::{self, Key, leaked},
     world_callbacks::{Callback, ItemOnTarget, Position, Selector, Storage, Trigger},
 };
+use crate::quest::native_facts::facts;
 use serde::Deserialize;
-pub const QUEST: &str = "oteryn:quest.fire_feathered_native";
-pub const COMPLETE: &str = "oteryn:quest-transition/fire-feathered/native-complete";
-pub const PERSONAL_COMPLETION: &str = "oteryn:quest-progress/fire-feathered-native/completed";
+
+facts! {
+    "../../../../../content/quests/native-facts/fire-feathered-native.json",
+    pub QUEST: text,
+    pub COMPLETE: text,
+    pub PERSONAL_COMPLETION: text,
+    GUARDIAN_X: u16,
+    GUARDIAN_Y: u16,
+    GUARDIAN_FLOOR: i8,
+    INPUT_COUNT: u16,
+    EMPTY: i64,
+    CHARGED: i64,
+}
+
 /// An orb, the item that it takes and the track that it sets.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +48,7 @@ pub fn tracks() -> Vec<&'static str> {
     orbs().iter().map(|orb| orb.track).collect()
 }
 
-pub const GUARDIAN_NATIVE_POSITION: (u16, u16, i8) = (33553, 31624, -14);
+pub const GUARDIAN_NATIVE_POSITION: (u16, u16, i8) = (GUARDIAN_X, GUARDIAN_Y, GUARDIAN_FLOOR);
 pub fn callbacks() -> Vec<Callback> {
     orbs().iter().map(|orb|Callback{
         step_requirements: None,
@@ -52,9 +64,9 @@ pub fn callbacks() -> Vec<Callback> {
 use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],required_travel:vec![],
         selector:Selector{ target_definition: None, position_aliases: Vec::new(),ordinal:None,native: None,position:Some(orb.position),unique:None,action:None,appearance:Some(orb.appearance)},
         lever:None,reversible:false,passages:vec![],teleport:None,
-        storage:vec![Storage{add: None, read_only: false, set_if: None, increment: false, at_least: false,track:orb.track.into(),minimum:0,maximum:0,set:1,preserve:false}],
+        storage:vec![Storage{add: None, read_only: false, set_if: None, increment: false, at_least: false,track:orb.track.into(),minimum:EMPTY,maximum:EMPTY,set:CHARGED,preserve:false}],
         minimum_level:None, character_requirements: None,experience: None, world_change: None,monk_reward:None,offerings:vec![],
-        item_on_target:Some(ItemOnTarget{source_fluid_subtype:None,on_step: false, ingredients: Vec::new(), target_remove: false,selected_instance:false,alternatives: Vec::new(), reusable: false,item:orb.input.into(),count:1,replacement:(!orb.consumed).then(||orb.input.into()),target_replacement:None}),
+        item_on_target:Some(ItemOnTarget{source_fluid_subtype:None,on_step: false, ingredients: Vec::new(), target_remove: false,selected_instance:false,alternatives: Vec::new(), reusable: false,item:orb.input.into(),count:INPUT_COUNT,replacement:(!orb.consumed).then(||orb.input.into()),target_replacement:None}),
         return_on_failure:false,failure_message:None,success_message:None,native_rule:None,effects:Default::default(),
         sources:vec!["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/guardian_of_the_deep_seas.lua:explicit-native-world-quest-adaptation;wiki69583@1149608:145,153,158,160,162;NOT_DONOR_GEOMETRY".into()],
     }).collect()
@@ -64,13 +76,15 @@ pub fn completed(changes: &[QuestTrackChange]) -> bool {
     changes.len() == tracks.len() + 1
         && changes.iter().any(|change| {
             change.track == PERSONAL_COMPLETION
-                && matches!(change.before, 0 | 1)
-                && change.after == 1
+                && matches!(change.before, EMPTY | CHARGED)
+                && change.after == CHARGED
         })
         && tracks.iter().all(|track| {
             changes
                 .iter()
-                .filter(|change| change.track == *track && (change.before, change.after) == (1, 0))
+                .filter(|change| {
+                    change.track == *track && (change.before, change.after) == (CHARGED, EMPTY)
+                })
                 .count()
                 == 1
         })
@@ -86,9 +100,9 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
             QuestTrack {
                 key: track.into(),
                 quest: QUEST.into(),
-                initial: 0,
-                min: 0,
-                max: 1,
+                initial: EMPTY,
+                min: EMPTY,
+                max: CHARGED,
             },
         );
     }
@@ -101,13 +115,13 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
                 .into_iter()
                 .map(|track| QuestEffect {
                     track: track.into(),
-                    from: QuestComparison::Between(1, 1),
-                    effect: QuestEffectKind::Set(0),
+                    from: QuestComparison::Between(CHARGED, CHARGED),
+                    effect: QuestEffectKind::Set(EMPTY),
                 })
                 .chain([QuestEffect {
                     track: PERSONAL_COMPLETION.into(),
-                    from: QuestComparison::Between(0, 1),
-                    effect: QuestEffectKind::Set(1),
+                    from: QuestComparison::Between(EMPTY, CHARGED),
+                    effect: QuestEffectKind::Set(CHARGED),
                 }])
                 .collect(),
             completes: true,

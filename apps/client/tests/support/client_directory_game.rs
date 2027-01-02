@@ -76,6 +76,31 @@ fn without_selected_channel(directory: &Value, channel_id: &Value) -> TestResult
     Ok(refreshed)
 }
 
+/// The next scripted request with its request line. The optional channel probes of the open
+/// picker come at any time, and the client may drop one unsent: neither is a scripted step.
+fn next_request(listener: &TcpListener) -> TestResult<(BufReader<TcpStream>, String)> {
+    loop {
+        let stream = accept(listener)?;
+        stream.set_nonblocking(false)?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        let read = reader.read_line(&mut line);
+        if matches!(read, Ok(0)) || (read.is_err() && line.is_empty()) {
+            continue;
+        }
+        read?;
+        if !line.starts_with("GET /v1/client/channel-probes") {
+            return Ok((reader, line));
+        }
+        let _ = write!(
+            reader.get_mut(),
+            "HTTP/1.1 404 Test\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        );
+    }
+}
+
 fn serve(listener: &TcpListener, directory: Value, input: &Value, removed: bool) -> TestResult {
     for (index, expected) in [
         "GET /v1/client/directory",
@@ -89,13 +114,7 @@ fn serve(listener: &TcpListener, directory: Value, input: &Value, removed: bool)
     .take(if removed { 4 } else { 6 })
     .enumerate()
     {
-        let mut stream = accept(listener)?;
-        stream.set_nonblocking(false)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let mut reader = BufReader::new(&mut stream);
-        let mut line = String::new();
-        reader.read_line(&mut line)?;
+        let (mut reader, mut line) = next_request(listener)?;
         assert_eq!(line.trim_end().strip_suffix(" HTTP/1.1"), Some(expected));
         let mut length = 0;
         let mut bearer = false;
@@ -135,7 +154,7 @@ fn serve(listener: &TcpListener, directory: Value, input: &Value, removed: bool)
             }
         }.to_string();
         write!(
-            stream,
+            reader.get_mut(),
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
             response.len()
         )?;

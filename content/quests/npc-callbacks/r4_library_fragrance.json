@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "carried_item": "oteryn:item.tibia.i28495",
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i28495",
+          "count": 1
+        }
+      ],
+      "repeatable": true,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/fragrance",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "reply": [
+        "Hmmmm, what an infatuating fragrance!"
+      ],
+      "key": "oteryn:quest-reward/secret-library/fragrance",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "npc": "oteryn:npc.dedoras",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_fragrance.lua:3-12"
+      ]
+    }
+  ]
+}

@@ -4162,7 +4162,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -4293,7 +4293,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -4424,7 +4424,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -4555,7 +4555,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -4686,7 +4686,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -4817,7 +4817,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -4948,7 +4948,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5047,7 +5047,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5146,7 +5146,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5341,7 +5341,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5472,7 +5472,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5603,7 +5603,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5734,7 +5734,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5865,7 +5865,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -5996,7 +5996,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -6127,7 +6127,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",
@@ -6258,7 +6258,7 @@
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/quest_start",
           "op": "ge",
-          "value": 1
+          "value": 2
         },
         {
           "kind": "level",

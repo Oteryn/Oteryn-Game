@@ -3,7 +3,14 @@ use super::native_creature_death_events::{QualifiedNativeDeathEvent, QualifiedNa
 use super::native_gameplay::CreatureProfilesDocument;
 use serde::Deserialize;
 use std::sync::{Arc, OnceLock};
-include!("native_soul_war_death_keys.rs");
+#[cfg(test)]
+#[rustfmt::skip]
+#[path = "native_soul_war_death_keys.rs"]
+mod pin;
+
+const COVERED_KEYS: &[&str] = &super::native_creature_keys::read::<52>(include_str!(
+    "../../../../../content/creatures/soul-war-death-keys.json"
+));
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -213,6 +220,8 @@ mod tests {
     use super::*;
     #[test]
     fn srx3_soul_war_death_descriptors_keep_effective_source_order_and_empty_parents() {
+        assert_eq!(COVERED_KEYS.len(), 52);
+        assert_eq!(COVERED_KEYS, pin::COVERED_KEYS);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../content/creatures/definitions/spell-native-profiles.json");
         let raw = std::fs::read(path).expect("actual native content checkout");

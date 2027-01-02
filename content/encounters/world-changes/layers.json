@@ -4547,8 +4547,8 @@
       {"position":[32911,31541,7],"flags":0,"entries":[[352,null,null]]},
       {"position":[32180,31778,7],"flags":0,"entries":[[352,null,null]]}
     ]},
-    {"key":"spider_nest/open","tiles":[{"position":[32817,32280,7],"flags":null,"entries":[[432,null,null]]},{"position":[32816,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,7],"flags":null,"entries":[[432,null,null]]},{"position":[32817,32280,8],"flags":null,"entries":[[355,null,null]]}]},
-    {"key":"spider_nest/sealed","tiles":[{"position":[32817,32280,7],"flags":null,"entries":[[12747,null,null]]},{"position":[32816,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,7],"flags":null,"entries":[[432,null,null]]},{"position":[32817,32280,8],"flags":null,"entries":[[355,null,null]]}]}
+    {"key":"spider_nest/open","tiles":[{"position":[32817,32280,7],"flags":null,"entries":[[4524,null,null]]},{"position":[32816,32280,8],"flags":null,"entries":[[355,null,null]]},{"position":[32818,32280,8],"flags":null,"entries":[[355,null,null]]},{"position":[32818,32280,7],"flags":null,"entries":[[4517,null,null]]},{"position":[32817,32280,8],"flags":null,"entries":[[355,null,null]]}]},
+    {"key":"spider_nest/sealed","tiles":[{"position":[32817,32280,7],"flags":null,"entries":[[12747,null,null]]},{"position":[32816,32280,8],"flags":null,"entries":[[355,null,null]]},{"position":[32818,32280,8],"flags":null,"entries":[[355,null,null]]},{"position":[32818,32280,7],"flags":null,"entries":[[4517,null,null]]},{"position":[32817,32280,8],"flags":null,"entries":[[355,null,null]]}]}
   ],
   "encounters": [
   {

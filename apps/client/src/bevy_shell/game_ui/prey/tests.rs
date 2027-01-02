@@ -1,6 +1,11 @@
 use super::*;
 
+mod as_in_tibia;
+mod batch16_clicks;
+mod batch23_tracker;
+mod calm;
 mod feedback;
+mod pictures;
 mod reroll_deadlines;
 mod reroll_wire;
 use bevy::ui::InteractionDisabled;
@@ -212,7 +217,7 @@ fn prey_three_slots_states() -> TestResult {
     assert!(
         texts
             .iter()
-            .any(|s| s.contains("dragon · Damage +19% · 7/10 · 01:01"))
+            .any(|s| s.contains("Dragon · Damage +19% · 7/10 · 01:01"))
     );
     click(&mut app, Kind::Reroll(2))?;
     assert!(commands.try_recv().is_err());
@@ -378,25 +383,38 @@ fn named(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>
         .find_map(|(id, n)| (n.as_str() == name).then_some(id))
         .ok_or_else(|| name.to_owned().into())
 }
+/// Pays for the free choice of slot 2 and picks this creature from the whole list.
+fn pick(app: &mut App, search: &str, key: &str) -> TestResult {
+    let choose = named(app, "prey.wildcard.choose.2")?;
+    app.world_mut().trigger(Activate { entity: choose });
+    app.update();
+    let confirm = named(app, "prey.wildcard.confirm")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    app.update();
+    let field = named(app, "prey.wildcard.creature.2")?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(EditableText::new(search));
+    app.update();
+    let row = named(app, &format!("prey.catalogue.{key}"))?;
+    app.world_mut().trigger(Activate { entity: row });
+    app.update();
+    Ok(())
+}
 #[test]
 fn prey_wildcard_chooser_requires_confirmation_and_sends_exact_key() -> TestResult {
     let (mut app, mut commands) = fixture()?;
-    let field = named(&mut app, "prey.wildcard.creature.2")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(bevy::text::EditableText::new("oteryn:creature.rat"));
-    let choose = named(&mut app, "prey.wildcard.choose.2")?;
-    app.world_mut().trigger(Activate { entity: choose });
+    pick(&mut app, "", "oteryn:creature.rat")?;
     assert!(commands.try_recv().is_err());
-    app.update();
-    let confirm = named(&mut app, "prey.wildcard.confirm")?;
-    app.world_mut().trigger(Activate { entity: confirm });
+    let send = named(&mut app, "prey.choose.2")?;
+    assert!(app.world().get::<InteractionDisabled>(send).is_none());
+    app.world_mut().trigger(Activate { entity: send });
     assert!(
         matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Prey(
         oteryn_client_ui::prey::prey::Request::SelectAny { slot: 2, creature }
     ) if creature == "oteryn:creature.rat")
     );
-    app.world_mut().trigger(Activate { entity: confirm });
+    app.world_mut().trigger(Activate { entity: send });
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -409,7 +427,13 @@ fn prey_displays_balance_and_only_unlocked_free_rerolls() -> TestResult {
         .iter(app.world())
         .map(|t| t.0.clone())
         .collect();
-    assert!(labels.iter().any(|t| t == "Wildcards: 5"));
+    assert_eq!(
+        labels
+            .iter()
+            .filter(|t| t.as_str() == "Prey Wildcards: 5 / 52")
+            .count(),
+        1
+    );
     assert_eq!(
         labels
             .iter()
@@ -423,15 +447,8 @@ fn prey_displays_balance_and_only_unlocked_free_rerolls() -> TestResult {
 #[test]
 fn prey_wildcard_chooser_resolves_displayed_creature_names() -> TestResult {
     let (mut app, mut commands) = fixture()?;
-    let field = named(&mut app, "prey.wildcard.creature.2")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(bevy::text::EditableText::new("Rat"));
-    let choose = named(&mut app, "prey.wildcard.choose.2")?;
-    app.world_mut().trigger(Activate { entity: choose });
-    app.update();
-    let confirm = named(&mut app, "prey.wildcard.confirm")?;
-    app.world_mut().trigger(Activate { entity: confirm });
+    pick(&mut app, "Rat", "oteryn:creature.rat")?;
+    click(&mut app, Kind::Pick(2))?;
     assert!(
         matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Prey(
         oteryn_client_ui::prey::prey::Request::SelectAny { slot: 2, creature }
@@ -548,14 +565,8 @@ fn prey_paid_reroll_warns_about_missing_gold_quote() -> TestResult {
 #[test]
 fn prey_unoffered_name_resolves_to_canonical_key() -> TestResult {
     let (mut app, mut commands) = fixture()?;
-    let field = named(&mut app, "prey.wildcard.creature.2")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new("Dragon Lord"));
-    click(&mut app, Kind::ChooseAny(2))?;
-    app.update();
-    let confirm = named(&mut app, "prey.wildcard.confirm")?;
-    app.world_mut().trigger(Activate { entity: confirm });
+    pick(&mut app, "Dragon Lord", "oteryn:creature.dragon_lord")?;
+    click(&mut app, Kind::Pick(2))?;
     assert!(
         matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Prey(
         oteryn_client_ui::prey::prey::Request::SelectAny { slot: 2, creature }
@@ -566,24 +577,16 @@ fn prey_unoffered_name_resolves_to_canonical_key() -> TestResult {
 #[test]
 fn prey_wildcard_selection_costs_five_and_rejects_insufficient_balance() -> TestResult {
     let (mut app, _) = fixture()?;
-    let field = named(&mut app, "prey.wildcard.creature.2")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new("Rat"));
     click(&mut app, Kind::ChooseAny(2))?;
     app.update();
     assert!(
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("5 Prey wildcard cards"))
+            .any(|t| t.0.contains("use 5 of your remaining 5 Prey Wildcards?"))
     );
     for balance in [0, 1, 4] {
         let (mut app, mut commands) = fixture_balance(balance)?;
-        let field = named(&mut app, "prey.wildcard.creature.2")?;
-        app.world_mut()
-            .entity_mut(field)
-            .insert(EditableText::new("Rat"));
         let choose = named(&mut app, "prey.wildcard.choose.2")?;
         assert!(app.world().get::<InteractionDisabled>(choose).is_some());
         app.world_mut().trigger(Activate { entity: choose });
@@ -618,8 +621,6 @@ fn prey_wildcard_chooser_only_accepts_selection_slots() -> TestResult {
         .link
         .prey_panel();
     let generation = app.world().non_send::<HostOwner>().generation();
-    app.world_mut()
-        .spawn((Wildcard(1), EditableText::new("Dragon")));
     let entity = app
         .world_mut()
         .spawn(Action {
@@ -665,7 +666,7 @@ fn prey_and_bestiary_open_as_stacked_windows_and_a_press_raises_the_back_one() -
     app.update();
 
     let mut windows = Vec::new();
-    for id in ["bestiary", "prey"] {
+    for (id, panel) in [("bestiary", "cyclopedia"), ("prey", "prey")] {
         let layer = app
             .world_mut()
             .query::<(Entity, &WindowLayer)>()
@@ -676,7 +677,7 @@ fn prey_and_bestiary_open_as_stacked_windows_and_a_press_raises_the_back_one() -
             .world_mut()
             .query::<(Entity, &WindowId)>()
             .iter(app.world())
-            .find_map(|(entity, window)| (window.0 == id).then_some(entity))
+            .find_map(|(entity, window)| (window.0 == panel).then_some(entity))
             .ok_or(format!("{id} window"))?;
         let grips = app.world().get::<Children>(window).map_or(0, |children| {
             children
@@ -750,36 +751,35 @@ fn prey_tracker_stays_visible_after_closing_prey() -> TestResult {
     app.world_mut().trigger(Activate { entity: button });
     click(&mut app, Kind::Close)?;
     app.update();
-    let tracker = named(&mut app, "prey.tracker")?;
+    let tracker = named(&mut app, "prey.tracker.value.1")?;
     let text = &app
         .world()
         .get::<Text>(tracker)
         .ok_or("tracker contents")?
         .0;
-    assert!(text.contains("dragon") && text.contains("19%") && text.contains("01:01"));
+    assert!(text.contains("Dragon") && text.contains("19%") && text.contains("01:01"));
+    // The third slot is locked, so the tracker has no row for it.
+    assert!(named(&mut app, "prey.tracker.value.3").is_err());
     Ok(())
 }
 
 #[test]
-fn prey_catalogue_search_selects_unoffered_species() -> TestResult {
+fn prey_catalogue_lists_every_match_and_marks_the_chosen_one() -> TestResult {
     let (mut app, mut commands) = fixture()?;
-    let field = named(&mut app, "prey.wildcard.creature.2")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new("dragon lor"));
-    app.update();
-    let choice = named(&mut app, "prey.catalogue.oteryn:creature.dragon_lord")?;
-    app.world_mut().trigger(Activate { entity: choice });
-    let choose = named(&mut app, "prey.wildcard.choose.2")?;
-    app.world_mut().trigger(Activate { entity: choose });
-    app.update();
-    let confirm = named(&mut app, "prey.wildcard.confirm")?;
-    app.world_mut().trigger(Activate { entity: confirm });
+    pick(&mut app, "dragon", "oteryn:creature.dragon_lord")?;
+    assert!(named(&mut app, "prey.catalogue.oteryn:creature.dragon").is_ok());
+    assert!(named(&mut app, "prey.catalogue.oteryn:creature.rat").is_err());
+    let row = named(&mut app, "prey.catalogue.oteryn:creature.dragon_lord")?;
+    let marked = app.world().get::<BackgroundColor>(row).ok_or("row")?.0;
+    assert_ne!(marked, Color::NONE);
+    named(&mut app, "prey.portrait.oteryn:creature.dragon_lord")?;
     assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Prey(
-        oteryn_client_ui::prey::prey::Request::SelectAny { slot: 2, creature }
-    ) if creature == "oteryn:creature.dragon_lord")
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.eq_ignore_ascii_case("Slot 2 · dragon lord"))
     );
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 #[test]
@@ -801,6 +801,12 @@ fn prey_offered_rat_has_pinned_portrait() -> TestResult {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    let crop = app
+        .world()
+        .get::<ImageNode>(portrait)
+        .and_then(|image| image.rect)
+        .ok_or("portrait crop")?;
+    assert!(crop.width() < 128. && crop.width() == crop.height());
     let image = &app
         .world()
         .get::<ImageNode>(portrait)
@@ -909,3 +915,5 @@ fn observe_server_time(app: &App, unix_seconds: u64) -> Result<Instant, &'static
     );
     Ok(received_at)
 }
+
+mod window;

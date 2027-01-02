@@ -1,0 +1,17 @@
+{
+  "id": 808,
+  "name": "CYCLOPEDIA_STORE_FURNITURE_V1",
+  "constant": "cyclopedia_character::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1",
+  "requires": [
+    199
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -1,41 +1,53 @@
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use bevy::input_focus::tab_navigation::TabGroup;
 use oteryn_client_ui_bevy as source;
 pub(super) fn setup(
     mut commands: Commands,
     skins: Res<Skins>,
+    login: Query<Entity, With<super::super::game_ui::LoginDialog>>,
     #[cfg(target_os = "linux")] state: NonSend<State>,
 ) {
     #[cfg(target_os = "linux")]
     let package_updates = state.package_updates;
     #[cfg(not(target_os = "linux"))]
     let package_updates = false;
-    let entry = button(&mut commands, &skins, Action::Open, "Updates", 90.);
-    commands.entity(entry).insert((
-        GlobalZIndex(11),
+    let entry = button(&mut commands, &skins, Action::Open, tr!("Updates"), 90.);
+    // The login page covers the window and takes every click, so the button belongs to it.
+    let login = login.single().ok();
+    if let Some(login) = login {
+        commands.entity(entry).insert((ZIndex(1), ChildOf(login)));
+    } else {
+        commands.entity(entry).insert(GlobalZIndex(11));
+    }
+    commands.entity(entry).insert((sheet::styled(
+        "updater.entry",
         Node {
             position_type: PositionType::Absolute,
-            right: px(8.),
-            top: px(8.),
-            width: px(90.),
-            height: px(22.),
+            // Under the bar of the login page.
+            top: px(if login.is_some() { 48. } else { 8. }),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
             ..default()
         },
-    ));
+    ),));
     let root = commands
         .spawn((
             Dialog,
             super::super::game_ui::GameModal,
             GlobalZIndex(200),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "updater.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
         ))
         .id();
@@ -46,14 +58,14 @@ pub(super) fn setup(
                 modal: true,
             },
             source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(640.),
-                max_width: percent(98.),
-                padding: px(24.).all(),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12.),
-                ..default()
-            },
+            sheet::styled(
+                "updater.panel",
+                Node {
+                    max_width: percent(98.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
         ))
         .id();
     source::dialog_caption(

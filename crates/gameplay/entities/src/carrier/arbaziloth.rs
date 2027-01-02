@@ -1,8 +1,8 @@
 //! Shield progression from Crystal 201189f8, no_rest_for_the_wicked/arbaziloth_fight.lua.
-const THRESHOLDS: [i64; 4] = [80, 60, 40, 20];
 // Crystal 201189f8 arbaziloth_fight.lua schedules spawnFire on shield raise.
-const FIRE_DELAY_MS: u64 = 1_500;
-const LEAVE_DELAY_MS: u64 = 3_000;
+use oteryn_gameplay_content::content::bosses::activity_template::arbaziloth::{
+    BOSS, ENRAGED, FIRE_DELAY_MS, LEAVE_DELAY_MS, ROD_MIN, THRESHOLDS,
+};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ShieldSequence {
@@ -70,7 +70,7 @@ impl ShieldSequence {
 
     /// The item owner supplies its roll in 1..=100 from the qualified rod use.
     pub fn use_rod(&mut self, roll: u8, now_ms: u64) -> bool {
-        if self.shield != Shield::Cracked || !(51..=100).contains(&roll) {
+        if self.shield != Shield::Cracked || !(ROD_MIN..=100).contains(&roll) {
             return false;
         }
         self.shield = Shield::Down;
@@ -101,8 +101,7 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        if target_identity.as_ref() != b"oteryn:creature.arbaziloth"
-            || spell_combat.arbaziloth_shields.is_some()
+        if target_identity.as_ref() != BOSS.as_bytes() || spell_combat.arbaziloth_shields.is_some()
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -122,7 +121,7 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::CommittedLethalUnavailable);
         };
-        if target_identity.as_ref() != b"oteryn:creature.enraged_arbaziloth" {
+        if target_identity.as_ref() != ENRAGED.as_bytes() {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         let (death, _) = self.borrow_combat_death().projected_death(actor)?;

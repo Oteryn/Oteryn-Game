@@ -44,7 +44,7 @@ async fn refused_by_session(
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(capability, command, &payload)
+        .settled_reply(capability, command, &payload)
         .await;
     let error = reply
         .err()

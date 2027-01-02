@@ -1,0 +1,12 @@
+{
+  "mark_period_us": 15000000,
+  "mark_delay_us": 3000000,
+  "seed_period_seconds": [23, 3],
+  "seed_delay_us": 6000000,
+  "somersault_percent": 15,
+  "escalation_bonus_percent": 5,
+  "lava_percent": 60,
+  "tanked_up": [10000, 110],
+  "sown_sorrow": [2000, 115],
+  "bad_roots": [3000, 125]
+}

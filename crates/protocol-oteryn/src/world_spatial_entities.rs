@@ -17,7 +17,8 @@
 
 mod native_icons;
 pub use native_icons::{
-    CAPABILITY_NATIVE_CREATURE_ICONS_V1, NativeCreatureIcon, NativeCreatureIcons,
+    CAPABILITY_CREATURE_HEALTH_HIDDEN_V1, CAPABILITY_NATIVE_CREATURE_ICONS_V1, NativeCreatureIcon,
+    NativeCreatureIcons,
 };
 mod soulpit_icons;
 pub use soulpit_icons::SoulpitCreatureIcon;
@@ -50,6 +51,8 @@ pub const MAX_ENTITY_ENTRY_BYTES: usize = 128;
 pub const MAX_WORLD_SPATIAL_ENTITIES_PAYLOAD_BYTES: usize = 33_792;
 pub const ENTITY_IDENTITY_BYTES: usize = 16;
 const MAX_HEALTH_PERCENT: u8 = 100;
+/// Bytes of the health-hidden mark (field 17) of one entry: a two-byte tag and its one.
+const MAX_HEALTH_HIDDEN_BYTES: usize = 3;
 /// `WORLDINT0-RL-20`: bytes of the `light` fields 11-12 of one entry (two tagged 2-byte varints).
 pub const MAX_ENTITY_LIGHT_BYTES: usize = 6;
 
@@ -69,16 +72,19 @@ pub type EntityLights = BTreeMap<[u8; ENTITY_IDENTITY_BYTES], EntityLight>;
 /// The optional entry fields a session's negotiation selected: field 10 under capability 4 and
 /// fields 11-12 under capability 19. `inventory_capacity` admits the capacity-only delta (field
 /// 7) of capability 508 and `guild_emblems` the emblems-only delta (field 8) of capability 509.
+/// `health_hidden` admits field 17 and the boss shield icon of capability 803.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntityFields {
     pub actor_motion: bool,
     pub display_names: bool,
     pub guild_emblems: bool,
+    pub health_hidden: bool,
     pub inventory_capacity: bool,
     pub item_handles: bool,
     pub light: bool,
     pub party_icons: bool,
     pub native_icons: bool,
+    pub npc_service: bool,
     pub native_objects: bool,
 }
 
@@ -86,6 +92,8 @@ impl EntityFields {
     pub fn selected(selected_capabilities: &[u32]) -> Self {
         Self {
             native_icons: selected_capabilities.contains(&CAPABILITY_NATIVE_CREATURE_ICONS_V1),
+            npc_service: selected_capabilities
+                .contains(&crate::entity_names::CAPABILITY_NPC_SERVICE_ICON_V1),
             native_objects: selected_capabilities.contains(&CAPABILITY_NATIVE_OBJECT_APPEARANCE_V1),
             actor_motion: selected_capabilities
                 .contains(&crate::actor_motion::CAPABILITY_ACTOR_MOTION_V1),
@@ -93,6 +101,7 @@ impl EntityFields {
                 .contains(&crate::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2),
             guild_emblems: selected_capabilities
                 .contains(&crate::guild_emblem::CAPABILITY_GUILD_EMBLEM_V1),
+            health_hidden: selected_capabilities.contains(&CAPABILITY_CREATURE_HEALTH_HIDDEN_V1),
             inventory_capacity: selected_capabilities
                 .contains(&crate::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1),
             item_handles: selected_capabilities.contains(&CAPABILITY_ITEM_VIEW_MOVE_V1),
@@ -107,11 +116,13 @@ impl EntityFields {
             actor_motion: false,
             display_names: false,
             guild_emblems: false,
+            health_hidden: false,
             inventory_capacity: false,
             item_handles,
             light: false,
             party_icons: false,
             native_icons: false,
+            npc_service: false,
             native_objects: false,
         }
     }
@@ -141,7 +152,8 @@ pub enum EntityDetail {
         appearance_ref: u32,
         health_percent: u8,
     },
-    /// Full native icon list; an icon count of zero remains visible.
+    /// Full native icon list; an icon count of zero remains visible. A creature whose health the
+    /// source hides carries that mark here too.
     ActorWithIcons {
         direction: StepDirection,
         appearance_ref: u32,
@@ -230,7 +242,9 @@ fn validate_entity(entity: &WorldSpatialEntity) -> Result<(), WorldSpatialError>
             && !direction.is_diagonal()
             && health_percent <= MAX_HEALTH_PERCENT
             && (entity.kind != EntityKind::Npc || health_percent == MAX_HEALTH_PERCENT)
+            && (entity.kind == EntityKind::Creature || !icons.health_hidden())
             && icons.iter().all(|icon| match icon.category {
+                0 if icon.boss_shield() => entity.kind == EntityKind::Creature,
                 0 => entity.kind == EntityKind::Player,
                 1 => entity.kind == EntityKind::Creature,
                 _ => false,
@@ -279,7 +293,9 @@ fn encode_entity(
     light: Option<EntityLight>,
 ) -> Result<Vec<u8>, WorldSpatialError> {
     validate_entity(entity)?;
-    if fields.native_objects && !fields.item_handles {
+    if (fields.native_objects && !fields.item_handles)
+        || (fields.npc_service && !fields.display_names)
+    {
         return Err(WorldSpatialError::Malformed);
     }
     let mut output = Vec::with_capacity(96);
@@ -319,9 +335,20 @@ fn encode_entity(
             if fields.native_icons
                 && let EntityDetail::ActorWithIcons { icons, .. } = entity.detail
             {
-                for icon in icons.iter() {
+                // A client without 803 knows no quest icon on a creature.
+                for icon in icons
+                    .iter()
+                    .filter(|icon| fields.health_hidden || !icon.boss_shield())
+                {
                     push_message(&mut output, 14, &native_icons::encode(icon));
                 }
+            }
+            if fields.health_hidden
+                && let EntityDetail::ActorWithIcons { icons, .. } = entity.detail
+                && icons.health_hidden()
+            {
+                push_tag(&mut output, 17, 0);
+                push_varint(&mut output, 1);
             }
             if let Some(light) = light {
                 for (field, value) in [(11, light.level), (12, light.color)] {
@@ -363,6 +390,15 @@ fn encode_entity(
     if fields.display_names && actor_kind(entity.kind) {
         let name = entity.display_name.ok_or(WorldSpatialError::Malformed)?;
         push_message(&mut output, 13, name.as_str()?.as_bytes());
+        if fields.npc_service
+            && let Some(icon) = name.npc_service
+        {
+            if entity.kind != EntityKind::Npc {
+                return Err(WorldSpatialError::Malformed);
+            }
+            push_tag(&mut output, 18, 0);
+            push_varint(&mut output, icon as u64);
+        }
     } else if fields.display_names && entity.display_name.is_some() {
         return Err(WorldSpatialError::Malformed);
     }
@@ -384,6 +420,11 @@ fn encode_entity(
 fn entry_limit(fields: EntityFields) -> usize {
     MAX_ENTITY_ENTRY_BYTES
         + if fields.actor_motion { 51 } else { 0 }
+        + if fields.health_hidden {
+            MAX_HEALTH_HIDDEN_BYTES
+        } else {
+            0
+        }
         + if fields.display_names {
             crate::entity_names::MAX_ENTITY_DISPLAY_NAME_BYTES + 2
         } else {
@@ -436,7 +477,9 @@ fn decode_entity(
     input: &[u8],
     fields: EntityFields,
 ) -> Result<(WorldSpatialEntity, Option<EntityLight>), WorldSpatialError> {
-    if fields.native_objects && !fields.item_handles {
+    if (fields.native_objects && !fields.item_handles)
+        || (fields.npc_service && !fields.display_names)
+    {
         return Err(WorldSpatialError::Malformed);
     }
     if input.len() > entry_limit(fields) {
@@ -449,6 +492,7 @@ fn decode_entity(
     let mut native_appearance = None;
     let (mut light_level, mut light_color) = (None, None);
     let mut display_name = None;
+    let mut npc_service = None;
     let mut native_icons = NativeCreatureIcons::default();
     let mut motion = None;
     while cursor < input.len() {
@@ -479,13 +523,33 @@ fn decode_entity(
                 once(&mut native_appearance, id)?;
             }
             0x72 if fields.native_icons => {
-                native_icons.push(native_icons::decode(read_bytes(input, &mut cursor)?)?)?
+                let icon = native_icons::decode(read_bytes(input, &mut cursor)?)?;
+                if icon.boss_shield() && !fields.health_hidden {
+                    return Err(WorldSpatialError::Malformed);
+                }
+                native_icons.push(icon)?
             }
             // Field 16: field 14 is capability 372's repeated native icons.
             0x82 if fields.actor_motion => once(
                 &mut motion,
                 crate::actor_motion::ActorMotion::decode(read_bytes(input, &mut cursor)?)?,
             )?,
+            0x88 if fields.health_hidden => match read_varint(input, &mut cursor)? {
+                1 if !native_icons.health_hidden() => {
+                    native_icons = native_icons.with_health_hidden();
+                }
+                _ => return Err(WorldSpatialError::Malformed),
+            },
+            0x90 if fields.npc_service => {
+                use crate::entity_names::NpcServiceIcon;
+                let icon = match read_varint(input, &mut cursor)? {
+                    2 => NpcServiceIcon::Trade,
+                    5 => NpcServiceIcon::Travel,
+                    7 => NpcServiceIcon::Hireling,
+                    _ => return Err(WorldSpatialError::Malformed),
+                };
+                once(&mut npc_service, icon)?;
+            }
             0x6a if fields.display_names => {
                 let bytes = read_bytes(input, &mut cursor)?;
                 if bytes.len() > crate::entity_names::MAX_ENTITY_DISPLAY_NAME_BYTES {
@@ -522,6 +586,15 @@ fn decode_entity(
     if fields.display_names && actor_kind(kind) != display_name.is_some() {
         return Err(WorldSpatialError::Malformed);
     }
+    if let Some(icon) = npc_service {
+        if kind != EntityKind::Npc {
+            return Err(WorldSpatialError::Malformed);
+        }
+        display_name
+            .as_mut()
+            .ok_or(WorldSpatialError::Malformed)?
+            .npc_service = Some(icon);
+    }
     if !actor_kind(kind) && motion.is_some() {
         return Err(WorldSpatialError::Malformed);
     }
@@ -542,7 +615,7 @@ fn decode_entity(
         let appearance_ref = appearance.unwrap_or(0);
         let health_percent =
             u8::try_from(health.unwrap_or(0)).map_err(|_| WorldSpatialError::Malformed)?;
-        if native_icons.iter().next().is_some() {
+        if !native_icons.is_empty() {
             EntityDetail::ActorWithIcons {
                 direction,
                 appearance_ref,
@@ -560,7 +633,7 @@ fn decode_entity(
         if direction.is_some()
             || appearance.is_some()
             || health.is_some()
-            || native_icons.iter().next().is_some()
+            || !native_icons.is_empty()
         {
             return Err(WorldSpatialError::Malformed);
         }
@@ -1420,11 +1493,13 @@ mod tests {
             actor_motion: false,
             display_names: false,
             guild_emblems: false,
+            health_hidden: false,
             inventory_capacity: false,
             item_handles: true,
             light: true,
             party_icons: false,
             native_icons: false,
+            npc_service: false,
             native_objects: false,
         };
         let mut entities = vec![own()];
@@ -1874,15 +1949,45 @@ mod tests {
         assert_eq!(limit("MOVE-RL-10"), Some(MAX_SNAPSHOT_ENTITIES as u64));
     }
 
+    #[test]
+    fn npc_service_is_negotiated_and_only_accepted_on_npcs() -> Result<(), WorldSpatialError> {
+        use crate::entity_names::{EntityDisplayName, NpcServiceIcon};
+        let fields = EntityFields::selected(&[286, 809]);
+        let old = EntityFields::selected(&[286]);
+        let mut npc = actor(EntityKind::Npc, 9);
+        let mut name = EntityDisplayName::new("Captain")?;
+        npc.display_name = Some(name);
+        let legacy = super::encode_entity(&npc, old, None)?;
+        for icon in [
+            NpcServiceIcon::Travel,
+            NpcServiceIcon::Trade,
+            NpcServiceIcon::Hireling,
+        ] {
+            name.npc_service = Some(icon);
+            npc.display_name = Some(name);
+            let mut wire = super::encode_entity(&npc, fields, None)?;
+            assert_eq!(super::decode_entity(&wire, fields)?.0, npc);
+            assert_eq!(super::encode_entity(&npc, old, None)?, legacy);
+            assert!(super::decode_entity(&wire, old).is_err());
+            wire.extend_from_slice(&[0x90, 1, 2]);
+            assert!(super::decode_entity(&wire, fields).is_err());
+        }
+        npc.kind = EntityKind::Creature;
+        assert!(super::encode_entity(&npc, fields, None).is_err());
+        Ok(())
+    }
+
     const LIT: EntityFields = EntityFields {
         actor_motion: false,
         display_names: false,
         guild_emblems: false,
+        health_hidden: false,
         inventory_capacity: false,
         item_handles: false,
         light: true,
         party_icons: false,
         native_icons: false,
+        npc_service: false,
         native_objects: false,
     };
     const BRIGHTEST: EntityLight = EntityLight {
@@ -2006,6 +2111,8 @@ mod tests {
 #[path = "world_spatial_entities_fuzz_tests.rs"]
 mod fuzz_tests;
 
+#[cfg(test)]
+mod health_hidden_tests;
 #[cfg(test)]
 mod soulpit_icon_tests;
 

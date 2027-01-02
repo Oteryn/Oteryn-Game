@@ -1,66 +1,7 @@
+use super::grace_expiry::pause_release;
 use super::*;
-
 #[cfg(test)]
-#[derive(Default)]
-pub(in crate::gameplay_transport) struct HolderCheckoutProbe {
-    before_read: tokio::sync::Notify,
-    proceed: tokio::sync::Notify,
-    read_failed: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-impl HolderCheckoutProbe {
-    pub(in crate::gameplay_transport) async fn pause(&self) {
-        self.before_read.notify_one();
-        self.proceed.notified().await;
-    }
-
-    pub(in crate::gameplay_transport) fn blocked(&self) {
-        self.read_failed.notify_one();
-    }
-
-    pub(in crate::gameplay_transport) async fn contend(
-        &self,
-        root: &DurabilityRoot,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        self.before_read.notified().await;
-        // Another foreground pass briefly wins the real holder at the selected checkout.
-        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
-        self.proceed.notify_one();
-        self.read_failed.notified().await;
-        holder.run(|_, _| Box::pin(async { Ok(()) })).await
-    }
-
-    /// Take the holder at the selected checkout. The caller decides when it comes back.
-    pub(in crate::gameplay_transport) async fn take_holder(
-        &self,
-        root: &DurabilityRoot,
-    ) -> Result<crate::durability::IssuedSemanticPass, crate::durability::DurabilityError> {
-        self.before_read.notified().await;
-        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
-        self.proceed.notify_one();
-        Ok(holder)
-    }
-
-    pub(in crate::gameplay_transport) async fn contend_until_waiting(
-        &self,
-        root: &DurabilityRoot,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        self.before_read.notified().await;
-        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
-        self.proceed.notify_one();
-        let read_failed = self.read_failed.notified();
-        tokio::select! {
-            () = read_failed => {}
-            () = async {
-                while !root.has_holder_waiter() {
-                    tokio::task::yield_now().await;
-                }
-            } => {}
-        }
-        holder.run(|_, _| Box::pin(async { Ok(()) })).await
-    }
-}
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::HolderCheckoutProbe;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -155,11 +96,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Keep preference through the existing release attempts, after any
         // combat hold has ended; a single busy read must not drop the demand.
-        let Ok(_foreground) = self.root.foreground_demand() else {
+        let Ok(demand) = self.root.foreground_demand() else {
             return GraceExpiryResult::Unknown;
         };
+        let mut foreground = Some(demand);
         let token = {
-            if !self.settle_paid_quest_callbacks(session).await {
+            if !self.settle_paid_quest_callbacks(session).await
+                || !self.end_door_calls(session).await
+            {
                 return GraceExpiryResult::Unknown;
             }
             let mut runtime = self.runtime.lock().await;
@@ -196,7 +140,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match step {
                 ReleaseAttempt::Done(result) => return result,
                 ReleaseAttempt::Retry(_) | ReleaseAttempt::Unknown => {
-                    tokio::time::sleep(next_backoff()).await;
+                    pause_release(next_backoff(), &mut foreground).await;
+                    if foreground.is_none() {
+                        foreground = self.root.foreground_demand().ok();
+                    }
                 }
             }
         }
@@ -290,13 +237,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ReleaseAttempt::Retry("release_list_save");
         };
         enter_logout_stage("release_timed_equipment");
-        if !self.stop_timed_actor(actor, session).await {
+        // A retry of the fenced release has already stopped the clock, and its fence
+        // refuses the live lease that the checkpoint needs.
+        if !hold.held && !self.stop_timed_actor(actor, session).await {
             return ReleaseAttempt::Retry("release_timed_equipment");
         }
 
         enter_logout_stage("release_fence_wait");
         match self
-            .fence_transition(actor, hold, matches!(release, TerminalRelease::Logout(_)))
+            .fence_transition(
+                actor,
+                hold,
+                matches!(release, TerminalRelease::Logout(_)),
+                !matches!(
+                    release,
+                    TerminalRelease::UnacceptedJoin(_)
+                        | TerminalRelease::StaffKick(_)
+                        | TerminalRelease::StaffKickLost(_)
+                ),
+            )
             .await
         {
             FenceStep::Fenced => {}
@@ -372,6 +331,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return ReleaseAttempt::Retry("release_condition_save");
         }
+        // A commit that settles on its own hides the actor's current food and vitals from the
+        // position below. Nothing irrevocable has happened yet, so the end tries again first.
+        enter_logout_stage("release_position_pending");
+        if !hold.finish_logout
+            && self.final_position_settles(session, actor).await
+            && hold.position_wait.take()
+        {
+            #[cfg(test)]
+            super::super::logout::pause_durability_retry("release_position_pending").await;
+            return ReleaseAttempt::Retry("release_position_pending");
+        }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
         enter_logout_stage("release_kill_rewards");
         let queue = self.states.attack.lock().await.kills().clone();
@@ -383,6 +353,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let kills = *kills;
         let mut kill_acknowledgement = ReleaseKillAcknowledgement { queue, mark: kills };
+        // What the session owes since the callbacks settled, such as the cooldown of a boss that
+        // died meanwhile.
+        if let Err(open) = self.settle_session_debts(session, true).await {
+            kill_acknowledgement
+                .settle(self, ReleaseEnd::Retryable)
+                .await;
+            return ReleaseAttempt::Retry(open);
+        }
         // Once a clean end is committed or its write is in doubt, this
         // token belongs to terminal completion. Its actor must not resume.
         use actor_spell::FamiliarLogoutSave::{CheckoutBusy, Saved, Unknown};
@@ -425,7 +403,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
         enter_logout_stage("release_final_position");
-        let releasing = self.final_position_store(store, session, actor).await;
+        let (releasing, missing_position) = self.final_position_store(store, session, actor).await;
         enter_logout_stage("release_offline_training");
         let Some(releasing) = self
             .training_release_store(releasing, admitted, logout.is_some())
@@ -507,6 +485,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Ok(ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal) => {
                 leaving.released();
+                Self::report_missing_final_position(missing_position);
                 kill_acknowledgement
                     .settle(self, ReleaseEnd::Committed)
                     .await;

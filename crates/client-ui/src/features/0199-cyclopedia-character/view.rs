@@ -246,7 +246,7 @@ pub fn store_cards(p: &CyclopediaCharacterPanel) -> Vec<(&'static str, String)> 
     }) else {
         return Vec::new();
     };
-    vec![
+    let mut cards = vec![
         (
             tr!("Permanent prey slots"),
             store.permanent_prey_slots.to_string(),
@@ -254,7 +254,11 @@ pub fn store_cards(p: &CyclopediaCharacterPanel) -> Vec<(&'static str, String)> 
         (tr!("Prey wildcards"), store.prey_wildcards.to_string()),
         (tr!("Hirelings"), store.hirelings.to_string()),
         (tr!("Blessings"), store.blessings.len().to_string()),
-    ]
+    ];
+    if let Some(count) = store.purchased_furniture {
+        cards.push((tr!("Purchased house items"), count.to_string()));
+    }
+    cards
 }
 pub fn store_blessings(p: &CyclopediaCharacterPanel) -> String {
     p.store

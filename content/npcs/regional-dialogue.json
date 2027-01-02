@@ -1,6 +1,158 @@
 {
   "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "contacts": {
+    "oteryn:npc.a_beautiful_girl": {
+      "path": "data-global/npc/a_beautiful_girl.lua",
+      "sha256": "2a4dd3dc8afca0ee526d223b827d773b2974ffd0aeb198ce5da7a0b583f33e61",
+      "greet": "So you have come, |PLAYERNAME|. I hoped you would not...",
+      "keyword_source": "https://tibia.fandom.com/wiki/A_Beautiful_Girl/Transcripts (2012-10-02T06:31:30Z)",
+      "keywords": [
+        {
+          "key": "corrupt",
+          "triggers": [
+            "corrupt"
+          ],
+          "reply": [
+            "What you call 'corruption' could be salvation - and what you consider 'good' is rotten to its pitch black close."
+          ]
+        },
+        {
+          "key": "creators",
+          "triggers": [
+            "creators"
+          ],
+          "reply": [
+            "Yes, I was created. And I'm not a mere being like humans, devils, demons or even gods. I'm a weapon. I'm devouring. I'm hungry. I want revenge."
+          ]
+        },
+        {
+          "key": "devovorga",
+          "triggers": [
+            "devovorga"
+          ],
+          "reply": [
+            "How cute and shallow that sounds from your limited vocal chords and lips. You should have heard my enslavers pronounce it - accompanied by thunder in their voices that shook earth and sky."
+          ]
+        },
+        {
+          "key": "enslavers",
+          "triggers": [
+            "enslavers"
+          ],
+          "reply": [
+            "My enslavers and creators formed and summoned my soul and then, seeing I was too powerful for them, trapping me deep down here. How foolish of them."
+          ]
+        },
+        {
+          "key": "help",
+          "triggers": [
+            "help"
+          ],
+          "reply": [
+            "You sound like you wish to help me. Yet I must walk this path alone - but thank you."
+          ]
+        },
+        {
+          "key": "human",
+          "triggers": [
+            "human"
+          ],
+          "reply": [
+            "You're welcome to join me in the pain you also helped causing."
+          ]
+        },
+        {
+          "key": "job",
+          "triggers": [
+            "job"
+          ],
+          "reply": [
+            "I don't have a profane 'job' - it is my destiny to devour evil and bring a new dawn."
+          ]
+        },
+        {
+          "key": "misson",
+          "triggers": [
+            "misson"
+          ],
+          "reply": [
+            "You sound like you wish to help me. Yet I must walk this path alone - but thank you."
+          ]
+        },
+        {
+          "key": "name",
+          "triggers": [
+            "name"
+          ],
+          "reply": [
+            "My name would be unspeakable for your tongue. You may call me Devovorga - which comes rather close."
+          ]
+        },
+        {
+          "key": "quest",
+          "triggers": [
+            "quest"
+          ],
+          "reply": [
+            "You sound like you wish to help me. Yet I must walk this path alone - but thank you."
+          ]
+        },
+        {
+          "key": "revenge",
+          "triggers": [
+            "revenge"
+          ],
+          "reply": [
+            "Can you imagine thousands of years trapped down here? I'm thirsting for life. I will face my creators and enslavers free this beautiful world from them and from anything else that keeps destroying it."
+          ]
+        },
+        {
+          "key": "tibia",
+          "triggers": [
+            "tibia"
+          ],
+          "reply": [
+            "I see how corrupt this world has become and it makes me want to cry."
+          ]
+        },
+        {
+          "key": "trapped",
+          "triggers": [
+            "trapped"
+          ],
+          "reply": [
+            "I'm trapped in this useless body. But I can feel it begin to change... finally..."
+          ]
+        },
+        {
+          "key": "vengoth",
+          "triggers": [
+            "vengoth"
+          ],
+          "reply": [
+            "I've been waiting here for a long time. Even before this continent started turning dark."
+          ]
+        },
+        {
+          "key": "weapon",
+          "triggers": [
+            "weapon"
+          ],
+          "reply": [
+            "I will not turn against you if you just leave me alone and let me do what I have to do - for now."
+          ]
+        },
+        {
+          "key": "world",
+          "triggers": [
+            "world"
+          ],
+          "reply": [
+            "I see how corrupt this world has become and it makes me want to cry."
+          ]
+        }
+      ]
+    },
     "oteryn:npc.a_beggar": {
       "path": "data-global/npc/a_beggar.lua",
       "sha256": "0de84089f4a3c0cd843bf795177320c6e749e8d569ba6b88f5c3405a25f1e23b",
@@ -1729,6 +1881,40 @@
     "oteryn:npc.orc_berserker": {
       "path": "data-global/npc/orc_berserker.lua",
       "sha256": "f7c1757769966e3edb2bd5b9e6d1de4aaa2e00891b4776dfaf725158bde57094"
+    },
+    "oteryn:npc.ortelio": {
+      "path": "data-global/npc/ortelio.lua",
+      "sha256": "b7a06f750e71cc36530e3cdc543ade060d8c884a934f5962f7e6ce6ea6fa1461",
+      "greet": "Don't waste time. Get me {out}.",
+      "farewell": "Hey, Help me!",
+      "walkaway": "Wait! Help!",
+      "keywords": [
+        {
+          "key": "open",
+          "triggers": [
+            "open"
+          ],
+          "reply": [
+            "I have seen a mummified demon finger used to open the cell door. Try one on the lock."
+          ]
+        },
+        {
+          "key": "out",
+          "triggers": [
+            "out"
+          ],
+          "reply": [
+            "You gotta help me! The key to open his cell could be anywhere I've seen mummified demon finger used to open the cell door before, why you don't find some of these fingers and try to force the lock?"
+          ]
+        }
+      ],
+      "keyword_lines": [
+        70,
+        70
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler#A_troubled_soul"
+      ]
     },
     "oteryn:npc.ortheus": {
       "path": "data-global/npc/ortheus.lua",

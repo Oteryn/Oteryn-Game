@@ -756,6 +756,7 @@ async fn respawn_liveness_case(
     };
     super::maintain_ready(owner.root).await?;
     let shutdown = oteryn_foundation::CancellationToken::new();
+    let started = std::time::Instant::now();
     let worker = owner.run_world_respawns(&shutdown);
     tokio::pin!(worker);
     tokio::select! {
@@ -777,7 +778,9 @@ async fn respawn_liveness_case(
     let (attempts, called): (i64, bool) = sqlx::query_as(
         "SELECT last_value,is_called FROM fixture_boost_attempts",
     ).fetch_one(&h.pool).await?;
-    assert_eq!((attempts, called), (1, true), "one refused boost attempt per owner startup");
+    // A refused draw is asked again every 5 s, never in a tight loop.
+    let most = 1 + i64::try_from(started.elapsed().as_secs() / 5)?;
+    assert!(called && (1..=most).contains(&attempts), "{attempts} refused draws, at most {most}");
     let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM game_world_daily_boosts")
         .fetch_one(&h.pool).await?;
     assert_eq!(retained, 0, "the refused boost must remain uninstalled");

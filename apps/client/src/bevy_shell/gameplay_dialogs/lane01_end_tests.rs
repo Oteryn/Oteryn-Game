@@ -1,7 +1,7 @@
 use super::{Choice, HostOwner, Phase, TileCoord};
 
-impl crate::play::PlayLink {
-    pub(crate) fn fixture_house_bid_refresh(self) -> Result<Self, String> {
+impl crate::window_tests::HouseFixtures for crate::play::PlayLink {
+    fn fixture_house_bid_refresh(self) -> Result<Self, String> {
         use bevy::prelude::{App, MinimalPlugins, Update};
         let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
         owner.play = Some(super::super::owner::ActivePlay {
@@ -19,7 +19,7 @@ impl crate::play::PlayLink {
         Ok(owner.play.take().ok_or("play missing")?.link)
     }
 
-    pub(crate) fn fixture_force_disconnect_choice(self) -> Result<String, String> {
+    fn fixture_force_disconnect_choice(self) -> Result<String, String> {
         let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
         owner.play = Some(super::super::owner::ActivePlay {
             view: crate::play::PlayView::new(TileCoord::new(101, 200), 7, &[])
@@ -83,6 +83,7 @@ async fn switch_before_overflow() -> Result<(), Error> {
         "Test character",
         "04040404-0404-7004-8004-040404040404",
         &[crate::character_selection::ChannelChoice {
+            ping: Default::default(),
             id: target.into(),
             name: "Second".into(),
             pvp_type: oteryn_platform_contracts::DirectoryPvpType::OptionalPvp,

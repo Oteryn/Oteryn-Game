@@ -11,7 +11,7 @@
     "capability": 607,
     "entry_owner": "native",
     "entry": "features/0098-quick-loot/view.rs::PlayLink::send_quick_loot_destination",
-    "test": "bevy_shell/game_ui/quick_loot/tests.rs::manage_containers_distributes_from_a_carried_source_and_reports_result",
+    "test": "bevy_shell/game_ui/quick_loot/tests/containers.rs::manage_containers_distributes_from_a_carried_source_and_reports_result",
     "not_applicable": {
       "state": "The managed containers panel keeps the distribution result.",
       "protocol": "Session sends the distribution on the negotiated capability.",
@@ -32,7 +32,7 @@
     "capability": 607,
     "entry_owner": "native",
     "entry": "features/0098-quick-loot/view.rs::PlayLink::send_quick_loot_destination",
-    "test": "bevy_shell/game_ui/quick_loot/tests.rs::manage_containers_reads_and_edits_saved_destinations",
+    "test": "bevy_shell/game_ui/quick_loot/tests/containers.rs::manage_containers_reads_and_edits_saved_destinations",
     "not_applicable": {
       "state": "The managed containers panel keeps the confirmed destinations.",
       "protocol": "Session sends the query and edits on the negotiated capability.",

@@ -89,7 +89,11 @@ impl TrialAction {
                     for track in self.reset_tracks() {
                         let before = stored.get(&track).copied().unwrap_or(0);
                         if before != 0 {
-                            changes.push(QuestTrackChange { track, before, after: 0 });
+                            changes.push(QuestTrackChange {
+                                track,
+                                before,
+                                after: 0,
+                            });
                         }
                     }
                 }
@@ -122,7 +126,11 @@ impl TrialAction {
 
 // The source uses the local server-save calendar. Fixed four-hour boundaries
 // use scheduled Berlin 10:00 when the save's actual completion minute varies.
-async fn calendar(tx: &mut PgConnection, rules: CompetitiveTrial, now: i64) -> Result<Option<(i64, i64)>, sqlx::Error> {
+async fn calendar(
+    tx: &mut PgConnection,
+    rules: CompetitiveTrial,
+    now: i64,
+) -> Result<Option<(i64, i64)>, sqlx::Error> {
     sqlx::query_as(
         "WITH local_clock AS (
            SELECT timezone('Europe/Berlin', to_timestamp($1::bigint)) AS local
@@ -148,11 +156,9 @@ impl DurabilityRoot {
         &self,
         world: WorldId,
     ) -> Result<Option<(u32, i64)>, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        // A public World row, so a read connection answers.
+        self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
-                    let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
                     let row: Option<(i32, i64)> = sqlx::query_as(
                         "SELECT respawn_rate, bonus_until FROM game_competitive_quest_winners
                          WHERE world_id=encode($1,'hex')::uuid
@@ -160,9 +166,8 @@ impl DurabilityRoot {
                          ORDER BY respawn_rate DESC,bonus_until DESC LIMIT 1",
                     )
                     .bind(world.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?;
-                    super::commit_semantic_transaction(tx, deadline).await?;
                     row.map(|(rate, until)| {
                         Ok((u32::try_from(rate).map_err(|_| DurabilityError::InvalidStoredState)?, until))
                     }).transpose()

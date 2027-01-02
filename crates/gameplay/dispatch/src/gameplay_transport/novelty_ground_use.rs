@@ -1,19 +1,30 @@
-//! Ground actions share the carried action receipt and pending effect owner.
+//! Both a base-map handle and a WorldObject point at the same immutable placement.
+//! Materialization preserves the complete stack at its source until Ground USE commits.
 use super::*;
-use crate::durability::consume_transform::GroundActionContext;
-use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
-use oteryn_protocol_oteryn::world_spatial::ActorPosition;
+use crate::foundation::{CommandId, CommandRef};
+use crate::map::view::MapFacts;
+use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
+    MapHandleTarget, MapViewSource, resolve_map_handle, resolve_map_target,
+};
+use oteryn_protocol_oteryn::world_object::{UseTarget, encode_item_use_intent};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn use_ground_event_item(
+    pub(in crate::gameplay_transport) async fn use_map_consumable(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         intent: &UseIntent,
-        request: &ConsumeTransformRequest,
-        permit: &SpellLanePermit,
+        source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with.is_some()
+            || intent.use_with_position.is_some()
+            || intent.use_with_map_item.is_some()
+        {
+            return Ok(None);
+        }
+        let Some(map) = self.bundle_map() else {
+            return Ok(None);
+        };
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -23,213 +34,139 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
-        let Some(source) = self
+        let (key, pos, seconds) = {
+            let runtime = self.runtime.lock().await;
+            let facts = map.facts.pinned();
+            let visible = MapViewSource {
+                overlay: &map.overlay,
+                facts: &facts,
+                content_generation: runtime.content_pin().client_artifact_digest(),
+                reset_epoch: self.reset_epoch,
+            };
+            let (key, pos, ordinal) = match (&intent.target, source) {
+                (UseTarget::WorldObject(target), _) => {
+                    let Ok(t) = resolve_map_target(&visible, target, |_| None::<()>) else {
+                        return Ok(None);
+                    };
+                    (t.placement_key, t.pos, t.ordinal)
+                }
+                (UseTarget::Item(_), Some(item @ ItemKey::MapBase { .. })) => {
+                    let Ok(MapHandleTarget::Base {
+                        placement_key,
+                        pos,
+                        ordinal,
+                    }) = resolve_map_handle(&visible, item)
+                    else {
+                        return Ok(None);
+                    };
+                    (placement_key, pos, ordinal)
+                }
+                _ => return Ok(None),
+            };
+            let Some(tile) = map.overlay.base().tile(pos.x, pos.y, pos.floor) else {
+                return Ok(None);
+            };
+            let Some((id, _)) = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))
+            else {
+                return Ok(None);
+            };
+            let Some(entry) = map.facts.base_entry(pos, ordinal, *id) else {
+                return Ok(None);
+            };
+            if entry.bound || !entry.pickupable || map.facts.house_id(pos).is_some() {
+                return Ok(None);
+            }
+            let Some(policy) = native.item_policy_for_source_id(u32::from(entry.appearance_id))
+            else {
+                return Ok(None);
+            };
+            let def = &policy.record().production_definition;
+            let used = crate::durability::item_mint::TypedDefinitionRef {
+                family: def.family.clone(),
+                production_key: def.production_key.clone(),
+                revision_ref: def.revision_ref.clone(),
+            };
+            let seconds = oteryn_gameplay_items::novelty_items::ground_food(native, &used)
+                .map(|(duration, _)| duration);
+            if seconds.is_none()
+                && !oteryn_gameplay_items::novelty_items::is_map_consumable(&used.production_key)
+            {
+                return Ok(None);
+            };
+            (
+                ItemKey::MapBase {
+                    bundle_digest: map.overlay.base().digest(),
+                    placement_key: key,
+                    reset_epoch: self.reset_epoch,
+                },
+                pos,
+                seconds,
+            )
+        };
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let wire = encode_item_use_intent(intent).map_err(|_| ())?;
+        if let Some(receipt) = self
             .root
-            .read_ground_action_source(self.character, fence, request.source)
+            .read_consume_transform_receipt(self.character, fence, command_ref, wire.clone())
             .await
             .map_err(|_| ())?
-        else {
-            return Ok(None);
-        };
-        let crystal = source.definition().production_key
-            == crate::durability::consume_transform::CRYSTAL_PACKAGE;
-        let watch = is_watch(&source.definition().production_key);
-        if !watch
-            && !crystal
-            && !novelty_items::is_ground_action(&source.definition().production_key)
         {
-            return Ok(None);
-        }
-        if !watch
-            && !self
+            let pending = self
                 .states
-                .player_trades
-                .physical(command.game_session_id, Some(request.source))
-        {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
-        }
-        let Some(room) = self.rooms().gate_ground_item_action() else {
-            return Ok(Some(outcome(UseDisposition::NotPossible)));
-        };
-        let lantern_key = if source.definition().production_key == "oteryn:item.tibia.i23734" {
-            carries_lantern_key(
-                &self
-                    .root
-                    .read_item_use_inventory(self.character, self.holder, fence)
+                .spell_states
+                .lock()
+                .await
+                .pending_item_effects
+                .iter()
+                .find(|memo| memo.actor == actor && memo.request.command == command_ref)
+                .map(|memo| memo.request.clone());
+            return match pending {
+                Some(request) => self
+                    .finish_novelty_item(actor, &request, receipt)
                     .await
-                    .map_err(|_| ())?,
-            )
-        } else {
-            false
-        };
-        let context = {
-            let (mut runtime, mut states) = super::super::lock_runtime_and_spell_states(
+                    .map(Some),
+                None => Ok(Some(outcome(receipt.disposition))),
+            };
+        }
+        {
+            let (runtime, states) = super::super::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
             )
             .await;
-            let definition = source.definition().clone();
-            let context = match GroundActionContext::from_native_owner(
-                room,
-                &runtime,
-                actor,
-                command.game_session_id,
-                source,
-            ) {
-                Ok(context) => context,
-                Err(_) => return Ok(Some(outcome(UseDisposition::TargetIllegal))),
+            let Some(state) = states.get(&runtime, actor, command.game_session_id) else {
+                return Ok(Some(UseOutcome::rejected()));
             };
-            if watch {
-                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            if seconds.is_some_and(|seconds| state.after_food(seconds, self.owner_ms()).is_none()) {
+                return Ok(Some(outcome(UseDisposition::Full)));
             }
-            if crystal {
-                if intent.use_with.is_some()
-                    || intent.use_with_map_item.is_some()
-                    || intent.use_with_position.is_some()
-                    || states.is_dead(actor)
-                    || !states.spell_idle(&runtime, actor, command.game_session_id)
-                {
-                    return Ok(Some(outcome(UseDisposition::Rejected)));
-                }
-                drop(states);
-                drop(runtime);
-                self.mark_use_receipt(
-                    command,
-                    Some(super::super::session_ingress::UseReceipt::CrystalPackage),
-                );
-                let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
-                let write = self.root.consume_transform_on_ground(
-                    permit,
-                    self.character,
-                    self.holder,
-                    fence,
-                    request.clone(),
-                    native,
-                    &content,
-                    &context,
-                );
-                let receipt = self.crystal_write_result(command, write).await?.ok_or(())?;
-                if receipt.disposition == UseDisposition::Committed {
-                    self.states.loop_ground.invalidate();
-                }
-                self.record_crystal_outcome(command, receipt.disposition);
-                return Ok(Some(outcome(receipt.disposition)));
-            }
-            let ground = context.effect_position();
-            if novelty_items::rule_for_key(&definition.production_key)
-                .is_some_and(|rule| rule.kind == NoveltyKind::Dice)
-                && bundle_map_position(&mut runtime, self.movement_cells(), actor).is_some_and(
-                    |at| {
-                        // GroundActionContext has already verified that both are on the same floor.
-                        let tile = ActorPosition {
-                            x: ground.x,
-                            y: ground.y,
-                            ..at.at
-                        };
-                        depot::locker_within(at.map, at.at, 1).is_some()
-                            || depot::locker_within(at.map, tile, 1).is_some()
-                    },
-                )
-            {
-                return Ok(Some(outcome(UseDisposition::NotPossible)));
-            }
-            let plan = if oteryn_gameplay_items::event_items::is_event_reward(
-                &definition.production_key,
-            ) {
-                oteryn_gameplay_items::event_items::plan(
-                    native,
-                    &definition,
-                    *command.game_session_id.as_bytes(),
-                    command.command_id,
-                    request.source,
-                    Some(ground),
-                )
-            } else {
-                novelty_items::plan_ground_for_actor(
-                    native,
-                    &definition,
-                    *command.game_session_id.as_bytes(),
-                    command.command_id,
-                    request.source,
-                    ground,
-                    context.in_house(),
-                    context.actor_position(),
-                )
-            };
-            let Some(plan) = plan else {
-                return Ok(Some(outcome(UseDisposition::NotPossible)));
-            };
-            let effects: NoveltyEffects = serde_json::from_value(plan.effects).map_err(|_| ())?;
-            if intent.use_with_map_item.is_some()
-                || intent.use_with_position.is_some()
-                || (!effects.require_player_target && intent.use_with.is_some())
-            {
-                return Ok(Some(outcome(UseDisposition::NothingToUse)));
-            }
-            let target = if effects.require_player_target {
-                let Some(wanted) = intent.use_with else {
-                    return Ok(Some(outcome(UseDisposition::NoTarget)));
-                };
-                let visible = runtime.visible_players_and_npcs();
-                let Some(target) = visible.players.iter().find(|entry| {
-                    entry.actor.placement_identity() == wanted.identity
-                        && entry.generation == wanted.generation
-                }) else {
-                    return Ok(Some(outcome(UseDisposition::TargetIllegal)));
-                };
-                let from = runtime
-                    .read_actor_position(actor)
-                    .map_err(|_| ())?
-                    .position();
-                if !oteryn_gameplay_items::reach::within_reach(
-                    (from.x, from.y, i32::from(from.floor)),
-                    (
-                        target.position.x,
-                        target.position.y,
-                        i32::from(target.position.floor),
-                    ),
-                ) {
-                    return Ok(Some(outcome(UseDisposition::TooFar)));
-                }
-                Some(target.actor)
-            } else {
-                None
-            };
-            if let Err(disposition) = states.prepare_novelty_effect(
-                &runtime,
-                native,
-                NoveltyEffectRequest {
-                    actor,
-                    fence,
-                    request,
-                    lantern_key,
-                    effects,
-                    target,
-                    now_us: self.owner_now().get(),
-                },
-            ) {
-                return Ok(Some(outcome(disposition)));
-            }
-            context
+        }
+        let source = match oteryn_gameplay_dispatch_movement::gameplay_transport::loop_move::map_pickup::food::materialize(
+            &self.movement(), actor, command, key, &permit).await {
+            Ok(id) => id,
+            Err(reason) => return Ok(Some(outcome(reason))),
         };
-        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
-        let receipt = self
-            .root
-            .consume_transform_on_ground(
-                permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                &context,
-            )
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
-        self.finish_novelty_item(actor, request, receipt)
-            .await
-            .map(Some)
+        let request = ConsumeTransformRequest {
+            command: command_ref,
+            source,
+            target: None,
+            intent: wire,
+        };
+        let result = self
+            .items()
+            .use_ground_event_item_at(actor, command, intent, &request, &permit, Some(pos))
+            .await?;
+        Ok(Some(
+            result.unwrap_or_else(|| outcome(UseDisposition::StaleState)),
+        ))
     }
 }

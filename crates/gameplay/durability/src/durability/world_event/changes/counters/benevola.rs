@@ -1,4 +1,5 @@
 //! Native Benevola handover joins the existing Quest receipt, carried custody and World owner.
+use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use super::*;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -11,9 +12,17 @@ use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTransition};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-pub const NPC: &str = "oteryn:npc.benevola";
-pub const HANDOVER: &str = "oteryn:quest-transition/worldchange/benevola/handover";
-pub const WOLF: &str = "oteryn:item.tibia.i12369";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../../../content/npcs/benevola-handover.json"),
+    npc: Key,
+    handover: Key,
+    wolf: Key,
+    position: [u16; 3],
+);
+
+pub const POSITION: [u16; 3] = PROFILE.position;
+pub const NPC: &str = PROFILE.npc;
+pub const HANDOVER: &str = PROFILE.handover;
+pub const WOLF: &str = PROFILE.wolf;
 // Crystal 9f5a72c benevola.lua cdc852e9..:129-168 removes ONE captured wolf per yes.
 // Wiki 54864@1084984 238b00d7..:5-9 establishes recovery is ten times a wolf kill;
 // the shared Counter owner already owns that multiplier, never a personal reward.
@@ -34,7 +43,7 @@ pub struct BenevolaHandover {
 }
 impl BenevolaHandover {
     pub(crate) fn valid(&self) -> bool {
-        self.source.position == [32596, 31745, 7]
+        self.source.position == WORLD_CHANGES.benevola_position
             && self.source.npc_generation > 0
             && self.source.catalogue_revision > 0
             && self.source.conversation_revision > 0
@@ -58,7 +67,7 @@ impl BenevolaHandover {
             Vec::new(),
             vec![QuestTransition {
                 key: HANDOVER.into(),
-                quest: "oteryn:quest/worldchange/benevola".into(),
+                quest: WORLD_CHANGES.benevola_quest.into(),
                 effects: Vec::new(),
                 completes: false,
                 experience: None,
@@ -82,7 +91,7 @@ impl DurabilityRoot {
     ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
         if !handover.valid()
             || !catalogue.transition(HANDOVER).is_some_and(|transition| {
-                transition.quest == "oteryn:quest/worldchange/benevola"
+                transition.quest == WORLD_CHANGES.benevola_quest
                     && transition.effects.is_empty()
                     && !transition.completes
                     && transition.experience.is_none()

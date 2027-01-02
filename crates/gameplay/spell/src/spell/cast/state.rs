@@ -180,6 +180,15 @@ impl PlayerSpellState {
                 .premium_valid_until_micros
                 .is_some_and(|until| now_micros < until)
     }
+    /// The vocation whose benefits apply now: the stored one keeps its base key, and the
+    /// promotion counts only while Premium is current.
+    pub const fn effective_vocation(&self) -> Vocation {
+        if self.premium_current && self.stored_promotion {
+            self.facts.vocation.promoted()
+        } else {
+            crate::spell::food_regeneration::effective(self.facts.vocation, self.premium_current)
+        }
+    }
     pub const fn source_party_vocation(&self) -> Vocation {
         self.facts.vocation
     }
@@ -359,8 +368,14 @@ impl PlayerSpellState {
         }
         let mut next = self.clone();
         next.health = damage.health_after;
+        next.recent_damage.record_with_latest(damage.applied);
         next.revision = next.revision.checked_add(1)?;
         Some((next, damage))
+    }
+
+    /// All damage taken in the five minutes that end at the latest hit.
+    pub fn recent_damage_total(&self) -> u64 {
+        self.recent_damage.total()
     }
 
     /// Recovery raises a living player's health to their Character-owned maximum.
@@ -574,7 +589,10 @@ impl PlayerSpellState {
             vocation: self.facts.vocation,
             level: self.facts.level,
             magic_level: self.facts.magic_level,
-            premium: crate::spell::CasterPremium::from_current(self.premium_current),
+            premium: crate::spell::CasterPremium::from_projection(
+                self.premium_current,
+                self.stored_promotion,
+            ),
             mana: self.mana,
             max_mana: self.facts.max_mana,
             soul: self.soul,
@@ -741,6 +759,7 @@ impl PlayerSpellState {
     ) -> Option<Self> {
         let mut next = self.clone();
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
+        next.recent_damage = Default::default();
         next.skip_dead_wear_through(now.get() / 1_000);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;

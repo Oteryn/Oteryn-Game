@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use super::ordinary;
+use super::{LINES, ordinary};
 
 pub(super) const TEXT: &str =
     include_str!("../../../../../content/dialogues/quests/dark-trails.json");
@@ -35,7 +35,7 @@ pub(super) fn messages(npc: &str) -> Option<(String, String)> {
     // selected by dispatch, so admission opens with its literal fallback.
     let source = ordinary::row(npc)?.dark_trails.as_ref()?;
     if let Some(greet) = &source.greet {
-        return Some((greet.clone(), DEFAULT_FAREWELL.into()));
+        return Some((greet.clone(), LINES.player_farewell.into()));
     }
     let greet = source.greet_reply.as_deref()?;
     let data = document()?;
@@ -47,14 +47,10 @@ pub(super) fn messages(npc: &str) -> Option<(String, String)> {
         line(greet)?,
         match source.farewell_reply.as_deref() {
             Some(key) => line(key)?,
-            None => DEFAULT_FAREWELL.into(),
+            None => LINES.player_farewell.into(),
         },
     ))
 }
-
-// Crystal201189f data/npclib/npc_system/npc_handler.lua:82,90.
-const DEFAULT_FAREWELL: &str = "Good bye, |PLAYERNAME|.";
-pub(super) const WALKAWAY: &str = "Good bye.";
 
 #[cfg(test)]
 mod tests {

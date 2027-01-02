@@ -200,7 +200,7 @@ async fn census_page(
                 (EXISTS(SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
                  OR EXISTS(SELECT 1 FROM game_item_corpse_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
                  OR EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
-                 OR EXISTS(SELECT 1 FROM game_item_house_interior_locations h WHERE h.item_instance_id=i.item_instance_id)) AS inspect_tree,
+                 OR EXISTS(SELECT 1 FROM game_item_house_placement(i.item_instance_id))) AS inspect_tree,
                 (EXISTS(SELECT 1 FROM game_item_mint_receipts m WHERE m.item_instance_id=i.item_instance_id
                            AND m.transaction_id=i.minted_transaction_id AND m.loot_purpose_key<>'CORPSE_MATERIALIZATION')
                  OR EXISTS(SELECT 1 FROM game_character_starter_grants m WHERE m.item_instance_id=i.item_instance_id
@@ -383,7 +383,7 @@ async fn read_tree(
                 (i.item_instance_id IS NULL OR i.lifecycle<>1 OR i.quantity<=0 OR i.definition_family<>'Item'
                  OR EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=t.item)
                  OR EXISTS(SELECT 1 FROM game_item_ground_locations g WHERE g.item_instance_id=t.item AND t.depth>0)
-                 OR EXISTS(SELECT 1 FROM game_item_house_interior_locations h WHERE h.item_instance_id=t.item)) AS invalid
+                 OR EXISTS(SELECT 1 FROM game_item_house_placement(t.item))) AS invalid
          FROM bounded t LEFT JOIN game_item_instances i
            ON i.item_instance_id=t.item AND i.world_id=encode($2,'hex')::uuid
          ORDER BY t.depth,t.item",

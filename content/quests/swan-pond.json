@@ -1,0 +1,5 @@
+{
+  "quest": "oteryn:quest.threatened_dreams_quest",
+  "prefix": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-",
+  "cooldown": "You have already gathered feathers at this pond. Come back in {} hours and {} minutes."
+}

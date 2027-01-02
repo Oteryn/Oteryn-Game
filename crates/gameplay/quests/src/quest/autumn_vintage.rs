@@ -1,19 +1,41 @@
 //! Authored journal projection of the World-owned vintage.
 use super::*;
 
-pub const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";
-pub const START: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";
-pub const PROGRESS: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/production";
-pub const PREFIX: &str = "oteryn:quest-transition/autumn-vintage/";
+use crate::quest::native_facts::facts;
+
+facts! {
+    "../../../../../content/quests/native-facts/autumn-vintage.json",
+    pub QUEST: text,
+    pub START: text,
+    pub PROGRESS: text,
+    pub PREFIX: text,
+    INITIAL: i64,
+    STARTED: i64,
+    FINAL_STAGE: i64,
+    JOIN: text,
+    JOIN_STAGE: i64,
+    DEPOSIT: text,
+    DEPOSIT_STAGE: i64,
+    TREAD: text,
+    TREAD_STAGE: i64,
+    SUGAR: text,
+    SUGAR_STAGE: i64,
+    WATER: text,
+    WATER_STAGE: i64,
+    SHIP: text,
+    SHIP_STAGE: i64,
+    CLAIM: text,
+    CLAIM_STAGE: i64,
+}
 
 pub const ACTIONS: [(&str, i64); 7] = [
-    ("join", 1),
-    ("deposit", 2),
-    ("tread", 3),
-    ("sugar", 3),
-    ("water", 3),
-    ("ship", 4),
-    ("claim", 5),
+    (JOIN, JOIN_STAGE),
+    (DEPOSIT, DEPOSIT_STAGE),
+    (TREAD, TREAD_STAGE),
+    (SUGAR, SUGAR_STAGE),
+    (WATER, WATER_STAGE),
+    (SHIP, SHIP_STAGE),
+    (CLAIM, CLAIM_STAGE),
 ];
 
 pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
@@ -24,9 +46,9 @@ pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogu
     tracks.push(QuestTrack {
         key: PROGRESS.into(),
         quest: QUEST.into(),
-        initial: 0,
-        min: 0,
-        max: 5,
+        initial: INITIAL,
+        min: INITIAL,
+        max: FINAL_STAGE,
     });
     let mut transitions: Vec<_> = base.transitions.values().cloned().collect();
     transitions.extend(ACTIONS.map(|(action, stage)| QuestTransition {
@@ -35,8 +57,8 @@ pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogu
         effects: vec![
             QuestEffect {
                 track: START.into(),
-                from: QuestComparison::Eq(1),
-                effect: QuestEffectKind::Set(1),
+                from: QuestComparison::Eq(STARTED),
+                effect: QuestEffectKind::Set(STARTED),
             },
             QuestEffect {
                 track: PROGRESS.into(),
@@ -44,7 +66,7 @@ pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogu
                 effect: QuestEffectKind::RaiseTo(stage),
             },
         ],
-        completes: stage == 5,
+        completes: stage == FINAL_STAGE,
         experience: None,
         world_change: None,
     }));
@@ -63,7 +85,7 @@ pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogu
         .or_default()
         .push(NpcDefinitionPredecessor {
             hash: previous,
-            defaults: [(PROGRESS.into(), 0)].into(),
+            defaults: [(PROGRESS.into(), INITIAL)].into(),
         });
     Ok(next)
 }

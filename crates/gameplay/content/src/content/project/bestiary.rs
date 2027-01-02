@@ -11,38 +11,30 @@ use crate::domain::charm::BestiaryRaceKey;
 use serde::Deserialize;
 
 const INDEX: &[u8] = include_bytes!("../../../../../../content/creatures/definitions/index.json");
-const SHARDS: [(&str, &[u8]); 5] = [
-    (
-        "content/creatures/definitions/creatures-00000-00499.json",
-        include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-00000-00499.json"
-        ),
-    ),
-    (
-        "content/creatures/definitions/creatures-00500-00999.json",
-        include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-00500-00999.json"
-        ),
-    ),
-    (
-        "content/creatures/definitions/creatures-01000-01499.json",
-        include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-01000-01499.json"
-        ),
-    ),
-    (
-        "content/creatures/definitions/creatures-01500-01999.json",
-        include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-01500-01999.json"
-        ),
-    ),
-    (
-        "content/creatures/definitions/creatures-02000-02137.json",
-        include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-02000-02137.json"
-        ),
-    ),
+// The compiler still needs literal include paths. The index owns their order.
+const SHARD_BYTES: [&[u8]; 5] = [
+    include_bytes!("../../../../../../content/creatures/definitions/creatures-00000-00499.json"),
+    include_bytes!("../../../../../../content/creatures/definitions/creatures-00500-00999.json"),
+    include_bytes!("../../../../../../content/creatures/definitions/creatures-01000-01499.json"),
+    include_bytes!("../../../../../../content/creatures/definitions/creatures-01500-01999.json"),
+    include_bytes!("../../../../../../content/creatures/definitions/creatures-02000-02137.json"),
 ];
+// Invalid embedded shard names are a build defect.
+#[allow(clippy::expect_used)]
+static SHARDS: std::sync::LazyLock<[(&str, &[u8]); 5]> = std::sync::LazyLock::new(|| {
+    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        serde_json::from_slice::<Index>(INDEX)
+            .expect("creature index")
+            .shards
+    });
+    assert_eq!(NAMES.len(), SHARD_BYTES.len());
+    std::array::from_fn(|i| (NAMES[i].as_str(), SHARD_BYTES[i]))
+});
+#[test]
+fn shard_paths_are_sorted_and_unique() {
+    assert!(SHARDS.windows(2).all(|w| w[0].0 < w[1].0));
+}
+
 const CREATURE_COUNT: usize = 2_138;
 const CREATURE_BINDING_COUNT: usize = 2_155;
 const BESTIARY_COUNT: usize = 834;
@@ -108,7 +100,7 @@ struct Record {
 pub fn canonical_bestiary_rows(
     limits: ProjectEvidenceLimits,
 ) -> Result<Vec<(BestiaryRace, u32)>, ProjectError> {
-    decode_sources(INDEX, &SHARDS, limits)
+    decode_sources(INDEX, &*SHARDS, limits)
 }
 
 /// The canonical races with their Bestiary difficulty (`harmless` to `challenging`), as the
@@ -116,7 +108,7 @@ pub fn canonical_bestiary_rows(
 pub fn canonical_bestiary_difficulties(
     limits: ProjectEvidenceLimits,
 ) -> Result<Vec<(BestiaryRace, String)>, ProjectError> {
-    Ok(decode_sources_with_difficulty(INDEX, &SHARDS, limits)?
+    Ok(decode_sources_with_difficulty(INDEX, &*SHARDS, limits)?
         .into_iter()
         .map(|(race, _, difficulty)| (race, difficulty))
         .collect())
@@ -133,7 +125,7 @@ pub struct CanonicalTitleCatalogue {
 pub fn canonical_title_catalogue(
     limits: ProjectEvidenceLimits,
 ) -> Result<CanonicalTitleCatalogue, ProjectError> {
-    let decoded = decode_catalogue(INDEX, &SHARDS, limits)?;
+    let decoded = decode_catalogue(INDEX, &*SHARDS, limits)?;
     let bestiary = decoded
         .classes
         .into_iter()
@@ -462,7 +454,7 @@ mod tests {
         let mut shard: serde_json::Value = serde_json::from_slice(SHARDS[0].1)?;
         mutator(&mut shard)?;
         let bytes = serde_json::to_vec(&shard)?;
-        let mut shards = SHARDS;
+        let mut shards = *SHARDS;
         shards[0].1 = bytes.as_slice();
         Ok(decode_sources(INDEX, &shards, limits())?)
     }
@@ -656,7 +648,7 @@ mod tests {
         ));
         let duplicate = br#"{"schema":"OTERYN_FAMILY_INDEX/v1","schema":"duplicate"}"#;
         assert!(matches!(
-            decode_sources(duplicate, &SHARDS, limits()),
+            decode_sources(duplicate, &*SHARDS, limits()),
             Err(ProjectError::DuplicateJsonMember(_))
         ));
     }

@@ -250,17 +250,22 @@ fn game_shell_exposes_only_the_console_handle_and_the_widget_resize_edges()
         .map(|name| name.as_str().to_owned())
         .collect();
     names.sort();
-    assert_eq!(
-        names,
-        [
-            "Resize console",
-            "Resize widget",
-            "Resize widget",
-            "Resize widget",
-            "Resize widget",
-            "Resize widget"
-        ]
-    );
+    // Every window of the sidebar, a carried container included, has one edge.
+    let mut expected = vec!["Resize console"];
+    expected.extend(["Resize widget"; crate::bevy_shell::game_ui::hud_panes::Widget::ALL.len()]);
+    assert_eq!(names, expected);
+    // The pointer tells that they can be dragged.
+    use crate::bevy_shell::ui::window_layout::ResizeCursor;
+    use bevy::{picking::hover::Hovered, window::SystemCursorIcon};
+    let mut edges = app
+        .world_mut()
+        .query_filtered::<(&Name, Option<&ResizeCursor>), With<Hovered>>();
+    let shown = edges
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str().starts_with("Resize "))
+        .filter(|(_, cursor)| *cursor == Some(&ResizeCursor(SystemCursorIcon::NsResize)))
+        .count();
+    assert_eq!(shown, expected.len());
     Ok(())
 }
 
@@ -286,6 +291,23 @@ fn settle_geometry(app: &mut App) {
         app.update();
         std::thread::yield_now();
     }
+}
+
+/// The interface is drawn over the world camera, so a filled node here would hide the map.
+#[test]
+fn no_background_covers_the_map() -> TestResult {
+    let app = app();
+    let world = app.world();
+    let mut node = Some(world.resource::<GameRegions>().world);
+    while let Some(entity) = node {
+        let background = world.get::<BackgroundColor>(entity).ok_or("background")?;
+        assert!(
+            background.0.is_fully_transparent(),
+            "{entity} hides the map"
+        );
+        node = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    Ok(())
 }
 
 #[test]
@@ -570,6 +592,35 @@ fn hiding_status_bars_collapses_the_region_shared_by_vitals_and_weapon_progress(
     Ok(())
 }
 
+/// An empty status region would show as a dark line under the minimap.
+#[test]
+fn the_sidebar_status_region_shows_only_with_something_in_it() -> TestResult {
+    let mut app = app();
+    app.insert_non_send(crate::bevy_shell::owner::HostOwner::new(None)?)
+        .add_systems(Update, super::super::projection::project_regions);
+    let region = app.world().resource::<super::super::GameRegions>().vitals;
+    let row = app
+        .world_mut()
+        .spawn(Node {
+            display: Display::None,
+            ..default()
+        })
+        .id();
+    app.world_mut()
+        .entity_mut(region)
+        .despawn_children()
+        .add_child(row);
+    for shown in [Display::None, Display::Flex, Display::None] {
+        app.world_mut().get_mut::<Node>(row).ok_or("row")?.display = shown;
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(region).ok_or("region")?.display,
+            shown
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn hud_preferences_hide_toolbar_and_move_compact_status_below_map() -> TestResult {
     let mut app = app();
@@ -590,10 +641,14 @@ fn hud_preferences_hide_toolbar_and_move_compact_status_below_map() -> TestResul
         .get::<ChildOf>(bar)
         .ok_or("status parent")?
         .parent();
-    assert_eq!(
-        app.world().get::<Children>(home).ok_or("layout")?.get(1),
-        Some(&bar)
-    );
+    let bars = app.world().resource::<super::super::GameRegions>().bars;
+    let order = app.world().get::<Children>(home).ok_or("layout")?;
+    let below = order
+        .iter()
+        .position(|entity| entity == bars)
+        .ok_or("bars")?
+        + 1;
+    assert_eq!(order.get(below), Some(&bar));
     app.world_mut()
         .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
         .settings
@@ -605,4 +660,16 @@ fn hud_preferences_hide_toolbar_and_move_compact_status_below_map() -> TestResul
         Some(&bar)
     );
     Ok(())
+}
+
+/// The interface is drawn pixel for pixel on a desktop scaled to 125 %. The next start asks for
+/// the remembered size in units of the desktop, so the window keeps its size.
+#[test]
+fn a_window_on_a_scaled_desktop_keeps_its_size_at_the_next_start() {
+    let mut window = bevy::window::Window::default();
+    window.resolution.set_scale_factor(1.25);
+    window.resolution.set_physical_resolution(1600, 1000);
+    window.resolution.set_scale_factor_override(Some(1.));
+    let [x, y, width, height] = window_bounds(IVec2::new(7, 9), &window);
+    assert_eq!([x, y, width, height], [7, 9, 1280, 800]);
 }

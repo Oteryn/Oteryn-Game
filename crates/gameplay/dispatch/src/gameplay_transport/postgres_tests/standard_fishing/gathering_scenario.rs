@@ -90,7 +90,7 @@ fn gathering_scenario(
         // Exactly these targets carry no native profile; every other water must keep one.
         assert_eq!(
             native.item_policy(water, "definition-r1").is_none(),
-            matches!(target_id, 629 | 4610 | 13988 | 13989 | 21312),
+            matches!(target_id, 13989 | 21312),
             "fishing target profile {water}"
         );
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");

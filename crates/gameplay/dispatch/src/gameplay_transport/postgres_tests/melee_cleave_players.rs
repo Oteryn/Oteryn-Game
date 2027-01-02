@@ -19,8 +19,10 @@ use crate::foundation::{
     ChannelContentPin, CharacterLease, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::attack::creature_blow::{CreatureBlow, SpellBlow};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::pvp_live::faults::{EquipmentCheckpoint, pause_equipment};
+use crate::player_lethal::PlayerHitKind;
 
 use oteryn_gameplay_combat_rules::resolution::MeleeSkill;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
@@ -44,6 +46,12 @@ enum Case {
     Gone,
     Dead,
     Protected,
+    /// The master stands two tiles from the player it attacks; its summon stands beside.
+    Companion,
+    /// The same under optional PvP.
+    CompanionRefused,
+    /// The summon's spells of the kinds that no armour element names.
+    CompanionSpells,
 }
 
 struct Fight {
@@ -91,6 +99,30 @@ fn melee_cleave_keeps_the_swing_when_the_player_enters_a_protection_zone_during_
         return Ok(());
     };
     super::item_look_fixtures::large_stack(|| scenario(Case::Protected))
+}
+
+#[test]
+fn a_summon_hits_the_player_its_master_attacks_and_the_harm_is_the_masters() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::item_look_fixtures::large_stack(|| scenario(Case::Companion))
+}
+
+#[test]
+fn a_summon_spares_a_player_its_master_may_not_hit() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::item_look_fixtures::large_stack(|| scenario(Case::CompanionRefused))
+}
+
+#[test]
+fn the_life_drain_of_a_summon_hurts_the_player_its_master_attacks() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::item_look_fixtures::large_stack(|| scenario(Case::CompanionSpells))
 }
 
 /// The two-player channel of `pvp_live_fixtures`, plus a sword, a rat and worn cleave.
@@ -265,7 +297,11 @@ fn scenario(case: Case) -> TestResult {
         sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
             .bind(id(42).as_slice()).execute(&h.pool).await?;
         // Optional PvP refuses an unrelated player in the legality read; open PvP allows it.
-        let world_type: i16 = if case == Case::Refused { 1 } else { 2 };
+        let world_type: i16 = if matches!(case, Case::Refused | Case::CompanionRefused) {
+            1
+        } else {
+            2
+        };
         sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'melee-cleave-fixture')")
             .bind(id(42).as_slice()).bind(world_type).execute(&h.pool).await?;
 
@@ -353,10 +389,13 @@ fn scenario(case: Case) -> TestResult {
             victim: (victim, victim_session),
             rat,
         };
-        let result = if case == Case::Legal {
-            legal_cleave(&h, &owner, &fight).await
-        } else {
-            spared_cleave(&h, &owner, &fight, case).await
+        let result = match case {
+            Case::Legal => legal_cleave(&h, &owner, &fight).await,
+            Case::Companion | Case::CompanionRefused | Case::CompanionSpells => {
+                owner.clock_origin -= Duration::from_secs(10);
+                summon_attacks(&h, &mut owner, &fight, case).await
+            }
+            _ => spared_cleave(&h, &owner, &fight, case).await,
         };
         drop(owner);
         drop(authority);
@@ -524,7 +563,11 @@ async fn spared_cleave(
             }
             // Around the rat to the other flank, which is the protection zone.
             Case::Protected => walk(owner, victim, &[(2, 12), (2, 11), (2, 10), (1, 10)]).await?,
-            Case::Refused | Case::Legal => {}
+            Case::Refused
+            | Case::Legal
+            | Case::Companion
+            | Case::CompanionRefused
+            | Case::CompanionSpells => {}
         }
         resume
             .send(())
@@ -550,5 +593,153 @@ async fn spared_cleave(
     owner.drain_auto_attacks_at(at).await;
     assert!(!primary_damaged(owner, fight.rat).await?);
     assert_eq!(harm_rows(h).await?, 0);
+    Ok(())
+}
+
+/// The master cannot reach the player with its own sword, so every hit is the summon's.
+async fn summon_attacks(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    fight: &Fight,
+    case: Case,
+) -> TestResult {
+    let legal = case != Case::CompanionRefused;
+    let (master, session) = fight.attacker;
+    walk(owner, master, &[(3, 11)]).await?;
+    let entity = EntityRef {
+        identity: fight.victim.0.placement_identity(),
+        generation: fight.victim.0.actor_local_generation(),
+    };
+    let chosen = if legal {
+        owner
+            .select_attack_target(master, session, 3, Some(entity))
+            .await
+    } else {
+        // The choice itself would be refused; hold the target as if it had been legal then.
+        let runtime = owner.runtime.lock().await;
+        owner.states.attack.lock().await.set_target(
+            &runtime,
+            owner.rooms().gate_attack_target(),
+            master,
+            session,
+            owner.owner_now(),
+            Some(entity),
+            3,
+        )
+    };
+    assert_eq!(chosen, AttackIntentDisposition::Ok);
+    let summon = {
+        let mut runtime = owner.runtime.lock().await;
+        let beside = MovementLocalPosition {
+            x: 2,
+            y: 11,
+            floor: FLOOR,
+        };
+        let summon = runtime
+            .create_companion(
+                master,
+                session,
+                "oteryn:creature.rat",
+                beside,
+                None,
+                None,
+                0,
+            )
+            .map_err(debug)?;
+        for creature in [summon, fight.rat] {
+            runtime
+                .set_test_creature_health(creature, i64::from(PRIMARY_HEALTH))
+                .map_err(debug)?;
+        }
+        summon
+    };
+    if case == Case::CompanionSpells {
+        return summon_spells_hurt(h, owner, fight, summon).await;
+    }
+    let mut asked = false;
+    for _ in 0..30 {
+        owner.clock_origin -= Duration::from_secs(1);
+        owner.drain_monster_melee().await;
+        let queued = owner.states.attack.lock().await.pending_pvp_count();
+        asked |= queued > 0;
+        let rows = harm_rows(h).await?;
+        let before = victim_health(owner, fight.victim).await?;
+        owner.drain_auto_attacks_at(owner.owner_now()).await;
+        assert_eq!(owner.states.attack.lock().await.pending_pvp_count(), 0);
+        let added = harm_rows(h).await? - rows;
+        assert!(
+            added <= i64::try_from(queued)?,
+            "{queued} queued hits made {added} rows"
+        );
+        if !legal {
+            assert_eq!(added, 0, "optional PvP spares the player");
+            continue;
+        }
+        if added > 0 && victim_health(owner, fight.victim).await? < before {
+            let runtime = owner.runtime.lock().await;
+            assert!(runtime.live_creature_health(summon).is_some());
+            assert_eq!(
+                owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .held_target(master, session),
+                Some(fight.victim.0),
+                "the hit of a summon leaves its master's target"
+            );
+            return Ok(());
+        }
+    }
+    if legal {
+        return Err("the summon never hit its master's target".into());
+    }
+    assert!(asked, "the summon never tried to hit");
+    Ok(())
+}
+
+/// Every kind takes health and is one harm of the master.
+async fn summon_spells_hurt(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    fight: &Fight,
+    summon: ExactActorRef,
+) -> TestResult {
+    for (sequence, kind) in [
+        (1, PlayerHitKind::Fire),
+        (2, PlayerHitKind::LifeDrain),
+        (3, PlayerHitKind::Drowning),
+        (4, PlayerHitKind::Undefined),
+    ] {
+        owner.clock_origin -= Duration::from_secs(2);
+        let blow = CreatureBlow {
+            attacker: summon,
+            sequence,
+            entry: 0,
+            damage: 20,
+            spell: Some(SpellBlow {
+                kind: Some(kind),
+                armor: false,
+                range: 3,
+            }),
+        };
+        {
+            let runtime = owner.runtime.lock().await;
+            owner
+                .states
+                .attack
+                .lock()
+                .await
+                .queue_companion_hit(&runtime, (&blow, &[]), fight.attacker, fight.victim.0)
+                .ok_or("the hit was not queued")?;
+        }
+        let rows = harm_rows(h).await?;
+        let before = victim_health(owner, fight.victim).await?;
+        owner.drain_auto_attacks_at(owner.owner_now()).await;
+        assert_eq!(owner.states.attack.lock().await.pending_pvp_count(), 0);
+        let after = victim_health(owner, fight.victim).await?;
+        assert!(after < before, "{kind:?} took no health: {before} {after}");
+        assert_eq!(harm_rows(h).await?, rows + 1, "{kind:?}");
+    }
     Ok(())
 }

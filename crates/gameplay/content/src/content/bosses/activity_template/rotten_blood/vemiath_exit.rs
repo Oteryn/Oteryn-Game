@@ -2,19 +2,13 @@
 //! Both coordinates stay explicit. A caller cannot supply another destination.
 use super::*;
 use std::sync::OnceLock;
-const RAW: LogicalCell = LogicalCell {
-    x: 33043,
-    y: 32344,
-    z: 15,
-};
-const FINAL: LogicalCell = LogicalCell {
-    x: 34001,
-    y: 31820,
-    z: 15,
-};
 fn capture_matches() -> bool {
     static VERIFIED: OnceLock<bool> = OnceLock::new();
     *VERIFIED.get_or_init(|| {
+        let Ok(data) = ROTTEN_LAYOUT.as_ref() else {
+            return false;
+        };
+        let exit = &data.vemiath;
         let Ok(capture) =
             serde_json::from_slice::<serde_json::Value>(PinnedActivitySourceRoom::Vemiath.bytes())
         else {
@@ -25,27 +19,27 @@ fn capture_matches() -> bool {
         };
         let Some(raw) = tiles
             .iter()
-            .find(|tile| tile["source_position"] == serde_json::json!([RAW.x, RAW.y, RAW.z]))
+            .find(|tile| tile["source_position"] == serde_json::json!(exit.raw))
         else {
             return false;
         };
         let Some(target) = tiles
             .iter()
-            .find(|tile| tile["source_position"] == serde_json::json!([FINAL.x, FINAL.y, FINAL.z]))
+            .find(|tile| tile["source_position"] == serde_json::json!(exit.destination))
         else {
             return false;
         };
         let teleport = raw["items"].as_array().is_some_and(|items| {
             items.iter().any(|item| {
-                item["server_item_id"] == 34111
+                item["server_item_id"] == exit.teleport
                     && item["depth"] == 0
-                    && item["attributes"]["dest"] == serde_json::json!([FINAL.x, FINAL.y, FINAL.z])
+                    && item["attributes"]["dest"] == serde_json::json!(exit.destination)
             })
         });
         let stack = target["items"].as_array().is_some_and(|items| {
             items.len() == 2
-                && items[0]["server_item_id"] == 36344
-                && items[1]["server_item_id"] == 42671
+                && items[0]["server_item_id"] == exit.stack[0]
+                && items[1]["server_item_id"] == exit.stack[1]
                 && items
                     .iter()
                     .all(|item| item["depth"] == 0 && item["attributes"] == serde_json::json!({}))
@@ -67,7 +61,14 @@ pub(super) fn qualify(
     resolved: LogicalCell,
 ) -> Result<LogicalCell, ActivityTemplateRefusal> {
     use ActivityTemplateRefusal as R;
-    if raw != RAW || resolved != FINAL || !capture_matches() {
+    let exit = &ROTTEN_LAYOUT
+        .as_ref()
+        .map_err(|_| R::InvalidSourceCapture)?
+        .vemiath;
+    if [raw.x, raw.y, raw.z] != exit.raw
+        || [resolved.x, resolved.y, resolved.z] != exit.destination
+        || !capture_matches()
+    {
         return Err(R::InvalidSourceCapture);
     }
     // The room's sealed role already proves every source tile/stack/attribute

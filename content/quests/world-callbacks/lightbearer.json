@@ -427,7 +427,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/lightbearer/mission",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 2,
           "set": 0,
           "at_least": true
@@ -668,7 +668,8 @@
       ],
       "sources": [
         "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
-        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104",
+        "https://tibia.fandom.com/wiki/The_Lightbearer/Spoiler#Rewards_for_Lighting_All_10_Basins"
       ],
       "lever": null,
       "reversible": false,
@@ -709,6 +710,10 @@
           ],
           "additional": [
             {
+              "item": "oteryn:item.tibia.i8860",
+              "count": 1
+            },
+            {
               "item": "oteryn:item.tibia.i9615",
               "count": 10
             },
@@ -746,14 +751,16 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/lightbearer/deed",
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 0,
           "set": 1
         }
       ],
       "sources": [
         "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
-        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104",
+        "https://tibia.fandom.com/wiki/Deed_of_Ownership_(Book)",
+        "https://tibia.fandom.com/wiki/Document_(Certificate)"
       ],
       "lever": null,
       "reversible": false,
@@ -768,11 +775,19 @@
           "count": 1,
           "contents": [
             {
-              "item": "oteryn:item.tibia.i7866",
+              "item": "oteryn:item.tibia.i637",
               "count": 1
             }
           ],
-          "additional": []
+          "additional": [],
+          "text": {
+            "contents": [
+              {
+                "index": 0,
+                "text": "Deed of Ownership\nHaving opened this chest enables you to receive a very special present from Santa this year. Deed does not need to be presented and will not have any effect for other adventurers if passed on."
+              }
+            ]
+          }
         },
         "mount_reward": {
           "mount": "oteryn:content.mount.blazebringer"

@@ -1,7 +1,6 @@
 """Render the full-stack node and layer the v2 peers onto shared Platform composition."""
 
 import json
-from pathlib import Path
 
 
 def quote(value):
@@ -68,6 +67,7 @@ installed_at = {installed_at}
 enabled = false
 character_online_sessions_enabled = false
 world_daily_kills_enabled = false
+world_daily_enabled = false
 source_authority = "oteryn:game:primary"
 client_certificate_file = {quote(secrets / 'public-projections.crt')}
 client_key_file = {quote(secrets / 'public-projections.key')}

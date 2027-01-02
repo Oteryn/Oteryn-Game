@@ -290,7 +290,7 @@ Production fresh admission consumes/verifies the grant at
 `G:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/admission.rs:5`,
 `:134`; the qualification composition is `G:apps/game-server/src/qualification.rs:1712`;
 real production recovery resolves current session/fences at
-`G:crates/gameplay/dispatch/src/gameplay_transport/resume.rs:253`, `:268`, `:279`.
+`G:crates/gameplay/dispatch/src/gameplay_transport/resume.rs:95`, `:268`, `:279`.
 
 **Platform P → M.** P has a real fresh signer at
 `P:app/GameAuth/NativeAdmission/NativeAdmissionGrantIssuer.php:68`, trust/self-check
@@ -335,7 +335,7 @@ Game-only reconnect proofs should not have a Platform issuing route.
    session/position, higher generation, monotonic sequence, no new admission,
    single-use and old-writer rejection after reload. Budget 60–120 s.
 3. **FND-04B fast proof: BLOCKED — Game server and Game client.** At this base,
-   `G:crates/gameplay/dispatch/src/gameplay_transport/connection.rs:765` hands
+   `G:crates/gameplay/dispatch-core/src/gameplay_transport/connection.rs:349` hands
    reconnect_material to the recovery path; `resume.rs:253` parses the signed
    recovery token. The existing negative at
    `G:apps/game-server/src/qualification/client_phases/admission.rs:111` uses
@@ -393,7 +393,7 @@ Game consumer NONE, production NONE:
 `M:docs/contracts/OTERYN_V2_ACCOUNT_SECURITY_REVOCATION_STREAM_CONTRACT_PROPOSAL.md:3`.
 Required Game terminalization and cause-3 semantics are at `:76`. Game's current
 native-evidence consumer checks generation (`G:apps/game-server/src/qualification.rs:247`)
-and recovery reads current sessions (`G:crates/gameplay/dispatch/src/gameplay_transport/resume.rs:268`);
+and recovery reads current sessions (`G:crates/gameplay/dispatch/src/gameplay_transport/resume.rs:110`);
 neither is a continuous revocation poller. Game's local staff-kick durability is a
 different authority (`G:crates/gameplay/durability/src/durability/staff/executor.rs:439`).
 No revocation-stream consumer is exported by the real integration module
@@ -650,7 +650,7 @@ in the same contract is a different surface.
 Loyalty snapshot remains **PROPOSED** at
 `M:docs/contracts/OTERYN_V2_LOYALTY_SNAPSHOT_CONTRACT.md:3`; Game's skill projection
 reads its durable state at
-`G:crates/gameplay/dispatch/src/gameplay_transport/loyalty_skills.rs:57`, not proof of
+`G:crates/gameplay/dispatch-core/src/gameplay_transport/loyalty_skills.rs:35`, not proof of
 a live Platform stream consumer.
 
 **Platform P → M.** P Premium read route `P:routes/internal.php:81`.

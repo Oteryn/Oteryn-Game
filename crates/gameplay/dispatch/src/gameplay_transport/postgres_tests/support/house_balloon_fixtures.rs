@@ -227,6 +227,10 @@ pub(super) enum Case {
         MoveCheck,
     ),
     ContainerCapacity,
+    /// Items dragged onto, over and off the floor, by the owner or an invited guest.
+    Floor {
+        owner: bool,
+    },
     CarpetTile {
         other: u32,
         removed: bool,
@@ -295,6 +299,8 @@ fn run_house_case(case: Case, replay_decoration: bool) -> TestResult {
 mod container;
 #[path = "../house_balloon/decorations.rs"]
 mod decorations;
+#[path = "../house_balloon/floor.rs"]
+mod floor;
 #[path = "../house_balloon/rotation.rs"]
 mod rotation;
 #[path = "../house_balloon/scenario.rs"]

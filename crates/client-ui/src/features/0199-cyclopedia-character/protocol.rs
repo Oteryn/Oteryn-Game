@@ -235,7 +235,11 @@ fn tab_payload(
     let page = oteryn_client_runtime::character_info::PageRequest::new(offset, limit)?;
     let mut bytes = vec![tab as u8];
     bytes.extend_from_slice(&offset.to_le_bytes());
-    bytes.push(limit);
+    bytes.push(if tab == cyclopedia_character::CharacterTab::Defence {
+        limit | cyclopedia_character::combat::EXTENDED_RESISTANCES
+    } else {
+        limit
+    });
     if let Some(target) = target {
         bytes.extend_from_slice(&target);
     }

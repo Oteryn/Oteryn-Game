@@ -32,7 +32,9 @@ const UNDRIVEN: &str =
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(failures)) if failures.is_empty() => ("FAIL", UNDRIVEN.to_owned()),
         Ok(Ok(failures)) => ("FAIL", token(&failures.join(";"))),
@@ -60,6 +62,7 @@ fn record(failures: &mut Vec<String>, probe: &str, result: TestResult) {
 async fn highscores(client: &mut DevClientSession) -> TestResult {
     let query = hs::HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         category: 1,
         vocation: 0,
@@ -71,7 +74,7 @@ async fn highscores(client: &mut DevClientSession) -> TestResult {
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(command.capability, command.command_type, &command.payload)
+            .settled_reply(command.capability, command.command_type, &command.payload)
             .await?;
         if reply.status == CommandStatus::Accepted {
             break reply;
@@ -101,7 +104,7 @@ async fn daily_wall(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::daily_reward as wire;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],

@@ -1,4 +1,5 @@
 //! Exact current Ground custody for source-authored item actions on the existing receipt.
+use crate::durability::item_loop_move::PLANTS;
 use super::*;
 use crate::durability::item_loop_move::LoopGround;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
@@ -125,8 +126,7 @@ impl GroundActionContext {
         let house = match cells.house_tiles().house_at(cells.scope(), cell) {
             Ok(house) => house.map(|house| house.house().key.clone()),
             Err(_)
-                if novelty_items::house_transform_for_key(&source.definition.production_key)
-                    .is_none() =>
+                if !novelty_items::is_house_transform(&source.definition.production_key) =>
             {
                 None
             }
@@ -385,10 +385,7 @@ pub(super) async fn write<C: ItemLoopContent>(
         || source.scope != fence.runtime_scope
         || source.generation != fence.scope_ownership_generation.get()
         || (request.target.is_some()
-            && !matches!(
-                source.definition.production_key.as_str(),
-                "oteryn:item.tibia.i306" | "oteryn:item.tibia.i14029"
-            ))
+            && !novelty_items::is_flower_pot(&source.definition.production_key))
     {
         return Ok(ConsumeTransformResult::refused(UseDisposition::Rejected));
     }
@@ -427,6 +424,20 @@ pub(super) async fn write<C: ItemLoopContent>(
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         plan
+    } else if let Some(watered) = super::watering::prepare(
+        tx,
+        fence,
+        request,
+        &source.definition,
+        native,
+        Some(context.effect_position()),
+    )
+    .await?
+    {
+        match watered {
+            super::watering::Watering::Ready(plan) => plan,
+            super::watering::Watering::Refused(refused) => return Ok(refused),
+        }
     } else if request.target.is_some() {
         let Some(plan) = super::planting::prepare_ground(
             tx,
@@ -464,17 +475,21 @@ pub(super) async fn write<C: ItemLoopContent>(
                 ) else {
                     return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
                 };
-                ActionPlan {
+                let plan = ActionPlan {
                     recipe: plan.recipe,
                     outputs: plan.outputs,
                     consume_source: plan.consume_source,
                     source_count: u32::from(plan.consume_source),
                     effects: plan.effects,
                     extra_inputs: Vec::new(),
-                }
+                };
+                super::keep_held_charm(tx, fence, plan).await?
             }
         }
     };
+    if let Some(refused) = super::personal::refusal(tx, fence, request.source, &plan, None).await? {
+        return Ok(refused);
+    }
     let source_ordinal = source
         .location
         .get("stack_ordinal")
@@ -525,16 +540,21 @@ pub(super) async fn write<C: ItemLoopContent>(
             )
         } else if plan.recipe == "oteryn:planting.ice-flower" {
             if qualified.decay.as_ref().is_none_or(|decay| {
-                decay.duration_millis != 72_000_000
+                decay.duration_millis != PLANTS.decay_ms
                     || decay
                         .target
                         .as_ref()
                         .map(|target| target.production_key.as_str())
-                        != Some("oteryn:item.tibia.i14032")
+                        != Some(PLANTS.decay_target)
             }) {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
             }
             None // The two-stage field chain owns both original absolute deadlines.
+        } else if plan.recipe == WATERING_RECIPE {
+            if !super::authored_pot_decay(native, definition)? {
+                return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+            }
+            None // As above: decorate_output writes every later form of the pot.
         } else if qualified.decay.is_some() {
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         } else {
@@ -545,7 +565,10 @@ pub(super) async fn write<C: ItemLoopContent>(
             .await?;
         let mut output = json!({"item": item, "key": definition.production_key, "revision": definition.revision_ref,
             "count": count, "ordinal": source_ordinal, "decay": decay});
-        if plan.recipe == "oteryn:planting.ice-flower" {
+        if matches!(
+            plan.recipe.as_str(),
+            "oteryn:planting.ice-flower" | WATERING_RECIPE
+        ) {
             super::super::spell_item_temporal::event_items::decorate_output(native, &mut output)?;
         }
         outputs.push(output);
@@ -557,9 +580,10 @@ pub(super) async fn write<C: ItemLoopContent>(
     let mut committed_request = request.clone();
     if matches!(
         plan.recipe.as_str(),
-        "oteryn:planting.ice-flower" | "oteryn:planting.preserve"
+        "oteryn:planting.ice-flower" | "oteryn:planting.preserve" | WATERING_RECIPE
     ) {
-        // The exact clicked seed is the separately proven extra input. Preserve the
+        // The exact clicked seed is the separately proven extra input and the watering can
+        // was proven while its plan was made. Preserve the
         // original bounded wire intent while the primary Ground receipt remains unary.
         committed_request.target = None;
     }

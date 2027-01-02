@@ -301,6 +301,11 @@ async fn exchange_selected_source(
                                 }
                             })
                             .or(target);
+                        // The latest inventory entry is a carried source even if a
+                        // matching map item is visible (e.g. fish below the ship).
+                        if latest_source {
+                            continue;
+                        }
                         source = map
                             .tiles
                             .iter()

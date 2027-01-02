@@ -83,7 +83,7 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 | `player.inventory.get` | Offline durable equipment, backpack, depot, and inbox custody trees. Stash balances follow instance rows in the same pagination stream. Each balance contains a type ID and decimal-string count. Item definitions without a numeric type ID use zero. The same offline guard applies. |
 | `player.search` | Character roots and progression with matching durable session presence and optional live-session selectors for kick. IP hash lookup is unavailable. |
 | `sanction.list` | Game staff mutes and account bans, ADM enforcement decisions, and the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
-| `world.list`, `world.get` | Configured owned World IDs, current Channel assignments, and durable admission state and revision. Registry name and content, map, ruleset, and policy revisions are unavailable. |
+| `world.list`, `world.get` | Configured owned World IDs, current Channel assignments, durable admission state and revision, and the ruleset, content, map and World policy revisions that the ready Channels published with their runtime readiness. A revision is empty when no Channel is ready or when ready Channels of the World differ. The registry name is unavailable (empty): no Game table owns it. |
 | Analytics context and coverage | World launch time and ruleset/content revisions are **operator-configured** per World: existing activation rows expose per-Channel digests/issuance time, not this authoritative World tuple. Missing/future-launch context rejects queries. All six queries report `PARTIAL`: snapshots do not prove historical buckets and retained receipts do not prove global history or historical content interpretation. Current watermark is transaction time; historical watermark is the latest matching retained source timestamp below `to`, or null. Whole-second ranges are half-open, at most 400 days; results are capped at 10,000 rows (oversize results rejected). `gold_sources_sinks` remains unknown/unadvertised for PR-C2. |
 
 The database operations `db.status` and `db.migrations.list` and the local
@@ -367,6 +367,20 @@ against the closed `node-admin.command.schema.json` operation union.
   `effective_revision`. Revision `0` means the implicit open state with no
   admission row and is accepted as `expected_revision`. A successful
   mutation returns the new revision in its envelope.
+- `node.drain` closes World login admission and reports the sessions left. The
+  signed target names both the World and the node. A node that shares the World
+  with another node returns `ADM_PRECONDITION_FAILED`. The command never ends a
+  session, also not at a deadline: players finish, or an operator ends their
+  sessions with a separate command. Each command observes the World once and is
+  final. Repeat it with a new operation ID until `sessions_remaining` is `0`.
+  The count includes a disconnected session until its grace period ends.
+  `gameplay_sealed` is true only when admission is closed and no session
+  remains. A World that is already closed or in maintenance keeps its state and
+  revision. The result envelope carries no `effective_revision`; `world.get`
+  returns the admission revision. The preview digest covers the node, World,
+  admission state and revision, not the changing session count.
+  `world.state.set` with `open` admits players again and makes the drain
+  evidence stale.
 - Every successful preview returns `result: null`, a non-empty
   `dry_run_preview.digest`, and the aggregate revision observed in the same
   transaction as `effective_revision`. That revision uses the matching read

@@ -1,5 +1,6 @@
 //! Session session access.
 use super::*;
+use std::{pin::Pin, task::Poll};
 
 impl<S: SessionStream> Session<S> {
     /// Service an idle connection until at least one pushed domain event is applied.
@@ -54,17 +55,42 @@ impl<S: SessionStream> Session<S> {
     /// The detailed form of [`Self::admit`], retaining the accepted session id when the join
     /// snapshot fails after `ServerAccepted`.
     pub async fn admit_with_acceptance(
-        mut stream: S,
+        stream: S,
         admission: Admission<'_>,
     ) -> Result<Self, AdmissionError> {
+        Self::admit_inner(stream, admission, None).await
+    }
+
+    /// Send the UI language on initial admission. Resume keeps the original session.
+    pub async fn admit_with_language(
+        stream: S,
+        admission: Admission<'_>,
+        language: &str,
+    ) -> Result<Self, SessionError> {
+        Self::admit_inner(stream, admission, Some(language))
+            .await
+            .map_err(AdmissionError::into_source)
+    }
+
+    async fn admit_inner(
+        mut stream: S,
+        admission: Admission<'_>,
+        language: Option<&str>,
+    ) -> Result<Self, AdmissionError> {
         let before_acceptance = AdmissionError::before_acceptance;
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
+        let value = ClientBootstrapValue {
             schema_revision: admission.schema_revision,
             character_id: admission.character_id,
             admission_material: admission.admission_material,
             client_build_id: admission.client_build_id,
             supported_capabilities: admission.supported_capabilities,
-        })
+        };
+        let bootstrap = match language {
+            Some(code) => {
+                oteryn_protocol_oteryn::encode_client_bootstrap_with_language(&value, Some(code))
+            }
+            None => encode_client_bootstrap(&value),
+        }
         .map_err(|error| before_acceptance(error.into()))?;
         bounded(
             admission.deadline,
@@ -137,6 +163,20 @@ impl<S: SessionStream> Session<S> {
             return Err(before_acceptance(SessionError::AdmissionRefused {
                 code: refusal.error_code,
             }));
+        }
+        // A join the server cannot serve now is retryable. Keep its code and trace, so the
+        // caller can tell it from a refused one.
+        if accepted_envelope.message_type() == MessageType::ProtocolError
+            && decode_protocol_error(accepted_envelope.payload()).is_ok_and(|error| {
+                error.error_code == FoundationProtocolError::SessionJoinUnavailable.code()
+            })
+            && let Some(error) = session_exchange::terminal_protocol_error(
+                &accepted_envelope,
+                admission.supported_capabilities,
+            )
+            .map_err(before_acceptance)?
+        {
+            return Err(before_acceptance(error));
         }
         if accepted_envelope.message_type() != MessageType::ServerAccepted {
             return Err(before_acceptance(SessionError::NotAdmitted(
@@ -310,6 +350,14 @@ impl<S: SessionStream> Session<S> {
         self.chat.as_ref()
     }
 
+    /// The revision of the chat domain and the lines kept: one of them changes with every change
+    /// of [`Self::chat_log`]; `Some` exactly when capability 7 is selected.
+    pub fn chat_stamp(&self) -> Option<(u64, usize)> {
+        self.chat
+            .as_ref()
+            .map(|log| (self.chat_revision, log.len()))
+    }
+
     /// Dismiss the oldest locally retained chat line and its aligned extension data.
     /// This changes no server state, revisions, pending events or liveness bookkeeping.
     pub fn clear_oldest_chat_line(&mut self) -> bool {
@@ -421,7 +469,18 @@ impl<S: SessionStream> Session<S> {
     /// across repeated short calls. Any other frame, a failed validation, a closed connection
     /// or an I/O error fails closed and makes the session unusable. Runs on the caller's task only.
     pub async fn service_liveness(&mut self, duration: Duration) -> Result<(), SessionError> {
-        self.service_idle(duration, false).await
+        self.service_idle(duration, false, std::future::pending())
+            .await
+    }
+
+    /// Like [`Self::service_liveness`], and also returns as soon as `wake` completes while no
+    /// frame is being read, so that a caller with something to send does not sit out the wait.
+    pub async fn service_liveness_until_woken(
+        &mut self,
+        duration: Duration,
+        wake: impl Future<Output = ()>,
+    ) -> Result<(), SessionError> {
+        self.service_idle(duration, false, wake).await
     }
 
     /// Keeps an idle session alive and applies state without retaining event notifications.
@@ -430,17 +489,20 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         duration: Duration,
     ) -> Result<(), SessionError> {
-        self.service_idle(duration, true).await
+        self.service_idle(duration, true, std::future::pending())
+            .await
     }
 
     async fn service_idle(
         &mut self,
         duration: Duration,
         discard_events: bool,
+        wake: impl Future<Output = ()>,
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let wake = std::pin::pin!(wake);
+        let outcome = self.serve_liveness_until(until, discard_events, wake).await;
         self.poison_on_error(outcome)
     }
 
@@ -448,6 +510,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        mut wake: Pin<&mut impl Future<Output = ()>>,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -466,9 +529,25 @@ impl<S: SessionStream> Session<S> {
             // consumes nothing), so the idle window can end without losing part of a frame; the
             // rest of a started frame is then read under the ordinary per-frame deadline.
             let mut first = [0_u8; 1];
-            match tokio::time::timeout_at(until.min(silence_until), self.stream.read(&mut first))
+            let read = {
+                let mut read = std::pin::pin!(tokio::time::timeout_at(
+                    until.min(silence_until),
+                    self.stream.read(&mut first),
+                ));
+                // The read is polled first: a frame that is here already may retire the request
+                // behind the wake, and a pending read has taken no byte.
+                std::future::poll_fn(|cx| {
+                    if let Poll::Ready(read) = read.as_mut().poll(cx) {
+                        return Poll::Ready(Some(read));
+                    }
+                    wake.as_mut().poll(cx).map(|()| None)
+                })
                 .await
-            {
+            };
+            let Some(read) = read else {
+                return Ok(());
+            };
+            match read {
                 Err(_elapsed) if tokio::time::Instant::now() >= silence_until => {
                     return Err(SessionError::Timeout("server silence"));
                 }
@@ -513,6 +592,9 @@ impl<S: SessionStream> Session<S> {
                     .apply_pushed_delta(server_sequence, envelope.payload())
                     .await?;
                 self.queue_event(event)?;
+            }
+            MessageType::CommandResult if self.take_unanswered(envelope.payload())? => {
+                self.next_sequence(&envelope)?;
             }
             actual => {
                 return Err(SessionError::UnexpectedMessage {

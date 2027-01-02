@@ -104,8 +104,25 @@ async fn red_fist_refusal() -> Result<(), Error> {
     };
     let toggle = control(&mut app, |command| matches!(command, Command::ToggleExpert))
         .ok_or("expert toggle missing")?;
-    app.world_mut().trigger(Activate { entity: toggle });
-    app.update();
+    let group = app
+        .world_mut()
+        .query_filtered::<Entity, With<super::super::ExpertControls>>()
+        .single(app.world())?;
+    assert_eq!(
+        app.world()
+            .get::<Node>(toggle)
+            .ok_or("toggle node")?
+            .display,
+        Display::Flex
+    );
+    for expected in [Display::Grid, Display::None, Display::Grid] {
+        app.world_mut().trigger(Activate { entity: toggle });
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(group).ok_or("expert grid")?.display,
+            expected
+        );
+    }
     let red_fist = control(&mut app, |command| matches!(command, Command::Expert(3)))
         .ok_or("Red Fist button missing")?;
     assert!(app.world().get::<InteractionDisabled>(red_fist).is_none());

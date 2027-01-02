@@ -2,8 +2,8 @@
 //! First prove the served job's snapshots, then prepare a cut through the existing fixture
 //! publisher so the ordinary newly admitted character can exercise own rank and retention.
 use super::*;
-use oteryn_dev_client::{DevClientSession, SessionError};
 use oteryn_dev_client::client_runtime::highscores::{self, wire};
+use oteryn_dev_client::{DevClientSession, SessionError};
 use oteryn_protocol_oteryn::FoundationProtocolError;
 use std::collections::BTreeSet;
 
@@ -152,7 +152,7 @@ async fn exchange(
     let command = highscores::command(query).map_err(|e| format!("ranking input: {e:?}"))?;
     Ok(client
         .session_mut()
-        .gated_command(command.capability, command.command_type, &command.payload)
+        .settled_reply(command.capability, command.command_type, &command.payload)
         .await?)
 }
 
@@ -208,6 +208,7 @@ fn validate_page(page: &wire::HighscoresResult, query: wire::HighscoresQuery) ->
 fn request(category: u32, vocation: u32, page: u32, snapshot_id: u64) -> wire::HighscoresQuery {
     wire::HighscoresQuery {
         world: None,
+        page_count: false,
         details: false,
         category,
         vocation,
@@ -568,7 +569,11 @@ mod tests {
     fn ordinary_hunt_reads_native_corpse_handles() -> TestResult {
         let handle = ItemHandle::new(42).ok_or("corpse handle fixture")?;
         let appearance_id = std::num::NonZeroU16::new(600).ok_or("corpse appearance fixture")?;
-        let position = ActorPosition { x: 10, y: 10, floor: 7 };
+        let position = ActorPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
         let snapshot = spatial::WorldSpatialEntitiesSnapshot {
             content_generation: [1; 32],
             actor_position: position,
@@ -578,7 +583,10 @@ mod tests {
                     motion: None,
                     display_name: None,
                     kind: spatial::EntityKind::Player,
-                    entity: spatial::EntityRef { identity: [1; 16], generation: 1 },
+                    entity: spatial::EntityRef {
+                        identity: [1; 16],
+                        generation: 1,
+                    },
                     position,
                     detail: spatial::EntityDetail::Actor {
                         direction: StepDirection::North,
@@ -590,7 +598,10 @@ mod tests {
                     motion: None,
                     display_name: None,
                     kind: spatial::EntityKind::Corpse,
-                    entity: spatial::EntityRef { identity: [2; 16], generation: 0 },
+                    entity: spatial::EntityRef {
+                        identity: [2; 16],
+                        generation: 0,
+                    },
                     position,
                     detail: spatial::EntityDetail::ObjectWithAppearance {
                         item_definition_ref: 1,
@@ -611,22 +622,35 @@ mod tests {
             &spatial::EntityLights::new(),
         )
         .map_err(|error| format!("corpse snapshot encoder: {error:?}"))?;
-        let (decoded, _) = spatial::decode_world_spatial_entities_snapshot_with_fields(&payload, fields)
-            .map_err(|error| format!("corpse snapshot decoder: {error:?}"))?;
-        let corpse = decoded.entities.iter().find(|entity| entity.kind == spatial::EntityKind::Corpse)
+        let (decoded, _) =
+            spatial::decode_world_spatial_entities_snapshot_with_fields(&payload, fields)
+                .map_err(|error| format!("corpse snapshot decoder: {error:?}"))?;
+        let corpse = decoded
+            .entities
+            .iter()
+            .find(|entity| entity.kind == spatial::EntityKind::Corpse)
             .ok_or("decoded corpse")?;
-        assert!(matches!(corpse.detail, spatial::EntityDetail::ObjectWithAppearance { .. }));
+        assert!(matches!(
+            corpse.detail,
+            spatial::EntityDetail::ObjectWithAppearance { .. }
+        ));
         assert_eq!(hunt_corpse_handle(corpse.detail), Some(handle));
-        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
-            item_definition_ref: 1,
-            quantity: 1,
-            item_handle: Some(handle),
-        }), Some(handle));
-        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
-            item_definition_ref: 1,
-            quantity: 1,
-            item_handle: None,
-        }), None);
+        assert_eq!(
+            hunt_corpse_handle(spatial::EntityDetail::Object {
+                item_definition_ref: 1,
+                quantity: 1,
+                item_handle: Some(handle),
+            }),
+            Some(handle)
+        );
+        assert_eq!(
+            hunt_corpse_handle(spatial::EntityDetail::Object {
+                item_definition_ref: 1,
+                quantity: 1,
+                item_handle: None,
+            }),
+            None
+        );
         Ok(())
     }
 
@@ -801,6 +825,7 @@ mod tests {
         let query = request(1, 0, 21, 7);
         let mut page = wire::HighscoresResult {
             world: None,
+            total_pages: None,
             own_page: None,
             category: 1,
             snapshot_id: 7,
@@ -829,6 +854,7 @@ mod tests {
         };
         let mut page = wire::HighscoresResult {
             world: None,
+            total_pages: None,
             own_page: None,
             category: 1,
             snapshot_id: 7,
@@ -1707,13 +1733,20 @@ fn light_premium_is_current(overview: &oteryn_protocol_oteryn::premium_overview:
 
 pub(super) async fn require_current_light_premium(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
-    let reply = client.session_mut().gated_command(
-        character_info::CAPABILITY_CHARACTER_INFO_V1,
-        character_info::COMMAND_TYPE_CHARACTER_INFO,
-        &[premium_overview::OPERATION],
-    ).await?;
+    let reply = client
+        .session_mut()
+        .settled_reply(
+            character_info::CAPABILITY_CHARACTER_INFO_V1,
+            character_info::COMMAND_TYPE_CHARACTER_INFO,
+            &[premium_overview::OPERATION],
+        )
+        .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("personal-light Premium preflight refused: {:?}", reply.status).into());
+        return Err(format!(
+            "personal-light Premium preflight refused: {:?}",
+            reply.status
+        )
+        .into());
     }
     let overview = premium_overview::Overview::decode(&reply.payload)
         .ok_or("personal-light Premium preflight returned malformed evidence")?;
@@ -1746,9 +1779,12 @@ mod w20b_review_tests {
 
     #[test]
     fn w20b_review_handoff_uses_combat_aware_logout() -> TestResult {
-        let (_, journey) = include_str!("full_e2ef7.rs").split_once(concat!("\nasync fn ", "light_journey("))
+        let (_, journey) = include_str!("full_e2ef7.rs")
+            .split_once(concat!("\nasync fn ", "light_journey("))
             .ok_or("missing journey")?;
-        let (setup, _) = journey.split_once("row.pass(\"admission\")").ok_or("missing admission")?;
+        let (setup, _) = journey
+            .split_once("row.pass(\"admission\")")
+            .ok_or("missing admission")?;
         assert!(setup.contains(concat!("release_when_", "unlocked(")));
         Ok(())
     }
@@ -1757,8 +1793,12 @@ mod w20b_review_tests {
     fn w20b_review_premium_requires_live_authority() {
         use oteryn_protocol_oteryn::premium_overview::{Overview, State};
         let mut overview = Overview {
-            state: State::Active, authority_revision: 1, observed_at_us: 1,
-            expires_at_us: Some(5_000), valid_for_us: 0, features: vec![],
+            state: State::Active,
+            authority_revision: 1,
+            observed_at_us: 1,
+            expires_at_us: Some(5_000),
+            valid_for_us: 0,
+            features: vec![],
         };
         assert!(!light_premium_is_current(&overview));
         overview.valid_for_us = 100;
@@ -1769,23 +1809,29 @@ mod w20b_review_tests {
 
     #[test]
     fn w20b_review_hunt_can_wait_for_respawn_without_extending_budget() -> TestResult {
-        tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build()?.block_on(async {
-            let start = tokio::time::Instant::now();
-            let target = wait_for_hunt_target(start + Duration::from_secs(2), async |wait| {
-                tokio::time::sleep(wait).await;
-                Ok((start.elapsed() >= Duration::from_secs(1)).then_some(42))
-            }).await?;
-            assert_eq!(target, 42);
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(1100);
-            let absent = wait_for_hunt_target(deadline, async |wait| {
-                tokio::time::sleep(wait).await;
-                Ok(None::<u32>)
-            }).await;
-            assert!(absent.is_err());
-            let finished = tokio::time::Instant::now();
-            assert!(finished >= deadline && finished - deadline < Duration::from_millis(10));
-            Ok(())
-        })
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let start = tokio::time::Instant::now();
+                let target = wait_for_hunt_target(start + Duration::from_secs(2), async |wait| {
+                    tokio::time::sleep(wait).await;
+                    Ok((start.elapsed() >= Duration::from_secs(1)).then_some(42))
+                })
+                .await?;
+                assert_eq!(target, 42);
+                let deadline = tokio::time::Instant::now() + Duration::from_millis(1100);
+                let absent = wait_for_hunt_target(deadline, async |wait| {
+                    tokio::time::sleep(wait).await;
+                    Ok(None::<u32>)
+                })
+                .await;
+                assert!(absent.is_err());
+                let finished = tokio::time::Instant::now();
+                assert!(finished >= deadline && finished - deadline < Duration::from_millis(10));
+                Ok(())
+            })
     }
 
     #[test]
@@ -2623,23 +2669,31 @@ async fn light_journey(
         .into_iter()
         .try_fold((0, false), |(highest, premium), words| {
             book.spoken(words)
-                .map(|entry| (highest.max(entry.spell.level), premium || entry.spell.premium))
+                .map(|entry| {
+                    (
+                        highest.max(entry.spell.level),
+                        premium || entry.spell.premium,
+                    )
+                })
                 .ok_or("missing authored personal-light spell")
         })?;
-    let mut player = client_row_w20b::connect_player_caster(
-        clients, required_level, premium_required,
-    ).await?;
+    let mut player =
+        client_row_w20b::connect_player_caster(clients, required_level, premium_required).await?;
     let world = qualification_world(clients)?;
     let from = tile(player.world_spatial().actor_position)?;
     let protected = |at: TilePos| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|t| t.protection_zone())
     };
     // Do not wait at a spawn where the replacement rat can restart combat.
     if let Some(path) = route(world, from, protected) {
         walk(&mut player, world, &path).await?;
     }
     verdict::Harness::global().bounded_wait(
-        tokio::time::Instant::now() + W20B_HANDOFF_BUDGET, "personal-light-combat-release",
+        tokio::time::Instant::now() + W20B_HANDOFF_BUDGET,
+        "personal-light-combat-release",
     );
     release_when_unlocked(&mut player, W20B_HANDOFF_BUDGET).await?;
     drop(player);
@@ -2714,7 +2768,9 @@ async fn light_journey(
             if let Some((seen, status, reply)) = client.receive().await?
                 && (seen != retry_id || buffered_retry.replace((status, reply)).is_some())
             {
-                return Err("personal-light command correlation mismatch during observation".into());
+                return Err(
+                    "personal-light command correlation mismatch during observation".into(),
+                );
             }
         }
         row.pass(paid);
@@ -2770,8 +2826,10 @@ async fn light_journey(
             advance_qualification_time(duration / u32::from(level))?;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
             // On the real clock one decay level takes its whole share of the duration.
-            verdict::Harness::global()
-                .bounded_wait(deadline + duration / u32::from(level), "personal-light-decay");
+            verdict::Harness::global().bounded_wait(
+                deadline + duration / u32::from(level),
+                "personal-light-decay",
+            );
             loop {
                 let accelerated = std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some();
                 let result = if accelerated {
@@ -3445,7 +3503,8 @@ mod continuation_tests {
     fn party_roster_compares_members_without_cross_session_handles() {
         let mut a = parties::PartyResult::refused(parties::PartyDisposition::Ok);
         a.members = vec![
-            parties::PartyEntry { channel: None,
+            parties::PartyEntry {
+                channel: None,
                 list: Vec::new(),
                 handle: 1,
                 name: "Caster".into(),
@@ -3453,7 +3512,8 @@ mod continuation_tests {
                 expires_at: 0,
                 party_spell_remaining_ms: None,
             },
-            parties::PartyEntry { channel: None,
+            parties::PartyEntry {
+                channel: None,
                 list: Vec::new(),
                 handle: 2,
                 name: "Peer".into(),
@@ -3982,7 +4042,7 @@ async fn character_tab(
 ) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[tab as u8, 0, 0, 50],
@@ -4157,7 +4217,11 @@ fn hunt_corpse_matches(
     fresh
         && earned_xp
         && last_position.floor == corpse.floor
-        && last_position.x.abs_diff(corpse.x).max(last_position.y.abs_diff(corpse.y)) <= 1
+        && last_position
+            .x
+            .abs_diff(corpse.x)
+            .max(last_position.y.abs_diff(corpse.y))
+            <= 1
 }
 
 // Observe spatial frames in wire order, including frames serviced by commands.
@@ -5247,9 +5311,11 @@ async fn acquire_inner(
                 es.iter().find(|e| {
                     e.kind == oteryn_dev_client::EntityKind::Npc
                         && vendor.placements.iter().any(|p| {
-                            let distance = e.position.x.abs_diff(i32::from(p.x)).max(
-                                e.position.y.abs_diff(i32::from(p.y)),
-                            );
+                            let distance = e
+                                .position
+                                .x
+                                .abs_diff(i32::from(p.x))
+                                .max(e.position.y.abs_diff(i32::from(p.y)));
                             e.position.floor == basis.floor(p.floor)
                                 && (distance == 0
                                     || (distance <= 2
@@ -5265,7 +5331,12 @@ async fn acquire_inner(
             .ok_or_else(|| format!("vendor {name} has no served actor at or near its placement"))?;
         let from = tile(client.world_spatial().actor_position)?;
         let vendor_at = tile(vendor_actor.position)?;
-        if from.x.abs_diff(vendor_at.x).max(from.y.abs_diff(vendor_at.y)) > 3 {
+        if from
+            .x
+            .abs_diff(vendor_at.x)
+            .max(from.y.abs_diff(vendor_at.y))
+            > 3
+        {
             let path = off_session_task(client, move || {
                 route(world, from, |at| {
                     at.floor == vendor_at.floor
@@ -5278,17 +5349,28 @@ async fn acquire_inner(
         }
         let actor = vendor_actor.entity;
         for text in ["hi", "trade"] {
-            let result = acquisition_step("vendor-dialogue", async {
-                Ok(shop::talk(
-                    client.session_mut(),
-                    &npc::NpcTalkIntent {
-                        npc_actor: actor,
-                        text: text.into(),
-                    },
-                )
-                .await?)
-            })
-            .await?;
+            // A second purchase can talk too soon after the first; a player says the line again.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            let (asked, result) = loop {
+                let asked = client.last_server_sequence();
+                let result = acquisition_step("vendor-dialogue", async {
+                    Ok(shop::talk(
+                        client.session_mut(),
+                        &npc::NpcTalkIntent {
+                            npc_actor: actor,
+                            text: text.into(),
+                        },
+                    )
+                    .await?)
+                })
+                .await?;
+                if result != npc::NpcIntentDisposition::RateLimited
+                    || tokio::time::Instant::now() >= deadline
+                {
+                    break (asked, result);
+                }
+                client.service_liveness(Duration::from_millis(250)).await?;
+            };
             if result != npc::NpcIntentDisposition::Ok {
                 return Err(format!(
                     "player acquisition {key}:NPC={name};dialogue={text};served={result:?}"
@@ -5300,7 +5382,16 @@ async fn acquire_inner(
             } else {
                 npc::STATE_DOMAIN_NPC_TRADE_WINDOW
             };
-            let delta = client.session_mut().read_gated_delta(domain, 1).await?;
+            // Frames up to `asked` answer an earlier line or a refused attempt.
+            let delta = acquisition_step("vendor-reply", async {
+                loop {
+                    let delta = client.session_mut().read_gated_delta(domain, 1).await?;
+                    if delta.server_sequence > asked {
+                        return Ok(delta);
+                    }
+                }
+            })
+            .await?;
             if text == "hi" {
                 if npc::decode_npc_conversation(&delta.payload)
                     .map_err(|e| format!("conversation:{e:?}"))?
@@ -5311,11 +5402,9 @@ async fn acquire_inner(
                 }
                 continue;
             }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("trade window:{e:?}"))?;
+            let window =
+                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                    .map_err(|e| format!("trade window:{e:?}"))?;
             let (index, offer) = window
                 .offers
                 .iter()
@@ -5368,27 +5457,30 @@ async fn imbue_request(
     item: ItemHandle,
     action: imbues::ImbuementAction,
 ) -> TestResult<imbues::ImbuementReply> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    // A busy server refuses the command and changes nothing: ask the shrine again.
-    let response = loop {
-        let response = oteryn_dev_client::client_runtime::imbue::send(
-            client.session_mut(),
-            &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbues::ImbuementRequest {
-                item,
-                action,
-            }),
+    use oteryn_dev_client::client_runtime::imbue;
+    let request = imbues::ImbuementRequest { item, action };
+    let payload = imbues::encode_imbuement_request(&request)
+        .map_err(|error| format!("imbuement request {action:?}:{error:?}"))?;
+    // Only the busy refusal, which changed nothing, is sent again.
+    let result = character_prep::command_unless_busy(
+        client,
+        imbues::CAPABILITY_IMBUE_V1,
+        imbues::COMMAND_TYPE_IMBUEMENT,
+        &payload,
+    )
+    .await?;
+    if result.status != CommandStatus::Accepted {
+        return Err(format!(
+            "imbuement command refused:{action:?}:status={:?}:payload={:?}",
+            result.status, result.payload
         )
-        .await?;
-        if response.status != CommandStatus::Rejected || tokio::time::Instant::now() >= deadline {
-            break response;
-        }
-        evidence(&format!("E2EF7_IMBUE refused {action:?} repeated"));
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
-    if response.status != CommandStatus::Accepted {
-        return Err(format!("imbuement command refused:{response:?}").into());
+        .into());
     }
-    response
+    let success = client
+        .selected_capabilities()
+        .contains(&imbues::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+    imbue::decode_reply(&request, &result, success)
+        .map_err(|error| format!("imbuement reply {action:?}:{error:?}:{result:?}"))?
         .reply
         .ok_or_else(|| "imbuement command has no native reply".into())
 }
@@ -5458,12 +5550,11 @@ async fn equipment_move(
     if already == equip {
         return Err("equipment toggle precondition mismatch".into());
     }
-    let result = client
-        .session_mut()
-        .equip_item_definition(definition)
-        .await?;
+    let (result, payload, _) = character_prep::equip_unless_busy(client, definition).await?;
     if result.outcome != native::item_view::ItemMoveOutcome::Moved {
-        return Err(format!("ordinary equipment toggle refused:{result:?}").into());
+        return Err(
+            format!("ordinary equipment toggle refused:{result:?} payload={payload:?}").into(),
+        );
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -5524,6 +5615,7 @@ pub(super) async fn shrine(
     world: &'static BundleWorld,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
+    let vitals = client.actor_vitals().copied();
     let path = off_session_task(client, move || {
         let positions = shrine_positions().map_err(|error| error.to_string())?;
         // A town shrine can stand behind a door or on another floor.
@@ -5539,7 +5631,7 @@ pub(super) async fn shrine(
         )
         .ok_or_else(|| {
             format!(
-                "shrine-prerequisite-blocked:from={from:?} compiled-shrines={positions:?};none reachable within town route budget"
+                "shrine-prerequisite-blocked:from={from:?} vitals={vitals:?} compiled-shrines={positions:?};none reachable within town route budget"
             )
         })
     })
@@ -5575,6 +5667,12 @@ async fn imbuement_journey(
     clients: &SeamClients<'_>,
     world: &'static BundleWorld,
 ) -> TestResult {
+    character_prep::declare_seeded(
+        "P21",
+        "level-100-knight",
+        "the walk between the rat spawn and the shrine kills a level 1 character; the row proves imbuements",
+    );
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
     // The fees below total about 150,000 gold, far past the rat hunt, and the materials drop
@@ -5591,17 +5689,19 @@ async fn imbuement_journey(
             *grants.entry(id).or_insert(0) += count;
         }
     }
+    // Albinius sells a Blank Imbuement Scroll only to a player who carries five Heavy Old Tomes.
+    grants.insert(23986, 5);
     let grants: Vec<_> = grants.into_iter().collect();
     character_prep::declare_seeded(
         "P21",
-        &format!("carried crystal coins and Strike materials {grants:?}"),
-        "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials",
+        &format!("carried crystal coins, Strike materials and Heavy Old Tomes {grants:?}"),
+        "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials or tomes",
     );
     character_prep::grant_items(client, &grants).await?;
     character_prep::declare_seeded(
         "P21",
-        "forgotten-knowledge-tomes",
-        "every shrine imbuement needs the quest tomes",
+        "forgotten-knowledge-tomes-and-completion",
+        "every shrine imbuement needs the quest tomes and the blank scroll needs the completed quest",
     );
     release_when_unlocked(client, Duration::from_secs(920)).await?;
     character_prep::seed_quest_track(
@@ -5612,6 +5712,8 @@ async fn imbuement_journey(
         1,
     )
     .await?;
+    character_prep::seed_quest_completed(clients, 1, "oteryn:quest.forgotten_knowledge_quest")
+        .await?;
     *client = connect_character(clients, 0xf1, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
@@ -5649,12 +5751,7 @@ async fn imbuement_journey(
     let payment_before = player_gold(client).await?;
     let materials_before = inventory_counts(client)?;
     let active = apply_imbue(client, target, 1, 1).await?;
-    verify_recipe_consumption(
-        &definitions,
-        &materials_before,
-        &inventory_counts(client)?,
-        basic.materials,
-    )?;
+    wait_recipe_consumption(client, &definitions, &materials_before, basic.materials).await?;
     verify_gold_payment(payment_before, player_gold(client).await?, basic.apply_gold)?;
     row.pass("shrine-apply");
     let refusal_inventory = inventory_counts(client)?;
@@ -5679,8 +5776,23 @@ async fn imbuement_journey(
     }
     row.pass("occupied-refusal");
     equipment_move(client, target, true).await?;
-    if strike_effect(client).await? != baseline + 100_000 {
-        return Err("worn basic Strike did not add exact 10% critical chance".into());
+    // Strike gives +5% critical chance at every tier (inspection_imbuements.rs); the other 5%
+    // is the player's own base chance (equipped_offence.rs `player_critical`).
+    // The equipment effects follow the inventory frame, so the tab can still show the old set.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let worn = strike_effect(client).await?;
+        if worn == baseline + 50_000 {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "worn basic Strike did not add exact 5% critical chance: before={baseline} worn={worn} (parts per million)"
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
     }
     row.pass("worn-effect");
     // Combat is a real eligible interval for Strike; no clock override. Removing
@@ -5703,6 +5815,9 @@ async fn imbuement_journey(
         return Err("unequipping did not remove Strike effect".into());
     }
     row.pass("unequipped-effect");
+    // Leave the hunt first: a player who waits out the fight lock beside the spawn can die
+    // there and respawns at a home temple without a town route to a shrine.
+    shrine(client, world).await?;
     fresh_player(client, clients, 1).await?;
     if imbue_window(client, target).await?.applied != duration
         || strike_effect(client).await? != baseline
@@ -5792,12 +5907,13 @@ async fn imbuement_journey(
         player_gold(client).await?,
         strong.apply_gold,
     )?;
-    verify_recipe_consumption(
+    wait_recipe_consumption(
+        client,
         &definitions,
         &inscription_materials,
-        &inventory_counts(client)?,
         strong.materials,
-    )?;
+    )
+    .await?;
     row.pass("scroll-create");
     use_on(
         client,
@@ -5875,7 +5991,7 @@ pub(super) async fn player_turn(client: &mut DevClientSession) -> TestResult {
     bytes_field(&mut payload, 3, &encode_step_intent(StepDirection::North));
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             native::target_move::CAPABILITY_TARGET_MOVE_V1,
             native::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
             &payload,
@@ -6462,7 +6578,7 @@ pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64
     use native::atelier::resources as money;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             money::CAPABILITY_ATELIER_RESOURCES_V1,
             money::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
             &[],
@@ -6515,6 +6631,36 @@ fn verify_gold_payment(before: u64, after: u64, charge: u64) -> TestResult {
     }
     Ok(())
 }
+/// The paid materials leave the shown inventory with the delta that follows the reply, or, when
+/// the server cannot read the inventory at that moment, with a later one
+/// (connection/item_use_view_refresh.rs:16). Waits for the exact counts, as `wait_units` does.
+async fn wait_recipe_consumption(
+    client: &mut DevClientSession,
+    definitions: &crate::content::item_ref::ItemDefinitionIndex,
+    before: &BTreeMap<u32, u64>,
+    materials: &[(&str, u32)],
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let first_sequence = client.last_server_sequence();
+    loop {
+        let result =
+            verify_recipe_consumption(definitions, before, &inventory_counts(client)?, materials);
+        if result.is_ok() {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            // Gold that left while the materials still show means the write is committed and
+            // only the inventory view is late.
+            let sequence = client.last_server_sequence();
+            let gold = player_gold(client).await;
+            return result.map_err(|error| {
+                format!("{error};waited=5s;server-sequence={first_sequence}->{sequence};gold-now={gold:?}").into()
+            });
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+}
 fn verify_recipe_consumption(
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     before: &BTreeMap<u32, u64>,
@@ -6529,15 +6675,11 @@ fn verify_recipe_consumption(
             .definition_ref("Item", key, revision)
             .ok_or("material reference missing")?
             .get();
-        if before
-            .get(&reference)
-            .copied()
-            .unwrap_or(0)
-            .checked_sub(after.get(&reference).copied().unwrap_or(0))
-            != Some(u64::from(count))
-        {
+        let held = before.get(&reference).copied().unwrap_or(0);
+        let left = after.get(&reference).copied().unwrap_or(0);
+        if held.checked_sub(left) != Some(u64::from(count)) {
             return Err(format!(
-                "native recipe material consumption mismatch:{key};required={count}"
+                "native recipe material consumption mismatch:{key};required={count};before={held};after={left}"
             )
             .into());
         }
@@ -7328,7 +7470,9 @@ pub(super) fn forge_next_step(
         .filter(|entity| {
             matches!(
                 entity.kind,
-                spatial::EntityKind::Player | spatial::EntityKind::Creature | spatial::EntityKind::Npc
+                spatial::EntityKind::Player
+                    | spatial::EntityKind::Creature
+                    | spatial::EntityKind::Npc
             )
         })
         .filter_map(|entity| tile(entity.position).ok())
@@ -7531,6 +7675,19 @@ impl ForgeClient {
         operation: native::item_forge::Operation,
         occurrence: [u8; 16],
     ) -> TestResult<serde_json::Value> {
+        match self.forge_answer(operation, occurrence).await? {
+            Ok(value) => Ok(value),
+            Err(reason) => self.retained_refusal(occurrence, reason).await,
+        }
+    }
+
+    /// The served answer of one occurrence: its result, or the reason of a refusal. Only Busy,
+    /// which commits nothing, is repeated.
+    async fn forge_answer(
+        &mut self,
+        operation: native::item_forge::Operation,
+        occurrence: [u8; 16],
+    ) -> TestResult<Result<serde_json::Value, native::item_forge::RefusalReason>> {
         let payload = native::item_forge::Request {
             operation,
             occurrence,
@@ -7548,18 +7705,18 @@ impl ForgeClient {
         // Busy is not such a result: the same occurrence is sent again.
         use native::item_forge::RefusalReason;
         let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
-        let value: serde_json::Value = loop {
+        let answer = loop {
             self.service_liveness(Duration::from_millis(550)).await?;
             let reply = self.gated_command(152, 181, &payload).await?;
             if reply.status == CommandStatus::Accepted && !reply.payload.is_empty() {
-                break serde_json::from_slice(&reply.payload)?;
+                break Ok(serde_json::from_slice(&reply.payload)?);
             }
             match RefusalReason::decode(&reply.payload) {
                 Some(RefusalReason::Busy) if tokio::time::Instant::now() < busy_until => {
                     evidence("FIXTURE_RETRY step=forge reason=busy");
                 }
                 Some(reason) if reason != RefusalReason::Busy => {
-                    break self.retained_refusal(occurrence, reason).await?;
+                    break Err(reason);
                 }
                 reason => {
                     return Err(format!(
@@ -7570,7 +7727,47 @@ impl ForgeClient {
             }
         };
         self.barrier().await?;
-        Ok(value)
+        Ok(answer)
+    }
+
+    /// The current dust and its limit, from the server's own query.
+    async fn dust_balance(&mut self) -> TestResult<(u64, u64)> {
+        use native::item_forge::{COMMAND_TYPE_FORGE_DUST_QUERY, RefusalReason};
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let reply = self
+                .gated_command(152, COMMAND_TYPE_FORGE_DUST_QUERY, &[])
+                .await?;
+            if reply.status == CommandStatus::Accepted {
+                let value: serde_json::Value = serde_json::from_slice(&reply.payload)?;
+                return value["current_dust"]
+                    .as_u64()
+                    .zip(value["dust_limit"].as_u64())
+                    .ok_or_else(|| format!("forge dust reply has no balance:{value}").into());
+            }
+            if RefusalReason::decode(&reply.payload) != Some(RefusalReason::Busy)
+                || tokio::time::Instant::now() >= busy_until
+            {
+                return Err(format!("forge dust query refused:{reply:?}").into());
+            }
+            self.service_liveness(Duration::from_millis(250)).await?;
+        }
+    }
+
+    /// What the database keeps for one occurrence: its session, reply and refusal.
+    async fn stored_forge(&self, occurrence: [u8; 16]) -> TestResult<StoredForge> {
+        use sqlx::Connection;
+        let mut database = sqlx::PgConnection::connect(&self.database_url).await?;
+        let stored = sqlx::query_as(
+            "SELECT game_session_id::text,reply,refusal_reason FROM game_forge_operations
+              WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid",
+        )
+        .bind(self.character.as_slice())
+        .bind(occurrence.as_slice())
+        .fetch_all(&mut database)
+        .await?;
+        database.close().await?;
+        Ok(stored)
     }
 
     /// A refused result carries only its reason on the wire; the retained
@@ -7927,8 +8124,7 @@ async fn forge_hunt_inner(
                     )
                     .await?;
                 // A busy server refuses the USE and changes nothing.
-                let busy = reply.status == CommandStatus::Rejected
-                    && reply.payload == native::COMMAND_BUSY_REFUSAL;
+                let busy = character_prep::is_busy_refusal(reply.status, &reply.payload);
                 if !busy && reply.status != CommandStatus::Accepted {
                     return Err(format!("forge corpse open refused:{reply:?}").into());
                 }
@@ -7967,7 +8163,17 @@ async fn forge_hunt_inner(
                     .map_err(|e| format!("forge loot:{e:?}"))?
                     != native::item_view::ItemMoveOutcome::Moved
             {
-                return Err(format!("fiendish sliver loot refused:{reply:?}").into());
+                // Outcome 9 names no cause. The server logs one as `item_move_refused` only when
+                // the durable owner refused; the memory path answers it without a line.
+                return Err(format!(
+                    "fiendish sliver loot refused:{reply:?};handle={};count={};corpse={corpse};corpse-slivers={amount};slivers-before={before};slivers-now={};main-backpack={:?};top-level-stacks={}",
+                    item.handle,
+                    item.count,
+                    client.slivers(sliver),
+                    client.inventory.main_backpack.as_ref().map(|bag| bag.handle),
+                    client.inventory.entries.len(),
+                )
+                .into());
             }
         }
         client.barrier().await?;
@@ -8139,16 +8345,49 @@ async fn forge_journey(
         return Err("fresh Forge admission lost/duplicated earned dust or limit".into());
     }
     row.pass("fresh-admission-dust");
+    // A lost answer is asked for again in the same session, under a new command: the server
+    // reads the stored result of the occurrence and pays nothing (item_forge_live/storage.rs,
+    // `read_command`).
     let held = client.slivers(sliver);
+    let dust = client.dust_balance().await?;
+    if dust != (after, after_limit) {
+        return Err(
+            format!("forge dust query differs from the conversion:{dust:?};reply={value}").into(),
+        );
+    }
+    let stored = client.stored_forge(occurrence).await?;
+    let replay = client.forge(Operation::DustToSlivers, occurrence).await?;
+    let paid = (client.slivers(sliver), client.dust_balance().await?);
+    if replay != value || paid != (held, dust) {
+        return Err(format!(
+            "Forge receipt replay duplicated reward or changed retained result:first={value};replay={replay};before={:?};after={paid:?}",
+            (held, dust)
+        )
+        .into());
+    }
     let old = client.session;
     forge_release(client).await?;
     *client = ForgeClient::connect(clients, 0xd5, 0).await?;
     if client.session == old || client.slivers(sliver) != held {
         return Err("second Forge admission lost conversion slivers".into());
     }
-    let replay = client.forge(Operation::DustToSlivers, occurrence).await?;
-    if replay != value || client.slivers(sliver) != held {
-        return Err("Forge receipt replay duplicated reward or changed retained result".into());
+    // The result belongs to the session that made it. Another session is told SessionStale, and
+    // the occurrence is neither paid nor stored a second time.
+    let foreign = client
+        .forge_answer(Operation::DustToSlivers, occurrence)
+        .await?;
+    let paid = (client.slivers(sliver), client.dust_balance().await?);
+    let kept = client.stored_forge(occurrence).await?;
+    if foreign != Err(native::item_forge::RefusalReason::SessionStale)
+        || paid != (held, dust)
+        || stored.len() != 1
+        || kept != stored
+    {
+        return Err(format!(
+            "Forge occurrence of an ended session was not refused without effect:answer={foreign:?};before={:?};after={paid:?};stored={stored:?};kept={kept:?}",
+            (held, dust)
+        )
+        .into());
     }
     row.pass("receipt-replay-no-duplicate");
     Ok(())
@@ -8167,15 +8406,27 @@ fn forge_occurrence(session: native::GameSessionId, ordinal: u8) -> [u8; 16] {
     id[8] = (id[8] & 63) | 0x80;
     id
 }
+/// The rows of one Forge occurrence: `(game session, reply, refusal reason)`.
+type StoredForge = Vec<(Option<String>, serde_json::Value, Option<i16>)>;
+
 impl ForgeClient {
     async fn experience(&mut self) -> TestResult<u64> {
-        let reply = self
-            .gated_command(
-                199,
-                character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-                &[character::CharacterTab::GeneralStats as u8, 0, 0, 50],
-            )
-            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let reply = loop {
+            let reply = self
+                .gated_command(
+                    199,
+                    character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                    &[character::CharacterTab::GeneralStats as u8, 0, 0, 50],
+                )
+                .await?;
+            if !character_prep::is_busy_refusal(reply.status, &reply.payload)
+                || tokio::time::Instant::now() >= deadline
+            {
+                break reply;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        };
         if reply.status != CommandStatus::Accepted
             || reply.payload.first() != Some(&(character::CharacterTab::GeneralStats as u8))
         {
@@ -8199,8 +8450,7 @@ mod forge_tests {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| -> Result<(), String> {
-                let (world, _, _) =
-                    compiled_town_bundle().map_err(|error| error.to_string())?;
+                let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
                 let reach = |from: TilePos, goal: &dyn Fn(TilePos) -> bool, what: &str| {
                     route(&world, from, goal).ok_or_else(|| format!("no route {what}"))
                 };

@@ -1,5 +1,9 @@
 use super::*;
 use std::sync::mpsc::Sender;
+
+#[path = "maintenance_batch30_tests.rs"]
+mod batch30;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// Every operation a test window started, in order; tests never reach the network.

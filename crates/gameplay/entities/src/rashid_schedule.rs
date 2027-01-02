@@ -6,13 +6,18 @@ use std::sync::LazyLock;
 use crate::{MovementFacing, MovementLocalPosition, NpcPlacement, NpcPlacementTable};
 
 /// The catalogue identity whose placement rotates each weekday.
-pub const RASHID_NPC_KEY: &str = "oteryn:npc.rashid";
+pub use oteryn_gameplay_content::content::npc_catalogue::weekday::RASHID_KEY as RASHID_NPC_KEY;
 
 /// Rashid's destination for a Tibia weekday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RashidDestination {
     pub city: &'static str,
     pub placement: NpcPlacement,
+}
+
+const fn weekday_destination(index: usize) -> RashidDestination {
+    let (city, x, y, z) = oteryn_gameplay_content::content::npc_catalogue::weekday::RASHID[index];
+    destination(city, x, y, z)
 }
 
 const fn destination(city: &'static str, x: u16, y: u16, z: i8) -> RashidDestination {
@@ -29,19 +34,25 @@ const fn destination(city: &'static str, x: u16, y: u16, z: i8) -> RashidDestina
 
 /// The authored placements in Monday-through-Sunday order.
 pub const RASHID_DESTINATIONS: [RashidDestination; 7] = [
-    destination("Monday", 32_207, 31_155, 7),
-    destination("Tuesday", 32_300, 32_837, 7),
-    destination("Wednesday", 32_577, 32_753, 7),
-    destination("Thursday", 33_066, 32_879, 6),
-    destination("Friday", 33_235, 32_483, 7),
-    destination("Saturday", 33_166, 31_810, 6),
-    destination("Sunday", 32_328, 31_782, 6),
+    weekday_destination(0),
+    weekday_destination(1),
+    weekday_destination(2),
+    weekday_destination(3),
+    weekday_destination(4),
+    weekday_destination(5),
+    weekday_destination(6),
 ];
 
 /// Monday-zero weekday of the most recent 10:00 CET/CEST Server Save, the start of a Tibia day.
 /// The explicit zone (DST from the last Sunday in March to the last Sunday in October) keeps
 /// host settings and runtime I/O out of placement and trade reads.
 pub fn server_save_weekday_index(unix_ms: i64) -> usize {
+    server_save_weekday_and_hour(unix_ms).0
+}
+
+/// The weekday of [`server_save_weekday_index`] with the hour of the same local clock. The hours
+/// before the Server Save close the Tibia day that began on the calendar day before.
+pub fn server_save_weekday_and_hour(unix_ms: i64) -> (usize, u8) {
     static TIBIA_ZONE: LazyLock<TimeZone> =
         LazyLock::new(|| TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap_or(TimeZone::UTC));
     let utc = Timestamp::from_millisecond(unix_ms).unwrap_or(if unix_ms < 0 {
@@ -49,9 +60,12 @@ pub fn server_save_weekday_index(unix_ms: i64) -> usize {
     } else {
         Timestamp::MAX
     });
-    let local = utc.to_zoned(TIBIA_ZONE.clone());
+    let local = utc.to_zoned_datetime(TIBIA_ZONE.clone());
     let weekday = local.weekday().to_monday_zero_offset() - i8::from(local.hour() < 10);
-    usize::from(weekday.rem_euclid(7).unsigned_abs())
+    (
+        usize::from(weekday.rem_euclid(7).unsigned_abs()),
+        local.hour().unsigned_abs(),
+    )
 }
 
 /// Destination for the Tibia day that contains `unix_ms`.
@@ -118,6 +132,26 @@ mod tests {
                 ),
                 (city, x, y, floor)
             );
+        }
+    }
+
+    #[test]
+    fn the_local_hour_belongs_to_the_day_of_the_last_server_save() {
+        const SUNDAY_SAVE: [i64; 2] = [
+            1_795_856_400_000 + 86_400_000, // 2026-11-29, 09:00 UTC
+            1_785_571_200_000 + 86_400_000, // 2026-08-02, 08:00 UTC
+        ];
+        for save in SUNDAY_SAVE {
+            for (after, expected) in [
+                (-1, (5, 9)),
+                (0, (6, 10)),
+                (13 * 3_600_000, (6, 23)),
+                (14 * 3_600_000, (6, 0)),
+                (86_400_000 - 1, (6, 9)),
+                (86_400_000, (0, 10)),
+            ] {
+                assert_eq!(server_save_weekday_and_hour(save + after), expected);
+            }
         }
     }
 

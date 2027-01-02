@@ -8,6 +8,39 @@ pub enum Apparition {
     Sorcerer,
     Monk,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mirror<'a> {
+    druid: &'a str,
+    knight: &'a str,
+    paladin: &'a str,
+    sorcerer: &'a str,
+    monk: &'a str,
+    draw: u16,
+    own: u16,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static MIRROR: std::sync::LazyLock<Mirror<'static>> = std::sync::LazyLock::new(|| {
+    let data: Mirror = serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-mirror.json"
+    ))
+    .expect("invalid soul-war-mirror content");
+    assert!(
+        data.draw > data.own
+            && (data.draw - data.own).is_multiple_of(4)
+            && (data.draw - data.own).is_multiple_of(5)
+    );
+    data
+});
+
+#[test]
+fn loads_mirror() {
+    std::sync::LazyLock::force(&MIRROR);
+}
+
 impl Apparition {
     pub const ALL: [Self; 5] = [
         Self::Druid,
@@ -18,11 +51,11 @@ impl Apparition {
     ];
     pub fn creature_key(self) -> &'static str {
         match self {
-            Self::Druid => "oteryn:creature.druid_s_apparition",
-            Self::Knight => "oteryn:creature.knight_s_apparition",
-            Self::Paladin => "oteryn:creature.paladin_s_apparition",
-            Self::Sorcerer => "oteryn:creature.sorcerer_s_apparition",
-            Self::Monk => "oteryn:creature.monk_s_apparition",
+            Self::Druid => MIRROR.druid,
+            Self::Knight => MIRROR.knight,
+            Self::Paladin => MIRROR.paladin,
+            Self::Sorcerer => MIRROR.sorcerer,
+            Self::Monk => MIRROR.monk,
         }
     }
 }
@@ -37,23 +70,24 @@ pub fn direct_player_reaction(
     vocation: Option<Apparition>,
     draw: u16,
 ) -> Option<DirectPlayerReaction> {
-    if draw >= 200 {
+    if draw >= MIRROR.draw {
         return None;
     }
-    if draw < 140 {
+    if draw < MIRROR.own {
         return Some(match vocation {
             Some(own) => DirectPlayerReaction::ReplaceAtFullHealth(own),
             None => DirectPlayerReaction::Disappear,
         });
     }
-    let (width, excluded) = match vocation {
-        Some(own) => (15, Some(own)),
-        None => (12, None),
+    let (choices, excluded) = match vocation {
+        Some(own) => (4, Some(own)),
+        None => (5, None),
     };
+    let width = (MIRROR.draw - MIRROR.own) / choices;
     Apparition::ALL
         .into_iter()
         .filter(|target| Some(*target) != excluded)
-        .nth(usize::from((draw - 140) / width))
+        .nth(usize::from((draw - MIRROR.own) / width))
         .map(DirectPlayerReaction::ReplaceAtFullHealth)
 }
 /// Only the player's own damage transforms it; summons/familiars cannot kill it.

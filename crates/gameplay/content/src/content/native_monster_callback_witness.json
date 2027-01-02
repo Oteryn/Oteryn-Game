@@ -10186,7 +10186,7 @@
                     "reward_boss": true
                   }
                 },
-                "experience": 15000,
+                "experience": 0,
                 "health": 90000,
                 "mitigation": {
                   "denominator": 50,
@@ -10460,7 +10460,7 @@
                 "reward_boss": true
               }
             },
-            "experience": 15000,
+            "experience": 0,
             "health": 90000,
             "mitigation": {
               "denominator": 50,
@@ -26349,7 +26349,7 @@
               "reward_boss": false
             }
           },
-          "experience": 0,
+          "experience": 1,
           "health": 800,
           "mitigation": {
             "denominator": 20,
@@ -30220,7 +30220,7 @@
               "revision": "definition-r1"
             }
           ],
-          "experience": 32000,
+          "experience": 20000,
           "health": 110000,
           "mitigation": {
             "denominator": 25,
@@ -33208,7 +33208,7 @@
               "reward_boss": true
             }
           },
-          "experience": 15000,
+          "experience": 0,
           "health": 90000,
           "mitigation": {
             "denominator": 50,
@@ -49237,7 +49237,7 @@
     }
   ],
   "schema": "OTERYN_NATIVE_MONSTER_CALLBACKS/v1",
-  "source_definitions_sha256": "92c13e2bf719a7255349a4a0b3eb7089b0423474446c268e3a8b60806d47cda5",
+  "source_definitions_sha256": "231c1af8f4276e55766da98fbd7afde809ee3eaf9d651895ac8284c5e7646be8",
   "source_events": [
     {
       "name": "YalahariHealth",

@@ -121,23 +121,36 @@ pub(super) async fn live_npc(
 pub(super) async fn say_goodbye(
     client: &mut oteryn_dev_client::DevClientSession,
     npc_actor: oteryn_dev_client::EntityRef,
-) -> TestResult {
+) -> TestResult<Vec<String>> {
     use oteryn_protocol_oteryn::npc_service as npc;
     let intent = npc::NpcTalkIntent {
         npc_actor,
         text: "bye".into(),
     };
-    let said =
-        oteryn_dev_client::client_runtime::npc_shop::talk(client.session_mut(), &intent).await?;
-    if said != npc::NpcIntentDisposition::Ok {
+    let payload = npc::encode_npc_talk_intent(&intent)
+        .map_err(|error| format!("goodbye intent: {error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        npc::CAPABILITY_NPC_SERVICE_V1,
+        npc::COMMAND_TYPE_NPC_TALK_INTENT,
+        &payload,
+    )
+    .await?;
+    let said = npc::decode_npc_intent_result(&reply.payload);
+    if said != Ok(npc::NpcIntentDisposition::Ok) {
         return Err(format!("goodbye refused: {said:?}").into());
     }
-    let delta = tokio::time::timeout(
-        Duration::from_secs(5),
-        client
-            .session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1),
-    )
+    let delta = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let delta = client
+                .session_mut()
+                .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
+                .await?;
+            if delta.server_sequence > reply.server_sequence {
+                break Ok::<_, Box<dyn std::error::Error>>(delta);
+            }
+        }
+    })
     .await
     .map_err(|_| "goodbye has no conversation update")??;
     let conversation = npc::decode_npc_conversation(&delta.payload)
@@ -145,7 +158,7 @@ pub(super) async fn say_goodbye(
     if let Some(open) = conversation.open {
         return Err(format!("goodbye left the conversation open: {open:?}").into());
     }
-    Ok(())
+    Ok(conversation.lines)
 }
 
 #[cfg(test)]

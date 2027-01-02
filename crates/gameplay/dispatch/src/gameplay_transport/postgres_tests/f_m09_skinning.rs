@@ -297,6 +297,30 @@ fn scenario(case: Case) -> TestResult {
                     actor_map_revision_digest: map.map_revision_digest(),
                 };
                 let weights = NativeItemWeights(native).for_admission(&owner);
+                // Every item USE with a target asks this first. The question alone writes nothing,
+                // so a holder busy afterwards may repeat the command.
+                let probed = crate::durability::track_holder_use(async {
+                    owner
+                        .root
+                        .skin_corpse(
+                            &permit,
+                            owner.character,
+                            owner.holder,
+                            fence,
+                            request.clone(),
+                            native,
+                            &weights,
+                            owner.imported_charms,
+                            true,
+                        )
+                        .await?;
+                    Ok::<_, crate::durability::DurabilityError>(
+                        crate::durability::holder_use_fields(),
+                    )
+                })
+                .await?
+                .ok_or("probe accounting")?;
+                assert!(probed.ends_with("unproven=none"), "{probed}");
                 let result = owner
                     .root
                     .skin_corpse(

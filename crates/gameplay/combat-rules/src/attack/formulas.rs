@@ -149,6 +149,8 @@ pub fn creature_melee_formula(constants: &AttackConstants) -> Formula {
 pub enum DefenceSource {
     Shield,
     Weapon,
+    /// A held weapon whose own defence is 0 (a bow): the fist's scaling (player.cpp:685).
+    WeaponWithoutDefence,
     Fist,
     Creature,
 }
@@ -180,7 +182,7 @@ pub fn defence_formula(
     let scaling = match source {
         DefenceSource::Shield => defence.scaling_shield,
         DefenceSource::Weapon => defence.scaling_weapon,
-        DefenceSource::Fist => defence.scaling_fist,
+        DefenceSource::Fist | DefenceSource::WeaponWithoutDefence => defence.scaling_fist,
         DefenceSource::Creature => defence.scaling_creature,
     };
     let skill = binary(

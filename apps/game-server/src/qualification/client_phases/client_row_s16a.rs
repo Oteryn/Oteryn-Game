@@ -4,7 +4,7 @@
 //! payloads (`Session::read_gated_delta`) that the session replay consumes
 //! (`crates/session/src/tests/e2e_s16a.rs`).
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -58,19 +58,28 @@ async fn talk(
     .map_err(|error| format!("step={} encode: {error:?}", step.name))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("step={} command status {:?}", step.name, reply.status).into());
-        }
+        let reply = character_prep::command_unless_busy(
+            client,
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
         let disposition = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("step={} result: {error:?}", step.name))?;
+            .map_err(|error| format!("step={} result: {error:?} {reply:?}", step.name))?;
+        // The server sends the disposition Rejected with the command status Rejected.
+        let status = if disposition == wire::NpcIntentDisposition::Rejected {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        };
+        if reply.status != status {
+            return Err(format!(
+                "step={} status and disposition differ: {reply:?}",
+                step.name
+            )
+            .into());
+        }
         if disposition == wire::NpcIntentDisposition::RateLimited
             && tokio::time::Instant::now() < deadline
         {
@@ -148,20 +157,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .ok_or("S16a client capture: Oressa unreachable")?;
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc
-                    && oressa.placements.iter().any(|place| {
-                        entity.position.x == i32::from(place.x)
-                            && entity.position.y == i32::from(place.y)
-                            && entity.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or("S16a client capture: Oressa not visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, oressa).await?;
     let mut expected = String::new();
     let mut previous = None;
     let mut failure = None;

@@ -10,9 +10,32 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     if !p.selected || p.pending {
         return None;
     }
+    p.busy_retry = None;
     p.refresh_expired_snapshot = false;
+    let unread_catalogue = p.catalogue_selected && !p.catalogue_loaded;
+    if let Action::Submit {
+        world,
+        world_type,
+        category,
+        vocation,
+    } = action
+    {
+        if crate::highscores_loyalty::category_selection(category, p.loyalty_selected).is_none()
+            || vocation > 5
+            || (world_type.is_some() && !p.catalogue_selected)
+        {
+            return None;
+        }
+        if unread_catalogue {
+            // The query follows the World list, with the filters kept here.
+            p.world = world;
+            p.world_type = world_type;
+            p.category = category;
+            p.vocation = vocation;
+        }
+    }
     if matches!(action, Action::Catalogue)
-        || (matches!(action, Action::Refresh) && p.catalogue_selected && !p.catalogue_loaded)
+        || (matches!(action, Action::Refresh | Action::Submit { .. }) && unread_catalogue)
     {
         if !p.catalogue_selected {
             return None;
@@ -40,6 +63,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     let mut world_type = p.world_type;
     let mut query = HighscoresQuery {
         world: p.world,
+        page_count: true,
         details: true,
         category: p.category,
         vocation: p.vocation,
@@ -53,19 +77,18 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
                 return None;
             }
             world_type = kind;
-            let target = query
-                .world
-                .or_else(|| p.reply.as_ref().and_then(|reply| reply.world));
-            if !p.catalogue.iter().any(|entry| {
-                Some(entry.world) == target && kind.is_none_or(|kind| entry.world_type == kind)
-            }) {
-                query.world = Some(
-                    p.catalogue
-                        .iter()
-                        .find(|entry| kind.is_none_or(|kind| entry.world_type == kind))?
-                        .world,
-                );
-            }
+            query.world = typed_world(p, query.world, kind)?;
+        }
+        Action::Submit {
+            world,
+            world_type: kind,
+            category,
+            vocation,
+        } => {
+            world_type = kind;
+            query.world = world;
+            query.category = category;
+            query.vocation = vocation;
         }
         Action::Refresh => {}
         Action::World(world) => {
@@ -114,6 +137,20 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
             query.category = category;
             query.vocation = vocation;
         }
+        Action::Last => {
+            let reply = p.reply.as_ref()?;
+            let last = reply.total_pages?;
+            if !p.can_advance() || last > p.page_limit() || last <= reply.page {
+                return None;
+            }
+            query.page = last;
+            query.snapshot_id = reply.snapshot_id;
+        }
+        Action::First => {
+            let reply = p.reply.as_ref().filter(|reply| reply.page > 1)?;
+            query.page = 1;
+            query.snapshot_id = reply.snapshot_id;
+        }
         Action::Next | Action::Previous => {
             let reply = p.reply.as_ref()?;
             if matches!(action, Action::Next) {
@@ -131,6 +168,24 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         }
     }
     submit_query(p, query, world_type)
+}
+
+/// The World to ask for with this World type: the chosen one, or the first one of the type.
+pub fn typed_world(
+    p: &HighscoresPanel,
+    world: Option<oteryn_client_runtime::highscores::wire::WorldId>,
+    kind: Option<catalogue::WorldType>,
+) -> Option<Option<oteryn_client_runtime::highscores::wire::WorldId>> {
+    let target = world.or_else(|| p.reply.as_ref().and_then(|reply| reply.world));
+    let mut typed = p
+        .catalogue
+        .iter()
+        .filter(|entry| kind.is_none_or(|kind| entry.world_type == kind))
+        .map(|entry| entry.world);
+    if typed.clone().any(|id| Some(id) == target) {
+        return Some(world);
+    }
+    typed.next().map(Some)
 }
 
 fn submit_query(
@@ -166,17 +221,22 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
     use oteryn_client_runtime::cui3::refusal_detail::{
         MAX_REFUSAL_DETAIL_BYTES, split_command_refusal_detail,
     };
-    let refusal = match r.status {
+    let detail = match r.status {
         CommandStatus::Rejected | CommandStatus::DuplicateReplay
             if r.payload.len() == MAX_REFUSAL_DETAIL_BYTES =>
         {
             split_command_refusal_detail(&r.payload)
                 .ok()
                 .and_then(|(base, detail)| if base.is_empty() { detail } else { None })
-                .map(|detail| crate::localization::tr(detail.reference_message()))
         }
         _ => None,
     };
+    p.busy_retry = detail
+        .filter(|reason| {
+            *reason == oteryn_client_runtime::cui3::refusal_detail::RefusalDetail::Busy
+        })
+        .and_then(|_| p.retry_action());
+    let refusal = detail.map(|detail| crate::localization::tr(detail.reference_message()));
     if p.catalogue_pending {
         p.catalogue_pending = false;
         p.pending = false;

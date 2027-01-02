@@ -151,6 +151,8 @@ fn run_mint_failure(case: Case) -> TestResult {
 
 const SHIPPED_OUTLIERS: &[&str] = &[
     "oteryn:creature.ancient_spawn_of_morgathla",
+    // Eleven donor inferniarch weapon rolls (arbaziloth.lua:132-142) pass the ordinary bound.
+    "oteryn:creature.arbaziloth",
     "oteryn:creature.bazir",
     "oteryn:creature.enraged_arbaziloth",
     "oteryn:creature.ferumbras",

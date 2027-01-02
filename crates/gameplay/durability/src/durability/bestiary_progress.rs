@@ -21,7 +21,7 @@ use super::account_achievement::grant_missing;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root, stored_context_matches, uuid_text, valid_revision,
+    observe_gameplay_fence, state_matches_root, stored_context_matches, uuid_text, valid_revision,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -299,31 +299,24 @@ impl DurabilityRoot {
             .map_err(|_| BestiaryProgressError::AuthorityRejected)?;
         let node = node.clone();
         let race = race.key().to_owned();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        return Ok(Err(fence_error(error)));
-                    }
-                    let projection =
-                        super::task_board::read_talisman_in_transaction(&mut tx, fence).await?;
-                    let increment =
-                        talisman_bestiary_increment(occurrence, projection.bonuses(&race)[3]);
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(CapturedBountyTalismanKill {
-                        fence,
-                        occurrence,
-                        race,
-                        increment,
-                        projection,
-                    }))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
+                    return Ok(Err(fence_error(error)));
+                }
+                let projection = super::task_board::observe_talisman(tx, fence).await?;
+                let increment =
+                    talisman_bestiary_increment(occurrence, projection.bonuses(&race)[3]);
+                Ok(Ok(CapturedBountyTalismanKill {
+                    fence,
+                    occurrence,
+                    race,
+                    increment,
+                    projection,
+                }))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Record one credited kill. Exact occurrence replay returns its retained

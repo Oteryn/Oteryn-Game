@@ -30,8 +30,21 @@ pub enum CreatureVisualKind {
         applied: std::num::NonZeroU64,
         /// The element of the primary damage, which colours the damage text.
         element: oteryn_protocol_oteryn::damage_element::DamageElement,
+        /// The race of the target, which colours physical damage.
+        race: CreatureRace,
         /// Direct ranged damage that received a Perfect Shot bonus.
         perfect_shot: bool,
+    },
+    /// A hit of a summon, convinced creature or familiar on another creature.
+    CompanionDamage {
+        position: TilePos,
+        /// The player the creature fights for.
+        master: ExactActorRef,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        applied: std::num::NonZeroU64,
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
+        race: CreatureRace,
     },
 }
 
@@ -206,7 +219,36 @@ impl CreatureVisualCue {
                 target,
                 applied,
                 element,
+                race: CreatureRace::of(runtime, target),
                 perfect_shot,
+            },
+        )
+    }
+
+    /// Record a committed hit of a player's creature. The number names the creature that struck,
+    /// not its master.
+    pub fn companion_damage(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        master: ExactActorRef,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        applied: std::num::NonZeroU64,
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
+    ) -> Option<Self> {
+        let position = Self::damage_position(runtime, target)?;
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::CompanionDamage {
+                position,
+                master,
+                attacker,
+                target,
+                applied,
+                element,
+                race: CreatureRace::of(runtime, target),
             },
         )
     }

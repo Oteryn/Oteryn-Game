@@ -5,7 +5,7 @@ use oteryn_admin_contracts::{
     HostReceiptStatus, HostSafePoint, HostState, WireError, canonical, parse_json, sign,
     signed_bytes,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,6 +18,9 @@ use std::{
 
 const MAX_RECORDS: usize = 1_024;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_REJECTIONS: usize = 256;
+const JOURNAL: &str = "journal.json";
+const REJECTIONS: &str = "rejections.json";
 
 pub(super) fn hash(bytes: &[u8]) -> Result<HostHash, WireError> {
     let mut hex = String::with_capacity(64);
@@ -57,8 +60,19 @@ impl Entry {
     }
 }
 
+/// A command refused before admission. It consumed no sequence, so it is not an
+/// entry, but the same bytes must never be admitted after its signed refusal.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Rejection {
+    /// From here the command itself can no longer be admitted.
+    pub settled_at: u64,
+    pub receipt: HostReceipt,
+}
+
 pub(super) struct Journal {
     pub entries: Vec<Entry>,
+    pub rejections: Vec<Rejection>,
     directory: File,
     _lock: File,
     healthy: bool,
@@ -73,21 +87,20 @@ impl Journal {
             .truncate(false)
             .open(path.join("lock"))?;
         lock.try_lock()?;
-        let journal: Vec<Entry> = match File::open(path.join("journal.json")) {
-            Ok(file) => {
-                let mut bytes = Vec::new();
-                file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
-                if bytes.len() as u64 > MAX_BYTES {
-                    return Err("host lifecycle journal exceeds configured capacity".into());
-                }
-                serde_json::from_value(parse_json(&bytes)?)?
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(e.into()),
-        };
+        let journal: Vec<Entry> = load(&path.join(JOURNAL))?;
         validate(&journal)?;
+        let rejections: Vec<Rejection> = load(&path.join(REJECTIONS))?;
+        if rejections.len() > MAX_REJECTIONS
+            || rejections.iter().any(|rejection| {
+                rejection.receipt.status != HostReceiptStatus::Rejected
+                    || rejection.receipt.check_rejection().is_err()
+            })
+        {
+            return Err("host lifecycle rejections are inconsistent".into());
+        }
         Ok(Self {
             entries: journal,
+            rejections,
             directory: File::open(path)?,
             _lock: lock,
             healthy: true,
@@ -106,26 +119,64 @@ impl Journal {
         Ok(())
     }
 
+    /// Whether another refusal fits. Refusals of commands that can no longer be
+    /// admitted make room, oldest first.
+    pub fn rejection_capacity(&mut self, now: u64) -> bool {
+        while self.rejections.len() >= MAX_REJECTIONS {
+            let Some(settled) = self
+                .rejections
+                .iter()
+                .position(|rejection| rejection.settled_at <= now)
+            else {
+                return false;
+            };
+            self.rejections.remove(settled);
+        }
+        true
+    }
+
     pub fn persist(&mut self, path: &Path) -> Result<(), WireError> {
+        let bytes = serde_json::to_vec(&self.entries)?;
+        self.write(path, JOURNAL, &bytes)
+    }
+
+    pub fn persist_rejections(&mut self, path: &Path) -> Result<(), WireError> {
+        let bytes = serde_json::to_vec(&self.rejections)?;
+        self.write(path, REJECTIONS, &bytes)
+    }
+
+    fn write(&mut self, path: &Path, name: &str, bytes: &[u8]) -> Result<(), WireError> {
         if !self.healthy {
             return Err("host lifecycle journal must be reopened".into());
         }
         // Any failure may follow the rename. Refuse further work on this handle
         // until it has reopened and recovered the actual durable state.
         self.healthy = false;
-        let bytes = serde_json::to_vec(&self.entries)?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err("host lifecycle journal exceeds configured capacity".into());
         }
         let pending = path.join("journal.pending");
         let mut file = File::create(&pending)?;
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(pending, path.join("journal.json"))?;
+        fs::rename(pending, path.join(name))?;
         self.directory.sync_all()?;
         self.healthy = true;
         Ok(())
     }
+}
+
+fn load<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, WireError> {
+    let mut bytes = Vec::new();
+    match File::open(path) {
+        Ok(file) => file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("host lifecycle journal exceeds configured capacity".into());
+    }
+    Ok(serde_json::from_value(parse_json(&bytes)?)?)
 }
 
 fn validate(entries: &[Entry]) -> Result<(), WireError> {
@@ -230,6 +281,32 @@ impl ReceiptSigner {
             "recorded_at": HostNumber::try_from(now)?,
             "signer_key_id": self.key_id,
         });
+        value["signature"] = sign(&value, &self.key)?.into();
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// The signed refusal of an authenticated command that was never admitted.
+    pub fn rejection(
+        &self,
+        command: &HostEnvelope,
+        digest: &HostHash,
+        error: HostError,
+        audit_id: &HostId,
+        last_consumed_seq: u64,
+        now: u64,
+    ) -> Result<HostReceipt, WireError> {
+        let receipt = self.receipt(
+            command,
+            digest,
+            (HostReceiptStatus::Rejected, HostState::Unknown, Some(error)),
+            HostSafePoint::BeforeEffect,
+            audit_id,
+            None,
+            now,
+        )?;
+        let mut value = serde_json::to_value(receipt)?;
+        value["last_consumed_seq"] =
+            serde_json::to_value(HostNumber::try_from(last_consumed_seq)?)?;
         value["signature"] = sign(&value, &self.key)?.into();
         Ok(serde_json::from_value(value)?)
     }

@@ -1,7 +1,7 @@
 //! NPC-MARRIAGE-1 Item participant. Existing instances, custody, Text and Craft audit.
 use super::*;
 use crate::durability::item_mint_audit::TransactionResourceUsage;
-use crate::durability::npc_marriage::MarriageRequest;
+use crate::durability::npc_marriage::{LINES, MarriageRequest};
 use sha2::{Digest, Sha256};
 use sqlx::types::Uuid;
 
@@ -25,9 +25,9 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
         return Ok(Ok(None));
     }
     let keys = [
-        "oteryn:item.tibia.i3004",
-        "oteryn:item.tibia.i9586",
-        "oteryn:item.tibia.i9585",
+        crate::durability::npc_marriage::RING,
+        crate::durability::npc_marriage::OUTFIT_BOX,
+        crate::durability::npc_marriage::ENGRAVED,
     ];
     for (definition, key) in request.definitions.iter().zip(keys) {
         if definition.family != "Item"
@@ -36,14 +36,14 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
                 f.weight.is_none() || stack_maximum(f.stack).ok() != Some((1, false))
             })
         {
-            return Ok(Err("The native wedding items are unavailable."));
+            return Ok(Err(LINES.missing_items));
         }
     }
     let world = *fence.runtime_scope.world_id().as_bytes();
     let bag=sqlx::query("SELECT i.item_instance_id,i.definition_family,i.definition_production_key,i.definition_revision_ref FROM game_item_container_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid AND i.world_id=s.world_id AND i.lifecycle=1 FOR UPDATE OF i")
         .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_slice()).fetch_optional(&mut ***tx).await?;
     let Some(bag) = bag else {
-        return Ok(Err("Keep your wedding items in your main backpack."));
+        return Ok(Err(LINES.backpack));
     };
     let parent: Uuid = bag.try_get("item_instance_id")?;
     let bag_definition = TypedDefinitionRef {
@@ -57,7 +57,7 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
         .unwrap_or(0)
         .min(20);
     let capacity = usize::try_from(capacity).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let rows=sqlx::query("SELECT to_jsonb(i) AS before,i.item_instance_id,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.lifecycle,e.placement_ordinal::text AS ordinal, NOT (EXISTS(SELECT 1 FROM game_item_container_entries c WHERE c.parent_item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_nested_entries c WHERE c.parent_item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id)) AS plain FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND e.parent_item_instance_id=$2 AND e.world_id=encode($3,'hex')::uuid AND i.world_id=e.world_id ORDER BY i.item_instance_id LIMIT 21 FOR UPDATE OF i,e")
+    let rows=sqlx::query("SELECT to_jsonb(i) AS before,i.item_instance_id,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.lifecycle,e.placement_ordinal::text AS ordinal, NOT (EXISTS(SELECT 1 FROM game_item_container_entries c WHERE c.parent_item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_nested_entries c WHERE c.parent_item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) OR EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id)) AS plain FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND e.parent_item_instance_id=$2 AND e.world_id=encode($3,'hex')::uuid AND i.world_id=e.world_id ORDER BY i.item_instance_id LIMIT 21 FOR UPDATE OF i,e")
         .bind(fence.character_id.as_bytes().as_slice()).bind(parent).bind(world.as_slice()).fetch_all(&mut ***tx).await?;
     if rows.len() > capacity {
         return Ok(Err("There is no room in your backpack."));
@@ -86,9 +86,7 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
                         == Some(&definition.revision_ref)
             });
             let Some(input) = input else {
-                return Ok(Err(
-                    "You need a plain wedding ring and wedding outfit box in your main backpack.",
-                ));
+                return Ok(Err(LINES.required_items));
             };
             inputs.push(json!({"item":input.try_get::<Uuid,_>("item_instance_id")?.to_string(),"before":input.try_get::<Value,_>("before")?,"ordinal":input.try_get::<String,_>("ordinal")?}));
         }
@@ -117,14 +115,14 @@ pub(crate) async fn prepare<C: ItemLoopContent>(
         let mut weight = carried;
         for definition in output_definitions {
             let Some(unit) = content.loop_facts(definition).and_then(|f| f.weight) else {
-                return Ok(Err("The native wedding item weight is unavailable."));
+                return Ok(Err(LINES.missing_weight));
             };
             weight = weight
                 .checked_add(u64::from(unit))
                 .ok_or(DurabilityError::InvalidStoredState)?;
         }
         if weight > capacity {
-            return Ok(Err("You cannot carry the wedding items. Make room first."));
+            return Ok(Err(LINES.overweight));
         }
     }
     let mut ordinal = 0_u64;

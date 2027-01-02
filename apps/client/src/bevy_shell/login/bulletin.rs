@@ -1,44 +1,8 @@
 //! Retained admission news and calendar, independent of the connection form lifecycle.
-use super::*;
+use super::{login_state::Bulletin as State, *};
+use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::ScrollArea;
 
-#[derive(Default)]
-pub(in crate::bevy_shell) struct State {
-    browser: Option<crate::bulletin::Browser>,
-    pub visible: bool,
-    calendar: bool,
-    body: String,
-    news_day: Option<u64>,
-}
-impl State {
-    pub fn receive(&mut self, document: &str) -> Result<(), String> {
-        let mut browser = crate::bulletin::Browser::default();
-        browser.replace(document)?;
-        self.browser = Some(browser);
-        self.calendar = false;
-        self.visible = true;
-        self.refresh();
-        Ok(())
-    }
-    fn text(&self) -> &str {
-        if self.body.is_empty() {
-            "No bulletin has been received. Sign in to receive operator news and events."
-        } else {
-            &self.body
-        }
-    }
-    fn refresh(&mut self) {
-        if let Some(browser) = &self.browser {
-            let now = std::time::SystemTime::now();
-            self.news_day = Some(day_number(now));
-            self.body = if self.calendar {
-                browser.month()
-            } else {
-                browser.admission_news(now)
-            };
-        }
-    }
-}
 #[derive(Component)]
 struct Dialog;
 #[derive(Component)]
@@ -54,74 +18,80 @@ enum Action {
 
 pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::input::keyboard::KeyboardInput>();
-    app.add_systems(Update, (keyboard, project).chain().after(super::project));
+    app.add_systems(
+        Update,
+        (keyboard, project, paint).chain().after(super::project),
+    );
 }
-pub(super) fn featured_hint(commands: &mut Commands, skins: &Skins) -> Entity {
+pub(super) fn featured_hint(commands: &mut Commands, sans: &Handle<Font>) -> Entity {
     use std::hash::{BuildHasher, RandomState};
     let hints = [
         (
             "control-battle",
-            "Battle",
-            "Use the Battle List filters to find a nearby creature, then select it to attack.",
+            "Lista",
+            "Filtry listy walki pomogą Ci znaleźć pobliskie stworzenia.",
         ),
         (
             "control-spellbook",
-            "Spells",
-            "Open Spellbook to browse spells and check their requirements.",
+            "Czary",
+            "W księdze zaklęć sprawdzisz wymagania każdego czaru.",
         ),
     ];
     let index = RandomState::new().hash_one("login hint") as usize % hints.len();
     let (key, fallback, message) = hints[index];
     let hint = commands
         .spawn((
-            Name::new("login.featured_hint"),
-            source::frame(skins.inset.clone(), [4.; 4]),
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(4.),
-                width: px(420.),
-                max_width: percent(95.),
-                padding: UiRect::all(px(6.)),
-                column_gap: px(8.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            bevy::picking::Pickable::IGNORE,
+            sheet::styled(
+                "login.featured_hint",
+                Node {
+                    width: percent(100.),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            Paint(Role::NewsHint),
+            Pickable::IGNORE,
         ))
         .id();
-    let icon = crate::bevy_shell::game_ui::art::spawn(
-        commands,
-        &skins.font,
-        key,
-        fallback,
-        Vec2::splat(32.),
-    );
+    let icon =
+        crate::bevy_shell::game_ui::art::spawn(commands, sans, key, fallback, Vec2::splat(30.));
     let caption = commands
-        .spawn(source::text(
-            message,
-            source::font(skins.font.clone(), false),
+        .spawn((
+            front_page::label(message, sans, 12., Role::NewsHint),
+            sheet::styled(
+                "login.featured_hint.text",
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            ),
         ))
-        .insert(TextLayout::default())
         .id();
     commands.entity(hint).add_children(&[icon, caption]);
     hint
 }
-pub(super) fn setup(commands: &mut Commands, skins: &Skins) {
+#[derive(Component)]
+struct NewsScroll;
+#[derive(Component)]
+struct MonthNavigation;
+
+pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
     let modal = commands
         .spawn((
             Dialog,
             GameModal,
-            GlobalZIndex(160),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
+            // Over the sign-in's own message box, which can still be open under the news.
+            GlobalZIndex(161),
+            sheet::styled(
+                "login.news.overlay",
+                Node {
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..front_page::full()
+                },
+            ),
+            Paint(Role::NewsScrim),
         ))
         .id();
     let panel = commands
@@ -131,78 +101,177 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins) {
                 order: 3,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(620.),
-                max_width: percent(100.),
-                height: px(430.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    top: px(29.),
-                    bottom: px(12.),
-                    left: px(16.),
-                    right: px(16.),
+            sheet::styled(
+                "login.news.panel",
+                Node {
+                    max_width: percent(94.),
+                    max_height: percent(92.),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            ),
+            Paint(Role::NewsPanel),
+            ChildOf(modal),
         ))
         .id();
-    commands.entity(modal).add_child(panel);
-    source::dialog_caption(commands, panel, "Login Bulletin", skins.font.clone());
+    commands.spawn((
+        front_page::label("Wieści z Oteryn", sans, 23., Role::NewsPanel),
+        ChildOf(panel),
+    ));
+    let nav = commands
+        .spawn((
+            sheet::styled(
+                "login.news.months",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            ChildOf(panel),
+        ))
+        .id();
     let scroll = commands
         .spawn((
+            NewsScroll,
             ScrollArea,
-            Node {
-                flex_grow: 1.,
-                min_height: px(0.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            ScrollPosition::default(),
+            sheet::styled(
+                "login.news.scroll",
+                Node {
+                    flex_grow: 1.,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
+            Paint(Role::NewsPage),
+            ChildOf(panel),
         ))
         .id();
-    let body = commands
-        .spawn((
-            Body,
-            source::text("", source::font(skins.font.clone(), false)),
-        ))
-        .insert((
-            TextLayout::default(),
+    commands.spawn((
+        Body,
+        front_page::label("", sans, 14., Role::NewsPage),
+        bevy::text::LineHeight::RelativeToFont(1.52),
+        sheet::styled(
+            "login.news.text",
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
                 ..default()
             },
+        ),
+        ChildOf(scroll),
+    ));
+    let footer = commands
+        .spawn((
+            sheet::styled(
+                "login.news.footer",
+                Node {
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
+            ChildOf(panel),
         ))
         .id();
-    commands.entity(scroll).add_child(body);
-    let footer = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    for (action, caption) in [
-        (Action::News, "News"),
-        (Action::Calendar, "Calendar"),
-        (Action::Previous, "Previous month"),
-        (Action::Next, "Next month"),
-        (Action::Close, "Close"),
-    ] {
+    commands.spawn((
+        MonthNavigation,
+        front_page::label("←  →   Zmień miesiąc", sans, 12., Role::NewsPage),
+        ChildOf(footer),
+    ));
+    for (index, (action, caption)) in [
+        (Action::News, "Aktualności"),
+        (Action::Calendar, "Kalendarz"),
+        (Action::Previous, "‹  Poprzedni miesiąc"),
+        (Action::Next, "Następny miesiąc  ›"),
+        (Action::Close, "Zamknij  ·  Esc"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let close = action == Action::Close;
+        let role = if close {
+            Role::NewsClose
+        } else {
+            Role::NewsButton
+        };
         let button = commands
-            .spawn((source::button(skins.buttons.clone(), 105.), action))
+            .spawn((
+                action,
+                bevy::ui_widgets::Button,
+                TabIndex(index as i32),
+                Hovered::default(),
+                sheet::styled(
+                    "login.news.button",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
+                Paint(role),
+                ChildOf(if close { footer } else { nav }),
+            ))
             .observe(activate)
             .id();
-        let text = commands
-            .spawn(source::button_caption(caption, skins.font.clone()))
-            .id();
-        commands.entity(button).add_child(text);
-        commands.entity(footer).add_child(button);
+        if matches!(action, Action::Previous | Action::Next) {
+            commands.entity(button).insert(MonthNavigation);
+        }
+        commands.spawn((front_page::label(caption, sans, 12., role), ChildOf(button)));
     }
-    commands.entity(panel).add_children(&[scroll, footer]);
+}
+
+/// Bulletin buttons with their resting paint and interaction state.
+type PaintedButtons<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Action,
+        &'static Paint,
+        &'static Hovered,
+        Has<Pressed>,
+        &'static mut BackgroundColor,
+        &'static mut BorderColor,
+    ),
+>;
+
+fn paint(
+    owner: NonSend<HostOwner>,
+    focus: Res<InputFocus>,
+    theme: Theme,
+    mut buttons: PaintedButtons,
+) {
+    if !owner.login.bulletin.visible {
+        return;
+    }
+    let calendar = owner.login.bulletin.calendar;
+    for (id, action, rest, hovered, pressed, mut fill, mut edge) in &mut buttons {
+        let selected = *action
+            == if calendar {
+                Action::Calendar
+            } else {
+                Action::News
+            };
+        let hot = hovered.0 || focus.get() == Some(id);
+        let shown = match (*action == Action::Close, pressed, hot, selected) {
+            (true, true, _, _) => Role::NewsClosePressed,
+            (true, false, true, _) => Role::NewsCloseHover,
+            (_, true, _, _) => Role::NewsButtonPressed,
+            (_, _, true, _) => Role::NewsButtonHover,
+            (_, _, _, true) => Role::NewsButtonSelected,
+            _ => rest.0,
+        };
+        let outline = match (*action == Action::Close, hot, selected) {
+            (true, true, _) => Role::NewsCloseHover,
+            (_, true, _) => Role::NewsButtonHover,
+            (_, _, true) => Role::NewsButtonSelected,
+            _ => rest.0,
+        };
+        fill.set_if_neq(BackgroundColor(theme.fill(shown)));
+        edge.set_if_neq(theme.border(outline));
+    }
 }
 fn activate(
     event: On<Activate>,
@@ -216,14 +285,16 @@ fn activate(
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
-    let state = &mut owner.login.bulletin;
+    apply(&mut owner.login.bulletin, *action);
+}
+fn apply(state: &mut State, action: Action) {
     match action {
         Action::Close => state.visible = false,
         Action::News => state.calendar = false,
         Action::Calendar => state.calendar = true,
         Action::Previous | Action::Next => {
-            state.calendar = true;
             if let Some(browser) = &mut state.browser {
+                state.calendar = true;
                 if matches!(action, Action::Previous) {
                     browser.previous_month();
                 } else {
@@ -242,44 +313,61 @@ fn keyboard(
 ) {
     if owner.login.bulletin.visible && dialogs.iter().any(|entity| guard.allows(entity)) {
         for key in keys.read() {
-            if key.key_code == KeyCode::Escape
-                && key.state == bevy::input::ButtonState::Pressed
-                && !key.repeat
-            {
-                owner.login.bulletin.visible = false;
+            if key.repeat || key.state != bevy::input::ButtonState::Pressed {
+                continue;
+            }
+            let action = match key.key_code {
+                KeyCode::Escape => Action::Close,
+                KeyCode::ArrowLeft => Action::Previous,
+                KeyCode::ArrowRight => Action::Next,
+                _ => continue,
+            };
+            apply(&mut owner.login.bulletin, action);
+            if action == Action::Close {
+                break;
             }
         }
     } else {
         keys.clear();
     }
 }
-fn day_number(now: std::time::SystemTime) -> u64 {
-    now.duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        / 86400
-}
+#[allow(clippy::too_many_arguments)] // Dialog, navigation, body and scroll of one bulletin are separate queries.
 fn project(
     mut owner: NonSendMut<HostOwner>,
     mut dialogs: Query<&mut Node, With<Dialog>>,
+    mut navigation: Query<&mut Node, (With<MonthNavigation>, Without<Dialog>)>,
     mut bodies: Query<&mut Text, With<Body>>,
+    mut scrolls: Query<&mut ScrollPosition, With<NewsScroll>>,
     actions: Query<(Entity, &Action)>,
     mut focus: ResMut<InputFocus>,
     mut shown: Local<bool>,
 ) {
     let visible = owner.login.bulletin.visible;
     for mut node in &mut dialogs {
-        node.display = if visible {
+        let display = if visible {
             Display::Flex
         } else {
             Display::None
         };
+        if node.display != display {
+            node.display = display;
+        }
     }
     if visible {
         let state = &mut owner.login.bulletin;
+        for mut node in &mut navigation {
+            let display = if state.browser.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
         if !state.calendar
             && state.browser.is_some()
-            && state.news_day != Some(day_number(std::time::SystemTime::now()))
+            && state.news_day != Some(login_state::day_number(std::time::SystemTime::now()))
         {
             state.refresh();
         }
@@ -287,6 +375,9 @@ fn project(
         for mut text in &mut bodies {
             if text.0 != value {
                 text.0 = value.to_owned();
+                for mut scroll in &mut scrolls {
+                    scroll.0.y = 0.;
+                }
             }
         }
     }

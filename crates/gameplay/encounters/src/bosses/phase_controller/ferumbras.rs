@@ -1,17 +1,27 @@
 //! Linked deaths in the selected Ferumbras guardian fight.
 //! Crystal 201189f8: rift_invader_death, ferumbras_soul_splinter and
 //! ferumbras_mortal_shell_death in scripts/quests/ferumbras_ascension.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/ferumbras.json",
+    splinter: Key,
+    essence: Key,
+    destabilized: Key,
+    shell: Key,
+    splinter_count: usize,
+}
+
 use super::{NativePhaseOwner, Plan, Role};
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
 };
 
-pub const SPLINTER: &str = "oteryn:creature.ferumbras_soul_splinter";
-pub const ESSENCE: &str = "oteryn:creature.ferumbras_essence";
-pub const DESTABILIZED: &str = "oteryn:creature.destabilized_ferumbras";
-pub const SHELL: &str = "oteryn:creature.ferumbras_mortal_shell";
+pub const SPLINTER: &str = FACTS.splinter;
+pub const ESSENCE: &str = FACTS.essence;
+pub const DESTABILIZED: &str = FACTS.destabilized;
+pub const SHELL: &str = FACTS.shell;
 
-pub(super) const SPLINTER_COUNT: usize = 8;
+pub(super) const SPLINTER_COUNT: usize = FACTS.splinter_count;
 pub(super) const DESTABILIZED_ROLE: usize = 2 * SPLINTER_COUNT;
 const SHELL_ROLE: usize = DESTABILIZED_ROLE + 1;
 const ROLES: [Role; SHELL_ROLE + 1] = {

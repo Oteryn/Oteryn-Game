@@ -1,0 +1,6 @@
+{
+  "item": "oteryn:item.tibia.i31580",
+  "remove_modifier": "SKILL_CLUB",
+  "source": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:3924",
+  "decision": "The Global client lists Skill Boost only in the wiki cross-check. Remove the innate club bonus from the legacy definition."
+}

@@ -68,6 +68,78 @@
       ]
     },
     {
+      "key": "oteryn:quest-npc/hero_of_rathleton_quest/strange_pipe/importance",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "npc": "oteryn:npc.strange_pipe",
+      "trigger": "say",
+      "keywords": [
+        "importance"
+      ],
+      "guards": [],
+      "reply": [
+        "I can't reveal much to you right now as time is of the essence. I can tell you though that the glooth plant and the whole town are in danger and we have to act to stop a {madman} and his schemes."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/strange_pipe.lua:54"
+      ],
+      "continue_matching": true
+    },
+    {
+      "key": "oteryn:quest-npc/hero_of_rathleton_quest/strange_pipe/laboratory",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "npc": "oteryn:npc.strange_pipe",
+      "trigger": "say",
+      "keywords": [
+        "laboratory"
+      ],
+      "guards": [],
+      "reply": [
+        "I defeated him there in the past. It has been abandoned for many {years}, but I suspected him to return from the dead eventually, as he has done so often before."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/strange_pipe.lua:55"
+      ],
+      "continue_matching": true
+    },
+    {
+      "key": "oteryn:quest-npc/hero_of_rathleton_quest/strange_pipe/plan",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "npc": "oteryn:npc.strange_pipe",
+      "trigger": "say",
+      "keywords": [
+        "plan"
+      ],
+      "guards": [],
+      "reply": [
+        "The creature is powerful but not very clever. It seems it can be easily {enraged} and then it would likely let slip all caution and would relentlessly attack without regard for its safety."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/strange_pipe.lua:56"
+      ],
+      "continue_matching": true
+    },
+    {
+      "key": "oteryn:quest-npc/hero_of_rathleton_quest/strange_pipe/years",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "npc": "oteryn:npc.strange_pipe",
+      "trigger": "say",
+      "keywords": [
+        "years"
+      ],
+      "guards": [],
+      "reply": [
+        "I used the time to prepare. You'll find my talking tubes all the {way} to his lair, and I can provide you with vital information about the things ahead."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/strange_pipe.lua:57"
+      ],
+      "continue_matching": true
+    },
+    {
       "key": "oteryn:quest-npc/hero_of_rathleton_quest/strange_pipe/madman",
       "quest": "oteryn:quest.hero_of_rathleton_quest",
       "npc": "oteryn:npc.strange_pipe",

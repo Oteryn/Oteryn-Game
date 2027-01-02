@@ -45,19 +45,27 @@ pub(super) async fn command(
 ) -> TestResult<MarketReply> {
     let payload =
         wire::encode_request(request).map_err(|error| format!("market input: {error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_MARKET_V1,
-            wire::COMMAND_TYPE_MARKET,
-            &payload,
-        )
-        .await?;
-    if response.status != CommandStatus::Accepted {
-        return Err(format!("market command transport status={:?}", response.status).into());
+    // Action 0 with code 15 means the book was busy and nothing changed: ask again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let response = client
+            .session_mut()
+            .settled_reply(
+                wire::CAPABILITY_MARKET_V1,
+                wire::COMMAND_TYPE_MARKET,
+                &payload,
+            )
+            .await?;
+        if response.status != CommandStatus::Accepted {
+            return Err(format!("market command transport status={:?}", response.status).into());
+        }
+        let reply = wire::decode_reply(&response.payload)
+            .map_err(|error| format!("market reply decode: {error:?}"))?;
+        if (reply.action, reply.code) != (0, 15) || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
     }
-    wire::decode_reply(&response.payload)
-        .map_err(|error| format!("market reply decode: {error:?}").into())
 }
 
 fn request(action: u8, definition: u32, offer: [u8; 16], page: u32) -> MarketRequest {
@@ -92,7 +100,15 @@ pub(super) async fn deposit_bank_gold(
     row: &str,
     amount: i64,
 ) -> TestResult {
-    scheduled_expiry::deposit_gold(clients, index, row, amount).await
+    // One bank operation deposits at most this much.
+    const LARGEST_DEPOSIT: i64 = 20_000_000;
+    let mut left = amount;
+    while left > 0 {
+        let part = left.min(LARGEST_DEPOSIT);
+        scheduled_expiry::deposit_gold(clients, index, row, part).await?;
+        left -= part;
+    }
+    Ok(())
 }
 
 pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> TestResult<u64> {

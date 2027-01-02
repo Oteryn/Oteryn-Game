@@ -134,6 +134,7 @@ pub(super) fn cause_key(cause: QuestCause) -> (&'static str, [u8; 16], u64) {
         QuestCause::SourceThink(id) => ("source_think", *id.as_bytes(), 0),
         QuestCause::SourceStep(id) => ("source_step", *id.as_bytes(), 0),
         QuestCause::MonsterStep(id) => ("monster_step", *id.as_bytes(), 0),
+        QuestCause::NearbyUse(id) => ("nearby_use", *id.as_bytes(), 0),
         QuestCause::GroundAdd(id) => ("ground_add", id, 0),
         QuestCause::Command(command) => (
             "command",

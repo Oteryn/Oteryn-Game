@@ -1,5 +1,6 @@
 //! Current-pass player facts; these enrich an independently fenced HP owner.
 use super::*;
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm;
 use oteryn_gameplay_content::content::spell_data::Vocation;
 
 pub mod source_proof_seal {
@@ -23,12 +24,12 @@ pub enum SoulWarRealmMonster {
 impl SoulWarRealmMonster {
     pub fn creature_key(self) -> &'static str {
         match self {
-            Self::Brachiodemon => "oteryn:creature.brachiodemon",
-            Self::ManyFaces => "oteryn:creature.many_faces",
-            Self::BonySeaDevil => "oteryn:creature.bony_sea_devil",
-            Self::CloakOfTerror => "oteryn:creature.cloak_of_terror",
-            Self::BranchyCrawler => "oteryn:creature.branchy_crawler",
-            Self::DreadfulHarvester => "oteryn:creature.dreadful_harvester",
+            Self::Brachiodemon => realm::BRACHIODEMON,
+            Self::ManyFaces => realm::MANYFACES,
+            Self::BonySeaDevil => realm::BONYSEADEVIL,
+            Self::CloakOfTerror => realm::CLOAKOFTERROR,
+            Self::BranchyCrawler => realm::BRANCHYCRAWLER,
+            Self::DreadfulHarvester => realm::DREADFULHARVESTER,
         }
     }
 }

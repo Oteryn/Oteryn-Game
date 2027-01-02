@@ -50,6 +50,40 @@ impl RespawnRefusal {
             Self::refused(stage, cause)
         }
     }
+
+    /// The pending respawn is only read, so a cancelled statement repeats like a busy holder.
+    fn of_read(
+        error: &crate::durability::character_progression::CharacterProgressionError,
+    ) -> Self {
+        use crate::durability::character_progression::CharacterProgressionError;
+        if matches!(error, CharacterProgressionError::Unavailable(error) if transient_preparation(error))
+        {
+            Self::busy("respawn_read")
+        } else {
+            Self::refused("respawn_read", "unavailable")
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_cancelled_respawn_read_is_repeated_and_a_cancelled_write_is_not() {
+    use crate::durability::character_progression::CharacterProgressionError as Error;
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    let cancelled = || {
+        Error::Unavailable(DurabilityError::Database(
+            SqlxFailureClass::RetryableStatement,
+        ))
+    };
+    assert!(RespawnRefusal::of_read(&cancelled()).busy);
+    assert!(
+        RespawnRefusal::of_read(&Error::Unavailable(
+            DurabilityError::RootPassDeadlineExceeded
+        ))
+        .busy
+    );
+    assert!(!RespawnRefusal::of_read(&Error::InvalidInput).busy);
+    assert!(!RespawnRefusal::of("respawn_items", &cancelled(), "unresolved").busy);
 }
 
 /// What earlier attempts of the same admission already completed for its pending respawn.
@@ -103,25 +137,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.death_handovers.hand(handed);
         }
         respawned
-    }
-
-    /// The identity of the lethal delta. The runtime minted it with the lethal hit, and the
-    /// settlement that follows commits its receipt under the same occurrence. A session without
-    /// a progression binding cannot commit a death, so its delta has none.
-    async fn lethal_vitals_occurrence(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        death: actor_spell::PlayerDeath,
-    ) -> Option<[u8; 16]> {
-        let mut occurrence = *death.occurrence.as_bytes();
-        if self.runtime.lock().await.is_tibiadrome(actor) {
-            // Changing only the version preserves uniqueness within the Drome,
-            // and the receipt type accepts only UUIDv7.
-            occurrence[6] = 0x80 | (occurrence[6] & 0x0f);
-            return Some(occurrence);
-        }
-        self.progression_binding(session).map(|_| occurrence)
     }
 
     pub(super) async fn end_death_summons(
@@ -664,6 +679,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(Some(committed)) => (SessionDeath::Durable, Some(committed)),
+                    // The player died in play that was not stored and went back. No save can
+                    // come before this death any more, so it goes with that play.
+                    Ok(None)
+                        if self
+                            .states
+                            .journal
+                            .get()
+                            .is_some_and(|journal| journal.went_back(session)) =>
+                    {
+                        operator_event("event=player_death_dropped_with_unsaved_play");
+                        (SessionDeath::NoDurableDeath, None)
+                    }
                     Ok(None) => self.settle_death(actor, session, death, true).await,
                     Err(error) => {
                         operator_event(&format!("player_death_reconcile_failed reason={error}"));
@@ -786,7 +813,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(error) => {
                 operator_event(&format!("pending_respawn_read_failed reason={error}"));
-                return Err(RespawnRefusal::of("respawn_read", &error, "unavailable"));
+                return Err(RespawnRefusal::of_read(&error));
             }
         };
         // A reconnect can arrive after the receipt committed but before its item operations.
@@ -866,33 +893,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "not_consumed",
             ))
         }
-    }
-
-    /// DEATH-2b: place the admitted actor for its pending respawn, in one Channel owner turn: at
-    /// the recorded cell if it is an admissible free cell, else by the CHAR-POSITION-0 §3.3
-    /// fallback (`ChannelRuntimeV1::place_admitted_respawn`). `false` only when the actor cannot
-    /// be placed at all, and then nothing moves.
-    pub(in crate::gameplay_transport) async fn place_admitted_respawn(
-        &self,
-        session: GameSessionId,
-        actor: ExactActorRef,
-        recorded: &[u8],
-    ) -> bool {
-        let mut runtime = self.runtime.lock().await;
-        let pinned_digest = runtime.content_pin().server_artifact_digest();
-        let door = self.door.lock().await;
-        runtime
-            .place_admitted_respawn(actor, session, respawn_cell(recorded), |cell| {
-                respawn_cell_admissible(
-                    self.movement_cells().index(),
-                    self.movement_cells().scope(),
-                    self.world_id,
-                    pinned_digest,
-                    door.blocking_cells(),
-                    cell,
-                )
-            })
-            .is_ok()
     }
 }
 

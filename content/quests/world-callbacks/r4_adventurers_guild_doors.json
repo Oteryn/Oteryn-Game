@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/adventurers-guild/magic-door-cross",
+      "quest": "oteryn:quest.adventurers_guild",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32294,
+          "y": 32293,
+          "floor": -7
+        },
+        "appearance": 17319,
+        "native": {
+          "position": {
+            "x": 32294,
+            "y": 32293,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 17319
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u9_80/adventurers_guild/magic_door",
+          "minimum": -1,
+          "maximum": 0,
+          "set": -1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/adventurers_guild/magic_door.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1967-1970",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "content/world/placements/region-z07-x126-y126.b3:32294,32293,7/ordinal1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/adventurers-guild/magic-door-enter",
+      "quest": "oteryn:quest.adventurers_guild",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32199,
+          "y": 32311,
+          "floor": -7
+        },
+        "appearance": 17318,
+        "native": {
+          "position": {
+            "x": 32199,
+            "y": 32311,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 17318
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 32292,
+        "y": 32293,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u9_80/adventurers_guild/magic_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/adventurers_guild/magic_door.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1967-1970",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "content/world/placements/region-z07-x125-y126.b3:32199,32311,7/ordinal2"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/adventurers-guild/magic-door-return",
+      "quest": "oteryn:quest.adventurers_guild",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32294,
+          "y": 32293,
+          "floor": -7
+        },
+        "appearance": 17319,
+        "native": {
+          "position": {
+            "x": 32294,
+            "y": 32293,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 17319
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": {
+        "x": 32199,
+        "y": 32309,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u9_80/adventurers_guild/magic_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": -1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/adventurers_guild/magic_door.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1967-1970",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "content/world/placements/region-z07-x126-y126.b3:32294,32293,7/ordinal1"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "teleport_departure_effect": true
+      }
+    }
+  ]
+}

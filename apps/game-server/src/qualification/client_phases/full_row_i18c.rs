@@ -116,20 +116,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -226,7 +213,7 @@ async fn browse_open(
             .map_err(|error| format!("step=browse-encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             browse::CAPABILITY_BROWSE_FIELD_V1,
             browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -259,7 +246,7 @@ async fn view_intent(
         .map_err(|error| format!("step=view-encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,

@@ -116,7 +116,10 @@ def build(root):
         "topic": 0,
         "next_topic": 1,
         "storage": [],
-        "reply": ["Would you like to donate coal for the steamship?"],
+        "reply": [
+            "Ah, the black gold, dropped by many beasts. "
+            "Are you here to donate some for my cause?"
+        ],
     }
     return {
         BINDINGS_PATH: {

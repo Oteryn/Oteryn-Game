@@ -202,6 +202,17 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
+        // Nearly nobody is jailed. A read connection says so without the write connection.
+        if !require_fence
+            && self.has_read_connections()
+            && !self
+                .run_look_in_turn(recovery.clone(), move |tx| {
+                    Box::pin(async move { has_obligation(tx, fence).await })
+                })
+                .await?
+        {
+            return Ok(JailReconciliation::NoWork);
+        }
         let node = node.clone();
         let mut place = Some(place);
         self.issue_semantic_pass_in_turn()

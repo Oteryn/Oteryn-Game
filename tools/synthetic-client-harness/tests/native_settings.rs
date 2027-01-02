@@ -64,6 +64,10 @@ fn settings_sync_keeps_audio_without_storage_and_merges_window_edits()
     let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
     state.restore(&mut view, [600, 330])?;
     assert_eq!(view.scene().view().tile_px(), 30);
+    // F12 takes the screenshot until the player gives it to the sound.
+    let mut preferences = state.preferences.clone();
+    preferences.rebind("audio-up", "F12")?;
+    state.apply(preferences);
     for code in [67, 68, 69] {
         let (events, requested) = state.input(&[NormalizedInputEvent::Key {
             code: KeyCode::new(code)?,

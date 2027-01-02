@@ -1,0 +1,7 @@
+{
+  "source": "Crystal npc/flickering_soul.lua:62,122,184-191, bloodshade_rotten.lua:129-142, Rotten Blood Quest/Spoiler oldid 1107075",
+  "flickering_soul": "oteryn:npc.flickering_soul",
+  "bloodshade_rotten": "oteryn:npc.bloodshade_rotten",
+  "torkada": "oteryn:npc.torkada",
+  "bloodshade_sacrifice": "oteryn:npc.bloodshade_sacrifice"
+}

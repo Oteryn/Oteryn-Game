@@ -2150,7 +2150,7 @@
       "quest": "oteryn:quest.authored.jungle_camp_mini_world_change",
       "repeat": "once",
       "requires_premium": true,
-      "runtime_enabled": false,
+      "runtime_enabled": true,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=76242&oldid=847067",
         "https://tibia.fandom.com/index.php?curid=76243&oldid=887148"
@@ -2339,7 +2339,7 @@
       },
       "key": "kingsday",
       "minimum_level": 0,
-      "mode": "personal_on_demand",
+      "mode": "reset_bound",
       "npc_callbacks": [
         {
           "achievement": "oteryn:achievement/loyal_subject",
@@ -2377,6 +2377,9 @@
       "quest": "oteryn:quest.authored.kingsday_mini_world_change",
       "repeat": "once",
       "requires_premium": false,
+      "reset_gate": {
+        "key": "kingsday"
+      },
       "runtime_enabled": true,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=76244&oldid=845148",
@@ -2440,7 +2443,8 @@
           ],
           "success_message": "Your personal journal has been updated.",
           "teleport": null,
-          "trigger": "step_in"
+          "trigger": "step_in",
+          "world_change": "kingsday"
         }
       ]
     },
@@ -2648,7 +2652,7 @@
           "outfit": null,
           "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
           "reply": [
-            "Take this collar. Use it on Noodles and bring him back to me."
+            "Well, here's a leash. If you see Noodles, just use it on him to help him find his way home."
           ],
           "sources": [
             "oteryn-native:world-change-journal:v1",
@@ -2719,7 +2723,8 @@
           },
           "key": "oteryn:quest-reward/worldchg-m31/noodles_is_gone/return",
           "keywords": [
-            "noodles"
+            "noodles",
+            "reward"
           ],
           "next_topic": 0,
           "npc": "oteryn:npc.king_tibianus",
@@ -2732,7 +2737,7 @@
           ],
           "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
           "reply": [
-            "Thank you for bringing Noodles home. Please accept this reward."
+            "Take some gold from my treasury. Here you are."
           ],
           "sources": [
             "oteryn-native:world-change-journal:v1",

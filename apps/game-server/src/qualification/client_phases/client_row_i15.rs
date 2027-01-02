@@ -25,12 +25,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let active = provisioning::item_reference(&provisioning::item_index()?, 3088)?;
-    let mut client = connect_world(clients, 0xb2).await?;
+    // Only knights, monks and paladins wear the ring: the dedicated Paladin of the I17 rows plays.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I17_ACCOUNT")]).await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    character_prep::declare_seeded("I15.client", "an energy ring", "the capture proves the mana shield, not the purchase");
+    let mut client = character_prep::connect_world_with_items(clients, 0xb2, &[(3051, 1)]).await?;
+    let ring = provisioning::item_reference(&provisioning::item_index()?, 3051)?;
     let result: TestResult = async {
-        let equipped = client.inventory().ok_or("I15 inventory absent")?.equipment.iter().any(|entry| {
-            entry.slot == items::EquipmentSlot::Ring && entry.item.item_definition_ref == active
-        });
-        if !equipped { return Err("I15 active Energy Ring 3088 absent after I05 lifecycle".into()); }
+        let (moved, payload, _) = character_prep::equip_unless_busy(&mut client, ring).await?;
+        if moved.outcome != items::ItemMoveOutcome::Moved {
+            return Err(format!("I15 ring equip refused: {moved:?} payload={payload:?}").into());
+        }
+        let worn = character_prep::await_state(&mut client, "active Energy Ring 3088", |client, _| {
+            client.inventory()?.equipment.iter().any(|entry| {
+                entry.slot == items::EquipmentSlot::Ring && entry.item.item_definition_ref == active
+            }).then_some(())
+        }).await;
+        if let Err(error) = worn {
+            let slot = client.inventory().and_then(|view| view.equipment.iter()
+                .find(|entry| entry.slot == items::EquipmentSlot::Ring));
+            return Err(format!("{error}: ring_slot={slot:?} base={ring} active={active} equip_payload={payload:?}").into());
+        }
 
         let mut previous = *client.actor_vitals().ok_or("I15 admission vitals absent")?;
         client.take_events();

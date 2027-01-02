@@ -12,8 +12,20 @@ pub struct QuestMapItemMove {
     pub appearance: u16,
 }
 
-const SHRINE_UNLIT: u16 = 50242;
-const SHRINE_LIT: u16 = 50244;
+const SHRINE_APPEARANCES: (u16, u16) = {
+    let mut reader = oteryn_gameplay_domain::domain::const_json::ConstJson::new(include_str!(
+        "../../../../../../content/quests/native-facts/shrine-appearances.json"
+    ));
+    reader.token(b'{');
+    reader.field("SHRINE_UNLIT");
+    let unlit = reader.u16();
+    reader.next_field("SHRINE_LIT");
+    let lit = reader.u16();
+    reader.finish_object();
+    (unlit, lit)
+};
+const SHRINE_UNLIT: u16 = SHRINE_APPEARANCES.0;
+const SHRINE_LIT: u16 = SHRINE_APPEARANCES.1;
 
 impl QuestMapItemMove {
     fn carries_shrine_action(&self) -> bool {
@@ -409,6 +421,7 @@ mod tests {
 
     #[test]
     fn remove_item_resets_relocated_scenery_and_keeps_its_action() -> Result<(), String> {
+        assert_eq!((SHRINE_UNLIT, SHRINE_LIT), (50242, 50244));
         let (bytes, mut pins) = fixture::bundle_with_item_states(
             ("oteryn:item.tibia.i50244", 3),
             ("oteryn:item.tibia.i50242", 4),
@@ -459,7 +472,7 @@ mod tests {
 
         let to = TilePos { x: 3, ..from };
         let batch = facts
-            .prepare_quest_platform_batch(&base, from, to, &[50244], &[])
+            .prepare_quest_platform_batch(&base, from, to, &[SHRINE_LIT], &[])
             .ok_or("qualified shrine")?;
         let movement = batch[0];
         assert!(facts.apply_quest_map_item_batch(
@@ -471,7 +484,7 @@ mod tests {
         ));
         assert!(!facts.apply_quest_map_item_batch(&base, &batch));
         let batch = facts
-            .prepare_quest_platform_batch(&base, from, to, &[50244], &[])
+            .prepare_quest_platform_batch(&base, from, to, &[SHRINE_LIT], &[])
             .ok_or("stationary update leaves shrine lit")?;
         assert!(facts.apply_quest_map_item_batch(&base, &batch));
         let arrivals = facts.movement_items(to);

@@ -1,0 +1,26 @@
+{
+  "spawn_radius_tiles": 5,
+  "spawn_attempts": 6,
+  "spawn_warmup_ms": 3000,
+  "beast_lifetime_ms": 20000,
+  "first_beast_wave_ms": 10000,
+  "first_pod_wave_ms": 20000,
+  "beast_interval_base_ms": 30000,
+  "beast_per_tenth_missing_permille": 980,
+  "beast_per_hazard_permille": 985,
+  "beast_count_base": 4,
+  "beast_variance_rate_permille": 500,
+  "beast_growth_per_hazard_permille": 1050,
+  "beast_count_max": 6,
+  "pod_interval_base_ms": 30000,
+  "pod_per_tenth_missing_permille": 980,
+  "pod_per_hazard_permille": 985,
+  "pod_count_base": 2,
+  "pod_variance_rate_permille": 500,
+  "pod_growth_per_hazard_permille": 1100,
+  "pod_count_max": 4,
+  "warnings_ms": [
+    1000,
+    2000
+  ]
+}

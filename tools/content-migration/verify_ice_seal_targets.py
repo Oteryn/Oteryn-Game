@@ -1,16 +1,32 @@
-#!/usr/bin/env python3
 """Check stable seal IDs against every indexed native B3 region (read-only)."""
+
 from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
-import re
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/content-schema/world-authoring"))
-from world_region_codec import decode_region  # noqa: E402
+from world_region_codec import decode_region
+
+TARGETS = ROOT / "content/quests/ice-islands-seals.json"
+
+
+def declared_targets(document):
+    declared = []
+    for (x, y, floor), ordinal in document["seals"]:
+        row = (x, y, floor, ordinal)
+        if not all(type(value) is int for value in row):
+            raise ValueError("invalid seal map identity")
+        declared.append(row)
+    # The original IDs follow coordinate order. Later IDs must be appended,
+    # even if their positions would sort before the original targets.
+    original = declared[:198]
+    if len(original) != 198 or original != sorted(original):
+        raise ValueError("stable seal ID order changed")
+    return declared
 
 
 def main() -> int:
@@ -42,12 +58,7 @@ def main() -> int:
                         if palette in seal_palette:
                             actual.append((x, y, -floor, ordinal))
                         ordinal += 1
-    source = (ROOT / "crates/gameplay/quests/src/quest/ice_islands_seals/targets.rs").read_text()
-    table = source.split("const SEALS:", 1)[1].split("];", 1)[0]
-    declared = [
-        tuple(map(int, row))
-        for row in re.findall(r"\(\((\d+),\s*(\d+),\s*(-?\d+)\),\s*(\d+)\)", table)
-    ]
+    declared = declared_targets(json.loads(TARGETS.read_bytes()))
     if len(set(declared)) != len(declared) or len(set(actual)) != len(actual):
         raise SystemExit("duplicate seal map identity")
     if set(declared) != set(actual):

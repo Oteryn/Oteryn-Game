@@ -46,6 +46,8 @@ pub(super) fn request_market(
         Intent::Browse | Intent::Wares | Intent::OwnOffers | Intent::History => panel.page = 0,
         Intent::NextPage => panel.page = panel.page.saturating_add(1),
         Intent::PreviousPage => panel.page = panel.page.saturating_sub(1),
+        // The window shows all pages of these lists, so it reads them again from the first.
+        Intent::Refresh if automatic && panel.view != MarketView::Browse => panel.page = 0,
         _ => {}
     }
     let result = prepare(panel, intent);
@@ -256,6 +258,12 @@ fn reply_feedback(panel: &mut MarketPanel, action: u8, message: &'static str) {
     }
 }
 
+/// Whether this line only says that the server did what the player asked for. The Market of
+/// Tibia says nothing then: the lists and the gold show it.
+pub fn carried_out(feedback: &str) -> bool {
+    feedback == confirmation(false)
+}
+
 fn confirmation(settlement_pending: bool) -> &'static str {
     if settlement_pending {
         tr!("Expired offers are still settling. Refresh to check again.")
@@ -271,7 +279,7 @@ pub(super) fn refusal(code: u8) -> &'static str {
         4 => tr!("Market refused: inbox full"),
         5 => tr!("Market refused: offer limit reached"),
         6 => tr!("Market refused: offer is no longer available"),
-        7 => tr!("Market refused: this is your offer"),
+        7 => tr!("You cannot accept your own offer."),
         8 => tr!("Market refused: touched-item limit reached"),
         9 => "Market unavailable right now. If you are trading, close the trade and try again.",
         10 => tr!("Market refused: balance limit reached"),

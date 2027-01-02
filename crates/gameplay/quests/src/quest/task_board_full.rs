@@ -22,8 +22,8 @@ pub use catalogue::{
 #[path = "task_board_elite.rs"]
 pub mod elite;
 
-pub const SOULSEALS: &str = "oteryn:taskboard/weekly/soulseals";
-pub const BOARD_REVISION: &str = "oteryn:taskboard/weekly/board-revision";
+pub const SOULSEALS: &str = super::DATA.soulseals;
+pub const BOARD_REVISION: &str = super::DATA.board_revision;
 /// Crystal iobountytasks.hpp:143; PR #2764 ANSWER 6543406906 rejects wrapping.
 pub const MAX_BOUNTY_POINTS: u32 = u32::MAX;
 /// Crystal ioweeklytasks.hpp:148; independent of the historical 1e9 track bound.
@@ -44,6 +44,10 @@ pub struct TaskBoardData {
     /// Committed server-save day of the most recent Task Board token claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daily_bounty_claim_day: Option<i64>,
+    /// Oldest first. Unknown acquisition days cover legacy stock and grants
+    /// from the separate reward wall. The shared ledger still owns quantity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroll_token_days: Vec<Option<i64>>,
 }
 
 impl TaskBoardData {
@@ -263,6 +267,7 @@ pub enum TaskBoardAction {
     #[serde(rename = "ClaimDailyReroll")]
     RetiredDailyReroll,
     ClaimDailyBountyToken,
+    ReplaceOldestBountyToken,
     SetPreferred {
         slot: u8,
         race: Option<String>,
@@ -335,10 +340,10 @@ pub struct TaskBoardEffects {
 #[must_use]
 pub const fn minimum_level(difficulty: u8) -> Option<u32> {
     match difficulty {
-        0 => Some(1), // Beginner has no level requirement above the starting level.
-        1 => Some(30),
-        2 => Some(150),
-        3 => Some(400),
+        0 => Some(super::DATA.levels[0]), // Beginner has no level requirement above the starting level.
+        1 => Some(super::DATA.levels[1]),
+        2 => Some(super::DATA.levels[2]),
+        3 => Some(super::DATA.levels[3]),
         _ => None,
     }
 }
@@ -346,9 +351,9 @@ pub const fn minimum_level(difficulty: u8) -> Option<u32> {
 /// Crystal ioweeklytasks.cpp:989-1029, with exact positive rounding in the middle band.
 pub fn weekly_experience(level: u32, difficulty: u8) -> Result<u64, TaskBoardRefusal> {
     let cap = match difficulty {
-        0 => 200_000,
-        1 => 800_000,
-        2 => 3_000_000,
+        0 => super::DATA.caps[0],
+        1 => super::DATA.caps[1],
+        2 => super::DATA.caps[2],
         3 => u64::MAX,
         _ => return Err(TaskBoardRefusal::InvalidInput),
     };
@@ -371,14 +376,14 @@ pub fn weekly_experience(level: u32, difficulty: u8) -> Result<u64, TaskBoardRef
     Ok(experience.min(cap))
 }
 
-/// Crystal ioweeklytasks.cpp:470-486. Executable code uses x5 at thirteen (the comment says x4).
+/// Weekly reward multiplier for the adopted completion thresholds.
 #[must_use]
 pub const fn completion_multiplier(completed: u8) -> u32 {
     match completed {
-        17.. => 8,
-        13..=16 => 5,
-        9..=12 => 3,
-        5..=8 => 2,
+        16.. => 8,
+        12..=15 => 5,
+        8..=11 => 3,
+        4..=7 => 2,
         _ => 1,
     }
 }
@@ -459,6 +464,31 @@ pub fn apply_action(
     let mut funds = balances.clone();
     settle_period(&mut next, &mut funds, context.period)?;
     let result = apply_inner(&mut next, &mut funds, action, context, draw)?;
+    if result.reroll_tokens_spent != 0 || result.reroll_tokens_granted != 0 {
+        // Only the Task Board spends tokens. Any balance increase between
+        // commands is an external grant, appended after existing stock.
+        let days = &mut next.reroll_token_days;
+        if context.reroll_tokens > MAX_REROLL_TOKENS {
+            // Historical excess is spendable, never extended or replaced.
+            days.clear();
+        } else {
+            let count = usize::try_from(context.reroll_tokens)
+                .map_err(|_| TaskBoardRefusal::InvalidInput)?;
+            if days.len() > count {
+                days.drain(..days.len() - count);
+            }
+            days.resize(count, None);
+            if result.reroll_tokens_spent == 1 {
+                if days.is_empty() {
+                    return Err(TaskBoardRefusal::InsufficientResources);
+                }
+                days.remove(0);
+            }
+            if result.reroll_tokens_granted == 1 {
+                days.push(context.reset_day);
+            }
+        }
+    }
     *data = next;
     *balances = funds;
     Ok(result)
@@ -640,9 +670,14 @@ fn apply_inner(
             generate_bounty(&mut data.bounty, context, draw)?;
         }
         TaskBoardAction::RetiredDailyReroll => return Err(TaskBoardRefusal::RetiredAction),
-        TaskBoardAction::ClaimDailyBountyToken => {
+        TaskBoardAction::ClaimDailyBountyToken | TaskBoardAction::ReplaceOldestBountyToken => {
             let day = context.reset_day.ok_or(TaskBoardRefusal::WrongState)?;
-            if context.reroll_tokens >= MAX_REROLL_TOKENS {
+            if matches!(action, TaskBoardAction::ReplaceOldestBountyToken) {
+                if context.reroll_tokens != MAX_REROLL_TOKENS {
+                    return Err(TaskBoardRefusal::WrongState);
+                }
+                effects.reroll_tokens_spent = 1;
+            } else if context.reroll_tokens >= MAX_REROLL_TOKENS {
                 return Err(TaskBoardRefusal::LimitReached);
             }
             if data.daily_bounty_claimed_for_committed_reset(day) {

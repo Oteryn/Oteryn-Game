@@ -2540,6 +2540,28 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
 
         return Ok(());
     }
+    // A changed place in a House is stored by the look itself, not by the next periodic pass.
+    let resident = inside.runtime_actor.ok_or("House actor")?;
+    let positions = &owner.states.last_positions;
+    positions.unsettled(inside.game_session_id, resident);
+    let journal = {
+        let runtime = owner.runtime.lock().await;
+        let binding = runtime.binding();
+        crate::gameplay_transport::channel_journal::ChannelJournal::new(
+            true,
+            binding.runtime_scope(),
+            binding.scope_generation(),
+            None,
+            Default::default(),
+        )
+    };
+    owner.record_positions(&journal).await;
+    assert!(
+        positions
+            .tracked(inside.game_session_id)
+            .is_some_and(|track| !track.unsure),
+        "the House writer answered"
+    );
     assert_eq!(owner.write_due_last_positions(true).await, 0);
     let controller = inside.controller.ok_or("House controller")?;
     let left = owner

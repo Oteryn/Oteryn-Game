@@ -1,11 +1,6 @@
 //! The real movement cohort keeps its place among retained native callbacks.
 use super::*;
-use std::sync::Arc;
-
-enum SelectedStep {
-    Movement(u64),
-    Profile(Arc<super::super::monster_profile_cycle::retained::PendingProfilePass>),
-}
+use oteryn_gameplay_dispatch_monsters::gameplay_transport::source_death::creature_step::SelectedStep;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A movement made inside an older retained pass is that same pass's

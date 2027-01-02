@@ -6,6 +6,7 @@ use super::{
     pass::{LuaSelection, RaidPass},
 };
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::durability::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -14,7 +15,7 @@ use crate::durability::runtime_scope_assignment::{
 };
 use crate::durability::world_event::changes::timed_hatch;
 use crate::durability::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
+use crate::foundation::{ChannelId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_gameplay_encounter_rules::raid::{
     CalendarDay, FiringState, MAX_CANDIDATES, RaidAction, RaidDefeatGate, RaidDefinition,
     RaidPolicy,
@@ -23,6 +24,35 @@ use oteryn_gameplay_world_change::owner::timed_hatch as hatch_policy;
 use sqlx::Row;
 use std::collections::BTreeSet;
 use std::time::Instant;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleGates {
+    widow_raid: &'static str,
+    widow_creature: &'static str,
+    cake_raid: &'static str,
+    cake_minute: u16,
+    bewitched_raid: &'static str,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static SCHEDULE_GATES: std::sync::LazyLock<ScheduleGates> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/raids/schedule-gates.json"
+    ))
+    .expect("invalid encounters/raids/schedule-gates")
+});
+
+#[test]
+fn schedule_gates_loads() {
+    assert!(
+        SCHEDULE_GATES.cake_minute < 60
+            && SCHEDULE_GATES
+                .widow_creature
+                .starts_with("oteryn:creature.")
+    );
+}
 
 #[derive(Debug, Clone)]
 pub struct RaidScheduleCandidate {
@@ -116,12 +146,14 @@ impl DurabilityRoot {
                 if matches!(
                     calendar.cadence,
                     CalendarRaidCadence::Interval { interval_ms: 0, .. }
+                        | CalendarRaidCadence::SaveInterval { interval_ms: 0 }
                 ) {
                     return Err(DurabilityError::InvalidStoredState);
                 }
             }
         }
         drop(keys);
+        let schedule_gates = &*SCHEDULE_GATES;
         let requirements = crate::durability::world_event::changes::raid_requirements()?;
         let recovery = authority
             .record_for(self)
@@ -131,7 +163,14 @@ impl DurabilityRoot {
         // exclude it from the holder's bounded background turns.
         let candidates = request.candidates.len();
         let started = Instant::now();
-        let outcome = self.try_issue_background_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        // The raid-world lock below orders the checks of the World's Channels, and the raid
+        // runner's passes take the World lock, so this pass locks its own Channel only.
+        let scope = PassKey::scope(RuntimeScopeRefV1::channel(request.world, request.channel));
+        let pass = self
+            .issue_overdue_background_semantic_pass()
+            .await?
+            .of_owners(PassKeys::new([scope]));
+        let outcome = pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -212,10 +251,12 @@ impl DurabilityRoot {
                     || (!legacy && !candidate.eligible)
                 { continue; }
                 let save_slot = if let Some(CalendarRaidScheduleCandidate {
-                    window, cadence: CalendarRaidCadence::PostSave,
+                    window, cadence: cadence @ (CalendarRaidCadence::PostSave
+                        | CalendarRaidCadence::SaveInterval { .. }),
                 }) = &candidate.calendar_window {
                     let clock = pass.clock(&mut tx).await?;
-                    let Some(save_slot) = clock.activated_save_start_ms else { continue; };
+                    let Some(save_slot) = clock.activated_save_start_ms
+                        .and_then(|save| cadence.save_slot(save, request.now_ms)) else { continue; };
                     if !window.contains(clock.save_month, clock.save_month_day)
                         .map_err(|_| DurabilityError::InvalidStoredState)? { continue; }
                     Some(save_slot)
@@ -314,10 +355,10 @@ impl DurabilityRoot {
                     } else if let Some(lua_candidate) = &candidate.lua {
                         // The reset spawn can belong to another Channel. Its World clock
                         // is locked through the admission commit, including the first claim.
-                        if candidate.key.as_str() == "raid:venore.the_old_widow"
+                        if candidate.key.as_str() == schedule_gates.widow_raid
                             && request.now_ms >= before.next_check_at_ms
                             && super::super::boss_encounter::world_boss_is_active(
-                                &mut tx, request.world, "oteryn:creature.the_old_widow",
+                                &mut tx, request.world, schedule_gates.widow_creature,
                             ).await.map_err(|_| DurabilityError::Unavailable)?
                         {
                             continue 'checks;
@@ -341,7 +382,7 @@ impl DurabilityRoot {
                         }
                     } else if let Some(save_slot) = save_slot {
                         // The last firing survives reset and restart. Even a second activation
-                        // on the same source date cannot admit another raid for this save.
+                        // on the same source date cannot admit another raid for this slot.
                         RaidAction::ResolvedCheck {
                             now_ms: request.now_ms,
                             selected: before.last_fired_at_ms.is_none_or(|last| last < save_slot),
@@ -361,13 +402,13 @@ impl DurabilityRoot {
                         // Crystal globalevents_cake_raids.lua:9-29 registers 24
                         // absolute daily slots: four minutes past each hour, including Server Save.
                         // Its config:388-405 requires stage1 at the actual firing.
-                        let interval_due = if candidate.key.as_str() == "oteryn:raid.piece_of_cake" {
+                        let interval_due = if candidate.key.as_str() == schedule_gates.cake_raid {
                             let phase = crate::durability::raid_runner::cake::phase_one_in_transaction(
                                 &mut tx, request.world, request.reset_epoch).await?;
-                            clock.minute_of_day % 60 == 4
+                            clock.minute_of_day % 60 == schedule_gates.cake_minute
                                 && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
                                 && phase.is_some_and(|progress| progress.phase_one_active())
-                        } else if candidate.key.as_str() == "oteryn:raid.bewitched" {
+                        } else if candidate.key.as_str() == schedule_gates.bewitched_raid {
                             crate::durability::world_event::rounds::bewitched_wave_due(
                                 &mut tx, request.now_ms, before.last_fired_at_ms,
                             ).await?
@@ -412,7 +453,13 @@ impl DurabilityRoot {
                     pass.record(&candidate.key, planned.after().clone());
                     continue;
                 }
-                pass.write_firing(&mut tx, &planned).await?;
+                // The verified catalogue gives a calendar window to exactly its
+                // calendar and post-save raids; no other class is a fixed calendar.
+                let class = if candidate.calendar_window.is_some()
+                    || matches!(candidate.definition.policy, RaidPolicy::Fixed { .. }) {
+                    super::storage::PublicRaidClass::FixedCalendar
+                } else { super::storage::PublicRaidClass::Private };
+                pass.write_firing(&mut tx, &planned, class).await?;
                 if planned.after().next_firing_ordinal != planned.before().next_firing_ordinal {
                     let targets = sqlx::query("INSERT INTO game_world_raid_targets(firing_id,channel_id,owner_generation) SELECT encode($1,'hex')::uuid,a.channel_id,a.ownership_generation FROM game_runtime_scope_assignments a JOIN game_durability_admission_runtime_guards g USING(scope_key) WHERE a.world_id=encode($2,'hex')::uuid AND a.scope_kind=1 AND a.state=1 AND g.ready AND g.ownership_generation=a.ownership_generation AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision) ORDER BY a.channel_id FOR SHARE OF a,g")
                         .bind(candidate.firing_id.as_slice()).bind(request.world.as_bytes().as_slice())

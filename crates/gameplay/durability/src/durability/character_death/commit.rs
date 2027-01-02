@@ -1,9 +1,9 @@
 //! Fenced death commit, including promotion and held-blessing settlement.
-use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
-use super::*;
 use super::super::character_progression::assert_gameplay_fence_with_account;
-use crate::domain::death::DeathExperienceRule;
+use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
 use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
+use super::*;
+use crate::domain::death::DeathExperienceRule;
 
 impl DurabilityRoot {
     #[allow(
@@ -28,6 +28,7 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let recent_damage = premium.and_then(|owner| owner.recent_damage());
         let binding = command_binding(&fence, &request)?;
         let policy_digest = policy_digest(&request.policy)?;
         let recovery = authority
@@ -120,7 +121,11 @@ impl DurabilityRoot {
                         "SELECT character_revision::text, level, total_experience, \
                                 profile_revision, ruleset_revision, content_revision, \
                                 simulation_revision, evidence_revision, declaration_revision, \
-                                policy_revision, reward_revision \
+                                policy_revision, reward_revision, EXISTS(
+                                    SELECT 1 FROM game_character_pvp_ledger l
+                                    WHERE l.victim_character_id = encode($1,'hex')::uuid
+                                      AND l.last_at >= clock_timestamp() - interval '5 minutes'
+                                ) AS live_pvp \
                            FROM game_character_progression_state \
                           WHERE character_id = encode($1,'hex')::uuid FOR UPDATE",
                     )
@@ -155,22 +160,7 @@ impl DurabilityRoot {
 
                     let level = u32::try_from(state.try_get::<i64, _>("level")?)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let live_contributors;
-                    let contributors = if request.pvp_contributors.is_empty() {
-                        live_contributors = match super::super::pvp_live::death_contributors_in_transaction(
-                            &mut tx, fence.character_id,
-                        ).await {
-                            Ok(contributors) => contributors,
-                            Err(error) => return Ok(Err(error)),
-                        };
-                        live_contributors.as_slice()
-                    } else {
-                        request.pvp_contributors.as_slice()
-                    };
-                    // Freeze all historical killer names before any public
-                    // revision/head lock is acquired by progression/root triggers.
-                    let public_players=public_cause::prepare_names(&mut tx,fence.character_id,contributors,request.public_cause).await?;
-                    let world = if !contributors.is_empty()
+                    let world = if (!request.pvp_contributors.is_empty() || state.try_get::<bool, _>("live_pvp")?)
                         && matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
                     {
                         match read_world_field_policy_in_transaction(
@@ -184,9 +174,34 @@ impl DurabilityRoot {
                     } else {
                         None
                     };
+                    let live_contributors;
+                    let contributors = if request.pvp_contributors.is_empty() {
+                        live_contributors = match super::super::pvp_live::death_contributors_in_transaction(
+                            &mut tx, fence.character_id,
+                            world.map_or(oteryn_gameplay_combat_rules::pvp::WorldPvpType::Open, FieldWorldType::combat_type),
+                            fence.scope_ownership_generation.get(),
+                        ).await {
+                            Ok(contributors) => contributors,
+                            Err(error) => return Ok(Err(error)),
+                        };
+                        live_contributors.as_slice()
+                    } else {
+                        request.pvp_contributors.as_slice()
+                    };
+                    // Freeze all historical killer names before any public
+                    // revision/head lock is acquired by progression/root triggers.
+                    let public_players=public_cause::prepare_names(&mut tx,fence.character_id,contributors,request.public_cause).await?;
+                    // Protection follows the PvP death rule. Frags, points and the ledger below
+                    // keep the contributor rule.
+                    let pvp_death = !contributors.is_empty()
+                        && oteryn_gameplay_combat_rules::pvp::death::pvp_death(
+                            public_players.final_blow_by_player,
+                            public_players.damage,
+                            recent_damage,
+                        );
                     let retro_world = world.map(FieldWorldType::combat_type).filter(|world| world.is_retro());
                     let adventurer_applied = retro_world.is_none() && adventurer::applies(
-                        &mut tx, &durability, fence, level, !contributors.is_empty(),
+                        &mut tx, &durability, fence, level, pvp_death,
                     ).await?;
                     let snapshot = CurrentProgressionSnapshot {
                         level,
@@ -200,7 +215,9 @@ impl DurabilityRoot {
                         held.len().saturating_sub(usize::from(has_twist)),
                     )
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let operation = ProgressionOperation::ApplyDeathExperienceLoss {
+                    let promoted_with_current_premium =
+                        promotion::benefit(&mut tx, fence.character_id, premium).await?;
+                    let operation = |regular_blessings| ProgressionOperation::ApplyDeathExperienceLoss {
                         death_occurrence: request.occurrence,
                         death_policy_revision: request.policy.death_policy_revision.clone(),
                         declared_difference_revision: request
@@ -208,26 +225,46 @@ impl DurabilityRoot {
                             .declared_difference_revision
                             .clone(),
                         regular_blessings,
-                        promoted_with_current_premium: promotion::benefit(&mut tx, fence.character_id, premium).await?,
+                        promoted_with_current_premium,
                     };
-                    let opponent_levels = if !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
+                    let opponent_levels = if pvp_death && !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
                         unfair_fight_opponent_levels(&mut tx, fence, contributors).await?
                     } else { 0 };
-                    let mut staged = match crate::domain::progression::calculate_progression_with_opponents(
-                        &snapshot,
-                        &request.context,
-                        &request.policy_revision,
-                        &operation,
-                        &request.policy,
-                        crate::domain::progression::DeathLossModifiers {
-                            bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
-                            death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
-                            opponent_levels,
-                        },
-                    ) {
+                    let stage = |regular_blessings| {
+                        crate::domain::progression::calculate_progression_with_opponents(
+                            &snapshot,
+                            &request.context,
+                            &request.policy_revision,
+                            &operation(regular_blessings),
+                            &request.policy,
+                            crate::domain::progression::DeathLossModifiers {
+                                bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
+                                death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
+                                opponent_levels,
+                            },
+                        )
+                    };
+                    let mut staged = match stage(regular_blessings) {
                         Ok(staged) => staged,
                         Err(error) => {
                             return Ok(Err(CharacterProgressionError::Calculation(error)));
+                        }
+                    };
+                    // What the Store's Death Redemption can give back: the experience that
+                    // all regular blessings would have saved at this death.
+                    let redeemable = if adventurer_applied
+                        || retro_world.is_some_and(|world| world.is_hardcore())
+                    {
+                        0
+                    } else {
+                        match stage(crate::domain::death::MAX_REGULAR_BLESSINGS) {
+                            Ok(blessed) => {
+                                staged.death_experience_lost.get()
+                                    - blessed.death_experience_lost.get()
+                            }
+                            Err(error) => {
+                                return Ok(Err(CharacterProgressionError::Calculation(error)));
+                            }
                         }
                     };
                     if adventurer_applied {
@@ -319,10 +356,10 @@ impl DurabilityRoot {
                     .await?;
 
                     let effective_red_or_black = skull.is_some()
-                        && !retro_world.is_some_and(|world| world.is_hardcore());
+                        && !(pvp_death && retro_world.is_some_and(|world| world.is_hardcore()));
                     let black_skull = effective_red_or_black && skull == Some(2);
                     let disposition = oteryn_gameplay_combat_rules::pvp::death::blessing_disposition(
-                        !contributors.is_empty(),
+                        pvp_death,
                         effective_red_or_black,
                         adventurer_applied,
                         usize::from(regular_blessings),
@@ -375,12 +412,12 @@ impl DurabilityRoot {
                            ruleset_revision, content_revision, simulation_revision, \
                            evidence_revision, declaration_revision, policy_revision, \
                            reward_revision, committed_at, \
-                           vocation, magic_level_before, mana_spent_before, fist_level_before, fist_tries_before, club_level_before, club_tries_before, sword_level_before, sword_tries_before, axe_level_before, axe_tries_before, distance_level_before, distance_tries_before, shielding_level_before, shielding_tries_before, fishing_level_before, fishing_tries_before, magic_level_after, mana_spent_after, fist_level_after, fist_tries_after, club_level_after, club_tries_after, sword_level_after, sword_tries_after, axe_level_after, axe_tries_after, distance_level_after, distance_tries_after, shielding_level_after, shielding_tries_after, fishing_level_after, fishing_tries_after, death_scope_kind, death_instance_id, death_scope_generation, stacked_blessings_consumed, black_skull) \
+                           vocation, magic_level_before, mana_spent_before, fist_level_before, fist_tries_before, club_level_before, club_tries_before, sword_level_before, sword_tries_before, axe_level_before, axe_tries_before, distance_level_before, distance_tries_before, shielding_level_before, shielding_tries_before, fishing_level_before, fishing_tries_before, magic_level_after, mana_spent_after, fist_level_after, fist_tries_after, club_level_after, club_tries_after, sword_level_after, sword_tries_after, axe_level_after, axe_tries_after, distance_level_after, distance_tries_after, shielding_level_after, shielding_tries_after, fishing_level_after, fishing_tries_after, death_scope_kind, death_instance_id, death_scope_generation, stacked_blessings_consumed, black_skull, unfair_reduction_percent) \
                          VALUES (encode($1,'hex')::uuid, $2, $3, encode($4,'hex')::uuid, \
-                           $5::text::numeric(20,0), $6::text::numeric(20,0), $7, $8, $9, $10, \
+                           $5::text::numeric(20,0), $6::text::numeric(20,0), ($7::bigint[])[1], ($7::bigint[])[2], $9, $10, \
                            $11, $12, $13, $25::text::uuid, $26::text[]::uuid[], $27, encode($14,'hex')::uuid, \
                            encode($15,'hex')::uuid, $16, $17, $18, $19, ($20::text[])[1], ($20::text[])[2], ($20::text[])[3], ($20::text[])[4], \
-                           ($20::text[])[5], ($20::text[])[6], ($20::text[])[7], ($20::text[])[8], $21, $22, ($23::bigint[])[1]::integer, ($23::bigint[])[2], ($23::bigint[])[3]::integer, ($23::bigint[])[4], ($23::bigint[])[5]::integer, ($23::bigint[])[6], ($23::bigint[])[7]::integer, ($23::bigint[])[8], ($23::bigint[])[9]::integer, ($23::bigint[])[10], ($23::bigint[])[11]::integer, ($23::bigint[])[12], ($23::bigint[])[13]::integer, ($23::bigint[])[14], ($23::bigint[])[15]::integer, ($23::bigint[])[16], ($24::bigint[])[1]::integer, ($24::bigint[])[2], ($24::bigint[])[3]::integer, ($24::bigint[])[4], ($24::bigint[])[5]::integer, ($24::bigint[])[6], ($24::bigint[])[7]::integer, ($24::bigint[])[8], ($24::bigint[])[9]::integer, ($24::bigint[])[10], ($24::bigint[])[11]::integer, ($24::bigint[])[12], ($24::bigint[])[13]::integer, ($24::bigint[])[14], ($24::bigint[])[15]::integer, ($24::bigint[])[16], $28, encode($29,'hex')::uuid, $30::text::numeric, $31, $32)",
+                           ($20::text[])[5], ($20::text[])[6], ($20::text[])[7], ($20::text[])[8], $21, $22, ($23::bigint[])[1]::integer, ($23::bigint[])[2], ($23::bigint[])[3]::integer, ($23::bigint[])[4], ($23::bigint[])[5]::integer, ($23::bigint[])[6], ($23::bigint[])[7]::integer, ($23::bigint[])[8], ($23::bigint[])[9]::integer, ($23::bigint[])[10], ($23::bigint[])[11]::integer, ($23::bigint[])[12], ($23::bigint[])[13]::integer, ($23::bigint[])[14], ($23::bigint[])[15]::integer, ($23::bigint[])[16], ($24::bigint[])[1]::integer, ($24::bigint[])[2], ($24::bigint[])[3]::integer, ($24::bigint[])[4], ($24::bigint[])[5]::integer, ($24::bigint[])[6], ($24::bigint[])[7]::integer, ($24::bigint[])[8], ($24::bigint[])[9]::integer, ($24::bigint[])[10], ($24::bigint[])[11]::integer, ($24::bigint[])[12], ($24::bigint[])[13]::integer, ($24::bigint[])[14], ($24::bigint[])[15]::integer, ($24::bigint[])[16], $28, encode($29,'hex')::uuid, $30::text::numeric, $31, $32, $8::smallint)",
                     )
                     .bind(request.occurrence.0.as_slice())
                     .bind(&binding)
@@ -388,8 +425,9 @@ impl DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(root_revision.to_string())
                     .bind(committed_revision.to_string())
-                    .bind(i64::from(staged.level_before))
-                    .bind(i64::from(staged.level_after))
+                    // WP3 permits at most 32 parameters. Bind the level pair together.
+                    .bind(vec![i64::from(staged.level_before), i64::from(staged.level_after)])
+                    .bind(crate::domain::progression::unfair_reduction_percent(staged.level_before, opponent_levels))
                     .bind(staged.experience_before.get())
                     .bind(staged.experience_after.get())
                     .bind(staged.death_experience_lost.get())
@@ -420,6 +458,18 @@ impl DurabilityRoot {
                     receipt
                         .execute(&mut *tx)
                         .await?;
+                    if redeemable > 0 {
+                        sqlx::query(
+                            "INSERT INTO game_character_death_redemptions(death_occurrence_id,character_id,redeemable_experience,died_at_ms)
+                             VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4)",
+                        )
+                        .bind(request.occurrence.0.as_slice())
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .bind(redeemable)
+                        .bind(committed_at)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
                     // M51, Crystal201189f svargrond_arena.lua:259-313:
                     // committed death ends this exact shared-pit occupancy. The
                     // fenced Character root serializes later admissions; replay
@@ -439,6 +489,7 @@ impl DurabilityRoot {
                             request.death_cell.runtime_scope.world_id(),
                             request.occurrence.as_bytes(),
                             contributors,
+                            request.pvp_contributors.is_empty(),
                             retro_world.map(|world| RetroDeath {
                                 world,
                                 frag_owners: public_players.frag_owners(),
@@ -450,7 +501,7 @@ impl DurabilityRoot {
                     }
                     public_cause::capture(
                         &mut tx, request.occurrence,
-                        !contributors.is_empty(), request.public_cause, public_players,
+                        pvp_death, request.public_cause, public_players,
                     ).await?;
                     super::super::guild_war::attribute_guild_war_frag_in_transaction(
                         &mut tx,

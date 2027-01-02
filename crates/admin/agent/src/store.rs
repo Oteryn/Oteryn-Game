@@ -127,6 +127,15 @@ pub trait IdempotencyStore {
         None
     }
 
+    /// Records a heartbeat that Platform accepted, for `admin.agent.list`.
+    fn record_presence(
+        &self,
+        _config: &crate::config::Config,
+        _catalog_digest: &str,
+    ) -> impl Future<Output = Result<(), E>> + Send {
+        std::future::ready(Ok(()))
+    }
+
     /// Returns true when the exact command envelope was journaled at authority revision zero.
     fn journal(
         &mut self,
@@ -247,6 +256,32 @@ impl NonceStore for PostgresStore {
     }
 }
 impl IdempotencyStore for PostgresStore {
+    async fn record_presence(
+        &self,
+        config: &crate::config::Config,
+        catalog_digest: &str,
+    ) -> Result<(), E> {
+        // A superseded epoch never replaces its successor's row.
+        sqlx::query(
+            "INSERT INTO admin_agent_presence AS p
+                 (agent_id,owner_epoch,build_revision,catalog_digest,worlds,last_heartbeat)
+             VALUES ($1,$2,$3,$4,$5,clock_timestamp())
+             ON CONFLICT (agent_id) DO UPDATE SET owner_epoch=EXCLUDED.owner_epoch,
+                 build_revision=EXCLUDED.build_revision,catalog_digest=EXCLUDED.catalog_digest,
+                 worlds=EXCLUDED.worlds,last_heartbeat=EXCLUDED.last_heartbeat
+             WHERE p.owner_epoch<=EXCLUDED.owner_epoch",
+        )
+        .bind(&config.agent_id)
+        .bind(i64::try_from(config.owner_epoch).map_err(|_| E::AdmInternal)?)
+        .bind(&config.build_revision)
+        .bind(catalog_digest)
+        .bind(&config.worlds)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?;
+        Ok(())
+    }
+
     async fn reconcile_local_effect(
         &self,
         request: &Request,

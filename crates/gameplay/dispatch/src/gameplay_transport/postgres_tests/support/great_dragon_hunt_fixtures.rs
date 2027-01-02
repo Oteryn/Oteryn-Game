@@ -172,12 +172,12 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     let description = match minted.as_str() {
-        "oteryn:item.tibia.i3035" => "a platinum coins",
+        "oteryn:item.tibia.i3035" => "some platinum coins",
         "oteryn:item.tibia.i3029" => "some gems",
-        "oteryn:item.tibia.i3089" => "a life ring",
+        "oteryn:item.tibia.i3089" => "a precious ring",
         "oteryn:item.tibia.i3039" => "a red gem",
-        "oteryn:item.tibia.i237" => "a mana potion",
-        "oteryn:item.tibia.i236" => "a health potion",
+        "oteryn:item.tibia.i237" => "some mana potions",
+        "oteryn:item.tibia.i236" => "some health potions",
         _ => return Err(format!("unexpected hoard reward {minted}").into()),
     };
     let expected_message = format!("It is impossible to take along all of the treasures here. But you pick out {description}");

@@ -312,13 +312,20 @@ impl From<SpellCastDisposition> for OwnerCastRefusal {
 
 impl From<crate::spell::CastRejection> for OwnerCastRefusal {
     fn from(rejection: crate::spell::CastRejection) -> Self {
+        use crate::spell::CastRejection;
         Self {
             disposition: disposition(&rejection),
-            detail: matches!(
-                rejection,
-                crate::spell::CastRejection::ProtectionZoneRejected
-            )
-            .then_some(SpellCastRefusalDetail::ProtectionZone),
+            detail: match rejection {
+                CastRejection::NotLearned => Some(SpellCastRefusalDetail::NotLearned),
+                CastRejection::VocationCannotUse => Some(SpellCastRefusalDetail::Vocation),
+                CastRejection::PremiumRequired => Some(SpellCastRefusalDetail::Premium),
+                CastRejection::WeaponRequired => Some(SpellCastRefusalDetail::NeedsWeapon),
+                CastRejection::ShieldRequired => Some(SpellCastRefusalDetail::NeedsShield),
+                CastRejection::ProtectionZoneRejected => {
+                    Some(SpellCastRefusalDetail::ProtectionZone)
+                }
+                _ => None,
+            },
         }
     }
 }
@@ -1118,7 +1125,7 @@ pub fn prepare_named_player_failure_owner_cast_with_caster(
     // Canary playerSpellCheck runs before the name lookup, so an unlearned, wrong-vocation or
     // premium spell answers NotAvailable as on the found-target path (gate.rs `disposition`).
     if (spell.learning_required && !caster.learned.contains(&spell.key))
-        || (!spell.learning_required && !spell.vocations.contains(&caster.vocation))
+        || (!spell.learning_required && !caster.vocation_has(spell))
         || !caster.premium.admits(spell)
     {
         return Err(SpellCastDisposition::NotAvailable);

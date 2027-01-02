@@ -511,7 +511,7 @@ fn runtime_catalogue_keeps_prism_output_and_distinguishes_action_inputs() -> Res
             .windows(2)
             .all(|pair| pair[0] < pair[1])
     );
-    for id in SOUL_CORE_SOURCE_IDS {
+    for id in SOUL_CORE_SOURCE_IDS.iter() {
         assert!(is_soul_core_output(*id));
         assert!(soul_core_name(*id).is_some());
     }
@@ -973,4 +973,38 @@ fn t114_soulseal_cost_uses_every_reference_difficulty_and_refuses_unknown_stars(
     for stars in 6..=u8::MAX {
         assert!(soulseal_cost(stars).is_err());
     }
+}
+
+// Ordered IDs, literal names, forward variations and canonical entry names at 55bc1012.
+#[test]
+fn soul_core_catalogue_matches_pre_move_tables() -> Result<(), Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    assert_eq!(SOUL_CORE_SOURCE_IDS.len(), 835);
+    for &id in SOUL_CORE_SOURCE_IDS.iter() {
+        let name = soul_core_name(id).ok_or("missing core")?;
+        digest.update(format!("{id}\t{name}\n"));
+    }
+    let data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/soulpit/soul-cores.json"
+    ))?;
+    let variations = data["variations"].as_array().ok_or("missing variations")?;
+    assert_eq!(variations.len(), 10);
+    assert_eq!(variations.iter().filter(|v| v["entry"] == true).count(), 9);
+    for variation in variations {
+        let monster = variation["monster"].as_str().ok_or("missing monster")?;
+        let id = soul_core_for_monster(monster).ok_or("missing variation")?;
+        let name = soul_core_name(id).ok_or("missing variation name")?;
+        let entry = soulpit_entry_monster_name(id).ok_or("missing entry")?;
+        digest.update(format!("{monster}\t{name}\t{entry}\n"));
+    }
+    assert_eq!(
+        digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+        "cdd8dfc199f1a70a93a2cb5dbe6f0270ba6f4250f5808f7a20df734ef28c0ec7"
+    );
+    Ok(())
 }

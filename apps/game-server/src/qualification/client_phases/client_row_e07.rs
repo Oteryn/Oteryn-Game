@@ -24,7 +24,7 @@ async fn send(
     let command = ui::request(panel, intent).ok_or("stash request refused by the panel")?;
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             stash::CAPABILITY_STASH_V1,
             stash::COMMAND_TYPE_STASH_INTENT,
             &command.payload,

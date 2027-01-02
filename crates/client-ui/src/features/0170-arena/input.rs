@@ -22,7 +22,7 @@ pub const DROME_REWARDS: [&str; 18] = [
     "Lion of War Outfit",
 ];
 
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 
 /// Native button IDs and zero-based reward selection. A closed/empty combo
 /// reports -1 and cannot submit a purchase.
@@ -45,11 +45,5 @@ pub fn drome_intent(control: usize, selected_reward: isize) -> Option<Intent> {
 
 /// Ctrl+Shift+Z opens the arena; Ctrl+Shift+A remains account achievements.
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(event,
-        NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-        if code.get() == 29 && modifiers.contains(Modifier::Control)
-        && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Alt)
-        && !modifiers.contains(Modifier::Super))
-    })
+    crate::registered_key::pressed("0170-arena-open", events)
 }

@@ -6,7 +6,11 @@ use crate::quest::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const PREFIX: &str = "oteryn:quest-transition/native-hits/";
+crate::quest::native_facts::objects::facts!("hits.json",
+    prefix: &'static str => text,
+);
+
+pub const PREFIX: &str = FACTS.prefix;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

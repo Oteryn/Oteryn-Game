@@ -50,7 +50,7 @@
     "id": "0057-cyclopedia-map-open",
     "status": "supported",
     "context": "gameplay",
-    "chord": "CTRL+ALT+D",
+    "chord": "CTRL+ALT+X",
     "entry": "input.rs::open_key"
   },
   {

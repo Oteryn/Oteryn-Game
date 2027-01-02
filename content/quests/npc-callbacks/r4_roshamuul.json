@@ -1,0 +1,538 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/roshamuul/fears-reported",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Face_Your_Fears"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/horrors-reported",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/roshamuul/assemble-horn",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i20057",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i20055",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i20056",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You fit the mouthpiece to the horn."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Blowing_Horns"
+      ],
+      "carried_item": "oteryn:item.tibia.i20057",
+      "carried_target": "oteryn:item.tibia.i20055",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/fears-report",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "fears"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/choking-fear-kills",
+          "minimum": 500,
+          "maximum": 500,
+          "set": 500,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You killed the fierce fear, I hear?"
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Face_Your_Fears"
+      ],
+      "failure_reply": [
+        "Kill 500 choking fears and return to me."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/fears-reward",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/choking-fear-kills",
+          "minimum": 500,
+          "maximum": 500,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i20138",
+        "count": 12,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The land can breathe easier. Take their essence as your reward."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Face_Your_Fears"
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/fears-reported",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 10800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/horrors-report",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "horrors"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/retching-horror-kills",
+          "minimum": 100,
+          "maximum": 100,
+          "set": 100,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You went to kill the horrors, horrors?"
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
+      ],
+      "failure_reply": [
+        "Kill 100 retching horrors and return to me."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/horrors-reward",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/retching-horror-kills",
+          "minimum": 100,
+          "maximum": 100,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i20138",
+        "count": 3,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/ending_the_horror",
+      "reply": [
+        "Many killed! Take their distilled quintessence as our thanks."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#A_Retched_Beginning"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/horrors-reported",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 10800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/roshamuul/horrors-reports",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-bridge",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "bridge"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Brother Mortis needs {mortar} to keep the bridge intact while the monsters attack it."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:76-83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-cluster",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "1"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i20062",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "There you are. I have deducted 100 Inquisition gold."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:142-165"
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "from": {
+            "kind": "between",
+            "minimum": 100,
+            "maximum": 2147483647
+          },
+          "effect": {
+            "kind": "add",
+            "value": -100
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-gratitude",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "gratitude"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Did you help Mortis with his {repairs} and defend him?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:97-99"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-mission",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Help us rebuild the {bridge} first. Then we must breach the wall. You may even earn our {gratitude}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:70-75"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-mortar",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "mortar"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Bring buckets and a pick. Collect chalk in the caves, gather gravel on the island and mix them with water. Brother Maun sells supplies."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:84-94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-repairs",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "repairs"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Each bucket of mortar earns 100 Inquisition gold. Each frazzlemaw or silencer earns one. Ask me to {trade} your earnings for clusters."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:100-113"
+      ],
+      "failure_reply": [
+        "Come back after you have helped Mortis."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-trade",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "trade"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 100,
+          "maximum": 2147483647,
+          "set": 100,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "One cluster costs 100 Inquisition gold. Say {1} to exchange that amount."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:142-150"
+      ],
+      "failure_reply": [
+        "You do not have enough Inquisition gold yet."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/sandomo-trade-repairs",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.sandomo",
+      "keywords": [
+        "trade"
+      ],
+      "topic": 4,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/inquisition-gold",
+          "minimum": 100,
+          "maximum": 2147483647,
+          "set": 100,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "One cluster costs 100 Inquisition gold. Say {1} to exchange that amount."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sandomo.lua:142-150"
+      ],
+      "failure_reply": [
+        "You do not have enough Inquisition gold yet."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/terrors-report",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "terrors"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/terrorsleep-kills",
+          "minimum": 100,
+          "maximum": 100,
+          "set": 100,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have killed... <mumble> terror?"
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Not_Afraid_Of_The_Dark"
+      ],
+      "failure_reply": [
+        "Kill 100 terrorsleeps and return to me."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/roshamuul/terrors-reward",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/terrorsleep-kills",
+          "minimum": 100,
+          "maximum": 100,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i20138",
+        "count": 2,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I can sleep easier again! Thank you. Take this."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#Not_Afraid_Of_The_Dark"
+      ],
+      "per_occurrence_mint": true
+    }
+  ]
+}

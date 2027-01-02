@@ -1,0 +1,164 @@
+{
+  "beam_damage": {
+    "element": "fire",
+    "maximum": 10000,
+    "minimum": 7000
+  },
+  "beam_delay_ms": 4000,
+  "healing": {
+    "exact_ids": [
+      1487,
+      1492,
+      1500
+    ],
+    "health_below_ppm": 999900,
+    "maximum": 9000,
+    "minimum": 7500,
+    "require_tile": true,
+    "source_name": "Omrafir"
+  },
+  "regeneration_marker": {
+    "duration_ms": 5000,
+    "health_gain": 0,
+    "sub_id": 88888
+  },
+  "beam_matrices": [
+    [
+      ".....c.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      "...........",
+      "..........."
+    ],
+    [
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "..xxxxxxxxc",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "..........."
+    ],
+    [
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....x.....",
+      ".....c.....",
+      "..........."
+    ],
+    [
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "cxxxxxxxx..",
+      "...........",
+      "...........",
+      "...........",
+      "...........",
+      "..........."
+    ]
+  ],
+  "schedules": [
+    {
+      "index": 2,
+      "list": "attacks",
+      "schedule": {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.spell.omrafir_beam",
+          "revision": "definition-r1"
+        },
+        "chance_ppm": 150000,
+        "interval_ms": 2000
+      }
+    },
+    {
+      "index": 2,
+      "list": "defenses",
+      "schedule": {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.spell.omrafir_healing_2",
+          "revision": "definition-r1"
+        },
+        "chance_ppm": 200000,
+        "interval_ms": 2000
+      }
+    }
+  ],
+  "creature_events": {
+    "boom_delay_ms": 10,
+    "callback": {
+      "path": "data-otservbr-global/scripts/creaturescripts/monster/omrafir_explode.lua",
+      "sha256": "bad7511af294bebc5a9d94345252d0ba03784172a73463d772be6350a467cbcf"
+    },
+    "hp_at_most_ppm": 500000,
+    "reform": {
+      "extended": false,
+      "forced": true,
+      "name": "Omrafir",
+      "position": [
+        33586,
+        32379,
+        12
+      ]
+    },
+    "reform_delay_ms": 26764,
+    "storage": {
+      "initial": -1,
+      "key": 112416,
+      "normal_reform_below": 2
+    },
+    "summon": {
+      "amount": 9,
+      "center": [
+        33589,
+        32379,
+        12
+      ],
+      "extended": true,
+      "forced": true,
+      "name": "Hellfire Fighter",
+      "offset_x": [
+        -8,
+        8
+      ],
+      "offset_y": [
+        -9,
+        9
+      ]
+    },
+    "summons_below": 4,
+    "terminal_hp_at_most_ppm": 30000,
+    "terminal_reform": {
+      "extended": false,
+      "forced": true,
+      "name": "Omrafir2",
+      "position": [
+        33586,
+        32379,
+        12
+      ],
+      "result": "unknown-monster-nil-then-lua-error"
+    }
+  },
+  "child": "oteryn:creature.hellfire_fighter"
+}

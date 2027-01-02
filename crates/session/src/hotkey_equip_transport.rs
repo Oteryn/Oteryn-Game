@@ -24,10 +24,9 @@ impl<S: SessionStream> Session<S> {
                 &payload,
             )
             .await?;
-        // Like command 9, the server can refuse this one before dispatch. That keeps the session.
-        let decoded = if result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-        {
+        // Like command 9, the server can refuse this one before dispatch: behind a busy holder,
+        // whose body `gated_command` drops, or over the command rate. That keeps the session.
+        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
             self.last_refusal_detail = None;
             Ok(ItemMoveOutcomeResult {
                 command_id: result.command_id,

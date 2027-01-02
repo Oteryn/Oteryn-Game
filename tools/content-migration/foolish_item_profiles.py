@@ -2,8 +2,8 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DIRECTORY = "tools/content-schema/native-gameplay"
@@ -32,11 +32,11 @@ def capture(xml_path, appearances_path):
         for number in sorted(IDS)
     ]
     bound = source.bind_profiles(
-        dict(schema="OTERYN_NATIVE_ITEM_PROFILES/v1", records=records), bindings, IDS
+        {"schema": "OTERYN_NATIVE_ITEM_PROFILES/v1", "records": records}, bindings, IDS
     )
     apply_profile_weights(bound["records"], ROOT)
-    packet = dict(schema="OTERYN_FOOLISH_ITEM_PROFILES/v1", crystal_xml_sha256=XML,
-                  canary_appearances_sha256=APPEARANCES, records=bound["records"])
+    packet = {"schema": "OTERYN_FOOLISH_ITEM_PROFILES/v1", "crystal_xml_sha256": XML,
+                  "canary_appearances_sha256": APPEARANCES, "records": bound["records"]}
     (ROOT / PACKET).write_text(json.dumps(packet, indent=2, sort_keys=True) + "\n")
 
 
@@ -71,8 +71,17 @@ def admit(root, items, order):
         key = row["production_definition"]["production_key"]
         if key in existing:
             # A regenerated provider already carries this admission in its
-            # published form; any other difference is a foreign profile.
-            if published(row) != published(existing[key]):
+            # published form, with the Market fact that the consumer facts add;
+            # any other difference is a foreign profile.
+            admitted, present = published(row), published(existing[key])
+            if "trade_restrictions" not in admitted["semantics"]:
+                trade = present["semantics"].pop("trade_restrictions", {})
+                if any(
+                    name != "marketable" and value != {"state": "UNKNOWN"}
+                    for name, value in trade.get("value", {}).items()
+                ):
+                    raise ValueError("Conflicting existing item profile " + key)
+            if admitted != present:
                 raise ValueError("Conflicting existing item profile " + key)
             continue
         existing[key] = row

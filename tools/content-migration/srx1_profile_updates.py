@@ -6,6 +6,8 @@ import json
 
 from native_profile_composition import (
     MAX_ITEM_PROFILE_BYTES as MAX_ITEM_PROFILES,
+)
+from native_profile_composition import (
     read_starting_loadout_profiles,
     require_item_record_bound,
 )
@@ -110,7 +112,9 @@ def condition_ring_updates(root, base, *, draft=False):
     return updates
 
 
-def with_condition_ring_updates(root, base, updates, order, house_overlay, *, draft=False):
+def with_condition_ring_updates(
+    root, base, updates, order, house_overlay, *, draft=False
+):
     from house_decoration_actions import apply_top_order
 
     ring_updates = condition_ring_updates(root, base, draft=draft)
@@ -220,11 +224,13 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
 def generate(
     root, generated, profile_path, manifest_path, order, canonical, *, draft=False
 ):
+    import client_item_admissions
     import crystal_item_decay
     import dispenser_item_profiles
     import equipment_eligibility
     import foolish_item_profiles
     import house_decoration_actions
+    import native_item_consumer_facts
     import qengine_reward_item_profiles
     import srx1_potion_variants
     import starting_loadout_profiles
@@ -256,13 +262,36 @@ def generate(
     house_decoration_actions.apply_top_order(
         original_document["records"], house_overlay
     )
+    client_profiles = client_item_admissions.profiles(root)
     for provider in (original_document, enriched):
+        client_item_admissions.admit(provider, client_profiles, order)
         foolish_item_profiles.admit(root, provider, order)
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
-    eligibility = equipment_eligibility.load_facts(root)
+    objects = client_item_admissions.client_objects(root)
+    capture = client_item_admissions.load_capture(root)
+    for provider in (original_document, enriched):
+        client_item_admissions.apply_audit(
+            root,
+            {
+                r["production_definition"]["production_key"]: r["semantics"]
+                for r in provider["records"]
+            },
+            objects,
+            capture,
+        )
+    # The decay projection admits its own Items after this point.
+    present = {
+        row["production_definition"]["production_key"]
+        for row in original_document["records"]
+    }
+    facts = equipment_eligibility.load_facts(root)
+    eligibility = [fact for fact in facts if fact["key"] in present]
+    late = [fact for fact in facts if fact["key"] not in present]
     equipment_eligibility.complete(original_document, eligibility)
     equipment_eligibility.complete(enriched, eligibility)
+    for provider in (original_document, enriched):
+        native_item_consumer_facts.complete(root, provider["records"])
     exact_keys = exact_source_keys(
         json.loads(generated[qengine_reward_item_profiles.PROOF])
     )
@@ -294,6 +323,18 @@ def generate(
     # Project xdecay after the specialized owners so their existing records
     # keep their non-temporal facts, including those in the SRX-1 supplement.
     crystal_item_decay.apply_to_providers(root, original_document, updates, order)
+    late_keys = {fact["key"] for fact in late}
+    client_item_admissions.apply_audit(
+        root,
+        {
+            row["production_definition"]["production_key"]: row["semantics"]
+            for row in original_document["records"]
+            if row["production_definition"]["production_key"] in late_keys
+        },
+        objects,
+        capture,
+    )
+    equipment_eligibility.complete(original_document, late)
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
     decoration_keys = {
@@ -444,12 +485,16 @@ if __name__ == "__main__":
             root, base, updates["records"], provider_order, house_overlay
         )
     else:
-        add_sacred_antler_profile(root, updates["records"], provider_order, house_overlay)
+        add_sacred_antler_profile(
+            root, updates["records"], provider_order, house_overlay
+        )
         add_radiant_loot_profiles(root, updates["records"], provider_order)
     data = canonical_bytes(updates)
     if len(data) > 200_000 or len(updates["records"]) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
-    require_item_record_bound(base, updates, read_starting_loadout_profiles(root, manifest))
+    require_item_record_bound(
+        base, updates, read_starting_loadout_profiles(root, manifest)
+    )
     manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
     for path, expected in (
         (update_path, data),

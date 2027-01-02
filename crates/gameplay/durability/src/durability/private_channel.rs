@@ -1,7 +1,7 @@
 //! S04b World private-channel owner. Only metadata and immutable hashed receipts persist.
 //! Every fresh operation re-proves recovery, node, session and negotiated connection custody.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{assert_session_fence, uuid_text};
+use super::character_progression::{assert_session_fence, observe_session_fence, uuid_text};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -162,21 +162,41 @@ async fn current(
     let Ok(account) = assert_session_fence(tx, fence, node).await? else {
         return Ok(None);
     };
+    if !active(tx, fence, negotiated).await? {
+        return Ok(None);
+    }
+    Ok(Some(uuid_text(&account)?))
+}
+
+/// [`current`] for a look: the same facts from its one snapshot.
+async fn observe_current(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+) -> Result<bool> {
+    Ok(observe_session_fence(tx, fence, node).await?.is_ok() && active(tx, fence, true).await?)
+}
+
+async fn active(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    negotiated: bool,
+) -> Result<bool> {
     // A committed reconnect keeps its prior loss epoch and binds a new active transport.
     let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2 AND current_transport_ref IS NOT NULL)")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     if !active {
-        return Ok(None);
+        return Ok(false);
     }
     if negotiated {
         let selected: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_private_chat_participants WHERE game_session_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND character_id=encode($3,'hex')::uuid AND connection_generation=$4::text::numeric AND enabled)")
             .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
             .bind(fence.character_id.as_bytes().as_slice()).bind(fence.connection_generation.get().to_string()).fetch_one(&mut **tx).await?;
         if !selected {
-            return Ok(None);
+            return Ok(false);
         }
     }
-    Ok(Some(uuid_text(&account)?))
+    Ok(true)
 }
 
 impl DurabilityRoot {

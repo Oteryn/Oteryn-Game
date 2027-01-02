@@ -1,8 +1,27 @@
 //! Crystal 201189f enchanting.lua:13-41,76-102,126-133.
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/gem-pairs.json"),
+    gems: [u16; 4],
+    enchanted: [u16; 4],
+);
+
+#[test]
+fn loads_gem_pairs() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../content/items/gem-pairs.json"))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "gems": PROFILE.gems,
+            "enchanted": PROFILE.enchanted,
+        })
+    );
+    Ok(())
+}
+
 use super::*;
 
-pub const GEMS: [u16; 4] = [3030, 3029, 3032, 3033];
-pub const ENCHANTED: [u16; 4] = [676, 675, 677, 678];
+pub const GEMS: [u16; 4] = PROFILE.gems;
+pub const ENCHANTED: [u16; 4] = PROFILE.enchanted;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnchantingRule {
     pub output: u16,
@@ -11,6 +30,32 @@ pub struct EnchantingRule {
     pub mana: u32,
     pub soul: u32,
     pub charges: Option<u16>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Enchantments {
+    outputs: [(u16, u16, u16); 5],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static ENCHANTMENTS: std::sync::LazyLock<Enchantments> = std::sync::LazyLock::new(|| {
+    let data: Enchantments = serde_json::from_str(include_str!(
+        "../../../../../content/craft/enchantments.json"
+    ))
+    .expect("invalid enchantments content");
+    assert!(
+        data.outputs
+            .iter()
+            .all(|&(gem, target, output)| ENCHANTED.contains(&gem) && target != 0 && output != 0)
+    );
+    data
+});
+
+#[test]
+fn loads_enchantments() {
+    std::sync::LazyLock::force(&ENCHANTMENTS);
 }
 
 pub fn is_gem(key: &str) -> bool {
@@ -30,14 +75,10 @@ pub fn rule(
     if !(1..=100).contains(&source_count) || target_count != 1 {
         return None;
     }
-    let output = match (source, target) {
-        (676, 8077) => 8078,
-        (675, 8077) => 8079,
-        (677, 8077) => 8081,
-        (678, 8077) => 8080,
-        (676, 9020) => 9019,
-        _ => return None,
-    };
+    let &(_, _, output) = ENCHANTMENTS
+        .outputs
+        .iter()
+        .find(|&&(gem, item, _)| (gem, item) == (source, target))?;
     Some(EnchantingRule {
         output,
         count: 1,

@@ -1,5 +1,6 @@
 //! A fenced projection of the existing gameplay-idle owner, never an idle clock.
 use super::WorldId;
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::durability::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -88,7 +89,11 @@ impl DurabilityRoot {
             .transpose()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        // The snapshot is one row of this scope.
+        let pass = self
+            .try_issue_semantic_pass()?
+            .of_owners(PassKeys::new([PassKey::scope(snapshot.scope)]));
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let world_current: bool = sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric) AND EXISTS(SELECT 1 FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid)")

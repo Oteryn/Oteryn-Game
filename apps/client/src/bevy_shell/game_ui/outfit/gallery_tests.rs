@@ -4,7 +4,10 @@ fn click_caption(app: &mut App, name: &str) -> Result<(), Box<dyn std::error::Er
         .world_mut()
         .query::<(&Text, &ChildOf)>()
         .iter(app.world())
-        .find_map(|(caption, parent)| (caption.0 == name).then_some(parent.parent()))
+        .find_map(|(caption, parent)| {
+            let id = parent.parent();
+            (caption.0 == name && app.world().get::<Action>(id).is_some()).then_some(id)
+        })
         .ok_or_else(|| format!("missing outfit button {name}"))?;
     app.world_mut().trigger(Activate { entity });
     app.update();
@@ -119,7 +122,8 @@ fn outfit_gallery_shows_unowned_metadata_only_for_matching_catalogue()
     let key = source["document"]["outfits"][0]["key"]
         .as_str()
         .ok_or("catalogue outfit")?;
-    let locked = format!("{key} (not owned)");
+    let locked = format!("{} (not owned)", appearance_name(key));
+    assert!(!locked.contains("oteryn:"));
     let mut value = panel();
     value.open = true;
     value
@@ -381,6 +385,14 @@ fn accepting_a_preset_after_clearing_its_mount_keeps_the_actor_on_foot()
     }
     app.update();
     click_caption(&mut app, "Mounted")?;
+    click_caption(&mut app, "Mount")?;
+    let state = app.world().resource::<State>();
+    assert!(state.mount_tab, "Mount opens the mount catalogue");
+    assert_eq!(
+        state.preset_riding,
+        Some(true),
+        "opening the catalogue must not toggle riding"
+    );
     click_caption(&mut app, "No mount")?;
     click_caption(&mut app, "OK")?;
     let crate::combat_input::PlayCommand::Feature(command) = receiver.try_recv()? else {
@@ -469,5 +481,108 @@ fn deleting_a_preset_preserves_riding_until_the_appearance_is_confirmed()
             accepted
         );
     }
+    Ok(())
+}
+
+/// The preset comes back with the window, but never over a look the player changed after it.
+#[test]
+fn a_changed_preset_does_not_come_back_over_the_confirmed_outfit()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (changed, expected) in [(false, "mage"), (true, "knight")] {
+        let (mut app, outbox) = editor_app()?;
+        let mut confirmed = panel();
+        confirmed.open = true;
+        confirmed.confirmed = Some(oteryn_client_runtime::appearance::Selected {
+            selection: oteryn_client_runtime::appearance::Selection {
+                outfit_key: "knight".into(),
+                colours: [0; 4],
+                addons: 0,
+                mount_key: None,
+            },
+            revision: 1,
+            provenance: "confirmed".into(),
+        });
+        let mut preset: [String; 4] = std::array::from_fn(|i| confirmed.fields[i].clone());
+        preset[0] = "mage".into();
+        outbox.bevy_outfit_test_panel(confirmed);
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.scope.character = Some([7; 16]);
+            let presets = &mut owner.settings.preferences.outfit_presets;
+            presets.insert("Walking".into(), (preset, None));
+        }
+        app.world_mut().resource_mut::<State>().dirty = true;
+        app.update();
+        click_caption(&mut app, "Walking")?;
+        if changed {
+            click_caption(&mut app, "knight")?;
+        }
+        let close = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| matches!(action.kind, Kind::Close).then_some(entity))
+            .ok_or("Cancel")?;
+        app.world_mut().trigger(Activate { entity: close });
+        app.update();
+        {
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            assert!(!link.appearance_panel().open);
+            link.appearance_open();
+        }
+        app.update();
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert_eq!(link.appearance_panel().fields[0], expected);
+    }
+    Ok(())
+}
+
+fn preset_name(app: &mut App, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let entity = app
+        .world_mut()
+        .query_filtered::<Entity, With<presets::NameField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .get_mut::<bevy::text::EditableText>(entity)
+        .ok_or("editor")?
+        .editor_mut()
+        .set_text(name);
+    click_caption(app, "Rename preset")
+}
+
+#[test]
+fn a_refused_preset_button_says_why() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut app, _) = editor_app()?;
+    let told = |app: &mut App, reason: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.ends_with(reason))
+    };
+    click_caption(&mut app, "Create preset")?;
+    click_caption(&mut app, "Create preset")?;
+    for (name, reason) in [
+        (" ", "Enter a name for the preset."),
+        ("New Preset", "Another preset already has this name."),
+    ] {
+        preset_name(&mut app, name)?;
+        assert!(told(&mut app, reason), "{reason}");
+    }
+    preset_name(&mut app, "Walking")?;
+    assert!(!told(&mut app, "Another preset already has this name."));
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let presets = &mut owner.settings.preferences.outfit_presets;
+        let saved = presets.get("Walking").cloned().ok_or("preset")?;
+        for index in presets.len()..64 {
+            presets.insert(format!("Kept {index}"), saved.clone());
+        }
+    }
+    click_caption(&mut app, "Create preset")?;
+    assert!(told(&mut app, "You cannot keep more than 64 presets."));
+    let owner = app.world().non_send::<HostOwner>();
+    assert_eq!(owner.settings.preferences.outfit_presets.len(), 64);
     Ok(())
 }

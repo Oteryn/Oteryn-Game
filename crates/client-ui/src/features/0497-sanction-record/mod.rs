@@ -5,7 +5,7 @@ mod state;
 mod view;
 pub use protocol::{apply_result, request};
 pub use state::SanctionsPanel;
-pub use view::panel_text;
+pub use view::{SanctionRow, notes, panel_text, rows};
 
 #[cfg(test)]
 mod tests;

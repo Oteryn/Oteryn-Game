@@ -37,7 +37,9 @@ pub(super) fn valid(rules: &[Rule]) -> bool {
                 && rule.use_effect != 0
                 && rule.speech_type != 0
                 && rule.appearance != 0
-                && rule.track.starts_with("oteryn:quest-progress/")
+                && rule
+                    .track
+                    .starts_with(super::const_profile::PROGRESS_PREFIX)
                 && rule.track.len() <= 128
                 && !rule.sources.is_empty()
                 && rule.sources.len() <= 4
@@ -53,7 +55,9 @@ pub(super) fn valid(rules: &[Rule]) -> bool {
                     .is_none_or(|position| (-15..=0).contains(&position.floor))
                 && rule.requires.len() <= 8
                 && rule.requires.iter().all(|required| {
-                    required.track.starts_with("oteryn:quest-progress/")
+                    required
+                        .track
+                        .starts_with(super::const_profile::PROGRESS_PREFIX)
                         && required.track.len() <= 128
                         && required.minimum <= required.maximum
                 })

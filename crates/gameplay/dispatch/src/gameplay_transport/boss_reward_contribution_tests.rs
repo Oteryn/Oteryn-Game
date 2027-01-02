@@ -305,6 +305,7 @@ fn boss_contribution_freeze_is_value_owned_and_refuses_unqualified_damage_identi
     let unqualified = crate::foundation::RewardDamageShare {
         character,
         total: 20,
+        summon: 0,
         session: None,
         lease_generation: None,
         last_damage_at_ms: Some(100),

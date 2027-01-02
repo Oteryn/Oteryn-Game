@@ -72,7 +72,7 @@ fn journal_pin_hide_restore_and_order_quests() -> Result {
             &actions::Values::default()
         ));
         let panel = host.play.as_ref().ok_or("play")?.link.quest_panel();
-        let view = model::quests(&panel, 0, false);
+        let view = model::quests(&panel, false);
         assert_eq!(
             view.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
             expected
@@ -80,13 +80,13 @@ fn journal_pin_hide_restore_and_order_quests() -> Result {
                 .map(model::RowId::Quest)
                 .collect::<Vec<_>>()
         );
-        assert!(view.status.contains(&format!("{hidden} hidden")));
+        assert_eq!(view.hidden, hidden);
     }
     Ok(())
 }
 
 #[test]
-fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
+fn journal_sorts_by_the_chosen_order() -> Result {
     let (mut host, _, outbox) = host()?;
     let mut snapshot = quest_state();
     snapshot.list.push(QuestListEntry {
@@ -103,26 +103,43 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
         key: Some(key),
         ..default()
     };
-    for index in 1..=5 {
+    let first = host.play.as_ref().ok_or("play")?.link.quest_panel();
+    assert_eq!(first.list_sort, QuestSort::Alphabetical);
+    for index in 0..=5 {
         assert!(actions::perform(
             &mut host,
             &mut state,
             Action {
                 key,
-                kind: Kind::Sort
+                kind: Kind::SortBy(QuestSort::from_selection(index))
             },
             &actions::Values::default()
         ));
         let panel = host.play.as_ref().ok_or("play")?.link.quest_panel();
-        assert_eq!(panel.list_sort.selection(), index);
+        assert_eq!(panel.list_sort.selection() as isize, index);
         if index >= 4 {
-            let rows = model::quests(&panel, 0, false).rows;
+            let rows = model::quests(&panel, false).rows;
             assert_eq!(
                 rows[0].id,
                 model::RowId::Quest(if index == 4 { 100 } else { 73 })
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_tracker_closed_at_logout_keeps_its_automatic_settings() -> Result {
+    let (first, _commands, _outbox) = host()?;
+    let link = &first.play.as_ref().ok_or("play")?.link;
+    let (_, auto_add, auto_remove) = link.quest_tracker_settings();
+    let (second, _commands, _outbox) = host()?;
+    let link = &second.play.as_ref().ok_or("play")?.link;
+    link.quest_restore_tracker(false, !auto_add, !auto_remove);
+    assert_eq!(
+        link.quest_tracker_settings(),
+        (false, !auto_add, !auto_remove)
+    );
     Ok(())
 }
 
@@ -147,6 +164,7 @@ fn tracker_automation_controls_drive_mission_mode() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     tracker::install(&mut app);
     app.update();
+    open_tracker_menu(&mut app)?;
 
     let world = app.world_mut();
     let mut text = world.query::<&Text>();
@@ -208,6 +226,13 @@ fn tracker_auto_remove_untracks_completed_quests_after_confirmation() -> Result 
     tracker_automation(true)
 }
 
+fn open_tracker_menu(app: &mut App) -> Result {
+    let entity = tracker_control(app, tracker::Control::Menu).ok_or("tracker menu")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
 fn tracker_automation(remove: bool) -> Result {
     use oteryn_client_runtime::quest_log::encode_quest_log;
     use oteryn_session::{AppliedDelta, SessionEvent};
@@ -260,6 +285,7 @@ fn tracker_automation(remove: bool) -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     tracker::install(&mut app);
     app.update();
+    open_tracker_menu(&mut app)?;
     let option = if remove {
         "Auto-untrack completed quests"
     } else {
@@ -291,6 +317,8 @@ fn tracker_automation(remove: bool) -> Result {
             .iter(app.world())
             .any(|text| text.0 == label)
     };
+    // The menu closed with the choice; opened again it shows the new state.
+    open_tracker_menu(&mut app)?;
     assert!(shows(&mut app, &format!("{option}: On")));
     assert_eq!(next_query()?, QuestLogQuery::ListOnly);
     outbox.bevy_journal_quest_result(&result(reply));
@@ -380,6 +408,7 @@ fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
         app.update();
         Ok(())
     };
+    click(&mut app, tracker::Control::Menu)?;
     let original = app
         .world_mut()
         .query_filtered::<Entity, With<tracker::Window>>()
@@ -424,7 +453,7 @@ fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
     assert!(panel.open && panel.tracker_open);
     assert_eq!(panel.mission, Some(1));
     assert_eq!(
-        model::quests(&panel, 0, false).detail,
+        model::quests(&panel, false).detail,
         "Find the guide\n\nReturn to the island guide."
     );
     Ok(())
@@ -579,19 +608,19 @@ fn most_recent_pin_stays_first_after_sorting() -> Result {
             &default()
         ));
     }
-    for _ in 0..6 {
+    for index in 0..6 {
         assert!(actions::perform(
             &mut host,
             &mut state,
             Action {
                 key,
-                kind: Kind::Sort
+                kind: Kind::SortBy(QuestSort::from_selection(index))
             },
             &default()
         ));
         let panel = host.play.as_ref().ok_or("play")?.link.quest_panel();
         assert_eq!(
-            model::quests(&panel, 0, false).rows[0].id,
+            model::quests(&panel, false).rows[0].id,
             model::RowId::Quest(73)
         );
     }
@@ -683,33 +712,68 @@ fn mark_buttons_refuse_a_quest_reply_that_has_not_been_drawn() -> Result {
 }
 
 #[test]
-fn journal_cleanup_button_names_tracked_missions() -> Result {
-    for (mission_tracking, label) in [
-        (true, "Remove completed tracked missions"),
-        (false, "Remove completed tracked quests"),
-    ] {
-        let (host, _commands, outbox) = host()?;
-        let mut quests = quest_state();
-        quests.mission_tracking = mission_tracking;
-        outbox.bevy_journal_quest_state(quests);
-        host.play.as_ref().ok_or("play")?.link.quest_set_open(true);
+fn a_closed_tracker_keeps_its_automatic_settings_for_the_next_login() -> Result {
+    for open in [false, true] {
+        let (mut host, _commands, outbox) = host()?;
+        outbox.bevy_journal_quest_state(quest_state());
+        // Entering a character ends the play before it.
+        let (play, phase) = (host.play.take(), host.phase);
+        host.enter_character(Some([3; 16]));
+        (host.play, host.phase) = (play, phase);
+        host.remember("quest_tracker", &Some((open, true, true)));
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
             .init_asset::<Image>()
             .init_asset::<Font>()
-            .init_resource::<InputFocus>()
-            .add_message::<bevy::input::keyboard::KeyboardInput>()
             .insert_non_send(host)
             .add_systems(Startup, crate::bevy_shell::ui::setup);
-        install(&mut app);
+        tracker::install(&mut app);
         app.update();
-        let world = app.world_mut();
-        assert!(
-            world
-                .query::<&Text>()
-                .iter(world)
-                .any(|text| text.0 == label)
-        );
+        let host = app.world().non_send::<HostOwner>();
+        let link = &host.play.as_ref().ok_or("play")?.link;
+        assert_eq!(link.quest_tracker_settings(), (open, true, true));
     }
+    Ok(())
+}
+
+#[test]
+fn new_rows_do_not_throw_the_quest_tracker_back_to_its_top() -> Result {
+    use crate::bevy_shell::game_ui::dialog::{RememberScroll, install_scroll_memory};
+    let (host, _commands, outbox) = host()?;
+    outbox.bevy_journal_quest_state(quest_state());
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    link.open_quest_tracker();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install_scroll_memory(&mut app);
+    tracker::install(&mut app);
+    app.update();
+    let body = |app: &mut App| {
+        let world = app.world_mut();
+        (world.query_filtered::<Entity, With<RememberScroll>>())
+            .iter(world)
+            .next()
+    };
+    let first = body(&mut app).ok_or("tracker body")?;
+    let place = ScrollPosition(Vec2::new(0., 24.));
+    app.world_mut().entity_mut(first).insert(place.clone());
+    let mut changed = quest_state();
+    if let Some(QuestLogView::Line(line)) = changed.log.view.clone() {
+        changed.log.tracked.push(line);
+    }
+    outbox.bevy_journal_quest_state(changed);
+    app.update();
+    let second = body(&mut app).ok_or("tracker body")?;
+    assert_ne!(first, second, "the rows were drawn again");
+    assert_eq!(
+        app.world()
+            .get::<ScrollPosition>(second)
+            .map(|scroll| scroll.0),
+        Some(place.0)
+    );
     Ok(())
 }

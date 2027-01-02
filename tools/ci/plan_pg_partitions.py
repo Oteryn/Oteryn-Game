@@ -7,6 +7,10 @@ from pathlib import Path
 
 ARCHIVES = ("pg-e2e", "pg-lib", *(f"pg-lib-{shard}" for shard in range(1, 8)))
 DISPATCH_MOUNT = "gameplay_transport::monk_save::postgres_tests::"
+DISPATCH_TARGETS = (
+    "oteryn-gameplay-dispatch::oteryn-gameplay-dispatch",
+    "oteryn-gameplay-dispatch-scenarios::oteryn-gameplay-dispatch-scenarios",
+)
 RUNE_CASE_PREFIX = f"oteryn-gameplay-dispatch {DISPATCH_MOUNT}rune_use_bridge::rune_use_bridge_postgres_"
 OLD_RUNE_CASE = f"{RUNE_CASE_PREFIX}real_dispatch_casts_once_and_reloads_one_debit"
 EXIVA_CASE_PREFIX = f"oteryn-gameplay-dispatch {DISPATCH_MOUNT}exiva_world_types::p17_exiva_rules_"
@@ -29,10 +33,10 @@ def estimate(case, durations):
     key = " ".join(case)
     if key in durations:
         return durations[key]
-    # The canonical dedicated target has the same named cases as the library
-    # harness. Reuse its measurements until this target has its own observations;
-    # filters and inventory identity always retain the real binary ID.
-    if case[0] == "oteryn-gameplay-dispatch::oteryn-gameplay-dispatch":
+    # These targets have the same named cases as the library harness. Reuse its
+    # measurements until a target has its own observations; filters and
+    # inventory identity always retain the real binary ID.
+    if case[0] in DISPATCH_TARGETS:
         key = f"oteryn-gameplay-dispatch {case[1]}"
         if key in durations:
             return durations[key]

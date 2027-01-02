@@ -276,9 +276,10 @@ fn cave_explorer_loader_admits_donor_level_thresholds_and_completion_achievement
                 maximum: 2_147_483_647,
             }
         );
+        // Fandom asks for 100 fame in all and never takes it, unlike the donor.
         assert_eq!(
             callback.participants[0].state_ops[0].effect,
-            crate::quest::reward_callbacks::StateMutation::Add { value: -100 }
+            crate::quest::reward_callbacks::StateMutation::Add { value: 0 }
         );
         if suffix != "base" {
             assert_eq!(

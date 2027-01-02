@@ -7,10 +7,14 @@ struct PremiumDeathGate<'a, 'r, 'c, 'n> {
     admission: &'a ComposedFreshAdmission<'r, 'c, 'n>,
     session: GameSessionId,
     charm: Option<crate::durability::character_death::promotion::DeathCharmLoss>,
+    recent_damage: Option<u64>,
 }
 impl DeathPremiumOwner for PremiumDeathGate<'_, '_, '_, '_> {
     fn charm_loss(&self) -> Option<&crate::durability::character_death::promotion::DeathCharmLoss> {
         self.charm.as_ref()
+    }
+    fn recent_damage(&self) -> Option<u64> {
+        self.recent_damage
     }
     fn current<'a>(
         &'a self,
@@ -76,6 +80,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Settle deployment activation before entering the durable transaction. Its
         // Premium decision is read again in that transaction, never retained here.
         let _ = self.session_premium_gate(session).await;
+        let recent_damage = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .death_damage(session, death.occurrence);
         let premium = PremiumDeathGate {
             admission: self,
             session,
@@ -86,6 +96,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 attack.death_charm(&runtime, session, *death.occurrence.as_bytes())
             },
+            recent_damage,
         };
         // The death may put the tutorial back on the islet, also when its answer is lost or this
         // command is cancelled, so a step reads the progress again.

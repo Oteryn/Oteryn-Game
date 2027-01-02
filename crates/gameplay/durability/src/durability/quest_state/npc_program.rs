@@ -22,7 +22,7 @@ pub use inventory::{NpcProgramInventory, inventory_prefetch_required, requires_c
 
 pub(in crate::durability) fn valid_quest_fee_key(key: &str, gold: u64, include_bank: bool) -> bool {
     (key.starts_with("oteryn:quest-reward/") && key.len() <= 128)
-        || (key == postman_olrik::ROLL && gold == postman_olrik::WAGER && include_bank)
+        || (key == postman_olrik::ROLL && gold == postman_olrik::OLRIK.wager && include_bank)
 }
 
 /// Advisory for preview; the receipt owner reloads every fact under the Character fence.
@@ -157,7 +157,7 @@ pub fn preview_with_appearance(
         facts,
         cooking_inventory.as_ref(),
     ) {
-        Err(_) if request.npc == "oteryn:npc.tereban" => evaluate_source(
+        Err(_) if request.npc == HANDOFFS.tereban => evaluate_source(
             &source,
             request,
             tracks,
@@ -500,7 +500,7 @@ impl DurabilityRoot {
             let plain_keys = source.outfit_exchange_keys(&request.npc).or_else(|| source.item_exchange_keys(&request.npc));
             let generic_items = !cooking_items && !father_items && !marlin_items && plain_keys.is_some();
             let equipped_storage = source.equipped_storage_requirements(&request.npc).is_some();
-            let olrik = request.npc == postman_olrik::NPC;
+            let olrik = request.npc == postman_olrik::OLRIK.npc;
             let cellar = inventory::uses_winterberry_gate(&request);
             let inventory_owned = cooking_items || father_items || marlin_items || generic_items || equipped_storage || cellar;
             let inventory = if olrik {
@@ -511,14 +511,18 @@ impl DurabilityRoot {
             } else if equipped_storage {
                 Some(equipped::inventory(&mut tx, &recovery, &node, fence, request.command, content.loop_content_digest()).await?)
             } else if marlin_items {
-                Some(fathers_burden::inventory_for(&mut tx, fence, &[marlin_trophy::FISH.into()]).await?)
+                Some(fathers_burden::inventory_for(&mut tx, fence, &[HANDOFFS.fish.into()]).await?)
             } else if father_items {
                 Some(fathers_burden::inventory(&mut tx, fence).await?)
             } else if cellar {
                 let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
                 Some(fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?)
             } else if let Some(keys) = plain_keys.filter(|_| generic_items) {
-                Some(fathers_burden::inventory_for(&mut tx, fence, &keys).await?)
+                let mut carried = fathers_burden::inventory_for(&mut tx, fence, &keys).await?;
+                if inventory::reads_equipment(&source, &request.npc) {
+                    carried.equipped = equipped::inventory(&mut tx, &recovery, &node, fence, request.command, content.loop_content_digest()).await?.equipped;
+                }
+                Some(carried)
             } else { None };
             let vocation: Option<String> = sqlx::query_scalar("SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(id).fetch_optional(&mut **tx).await?;
@@ -603,7 +607,9 @@ impl DurabilityRoot {
                 return Ok(Ok(result));
             }
             let mut plan=match evaluated {
-                Ok(Some(plan)) if plan.selected_rule_keys.first()==Some(&request.transition_key) && (!plan.track_changes.is_empty() || plan.completes)=>plan,
+                Ok(Some(plan)) if plan.selected_rule_keys.first()==Some(&request.transition_key) && (!plan.track_changes.is_empty() || plan.completes
+                    || (generic_items && items::changes_items(&plan)
+                        && request.transition_key == "oteryn:quest-npc/blood_brothers/julius/replace-map"))=>plan,
                 _=>return Ok(Ok(refused(QuestRefusal::StageMismatch))),
             };
             let olrik_roll = request.transition_key == postman_olrik::ROLL;
@@ -712,6 +718,7 @@ impl DurabilityRoot {
                 super::lost_palace_raider::earn(&mut tx, character).await?;
             }
             achievements::grant(&mut tx, character, &request, &achievement_keys).await?;
+            super::map_marks::record_rule(&mut tx, fence, &request.transition_key, quest, &plan.effects, revision).await?;
             if let Some(admission) = teleport { teleport::insert(&mut tx, character, &request, &plan, admission).await?; }
             if experience > 0 {
                 insert_xp_obligation(&mut tx, character, &q, experience, &pin).await?;
@@ -804,4 +811,41 @@ mod calendar_tests {
         }
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct NpcHandoffs {
+    pub(in crate::durability) cape_status: &'static str,
+    pub(in crate::durability) cape_progress: &'static str,
+    pub(in crate::durability) cape_claim: &'static str,
+    pub(in crate::durability) trophy_claim: &'static str,
+
+    pub(in crate::durability) tereban: &'static str,
+    pub(in crate::durability) pemaret: &'static str,
+    pub(in crate::durability) materials: [u32; 8],
+    pub(in crate::durability) cape: &'static str,
+    pub(in crate::durability) fish: &'static str,
+    pub(in crate::durability) trophy: &'static str,
+    pub(in crate::durability) track: &'static str,
+    pub(in crate::durability) delivery: &'static str,
+    pub(in crate::durability) delivery_xp: i64,
+    pub(in crate::durability) completion_xp: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static HANDOFFS: std::sync::LazyLock<NpcHandoffs> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/npc-handoffs.json"
+        ))
+        .expect("invalid quests/npc-handoffs.json")
+    });
+
+#[test]
+fn loads_handoffs() {
+    assert!(
+        !HANDOFFS.materials.contains(&0) && HANDOFFS.delivery_xp > 0 && HANDOFFS.completion_xp > 0
+    );
 }

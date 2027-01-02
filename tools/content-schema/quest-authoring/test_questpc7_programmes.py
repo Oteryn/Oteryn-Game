@@ -1,6 +1,7 @@
 """Offline donor identity, schema and deterministic materialization checks."""
 
 import copy
+import itertools
 import json
 import unittest
 
@@ -27,13 +28,20 @@ class QuestPc7QuestRewards(unittest.TestCase):
         )
 
     def test_classic_encounters_match_authored_runtime_documents(self):
-        deaths = json.loads((q.ROOT / "content/quests/classic-death-objectives.json").read_text())
+        deaths = json.loads(
+            (q.ROOT / "content/quests/classic-death-objectives.json").read_text()
+        )
         self.assertEqual(deaths["objectives"], encounters.classic_objectives(q.ROOT))
         entry = json.loads(
-            (q.ROOT / "content/quests/world-callbacks/black-knight-chamber.json").read_text()
+            (
+                q.ROOT / "content/quests/world-callbacks/black-knight-chamber.json"
+            ).read_text()
         )
         self.assertEqual(entry["callbacks"], [encounters.black_knight_entry(q.ROOT)])
-        self.assertEqual(entry["callbacks"][0]["storage"][0]["track"], deaths["objectives"][1]["stage"])
+        self.assertEqual(
+            entry["callbacks"][0]["storage"][0]["track"],
+            deaths["objectives"][1]["stage"],
+        )
 
     def test_golden_confirmation_topics_do_not_collide_with_other_king_routes(self):
         own = [
@@ -232,12 +240,20 @@ class QuestPc7QuestRewards(unittest.TestCase):
             )["callbacks"]
             if r["quest"] == programme.QUEST
         ]
-        ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
+        ritual_routes = [
+            r
+            for r in rows
+            if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]
+        ]
         self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
-        self.assertEqual(len(rows), 23 + len(ritual_routes))
+        # 23 journey rows, the four source boss levers, the Scarlett alcove wall and
+        # the thirteen ways back on the city graves.
+        self.assertEqual(len(rows), 41 + len(ritual_routes))
         lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
         self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
-        self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
+        self.assertEqual(
+            lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER)
+        )
         self.assertTrue(all(len(r["storage"]) <= 8 for r in rows))
         pair = next(r for r in rows if r["key"].endswith("knight-passage-4"))
         required = {
@@ -258,12 +274,135 @@ class QuestPc7QuestRewards(unittest.TestCase):
             },
             cobra["storage"],
         )
+        self.assertEqual(
+            cobra["activation"], {"track": programme.TRACK, "minimum": 2, "maximum": 3}
+        )
+        self.assertIn(
+            {
+                "track": programme.counter(7),
+                "minimum": -1,
+                "maximum": 1,
+                "set": 0,
+                "at_least": True,
+            },
+            cobra["storage"],
+        )
+        wall = next(r for r in rows if r["key"].endswith("-scarlett-wall"))
+        self.assertEqual(wall["teleport"], programme.pos(programme.SCARLETT_WALL_EXIT))
+        objectives = json.loads(
+            self.outputs["content/quests/questpc7-death-objectives.json"]
+        )["objectives"]
+        for boss_index, data in programme.BOSS_LEVERS.items():
+            name = programme.BOSSES[boss_index][0]
+            boss = next(
+                o for o in objectives if o["key"].endswith("questpc7-grave-" + name)
+            )
+            self.assertEqual(
+                (boss["minimum"], boss["maximum"]),
+                tuple(programme.pos(p) for p in data["room"]),
+            )
+
+    def test_grave_every_stage_has_one_way_back_and_returns_keep_progress(self):
+        programme = q.load_module(
+            "questpc7_grave_ways_programme",
+            "tools/content-schema/quest-authoring/questpc7_grave_programme.py",
+        )
+        rows = {
+            r["key"].rsplit("-grave-", 1)[1]: r
+            for r in json.loads(
+                self.outputs["content/quests/questpc7-world-callbacks.json"]
+            )["callbacks"]
+            if r["quest"] == programme.QUEST
+        }
+
+        def matching(position, tracks):
+            return [
+                name
+                for name, r in rows.items()
+                if r["trigger"] == "use"
+                and r["selector"]["position"] == programme.pos(position)
+                and all(
+                    s["minimum"] <= tracks.get(s["track"], -1) <= s["maximum"]
+                    for s in r["storage"]
+                )
+            ]
+
+        bindings = json.loads(
+            (
+                q.ROOT
+                / "tools/content-schema/world-authoring/samples/quest-door-bindings.json"
+            ).read_bytes()
+        )
+        found_doors = [
+            r
+            for v in bindings.values()
+            if isinstance(v, list)
+            for r in v
+            if isinstance(r, dict) and "action" in r and "position" in r
+        ]
+        self.assertTrue(found_doors)
+        door_actions = {
+            (r["position"][0], r["position"][1], -r["position"][2]): r["action"]
+            for r in found_doors
+        }
+        self.assertIn(46890, door_actions.values())
+        entered = ["survey-11"] + [f"knight-passage-{n}" for n in range(5)]
+        left = [f"knight-passage-{n}" for n in range(5)] + ["zelos-passage"]
+        bosses = [(0,), (1,), (2,), (3,), (4, 5), (6,)]
+        for stage, members in enumerate(bosses):
+            site = programme.return_sites()[stage][0]
+            # A source-bound object answers only a callback that names its action.
+            for name in rows:
+                if name.startswith((f"return-{stage}", f"onward-{stage}")):
+                    self.assertEqual(
+                        rows[name]["selector"]["action"],
+                        door_actions.get(tuple(site)),
+                        name,
+                    )
+            for dead in itertools.product((0, 1), repeat=len(members)):
+                with self.subTest(stage=stage, dead=dead):
+                    tracks = {
+                        programme.TRACK: 1,
+                        programme.VISITS: 12,
+                        programme.PASSAGES: stage,
+                        **{programme.counter(i): d for i, d in zip(members, dead)},
+                    }
+                    found = matching(site, tracks)
+                    self.assertEqual(len(found), 1, found)
+                    row = rows[found[0]]
+                    if all(dead):
+                        passage = rows[left[stage]]
+                        self.assertEqual(found[0], f"onward-{stage}")
+                        self.assertEqual(row["teleport"], passage["teleport"])
+                        self.assertEqual(row.get("state_ops"), passage.get("state_ops"))
+                        self.assertEqual(
+                            [s for s in row["storage"] if not s.get("preserve")],
+                            [s for s in passage["storage"] if not s.get("preserve")],
+                        )
+                        self.assertTrue(
+                            all(s in row["storage"] for s in passage["storage"])
+                        )
+                    else:
+                        self.assertTrue(found[0].startswith(f"return-{stage}"))
+                        self.assertEqual(
+                            row["teleport"], rows[entered[stage]]["teleport"]
+                        )
+                        self.assertTrue(all(s["read_only"] for s in row["storage"]))
+                        self.assertNotIn("state_ops", row)
+                        self.assertFalse(row.get("completes"))
+        for index, (_, grave, *_) in enumerate(programme.GRAVES):
+            tracks = {programme.TRACK: 1, programme.VISITS: index}
+            self.assertEqual(matching(grave, tracks), [f"survey-{index}"])
 
     def test_hero_selected_bindings_exist_in_unchanged_source_map(self):
         rows = json.loads(self.outputs["content/quests/questpc7-world-callbacks.json"])[
             "callbacks"
         ]
-        rows = [r for r in rows if r["key"].startswith("oteryn:quest-callback/questpc7-hero-")]
+        rows = [
+            r
+            for r in rows
+            if r["key"].startswith("oteryn:quest-callback/questpc7-hero-")
+        ]
         codec = q.load_module(
             "questpc7_hero_test_codec",
             "tools/content-schema/world-authoring/world_region_codec.py",
@@ -325,7 +464,13 @@ class QuestPc7QuestRewards(unittest.TestCase):
             outputs,
             [
                 (f"oteryn:item.tibia.i{item}", count)
-                for item, count in [(21897, 1), (21203, 5), (3035, 4), (9058, 1), (836, 1)]
+                for item, count in [
+                    (21897, 1),
+                    (21203, 5),
+                    (3035, 4),
+                    (9058, 1),
+                    (836, 1),
+                ]
             ],
         )
 
@@ -510,10 +655,22 @@ class QuestPc7QuestRewards(unittest.TestCase):
             43510,
             49272,
             49273,
+            51314,
+            51315,
+            51316,
+            51317,
+            51318,
+            51319,
+            51468,
+            53633,
+            53634,
+            53635,
+            53636,
+            53637,
         }
         expected = {f"oteryn:item.tibia.i{item}" for item in expected_ids}
         purchases = [row for row in rows if row.get("give")]
-        self.assertEqual(len(purchases), 78)
+        self.assertEqual(len(purchases), 102)
         self.assertEqual(
             {row["give"]["item"] for row in purchases if row.get("repeatable")},
             expected,
@@ -652,20 +809,35 @@ class QuestPc7QuestRewards(unittest.TestCase):
         ]:
             key = "oteryn:quest-reward/questpc7-friends-" + suffix
             confirmations = [
-                row for row in offers + qc + selected
-                if row["npc"] == npc and row["topic"] == topic and "yes" in row["keywords"]
+                row
+                for row in offers + qc + selected
+                if row["npc"] == npc
+                and row["topic"] == topic
+                and "yes" in row["keywords"]
             ]
             self.assertEqual([row.get("transition") for row in confirmations], [key])
-            transition, = [row for row in selected if row["key"] == key]
+            (transition,) = [row for row in selected if row["key"] == key]
             self.assertEqual(transition["take"], take)
-            self.assertEqual(transition["storage"], [
-                {"track": track, "minimum": stage, "maximum": stage, "set": stage + 1}
-            ])
+            self.assertEqual(
+                transition["storage"],
+                [
+                    {
+                        "track": track,
+                        "minimum": stage,
+                        "maximum": stage,
+                        "set": stage + 1,
+                    }
+                ],
+            )
         steel = [
-            row for row in qc + selected if row["npc"] == npc
-            and row["topic"] == 6 and "yes" in row["keywords"]
+            row
+            for row in qc + selected
+            if row["npc"] == npc and row["topic"] == 6 and "yes" in row["keywords"]
         ]
-        self.assertEqual([row["key"] for row in steel], ["oteryn:quest-reward/qc-obsidian-draconian-steel"])
+        self.assertEqual(
+            [row["key"] for row in steel],
+            ["oteryn:quest-reward/qc-obsidian-draconian-steel"],
+        )
         services = [c for c in selected if c.get("counter")] + steel
         self.assertEqual(len(services), 3)
         self.assertEqual(len({c["counter"]["track"] for c in services}), 3)
@@ -1148,10 +1320,12 @@ class ForgottenProgramme(unittest.TestCase):
 
         worlds, objectives, rewards = f.build(q.ROOT, q.donor_inputs(), q.PIN)
         self.assertEqual(len(worlds), 15)
-        gate, = f.shared_deaths()
+        (gate,) = f.shared_deaths()
         callbacks = {row["key"]: row for row in worlds}
         self.assertTrue(all(callbacks[key]["lever"] for key in gate["mechanisms"]))
-        self.assertEqual(callbacks[gate["entry"]]["selector"]["position"], gate["portal"])
+        self.assertEqual(
+            callbacks[gate["entry"]]["selector"]["position"], gate["portal"]
+        )
         encounter = callbacks[f.PREFIX + "lloyd-lever"]["effects"]["encounter"]
         phase = encounter["phase"]["rebirth"]
         self.assertEqual(phase["boss"], encounter["monsters"][0]["creature"])
@@ -1445,7 +1619,13 @@ class FeasterRouteOwnership(unittest.TestCase):
     def test_full_definition_drift_cannot_inherit_the_historical_witness(self):
         import questpc7_feaster_programme as feaster
 
-        for mutation in ("later_stage", "display_name", "revision", "requirements", "requirement_type"):
+        for mutation in (
+            "later_stage",
+            "display_name",
+            "revision",
+            "requirements",
+            "requirement_type",
+        ):
             with self.subTest(mutation=mutation):
 
                 def change(document, mutation=mutation):
@@ -1510,7 +1690,10 @@ class FeasterRouteOwnership(unittest.TestCase):
         unrelated = [row for row in original if row["quest"] != feaster.QUEST]
         # merge base 107, q115 train 1 +64, q115 train 3 +55 (non-Feaster
         # rows of questpc7-world-callbacks.json, counted at each head).
-        self.assertEqual(len(unrelated), 226)
+        # The four Grave Danger boss levers and the crackler room lever add five,
+        # the Scarlett alcove wall one, the Grave Danger ways back thirteen,
+        # the eighth Hero of Rathleton lava machine one.
+        self.assertEqual(len(unrelated), 246)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1532,8 +1715,8 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        # The 226 unrelated rows plus the 11 Feaster world callbacks.
-        self.assertEqual((len(main), len(phase)), (237, 2))
+        # The 246 unrelated rows plus the 11 Feaster world callbacks.
+        self.assertEqual((len(main), len(phase)), (257, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1542,8 +1725,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        # The 237 main rows plus the 2 phase rows, all keys distinct.
-        self.assertEqual(len(main_keys | phase_keys), 239)
+        # The 257 main rows plus the 2 phase rows, all keys distinct.
+        self.assertEqual(len(main_keys | phase_keys), 259)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

@@ -6,6 +6,7 @@ fn main() -> std::process::ExitCode {
         return result;
     }
     oteryn_client::crash_report::install_hook();
+    oteryn_client::updater::install_login_update();
     #[cfg(windows)]
     let _instance = match oteryn_client::win_mutex::acquire_client_instance() {
         Ok(instance) => instance,

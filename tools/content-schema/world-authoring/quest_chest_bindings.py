@@ -249,6 +249,7 @@ def supported_claim(definition):
         or numbered_key_claim(definition) is not None
         or fibula_amulet_claim(definition)
         or verified_source_charges(definition, native)
+        or falcon_claim(definition)
         or (
             definition.get("definition_profile") == "authored_variant_v1"
             and definition.get("readiness") == "waiting_implementation"
@@ -264,6 +265,30 @@ def supported_claim(definition):
             == "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757"
             and len(native.get("placements", [])) == len(definition["placements"])
         )
+    )
+
+
+FALCON_CLAIM = (
+    "oteryn:reward-claim.quest.u11_80.the_secret_library.falcon_bastion.chests_timer."
+)
+
+
+def falcon_claim(definition):
+    """Recognize the six 24-hour random chests that the falcon_chests runtime owns."""
+    reward = {"items", "random_one_of"}
+    return (
+        definition["identity"]["key"].startswith(FALCON_CLAIM)
+        and definition.get("definition_profile") == "authored_variant_v1"
+        and definition.get("readiness") == "waiting_implementation"
+        and definition.get("native_admission") == "WAITING_IMPLEMENTATION"
+        and definition.get("data_holds") == []
+        and definition.get("source_variant", {}).get("source_data", {}).get("status")
+        == "COMPLETE"
+        and definition["claim"]
+        == {"per": "character", "repeat": {"hours": 24, "kind": "cooldown"}}
+        and len(definition["placements"]) == 1
+        and definition["placements"][0]["reward"].keys() == reward
+        and definition["placements"][0]["reward"]["items"] == []
     )
 
 
@@ -461,6 +486,20 @@ def capture(source_root, selected, root=ROOT, *, marid_lamp=False, route_access=
             container_id = (
                 int(container["key"].rsplit(".i", 1)[1]) if container else None
             )
+            if falcon_claim(definition):
+                # The donor keeps the pool in randomReward beside an empty reward.
+                pool = placement["reward"]["random_one_of"]
+                drawn = [
+                    [int(item["item"]["key"].rsplit(".i", 1)[1]), item["count"]]
+                    for item in pool
+                ]
+                if (
+                    setting.get("randomReward") != drawn
+                    or setting["reward"] != [[None, None]]
+                    or setting.get("time") != 24
+                ):
+                    raise ValueError("QUEST_CHEST_SOURCE_RANDOM_REWARD_DRIFT")
+                setting = {**setting, "reward": []}
             pilot = definition.get("provenance", {}).get("pilot_key")
             source_reward = global_corrections.source_reward(
                 unique,

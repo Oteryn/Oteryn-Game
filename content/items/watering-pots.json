@@ -1,0 +1,15 @@
+{
+  "watering_can": "oteryn:item.tibia.i650",
+  "watering_recipe": "oteryn:novelty-item.i650.v1",
+  "advance_percent": 25,
+  "seed_pot": 316,
+  "empty_pot": 306,
+  "watered_seed": 321,
+  "dry_seed": 324,
+  "seedling_pot": 329,
+  "thirsty_seedling": 330,
+  "winter_done": 14029,
+  "winter_watered": 14030,
+  "winter_thirsty": 14031,
+  "winter_withered": 14032
+}

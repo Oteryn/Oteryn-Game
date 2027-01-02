@@ -1,5 +1,6 @@
 //! Routes searched beside the Channel owner, taken at a later turn of it.
 use super::*;
+use crate::movement::monster_map::MonsterPass;
 
 /// A finished search with the facts it answers for.
 pub(in crate::ai_think) struct PathAnswer {
@@ -26,7 +27,7 @@ impl CreatureAiTable {
         now: u64,
         budget: &mut ChannelPathBudget,
         player_waiting: bool,
-        admits: impl Fn(MovementLocalPosition, bool) -> bool,
+        admits: impl Fn(MovementLocalPosition, MonsterPass) -> bool,
     ) {
         for &(pending, slot, actor) in order {
             let Some(entry) = self.entry(actor) else {
@@ -47,7 +48,7 @@ impl CreatureAiTable {
                 }
                 continue;
             }
-            let push_items = entry.state.profile.behavior().movement.push_items;
+            let pass = entry.state.pass();
             let Some(answer) = self.plans.routes.get(&slot) else {
                 continue;
             };
@@ -58,7 +59,7 @@ impl CreatureAiTable {
                     .read_actor_position(actor)
                     .is_ok_and(|position| position.position() == answer.start)
                 && answer.first.is_none_or(|(first, free)| {
-                    admits(first, push_items)
+                    admits(first, pass)
                         && (!free || runtime.position_occupied_by_other(actor, first) == Ok(false))
                 });
             if !fits {

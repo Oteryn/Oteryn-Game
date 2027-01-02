@@ -40,6 +40,17 @@ pub(super) async fn load(
     rules: &PreyRules,
 ) -> Result<(Reply, [Metrics; 3]), DurabilityError> {
     let rows = sqlx::query("SELECT * FROM game_character_prey_slots WHERE character_id=encode($1,'hex')::uuid ORDER BY slot LIMIT 3 FOR UPDATE").bind(character.as_slice()).fetch_all(&mut ***tx).await?;
+    project(rows, balance, level, expansion, rules)
+}
+
+/// The three slots of `rows`, which hold one row for each stored slot of one Character.
+pub(super) fn project(
+    rows: Vec<sqlx::postgres::PgRow>,
+    balance: u8,
+    level: u32,
+    expansion: bool,
+    rules: &PreyRules,
+) -> Result<(Reply, [Metrics; 3]), DurabilityError> {
     let allowed = rules
         .highest_allowed_tier(level)
         .map_err(|_| DurabilityError::InvalidStoredState)?;

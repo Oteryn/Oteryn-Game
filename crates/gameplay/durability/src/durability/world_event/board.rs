@@ -1,7 +1,81 @@
 //! World Board text projected from the current reset and live occurrence owners.
 use super::*;
-use oteryn_gameplay_world_change::{daily::DailyWorldChanges, owner::is_active};
+use oteryn_gameplay_world_change::{announcements, daily::DailyWorldChanges, owner::is_active};
+use oteryn_protocol_oteryn::chat::MAX_CHAT_TEXT_BYTES;
 use std::borrow::Cow;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    granary_active: &'a str,
+    granary_complete: &'a str,
+    ankrahmun_north: &'a str,
+    darashia_north: &'a str,
+    darashia_west: &'a str,
+    volcano: &'a str,
+    fury_gates: &'a str,
+    grimvale: &'a str,
+    lumberjack: &'a str,
+    oriental_trader: &'a str,
+    stampede: &'a str,
+    thawing: &'a str,
+    /// More changes by key, announced below the lines above.
+    #[serde(default)]
+    changes: announcements::Texts,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    parse(include_str!(
+        "../../../../../../content/encounters/world-changes/world-board.json"
+    ))
+});
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+fn parse(source: &str) -> Lines<'_> {
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid world-board text");
+    for line in [lines.granary_active, lines.granary_complete] {
+        assert!(
+            line.split_once("{count}")
+                .is_some_and(|(_, tail)| tail.contains("{goal}"))
+        );
+    }
+    // Two markers in each granary line, the object itself and the optional map of changes,
+    // whose own texts hold no marker.
+    let braces = 5 + usize::from(source.contains("\"changes\""));
+    assert_eq!(source.matches('{').count(), braces);
+    assert_eq!(source.matches('}').count(), braces);
+    assert!(announcements::valid(&lines.changes, MAX_CHAT_TEXT_BYTES));
+    lines
+}
+
+#[test]
+fn embedded_world_board_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
+#[test]
+fn a_world_board_file_may_add_changes_by_key() {
+    let source =
+        include_str!("../../../../../../content/encounters/world-changes/world-board.json");
+    let object = source.trim_end().strip_suffix('}').unwrap_or_default();
+    let object = object.split("\"changes\"").next().unwrap_or_default();
+    let object = object.trim_end().trim_end_matches(',');
+    let extended = format!("{object}, \"changes\": {{\"spider_nest\": \"A \\\"nest\\\"\"}}}}");
+    let lines = parse(&extended);
+    assert_eq!(lines.thawing, LINES.thawing);
+    assert_eq!(
+        lines.changes.get("spider_nest").map(String::as_str),
+        Some("A \"nest\"")
+    );
+}
 
 impl DurabilityRoot {
     /// Read the current World's Board lines under the live player fence.
@@ -14,7 +88,7 @@ impl DurabilityRoot {
     ) -> Result<Vec<Cow<'static, str>>, CharacterProgressionError> {
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -43,14 +117,16 @@ impl DurabilityRoot {
                 let grimvale = change_active(&mut tx, world, "grimvale").await?;
                 let lumberjack = change_active(&mut tx, world, "lumberjack").await?;
                 lines.extend(daily_lines(&day, fury, grimvale, lumberjack)?.map(Cow::Borrowed));
+                let more = super::announcements::active_lines(&mut tx, world, &day, &LINES.changes).await?;
+                lines.extend(more.into_iter().map(Cow::Borrowed));
                 if let Some((count, goal, active)) = granary {
                     if count > goal || active != (count < goal) {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     lines.push(Cow::Owned(if active {
-                        format!("Granary Watch: defeat rats anywhere on this world before the next save. Cleared {count}/{goal}.")
+                        granary_line(LINES.granary_active, count, goal)
                     } else {
-                        format!("Granary Watch complete: {count}/{goal} rats cleared. The granaries are secure until the next save.")
+                        granary_line(LINES.granary_complete, count, goal)
                     }));
                 }
             }
@@ -72,21 +148,28 @@ fn daily_lines(
     lumberjack: bool,
 ) -> Result<impl Iterator<Item = &'static str>, DurabilityError> {
     let nightmare = match day.nightmare_isles {
-        "nightmare_isle/ankrahmun-north" => "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the Ankhramun tar pits!.",
-        "nightmare_isle/darashia-north" => "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the northernmost coast!",
-        "nightmare_isle/darashia-west" => "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the river near Drefia!",
+        "nightmare_isle/ankrahmun-north" => LINES.ankrahmun_north,
+        "nightmare_isle/darashia-north" => LINES.darashia_north,
+        "nightmare_isle/darashia-west" => LINES.darashia_west,
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok([
-        (is_active(day, "fire_from_the_earth"), "The volcano on Goroma sends its fiery message into the sky. A lot of creatures are flooding the lands together with its lava."),
-        (fury, "A fiery fury gate has opened near one of the major cities somewhere in Tibia."),
-        (grimvale, "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls."),
-        (lumberjack, "Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice."),
+        (is_active(day, "fire_from_the_earth"), LINES.volcano),
+        (fury, LINES.fury_gates),
+        (grimvale, LINES.grimvale),
+        (lumberjack, LINES.lumberjack),
         (true, nightmare),
-        (is_active(day, "oriental_trader"), "Oriental ships sighted! A trader for exotic creature products may currently be visiting Carlin, Ankrahmun or Liberty Bay."),
-        (is_active(day, "stampede"), "Stampede! The Ape God has stirred up Tiquanda's elephants again!"),
-        (is_active(day, "thawing"), "Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora."),
+        (is_active(day, "oriental_trader"), LINES.oriental_trader),
+        (is_active(day, "stampede"), LINES.stampede),
+        (is_active(day, "thawing"), LINES.thawing),
     ]
     .into_iter()
     .filter_map(|(active, text)| active.then_some(text)))
+}
+
+#[allow(clippy::expect_used, reason = "granary markers checked on load")]
+fn granary_line(template: &str, count: i64, goal: i64) -> String {
+    let (before, tail) = template.split_once("{count}").expect("granary count");
+    let (middle, after) = tail.split_once("{goal}").expect("granary goal");
+    format!("{before}{count}{middle}{goal}{after}")
 }

@@ -639,6 +639,24 @@ impl Bank {
         if day.thawing {
             expected.push("Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora.");
         }
+        for (key, line) in [
+            (
+                "river_runs_deep",
+                "The river in Zao Steppe runs deep, there may be more fish than usual!",
+            ),
+            (
+                "down_the_drain",
+                "The river south of the outlaw camp is flooding. A small island there should now be reachable safely.",
+            ),
+            (
+                "chakoya_iceberg",
+                "A big iceberg has been washed up at the coast north of Port Hope. It seems to be inhabited by strange white furballs.",
+            ),
+        ] {
+            if oteryn_gameplay_world_change::owner::is_active(&day, key) {
+                expected.push(line);
+            }
+        }
         let mut actual: Vec<&str> = board_lines
             .iter()
             .filter_map(|line| match line {

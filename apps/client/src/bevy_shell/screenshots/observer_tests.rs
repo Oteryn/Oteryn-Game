@@ -210,12 +210,15 @@ fn f12_waits_for_a_fresh_readback_after_an_older_capture() -> TestResult {
             });
             let colors = files
                 .iter()
-                .map(|file| -> io::Result<Vec<u8>> { Ok(std::fs::read(file)?[54..57].to_vec()) })
+                .map(|file| -> io::Result<Vec<u8>> {
+                    let (_, _, rgb) = crate::play::screenshot::saved_pixels(&std::fs::read(file)?)?;
+                    Ok(rgb[..3].to_vec())
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let expected = if backlog {
-                vec![vec![60, 40, 20], vec![3, 2, 1]]
+                vec![vec![20, 40, 60], vec![1, 2, 3]]
             } else {
-                vec![vec![3, 2, 1]]
+                vec![vec![1, 2, 3]]
             };
             assert_eq!(colors, expected);
         }

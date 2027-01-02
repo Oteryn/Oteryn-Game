@@ -137,3 +137,57 @@ fn quest_creature_removal_owner_removes() -> Result<(), String> {
     assert_eq!(runtime.encounter_fixture_death_counts(), death_counts);
     Ok(())
 }
+
+/// Crystal actions_hellgate_lever.lua:12-25: whoever stands on the closing bridge is put beside it.
+#[test]
+fn a_closing_bridge_moves_its_monsters_beside_it() -> Result<(), String> {
+    use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::puzzle::eject_creatures;
+    let bridge = |x| Position {
+        x,
+        y: 31699,
+        floor: -10,
+    };
+    let mut eject = world_callbacks::EjectPlayers {
+        minimum: bridge(32627),
+        maximum: bridge(32629),
+        destination: bridge(32630),
+        creatures: false,
+    };
+    let (mut runtime, actor, _) = runtime_with_capacity(115, 6);
+    runtime
+        .initialize_pinned_test_position(actor, local(bridge(32625)))
+        .map_err(|error| format!("{error:?}"))?;
+    let add = |runtime: &mut ChannelRuntimeV1, at| {
+        runtime
+            .admit_encounter_actor(
+                "oteryn:creature.lion_commander",
+                i64::from(FACTS.max_health),
+                local(at),
+            )
+            .map_err(|error| format!("{error:?}"))
+    };
+    let first = add(&mut runtime, bridge(32627))?;
+    let second = add(&mut runtime, bridge(32629))?;
+    let ashore = add(&mut runtime, bridge(32626))?;
+    let at = |runtime: &ChannelRuntimeV1, creature| {
+        runtime
+            .read_actor_position(creature)
+            .map(|snapshot| snapshot.position())
+            .map_err(|error| format!("{error:?}"))
+    };
+
+    // Only the bridge line is floor here.
+    let walkable = |at: MovementLocalPosition| at.y == 31699;
+    eject_creatures(&mut runtime, &eject, 0, walkable);
+    assert_eq!(at(&runtime, first)?, local(bridge(32627)), "players only");
+
+    eject.creatures = true;
+    eject_creatures(&mut runtime, &eject, 0, walkable);
+    let landed = [at(&runtime, first)?, at(&runtime, second)?].map(|at| at.x);
+    assert!(
+        landed == [32630, 32631] || landed == [32631, 32630],
+        "one tile holds one monster, off the bridge and on the floor: {landed:?}"
+    );
+    assert_eq!(at(&runtime, ashore)?, local(bridge(32626)));
+    Ok(())
+}

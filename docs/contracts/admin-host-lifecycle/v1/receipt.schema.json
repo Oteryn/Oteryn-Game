@@ -35,6 +35,9 @@
         }
       ]
     },
+    "last_consumed_seq": {
+      "$ref": "#/$defs/HostNumber"
+    },
     "node_id": {
       "$ref": "#/$defs/HostId"
     },

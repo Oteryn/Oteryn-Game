@@ -249,7 +249,7 @@
         4,
         4
       ],
-      "note": "Crystal 201189f, creaturescripts_bosses_mission_cults.lua:4,48-52: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua"
+      "note": "Crystal 201189f8, creaturescripts_drume_kill.lua:6-11: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_order_of_lion_quest/creaturescripts_drume_kill.lua#L6-L11"
     }
   ]
 }

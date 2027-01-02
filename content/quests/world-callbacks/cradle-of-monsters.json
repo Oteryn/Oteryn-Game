@@ -225,13 +225,15 @@
       },
       "effects": {
         "mount_reward": {
-          "mount": "oteryn:content.mount.mutated_abomination_mount"
+          "mount": "oteryn:content.mount.mutated_abomination_mount",
+          "achievement": "oteryn:achievement/strangest_thing"
         }
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:(33782,32584,12)",
         "https://www.tibiawiki.com.br/index.php?curid=58075&oldid=419807",
         "https://tibia.fandom.com/?curid=101339",
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Reward",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/XML/mounts.xml:235"
       ]
     }

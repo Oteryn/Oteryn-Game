@@ -1,0 +1,8 @@
+{
+  "damage": [
+    66666,
+    88888
+  ],
+  "radius": 1,
+  "creature": "oteryn:creature.rum_barrel"
+}

@@ -93,7 +93,7 @@ pub(super) async fn earn_map_fragments(
     assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
     talk(owner, admitted, tree, 2219, "hi").await?;
     let premature = talk(owner, admitted, tree, 2220, "seeds of life").await?;
-    assert!(premature.iter().all(|line| !line.contains("Take my part")));
+    assert!(premature.iter().all(|line| !line.contains("take this map part")));
     assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
     assert_eq!(quantity(h, MAP_PARTS[1]).await?, 0, "the story topic was never offered");
     let map_offer = talk(owner, admitted, tree, 2221, "map").await?;

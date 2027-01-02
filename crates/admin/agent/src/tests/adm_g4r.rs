@@ -257,3 +257,53 @@ async fn serve(
     })
     .await?
 }
+
+#[tokio::test]
+async fn node_messages_are_offered_only_with_environment_trust_and_a_policy_rule()
+-> Result<(), WireError> {
+    let ops = [Operation::PlayerMessage, Operation::WorldBroadcast];
+    for (trusted, allowed) in [(true, false), (false, true), (true, true)] {
+        let mut agent = agent()?;
+        agent.config.worlds = vec![WORLD.into()];
+        agent.config.node_admin = Some(NodeAdminConfig {
+            socket_path: "/run/oteryn/admin.sock".into(),
+            world_id: WORLD.into(),
+            node_id: uuid::Uuid::now_v7().to_string(),
+            node_uid: 1,
+        });
+        if trusted {
+            agent.signing_key = ed25519_dalek::SigningKey::from_bytes(&[13; 32]);
+            agent.policy.environment = Some(crate::policy::Environment::Test);
+            agent.config.environment_trust = Some(crate::config::EnvironmentTrust {
+                environment: crate::policy::Environment::Test,
+                public_key: agent.signing_key.verifying_key(),
+                not_before: NOW - 1,
+                not_after: NOW + 1,
+            });
+        }
+        if allowed {
+            for op in ops {
+                agent.policy.operations.insert(
+                    op.name().into(),
+                    crate::policy::OperationPolicy {
+                        min_risk_class: op.minimum(),
+                        allowed_permissions: [op.permission().into()].into(),
+                        worlds: [WORLD.into()].into(),
+                    },
+                );
+            }
+        }
+        agent.hello().await.map_err(|error| format!("{error:?}"))?;
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let (_, hello) = calls.last().ok_or("missing hello")?;
+        for op in ops {
+            let offered = hello["operations"]
+                .as_array()
+                .ok_or("invalid hello")?
+                .iter()
+                .any(|item| item["operation"] == op.name());
+            assert_eq!(offered, trusted && allowed, "{}", op.name());
+        }
+    }
+    Ok(())
+}

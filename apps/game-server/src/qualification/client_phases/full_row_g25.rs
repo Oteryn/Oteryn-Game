@@ -54,7 +54,7 @@ async fn json_call(
 ) -> TestResult<serde_json::Value> {
     let response = client
         .session_mut()
-        .gated_command(capability, kind, payload)
+        .settled_reply(capability, kind, payload)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step=call-{kind} observed=status:{:?}", response.status).into());
@@ -108,10 +108,12 @@ async fn body(client: &mut DevClientSession, world: &BundleWorld, peer: &str) ->
     .map_err(|error| format!("step=encode-balance observed={error:?}"))?;
     let balance_before =
         json_call(client, coin_market::CAPABILITY, coin_market::COMMAND, &wallet).await?;
-    if balance_before["result"] != "ok" {
+    // This disposable wallet has no open coin orders. Reviewing a gift does
+    // not create a reservation, so the visible reserved bucket must be zero.
+    if balance_before["result"] != "ok" || balance_before["reserved"] != "0" {
         return Err(format!(
-            "step=balance observed={} needed=platform-coin-api-at-depot",
-            result_of(&balance_before)
+            "step=balance observed={} reserved={} needed=platform-coin-api-at-depot-with-zero-reservations",
+            result_of(&balance_before), balance_before["reserved"]
         )
         .into());
     }

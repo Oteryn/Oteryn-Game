@@ -19,12 +19,44 @@
       "note": "The agent could not connect to the admin database."
     },
     {
+      "event": "host_relay_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The host relay is switched off in its configuration and exits."
+    },
+    {
+      "event": "host_relay_failed",
+      "level": "warn",
+      "span": false,
+      "fields": ["step", "http_status"],
+      "codes": [],
+      "note": "The host relay could not carry a command. It logs a change of the failure and keeps trying."
+    },
+    {
+      "event": "host_relay_receipt",
+      "level": "info",
+      "span": false,
+      "fields": ["command", "status"],
+      "codes": [],
+      "note": "Platform recorded the signed receipt of a host command."
+    },
+    {
+      "event": "host_relay_recovered",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The host relay works again after a failure."
+    },
+    {
       "event": "startup_refused",
       "level": "error",
       "span": false,
       "fields": ["detail"],
       "codes": [],
-      "note": "The agent refused its startup inputs."
+      "note": "The agent or the host relay refused its startup inputs."
     }
   ]
 }

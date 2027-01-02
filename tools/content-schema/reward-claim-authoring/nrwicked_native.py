@@ -14,6 +14,8 @@ CLAIM = 'oteryn:reward-claim.nrwicked-forgemaster'
 REVISION = 'nrwicked-r1'
 TRACK = 'oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/'
 ACCESS = TRACK + 'forge_master/access_door'
+# Crystal door_quest.lua:1059 places this storage id on the chamber door (34072, 32345, 14).
+CHAMBER_DOOR = 'oteryn:quest-progress/storage/47975'
 DOOR = TRACK + 'forgemaster_door/questline'
 CLAIMED = TRACK + 'forgemaster_door/reward'
 # Exact Crystal reward script IDs and XML names, in ascending source UID order.
@@ -63,7 +65,8 @@ def records():
     callbacks.append({
         **base, 'key': 'oteryn:quest-reward/nrwicked-forgemaster-key',
         'npc': 'oteryn:npc.the_forgemaster', 'keywords': ['key'],
-        'storage': [{**check(ACCESS, 0), 'set': 1}, {**check(DOOR, 2), 'set': 3}],
+        'storage': [{**check(ACCESS, 0), 'set': 1}, {**check(DOOR, 2), 'set': 3},
+                    {'track': CHAMBER_DOOR, 'minimum': 0, 'maximum': 1, 'set': 1}],
         'give': None,
         'reply': ["You have proven yourself worthy. The door to the Forgemaster's chamber is now accessible."],
         'failure_reply': ['You are not ready yet. Proove yourself worthy first.'],
@@ -73,7 +76,10 @@ def records():
         'provenance': {'pilot_key': CLAIM, 'pilot_revision': REVISION, 'path': SOURCE,
                        'sha256': sha256((ROOT / SOURCE).read_bytes()).hexdigest()},
     }
-    return [{'definition': definition}], {'schema': 1, 'callbacks': callbacks}
+    return [{'definition': definition}], {'schema': 1, 'tracks': [{
+        'key': CHAMBER_DOOR, 'quest': QUEST, 'initial': 0, 'min': 0, 'max': 1, 'writable': True,
+        'sources': [SOURCE],
+    }], 'callbacks': callbacks}
 
 
 def extend_outputs(outputs, compact):

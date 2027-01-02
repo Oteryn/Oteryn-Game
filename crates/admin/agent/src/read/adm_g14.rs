@@ -9,6 +9,9 @@ const DAY_SECONDS: i64 = 86_400;
 pub(crate) fn check_request(request: &Request, config: &Config) -> Result<(), E> {
     let enabled = match request.params["query_id"].as_str() {
         Some(HOUSE_OCCUPANCY) => config.analytics_house_occupancy_enabled,
+        Some(LEVEL_DISTRIBUTION | CHARACTERS_CREATED | PLAYER_DEATHS) => {
+            config.analytics_population_enabled
+        }
         Some(KILLS_BY_CREATURE) => config.analytics_combat_kills_enabled,
         _ => return Ok(()),
     };

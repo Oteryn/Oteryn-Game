@@ -3,7 +3,7 @@ pub(super) async fn stash(client: &mut oteryn_dev_client::DevClientSession) -> T
     use oteryn_dev_client::{client_runtime::stash, client_ui::stash as ui};
     if !client.selected_capabilities().contains(&62) {
         evidence(
-            "mechanic=stash skipped=capability_62_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=stash skipped=capability_62_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }
@@ -24,7 +24,7 @@ pub(super) async fn stash(client: &mut oteryn_dev_client::DevClientSession) -> T
         .copied()
     else {
         evidence(
-            "mechanic=stash skipped=no_carried_stack_to_stow source=crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs:373",
+            "mechanic=stash skipped=no_carried_stack_to_stow source=crates/gameplay/dispatch-items/src/gameplay_transport/item_ref_admission.rs:305",
         );
         return Ok(());
     };

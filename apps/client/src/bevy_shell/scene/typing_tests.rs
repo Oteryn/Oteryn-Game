@@ -1,6 +1,9 @@
 use super::*;
 use oteryn_renderer::TileCoord;
 
+#[path = "batch22_typing.rs"]
+mod batch22_typing;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn typing_app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
@@ -40,6 +43,7 @@ fn typing_app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>
     let mut app = App::new();
     app.insert_non_send(host)
         .init_resource::<WorldViewport>()
+        .insert_resource(super::typing::DrawTyping(true))
         .add_systems(Update, super::typing::project);
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     Ok((app, outbox))
@@ -92,7 +96,9 @@ fn typing_icon_drawn_for_active_indicator() -> TestResult {
         window.physical_height() as f32,
     );
     let offset = ((size - scene_size) * 0.5).floor();
-    let first = Vec2::new(x + half_tile + 2. + 1., y - 14. - 4. + 1.);
+    // The name is over the middle of the tile, so the dots start behind half of it.
+    let half_name = 7. * 8. / 2.;
+    let first = Vec2::new(x + half_tile + half_name + 2. + 1., y - 12. - 4. + 1.);
     let expected = Vec2::new(
         first.x + offset.x - size.x / 2.,
         size.y / 2. - first.y - offset.y,
@@ -109,6 +115,22 @@ fn typing_icon_drawn_for_active_indicator() -> TestResult {
     assert_eq!(dots[0].1.truncate(), expected);
     assert_eq!(dots[0].2, RenderLayers::layer(1));
     assert_eq!(dots[2].1.x - dots[0].1.x, 6.);
+    Ok(())
+}
+
+#[test]
+fn nobody_is_seen_typing_by_default() -> TestResult {
+    let (mut app, outbox) = typing_app()?;
+    app.insert_resource(super::typing::DrawTyping::default());
+    typing_update(&outbox, true, 9)?;
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<super::typing::TypingDot>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
     Ok(())
 }
 

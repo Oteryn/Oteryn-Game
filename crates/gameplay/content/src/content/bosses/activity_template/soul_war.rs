@@ -1,9 +1,10 @@
 //! Fixed Soul War source-entry recipe facts; callback completion remains separate.
 use super::*;
 
+use crate::content::native_soul_war_callbacks::realm;
 /// Accepted main #3042 (f01f18582443) selects Wiki revision 1134584 over the
 /// donor's 72h final retry. Raw source recipes retain their literal donor values.
-pub const SOUL_WAR_FINAL_RETRY_SECONDS: u32 = 68 * 60 * 60;
+pub use crate::content::native_soul_war_callbacks::realm::SOUL_WAR_FINAL_RETRY_SECONDS;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,7 +66,7 @@ impl ActiveGeneration {
         }
         if source == PinnedActivitySourceRoom::GoshnarsGreed
             && !native.policies().policies().iter().any(|policy| {
-                policy.definition_key == "oteryn:creature.soul_sphere"
+                policy.definition_key == realm::SPHERE
                     && policy.definition_revision == "definition-r1"
                     && policy.maximum_health
                         == crate::content::native_soul_war_callbacks::SOUL_SPHERE_MAXIMUM_HEALTH
@@ -86,12 +87,12 @@ impl ActiveGeneration {
             || recipe.source_sha256
                 != "89c0024914b0593b9b7d2bfb535a24025a552f54b158319697cdf56a66375e75"
             || recipe.line == 0
-            || recipe.minimum_players != 1
-            || recipe.minimum_level != 250
-            || recipe.time_limit_seconds != 1200
-            || recipe.after_kill_seconds != 60
-            || recipe.levers.len() != 5
-            || recipe.entries.len() != 5
+            || recipe.minimum_players != realm::MINIMUM_PLAYERS
+            || recipe.minimum_level != realm::MINIMUM_LEVEL
+            || recipe.time_limit_seconds != realm::TIME_LIMIT_SECONDS
+            || recipe.after_kill_seconds != realm::AFTER_KILL_SECONDS
+            || recipe.levers.len() != realm::SLOTS
+            || recipe.entries.len() != realm::SLOTS
         {
             return Err(R::InvalidSourceCapture);
         }

@@ -1,0 +1,20 @@
+[
+  {
+    "phase": 1,
+    "task": 1,
+    "boss": 1,
+    "promotion": false
+  },
+  {
+    "phase": 4,
+    "task": 4,
+    "boss": 3,
+    "promotion": true
+  },
+  {
+    "phase": 7,
+    "task": 32,
+    "boss": 19,
+    "promotion": false
+  }
+]

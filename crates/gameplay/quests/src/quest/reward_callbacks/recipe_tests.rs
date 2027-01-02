@@ -125,8 +125,40 @@ fn m20_durable_recipe_plan_is_distinct_from_legacy_tool_proofs() -> Result<(), S
 
 #[test]
 fn m20_stateful_recipes_are_repeatable_paid_exchanges() -> Result<(), String> {
-    for callback in load()?.into_iter().filter(|c| c.carried_target.is_some()) {
-        assert!(!callback.storage.is_empty());
+    let (stateless, stateful): (Vec<_>, Vec<_>) = load()?
+        .into_iter()
+        .filter(|c| c.carried_target.is_some())
+        .partition(|c| c.storage.is_empty());
+    // The Roshamuul horn is the one recipe without progress: two parts pay for each horn.
+    let [horn] = stateless.as_slice() else {
+        return Err("stateless recipes".into());
+    };
+    assert_eq!(horn.key, "oteryn:quest-reward/roshamuul/assemble-horn");
+    assert_eq!(horn.take.len(), 2);
+    assert!(horn.per_occurrence_mint);
+    assert!(horn.is_paid_exchange());
+    // One-Eyed Joe destroys the Cursed Crystal and its target without minting an item.
+    let (destroy, stateful): (Vec<_>, Vec<_>) = stateful
+        .into_iter()
+        .partition(|c| c.key == "oteryn:quest-reward/cursed-crystal/destroy");
+    let [destroy] = destroy.as_slice() else {
+        return Err("expected one Cursed Crystal destruction".into());
+    };
+    assert_eq!(
+        destroy
+            .take
+            .iter()
+            .map(|item| (item.item.as_str(), item.count))
+            .collect::<Vec<_>>(),
+        [
+            ("oteryn:item.tibia.i21506", 1),
+            ("oteryn:item.tibia.i10420", 1)
+        ]
+    );
+    assert!(destroy.give.is_none());
+    assert!(!destroy.is_paid_exchange());
+    assert!(!stateful.is_empty());
+    for callback in stateful {
         assert!(callback.is_paid_exchange());
         let mut legacy = callback;
         legacy.carried_target = None;

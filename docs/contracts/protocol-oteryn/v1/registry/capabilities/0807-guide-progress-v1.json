@@ -1,0 +1,13 @@
+{
+  "id": 807,
+  "name": "GUIDE_PROGRESS_V1",
+  "owner_decision": "Oteryn-Game #4212 point 57, per-character guide progress",
+  "owner": "Player Guide",
+  "requires": [
+    199
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES includes per-character Guide progress on command 388 when Cyclopedia Character is selected."
+}

@@ -2,9 +2,10 @@
 //! No function here admits a session, assigns a scope or teleports a participant.
 //! Entry composes in that owner's Type2 transaction; progress uses its real Instance fence.
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{CurrentCharacterGameplayFence, assert_runtime_scope_fence};
+use super::character_progression::{
+    CurrentCharacterGameplayFence, assert_runtime_scope_fence, observe_runtime_scope_fence,
+};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -377,19 +378,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| SoulpitWriteError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let RuntimeScopeRefV1::Instance { instance_id, .. } = scope else {
                 return Ok(Err(SoulpitWriteError::AuthorityRejected));
             };
-            if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+            if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
                 return Ok(Err(SoulpitWriteError::AuthorityRejected));
             }
             let row = sqlx::query("SELECT f.revision,f.species_key,f.checkpoint,e.occurrence_id AS completion_occurrence,e.intent->'survivors' AS completion_recipients FROM game_soulpit_encounters f JOIN game_activity_handoff_groups g USING(handoff_id) LEFT JOIN game_soulpit_events e ON f.terminal AND e.handoff_id=f.handoff_id AND e.occurrence_id=f.last_occurrence WHERE f.handoff_id=encode($1,'hex')::uuid AND g.world_id=encode($2,'hex')::uuid AND g.instance_id=encode($3,'hex')::uuid AND g.state=2 AND g.ownership_generation<=$4::text::numeric")
                 .bind(handoff_id.as_slice()).bind(scope.world_id().as_bytes().as_slice()).bind(instance_id.as_slice())
-                .bind(generation.get().to_string()).fetch_optional(&mut *tx).await?;
+                .bind(generation.get().to_string()).fetch_optional(&mut **tx).await?;
             let result = row.map(|row| {
                 let encounter = decode_checkpoint(row.try_get("checkpoint")?)?;
                 Ok(SoulpitStoredEncounter {
@@ -399,7 +397,6 @@ impl DurabilityRoot {
                     encounter,
                 })
             }).transpose();
-            commit_semantic_read(tx, deadline).await?;
             Ok(result)
         })).await?
     }

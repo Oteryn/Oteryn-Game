@@ -1,0 +1,12 @@
+{
+  "quest": "oteryn:quest.tibia_tales",
+  "questline": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+  "fountain_clock": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+  "fountain_transitions": [
+    "oteryn:quest-callback/lions-rock/fountain",
+    "oteryn:quest-callback/lions-rock/ritual"
+  ],
+  "pagoda": 2074,
+  "lit_pagoda": 2075,
+  "offering_count": 1
+}

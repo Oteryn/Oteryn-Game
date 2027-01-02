@@ -1,0 +1,6 @@
+{
+  "first_increase_ms": 15000,
+  "increase_seconds": 15,
+  "defense": 2,
+  "first_drain": 2
+}

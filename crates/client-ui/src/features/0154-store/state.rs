@@ -32,6 +32,7 @@ pub struct StorePanel {
     pub sort: StoreSort,
     pub selected: bool,
     pub paid_awaiting_delivery_supported: bool,
+    pub refusal_reason_supported: bool,
     pub hireling_modal_selected: bool,
     pub hireling_modal_input_selected: bool,
     pub hireling_modal_id: Option<u32>,

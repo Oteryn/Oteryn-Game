@@ -1,0 +1,7 @@
+{
+  "dream_catcher": 29276,
+  "empty_pole": 29275,
+  "faceless": "oteryn:creature.faceless_bane",
+  "spectres": ["oteryn:creature.burster_spectre", "oteryn:creature.gazer_spectre", "oteryn:creature.ripper_spectre"],
+  "nightmare": "oteryn:creature.the_nightmare_beast"
+}

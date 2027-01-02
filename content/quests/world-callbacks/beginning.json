@@ -2,6 +2,85 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/beginning-carlos-bridge",
+      "quest": "oteryn:quest.the_beginning_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32073,
+          "y": 32246,
+          "floor": -7
+        },
+        "position_aliases": [
+          {
+            "x": 32074,
+            "y": 32246,
+            "floor": -7
+          },
+          {
+            "x": 32075,
+            "y": 32246,
+            "floor": -7
+          },
+          {
+            "x": 32076,
+            "y": 32246,
+            "floor": -7
+          }
+        ],
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 103
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_beginning_quest/carlos_quest_log",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/quests.lua:2968-2971",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/The_Beginning_Quest/Spoiler"
+      ],
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32073,
+            "y": 32249,
+            "floor": -6
+          },
+          {
+            "x": 32074,
+            "y": 32249,
+            "floor": -6
+          },
+          {
+            "x": 32075,
+            "y": 32249,
+            "floor": -6
+          },
+          {
+            "x": 32076,
+            "y": 32249,
+            "floor": -6
+          }
+        ]
+      }
+    },
+    {
       "key": "oteryn:quest-callback/beginning-santiago-cellar",
       "quest": "oteryn:quest.the_beginning_quest",
       "trigger": "step_in",
@@ -121,6 +200,60 @@
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_npc_greet_storage": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/beginning-santiago-torch",
+      "quest": "oteryn:quest.the_beginning_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32033,
+          "y": 32278,
+          "floor": -8
+        },
+        "unique": 50082,
+        "action": null,
+        "appearance": 7757,
+        "native": {
+          "position": {
+            "x": 32033,
+            "y": 32278,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 7757
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_torch",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i2920",
+        "count": 1,
+        "contents": []
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Beginning_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3540-3559",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_quest.lua:359-366",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/others/quest_system1.lua:50-66"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_torch": -1
       }
     },
     {

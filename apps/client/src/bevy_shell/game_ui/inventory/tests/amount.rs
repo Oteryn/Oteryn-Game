@@ -515,8 +515,9 @@ fn enter_waits_for_the_upstream_async_clipboard_value_before_confirming() -> Tes
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+/// The server takes a stack out of an open corpse only whole and refuses an amount.
 #[test]
-fn a_stack_in_the_corpse_panel_can_be_split() -> TestResult {
+fn a_stack_in_the_corpse_panel_moves_whole_without_the_amount_window() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     app.world()
         .non_send::<HostOwner>()
@@ -553,17 +554,13 @@ fn a_stack_in_the_corpse_panel_can_be_split() -> TestResult {
     }
     app.update();
     app.update();
-    let field = field(&mut app)?;
-    change(&mut app, field, "4");
-    let button = move_button(&mut app)?;
-    app.world_mut().trigger(Activate { entity: button });
-    app.update();
+    assert!(field(&mut app).is_err(), "the amount window opened");
     assert_eq!(
         outbox.fixture_item_move(&commands.try_recv()?),
         Some(oteryn_client_runtime::inventory::MoveRequest {
             source: loot.handle,
             destination: ItemMoveDestination::MainBackpack,
-            count: Some(4)
+            count: None
         })
     );
     Ok(())
@@ -644,5 +641,99 @@ fn escape_still_cancels_after_a_click_on_an_amount_button() -> TestResult {
         .item_movement()
         .prompt;
     assert!(prompt.is_none(), "Escape did not reach the amount dialog");
+    Ok(())
+}
+
+#[test]
+fn an_amount_button_counts_while_the_field_that_lost_the_focus_clears_its_ime() -> TestResult {
+    let (mut app, _commands, _, _) = app_with(true)?;
+    let field = field(&mut app)?;
+    let decrease = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control, Control::Count(_, -1)).then_some(entity))
+        .ok_or("decrease")?;
+    // The text widget queues this when the press moves the focus to the button.
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .ok_or("editor")?
+        .queue_edit(bevy::text::TextEdit::clear_ime_compose());
+    app.world_mut().trigger(Activate { entity: decrease });
+    for _ in 0..2 {
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<EditableText>(field)
+                .ok_or("editor")?
+                .value()
+                .to_string(),
+            "8"
+        );
+    }
+    Ok(())
+}
+
+/// Keys that reach the client in one frame count in the order in which they were pressed.
+#[test]
+fn a_digit_typed_in_the_frame_of_an_arrow_key_is_not_lost() -> TestResult {
+    let four = (KeyCode::Digit4, Key::Character("4".into()));
+    let one = (KeyCode::Digit1, Key::Character("1".into()));
+    let back = (KeyCode::Backspace, Key::Backspace);
+    let down = (KeyCode::ArrowDown, Key::ArrowDown);
+    let up = (KeyCode::ArrowUp, Key::ArrowUp);
+    let page_down = (KeyCode::PageDown, Key::PageDown);
+    let enter = (KeyCode::Enter, Key::Enter);
+    for (keys, amount) in [
+        (vec![four.clone(), down.clone()], 3),
+        (vec![four.clone(), up.clone(), up], 6),
+        // The step is taken before the amount is typed anew.
+        (vec![down.clone(), back.clone(), one.clone()], 1),
+        (vec![four.clone(), down.clone(), down.clone()], 2),
+        (vec![page_down, back.clone(), four.clone()], 4),
+        // Enter takes the amount of its own moment.
+        (vec![four.clone(), enter.clone(), down], 4),
+        (vec![four, enter, back, one], 4),
+    ] {
+        let (mut app, mut commands, outbox, item) = app_with(true)?;
+        let field = field(&mut app)?;
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+            .single(app.world())?;
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(field, FocusCause::Navigated);
+        app.world_mut()
+            .entity_mut(field)
+            .get_mut::<EditableText>()
+            .ok_or("editor")?
+            .queue_edit(bevy::text::TextEdit::SelectAll);
+        app.update();
+        for (key_code, logical_key) in keys.into_iter().chain([(KeyCode::Enter, Key::Enter)]) {
+            let text = match &logical_key {
+                Key::Character(text) => Some(text.clone()),
+                _ => None,
+            };
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key,
+                state: ButtonState::Pressed,
+                text,
+                repeat: false,
+                window,
+            });
+        }
+        app.update();
+        assert_eq!(
+            outbox.fixture_item_move(&commands.try_recv()?),
+            Some(oteryn_client_runtime::inventory::MoveRequest {
+                source: item.handle,
+                destination: ItemMoveDestination::MainBackpack,
+                count: Some(amount)
+            })
+        );
+        assert!(commands.try_recv().is_err());
+    }
     Ok(())
 }

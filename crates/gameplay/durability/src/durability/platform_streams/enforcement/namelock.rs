@@ -1,4 +1,5 @@
-//! Login and Character Services use the same stream that the ADM decision writes.
+//! Login and Character Services use the stream that the ADM decision writes and the locks that
+//! Platform's name lock stream brings (migration 5305); a rename ends both.
 use super::{
     DurabilityError, DurabilityRoot, ReconciledCharacterAuthority, Tx, assert_recovery_fence,
     begin_semantic_transaction,
@@ -77,6 +78,17 @@ async fn lift(
          INSERT INTO game_enforcement_namelock_rename_receipts
              (sanction_stream_id, decision_revision, rename_operation_id, store_operation_id)
          SELECT sanction_stream_id, decision_revision, $2::uuid, $3::uuid FROM lifted",
+    )
+    .bind(character)
+    .bind(rename_operation)
+    .bind(store_operation)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE game_platform_name_locks SET rename_operation_id=$2::uuid,
+             store_operation_id=$3::uuid
+         WHERE character_id=$1::uuid AND active
+           AND rename_operation_id IS NULL AND store_operation_id IS NULL",
     )
     .bind(character)
     .bind(rename_operation)

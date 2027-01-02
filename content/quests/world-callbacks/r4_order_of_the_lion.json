@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/order-of-the-lion/ledger",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32469,
+          "y": 32503,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 32469,
+            "y": 32503,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 2824
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action_evrard_quest.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5218-5225"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/parchment": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i635",
+        "count": 1,
+        "contents": [],
+        "text": "Shovels - 19 pieces\nLockpicks - 43 pieces\nBuckets - 20 pieces\nTrousers - 8 pairs\nFlour - 3 sacks\nTows - 26 pieces\nCheese - 5 wheels       *Who needs so much cheese...? -Belethor\nLongswords - 47 pieces\nLongbows - 35 pieces\nBoots - 27 pairs"
+      },
+      "success_message": "You have found a parchment.",
+      "failure_message": "The chest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-lion/map",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32483,
+          "y": 32495,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 32483,
+            "y": 32495,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 28462
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action_evrard_quest.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5218-5225"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/map_storage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/map_storage": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i2822",
+        "count": 1,
+        "contents": [],
+        "text": "A map of several known as well as completely exotic locations."
+      },
+      "success_message": "You have found a map.",
+      "failure_message": "The chest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/order-of-the-lion/boat-to-bounac",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33182,
+          "y": 31757,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33182,
+            "y": 31757,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 1764
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action-bounac_entrance.lua:1-13",
+        "https://tibia.fandom.com/wiki/The_Order_of_the_Lion_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true,
+      "teleport": {
+        "x": 32423,
+        "y": 32448,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/evrard": 0
+      },
+      "failure_message": "You need at least level 250.",
+      "effects": {
+        "teleport_effect": 2
+      }
+    }
+  ]
+}

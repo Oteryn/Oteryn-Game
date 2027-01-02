@@ -20,6 +20,8 @@ pub struct WeaponProficiencyPanel {
     pub pending: bool,
     pub command_kind: u32,
     pub weapon: u32,
+    /// The weapon to show as soon as the catalogue lists it.
+    pub asked: Option<u32>,
     pub level: u8,
     pub perk: u8,
     pub clear_perk: bool,
@@ -57,7 +59,11 @@ impl WeaponProficiencyPanel {
     }
     /// An in-flight progress or catalogue read is independent of the selected weapon.
     pub fn select_equipped_weapon(&mut self, row: usize) -> bool {
-        (!self.pending || matches!(self.command_kind, 641 | 660)) && self.select_catalogue_row(row)
+        self.takes_equipped_weapon() && self.select_catalogue_row(row)
+    }
+    /// Whether no request in flight holds the selected weapon.
+    pub fn takes_equipped_weapon(&self) -> bool {
+        !self.pending || matches!(self.command_kind, 641 | 660)
     }
     fn select_catalogue_row(&mut self, row: usize) -> bool {
         let Some(entry) = self
@@ -73,6 +79,7 @@ impl WeaponProficiencyPanel {
         }
         self.clear_confirmation = None;
         self.weapon = entry.definition;
+        self.asked = None;
         self.progress_weapon = entry.definition;
         self.level = 0;
         self.perk = entry

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": -1,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Do you already have 15 units of blue pollen with you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Do you already have 15 units of blue pollen with you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_powder_of_the_stars/mission",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Do you already have 15 units of blue pollen with you?"
+      ]
+    }
+  ]
+}

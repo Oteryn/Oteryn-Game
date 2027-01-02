@@ -1,0 +1,47 @@
+{
+  "schema": "OTERYN_MARKET_COMBAT_PROFILES/v1",
+  "sources": {
+    "global": "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl",
+    "crystal": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data/items/items.xml",
+    "spell_names": "crates/gameplay/content/src/content/spell_data/native.rs:85-116"
+  },
+  "decisions": [
+    "Keep 957ea2cc9's no-slot policy. Holding a ware without combat facts blocks attacks and spells.",
+    "i26001-26012, i26032-26043 and i26062-26073 are replicas. Global:3433-3444,3463-3474,3493-3504 shows bow and crossbow range in fields, not attack points. Crystal:50595-50666,50865-50936,51135-51206 gives only range (6/5/3/3 for bow/crossbow/wand/rod). Wiki BR's replica infoboxes supply no damage or element.",
+    "i30194 is a tool (Global:3781, Crystal:56777-56780). i34331 and i38642 are golden replicas (Global:4205,4571, Crystal:65643-65647,71370-71374). Wiki BR revisions 388863 and 388866 show zero attack and defence. None has a combat value.",
+    "Global:5967-5971 reduces spell cooldown by 300 seconds. Use milliseconds and the selected familiar spell names, as in Crystal. Item lifetime stays unchanged.",
+    "Global:6332 shows a weapon-hand missile with attack 25 and defence 0. Wiki BR Snowball with Ice Shards confirms a throwing weapon and leaves range blank. No source establishes elemental damage or range."
+  ],
+  "records": [
+    {
+      "item_id": 51270,
+      "source": "Global:5967, Crystal:86501-86502",
+      "augment": {"spell": "knight familiar", "kind": "cooldown", "value": 300000}
+    },
+    {
+      "item_id": 51271,
+      "source": "Global:5968, Crystal:86516-86517",
+      "augment": {"spell": "paladin familiar", "kind": "cooldown", "value": 300000}
+    },
+    {
+      "item_id": 51272,
+      "source": "Global:5969, Crystal:86531-86532",
+      "augment": {"spell": "sorcerer familiar", "kind": "cooldown", "value": 300000}
+    },
+    {
+      "item_id": 51273,
+      "source": "Global:5970, Crystal:86546-86547",
+      "augment": {"spell": "druid familiar", "kind": "cooldown", "value": 300000}
+    },
+    {
+      "item_id": 51274,
+      "source": "Global:5971, Crystal:86561-86562",
+      "augment": {"spell": "monk familiar", "kind": "cooldown", "value": 300000}
+    },
+    {
+      "item_id": 53855,
+      "source": "Global:6332",
+      "weapon_type": "DISTANCE"
+    }
+  ]
+}

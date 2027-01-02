@@ -4,9 +4,14 @@ use super::*;
 use crate::domain::currency::BACKPACK_ENTRIES_MAX;
 use std::collections::BTreeMap;
 
-pub const SHOPPING_BAG_KEY: &str = "oteryn:item.tibia.i21411";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/services/trade/shopping-bag.json"),
+    shopping_bag_key: Key,
+    bag_price: u64,
+);
+
+pub const SHOPPING_BAG_KEY: &str = PROFILE.shopping_bag_key;
 // Crystal 201189f8 npc_functions.cpp:621–654 charges 20 gold for each bag.
-pub(in crate::durability) const BAG_PRICE: u64 = 20;
+pub(in crate::durability) const BAG_PRICE: u64 = PROFILE.bag_price;
 
 pub(super) fn item_units(request: &NpcTradeRequest, maximum: u32, stackable: bool) -> Result<u32> {
     if !stackable && request.offer_count == 1 && request.quantity <= rules::NPC_TRADE_QUANTITY_MAX {
@@ -113,7 +118,7 @@ impl Materialized {
                 AND i.lifecycle=1
                 AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
-                AND NOT EXISTS (SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id)
@@ -188,7 +193,7 @@ impl Materialized {
                 AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=($3,$4,$5)
                 AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
-                AND NOT EXISTS (SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id)
                 AND NOT EXISTS (SELECT 1 FROM game_item_bindings o WHERE o.item_instance_id=i.item_instance_id)

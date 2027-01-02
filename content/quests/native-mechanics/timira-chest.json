@@ -1,0 +1,40 @@
+{
+  "water": "oteryn:quest-callback/authored-within-the-tides/timira-water-chest",
+  "corruption": "oteryn:quest-callback/authored-within-the-tides/timira-corruption-chest",
+  "appearance": 39390,
+  "visible_chance_bound": 100001,
+  "equipment_threshold": 24,
+  "valuables": [
+    3043,
+    32626,
+    30061,
+    32622,
+    33778,
+    33779
+  ],
+  "equipment": [
+    39164,
+    39166,
+    39158,
+    39161,
+    39165,
+    39167,
+    39155,
+    39156,
+    39157,
+    39162,
+    39163,
+    39159,
+    39160
+  ],
+  "water_position": {
+    "x": 33789,
+    "y": 32699,
+    "floor": -10
+  },
+  "corruption_position": {
+    "x": 33802,
+    "y": 32703,
+    "floor": -9
+  }
+}

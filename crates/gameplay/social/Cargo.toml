@@ -47,6 +47,7 @@ oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features 
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../../gameplay/foundation", features = ["test-support"] }
 rcgen.workspace = true
 rustls = { workspace = true, features = ["tls12"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

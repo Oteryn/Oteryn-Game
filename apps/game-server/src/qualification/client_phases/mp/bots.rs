@@ -9,6 +9,8 @@ use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::{attack, logout::LogoutResult, party, party_skull};
 
 const STEP_BUDGET: Duration = Duration::from_secs(10);
+/// How long a bot waits for someone who stands on its next tile.
+const BLOCKED_STEP_BUDGET: Duration = Duration::from_secs(15);
 
 pub(super) struct Bot<'p, 'a> {
     pub pair: &'p SeamClients<'a>,
@@ -414,8 +416,20 @@ pub(super) fn route_bot(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult<Option<Vec<StepDirection>>> {
     let positions = positions(bots)?;
-    Ok(route_avoiding(world, positions[index], goal, |next| {
-        tile_available(&positions, index, next)
+    // Someone else who stands in the way, such as a wandering NPC, is walked around where a way
+    // around exists; `step_confirmed` waits for one that is met later.
+    let others = bots[index]
+        .session
+        .as_ref()
+        .map(visible_blocking_tiles)
+        .unwrap_or_default();
+    Ok(route_avoiding(world, positions[index], &goal, |next| {
+        tile_available(&positions, index, next) && !others.contains(&next)
+    })
+    .or_else(|| {
+        route_avoiding(world, positions[index], &goal, |next| {
+            tile_available(&positions, index, next)
+        })
     }))
 }
 
@@ -565,16 +579,32 @@ async fn step_confirmed(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult {
-    if step_unless_blocked(bots, index, world, direction).await? {
-        return Ok(());
+    // A wandering NPC leaves the tile again. A tile that stays occupied still fails.
+    let deadline = tokio::time::Instant::now() + BLOCKED_STEP_BUDGET;
+    while !step_unless_blocked(bots, index, world, direction).await? {
+        let client = bots[index].client()?;
+        let origin = tile(client.world_spatial().actor_position)?;
+        let landing = destination(world, origin, direction);
+        let occupant: Vec<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entry| tile(entry.position).ok() == landing)
+            .map(|entry| (entry.kind, entry.entity))
+            .collect();
+        let detail = format!(
+            "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={landing:?};occupant={occupant:?}",
+            bots[index].name,
+        );
+        evidence(&detail);
+        for _ in 0..10 {
+            pump(bots).await?;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(detail.into());
+        }
     }
-    let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
-    Err(format!(
-        "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={:?}",
-        bots[index].name,
-        destination(world, origin, direction)
-    )
-    .into())
+    Ok(())
 }
 
 /// One confirmed step, or `false` when something stands on the landing tile.
@@ -667,11 +697,10 @@ pub(super) async fn party_skull_query(
             if reply.status == CommandStatus::Accepted {
                 return Ok(reply.payload);
             }
-            if reply.status != CommandStatus::Rejected
-                || reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            if !character_prep::is_busy_refusal(reply.status, &reply.payload)
             {
                 return Err(format!(
-                    "party skull query payload={payload:?};reply={reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:75"
+                    "party skull query payload={payload:?};reply={reply:?};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_skull.rs:8"
                 )
                 .into());
             }
@@ -705,8 +734,7 @@ pub(super) async fn party(
             .map_err(Into::into);
         let answer = bot.contextualize(&stage, result)?;
         // A typed Busy refusal changed nothing, so the same command is sent again.
-        if answer.1.status != CommandStatus::Rejected
-            || answer.1.operation != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        if !character_prep::is_busy_refusal(answer.1.status, &answer.1.operation)
             || tokio::time::Instant::now() >= deadline
         {
             break answer;
@@ -726,15 +754,15 @@ pub(super) async fn party(
             None => "Query",
         };
         return Err(format!(
-            "party operation={operation};command_type={};command_id={command_id};status={:?}",
-            command.kind, reply.status,
+            "party operation={operation};command_type={};command_id={command_id};status={:?};payload={:?}",
+            command.kind, reply.status, reply.operation,
         )
         .into());
     }
     let result = party::decode_party_result(&reply.operation)
         .map_err(|e| format!("party result:{e:?};status={:?}", reply.status))?;
     if result.disposition != party::PartyDisposition::Ok {
-        return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:105", reply.status, result.disposition).into());
+        return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch-social/src/gameplay_transport/party_command.rs:87", reply.status, result.disposition).into());
     }
     // The view is a second read after the committed command, and a busy server can refuse that
     // read alone: ask for the view again, never for the command.

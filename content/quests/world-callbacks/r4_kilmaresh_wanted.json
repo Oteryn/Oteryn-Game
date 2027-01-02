@@ -1,0 +1,1906 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/kilmaresh-wanted-amenef",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33819,
+          "y": 31773,
+          "floor": -10
+        },
+        "appearance": 25053
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "storage": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:30-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:58-112",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Amenef_the_Burning#cooldown",
+        "content/world/placements/region-z10-x132-y124.b3:1"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/amenef/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33819,
+                "y": 31773,
+                "floor": -10
+              },
+              "to": {
+                "x": 33849,
+                "y": 31782,
+                "floor": -10
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33849,
+                "y": 31787,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.amenef_the_burning"
+            }
+          ],
+          "room_min": {
+            "x": 33842,
+            "y": 31779,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33855,
+            "y": 31791,
+            "floor": -10
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33819,
+              "y": 31774,
+              "floor": -10
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh-wanted-hetai",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33883,
+          "y": 31467,
+          "floor": -9
+        },
+        "appearance": 25053
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "storage": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:16-29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:58-112",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Sister_Hetai#cooldown",
+        "content/world/placements/region-z09-x132-y122.b3:1"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/hetai/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33883,
+                "y": 31467,
+                "floor": -9
+              },
+              "to": {
+                "x": 33833,
+                "y": 31490,
+                "floor": -9
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33833,
+                "y": 31496,
+                "floor": -9
+              },
+              "creature": "oteryn:creature.sister_hetai"
+            }
+          ],
+          "room_min": {
+            "x": 33827,
+            "y": 31488,
+            "floor": -9
+          },
+          "room_max": {
+            "x": 33837,
+            "y": 31501,
+            "floor": -9
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33883,
+              "y": 31468,
+              "floor": -9
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh-wanted-mirror",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33860,
+          "y": 31715,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33860,
+            "y": 31715,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 1703
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Golden_Hand_Mirror",
+        "content/world/placements/region-z10-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh-wanted-neferi",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33886,
+          "y": 31477,
+          "floor": -6
+        },
+        "appearance": 25053
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "storage": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:2-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:58-112",
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Neferi_the_Spy#cooldown",
+        "content/world/placements/region-z06-x132-y122.b3:1"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/neferi/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33886,
+                "y": 31477,
+                "floor": -6
+              },
+              "to": {
+                "x": 33871,
+                "y": 31547,
+                "floor": -8
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33871,
+                "y": 31552,
+                "floor": -8
+              },
+              "creature": "oteryn:creature.neferi_the_spy"
+            }
+          ],
+          "room_min": {
+            "x": 33866,
+            "y": 31545,
+            "floor": -8
+          },
+          "room_max": {
+            "x": 33876,
+            "y": 31555,
+            "floor": -8
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33886,
+              "y": 31478,
+              "floor": -6
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33864-31532-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33864,
+          "y": 31532,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33864,
+            "y": 31532,
+            "floor": -2
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33864-31534-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33864,
+          "y": 31534,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33864,
+            "y": 31534,
+            "floor": -2
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33867-31532-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33867,
+          "y": 31532,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33867,
+            "y": 31532,
+            "floor": -2
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33867-31534-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33867,
+          "y": 31534,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33867,
+            "y": 31534,
+            "floor": -2
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33874-31556-4",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33874,
+          "y": 31556,
+          "floor": -4
+        },
+        "native": {
+          "position": {
+            "x": 33874,
+            "y": 31556,
+            "floor": -4
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z04-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33877-31517-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33877,
+          "y": 31517,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33877,
+            "y": 31517,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33877-31559-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33877,
+          "y": 31559,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33877,
+            "y": 31559,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33877-31562-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33877,
+          "y": 31562,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33877,
+            "y": 31562,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33882-31559-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33882,
+          "y": 31559,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33882,
+            "y": 31559,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33882-31562-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33882,
+          "y": 31562,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33882,
+            "y": 31562,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33892-31510-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33892,
+          "y": 31510,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33892,
+            "y": 31510,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33892-31515-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33892,
+          "y": 31515,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33892,
+            "y": 31515,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33899-31544-4",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33899,
+          "y": 31544,
+          "floor": -4
+        },
+        "native": {
+          "position": {
+            "x": 33899,
+            "y": 31544,
+            "floor": -4
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z04-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33901-31510-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33901,
+          "y": 31510,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33901,
+            "y": 31510,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33901-31515-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33901,
+          "y": 31515,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33901,
+            "y": 31515,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33916-31483-5",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33916,
+          "y": 31483,
+          "floor": -5
+        },
+        "native": {
+          "position": {
+            "x": 33916,
+            "y": 31483,
+            "floor": -5
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z05-x132-y122.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33916-31488-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33916,
+          "y": 31488,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33916,
+            "y": 31488,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33919-31477-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33919,
+          "y": 31477,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33919,
+            "y": 31477,
+            "floor": -2
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y122.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33921-31477-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33921,
+          "y": 31477,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33921,
+            "y": 31477,
+            "floor": -2
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y122.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33921-31480-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33921,
+          "y": 31480,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33921,
+            "y": 31480,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y122.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33923-31477-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33923,
+          "y": 31477,
+          "floor": -2
+        },
+        "native": {
+          "position": {
+            "x": 33923,
+            "y": 31477,
+            "floor": -2
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z02-x132-y122.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33923-31521-4",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33923,
+          "y": 31521,
+          "floor": -4
+        },
+        "native": {
+          "position": {
+            "x": 33923,
+            "y": 31521,
+            "floor": -4
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z04-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33925-31488-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33925,
+          "y": 31488,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33925,
+            "y": 31488,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33926-31483-5",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33926,
+          "y": 31483,
+          "floor": -5
+        },
+        "native": {
+          "position": {
+            "x": 33926,
+            "y": 31483,
+            "floor": -5
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z05-x132-y122.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33927-31508-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33927,
+          "y": 31508,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33927,
+            "y": 31508,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33927-31518-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33927,
+          "y": 31518,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33927,
+            "y": 31518,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33929-31491-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33929,
+          "y": 31491,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33929,
+            "y": 31491,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33937-31511-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33937,
+          "y": 31511,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33937,
+            "y": 31511,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33955-31491-7",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33955,
+          "y": 31491,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31491,
+            "floor": -7
+          },
+          "ordinal": 4,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z07-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33955-31512-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33955,
+          "y": 31512,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31512,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33955-31516-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33955,
+          "y": 31516,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33955,
+            "y": 31516,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33956-31522-4",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33956,
+          "y": 31522,
+          "floor": -4
+        },
+        "native": {
+          "position": {
+            "x": 33956,
+            "y": 31522,
+            "floor": -4
+          },
+          "ordinal": 2,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z04-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33961-31512-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33961,
+          "y": 31512,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33961,
+            "y": 31512,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/wanted-fire-33961-31516-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33961,
+          "y": 31516,
+          "floor": 0
+        },
+        "native": {
+          "position": {
+            "x": 33961,
+            "y": 31516,
+            "floor": 0
+          },
+          "ordinal": 1,
+          "appearance": 30965
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i36875",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#Wanted",
+        "https://tibia.fandom.com/wiki/Fire_Bowl",
+        "https://tibia.fandom.com/wiki/Blackened_Hand_Mirror",
+        "content/world/placements/region-z00-x132-y123.b3:1",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/65/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+== Major Updates | Zimowa aktualizacja
+= Codzienne nagrody
+Od zimowej aktualizacji możesz odebrać nagrody z danego dnia w sanktuarium jednym kliknięciem. Otwórz Codzienne nagrody, aby sprawdzić darmowe nagrody i nagrody Premium na każdy dzień oraz ostatnio odebrane nagrody.
+@control-daily-rewards
+Im dłużej odbierasz nagrody bez przerwy, tym więcej zyskujesz podczas odpoczynku w mieście.
+# Utrzymaj serię
+- Odbierz nagrodę co najmniej raz między dwoma zapisami serwera.
+- Odbiór w sanktuarium nagród nic nie kosztuje. Odbiór w innym miejscu zużywa jeden Natychmiastowy dostęp do nagród.
+
+== Major Updates | Letnia aktualizacja
+= Biegłość w broni
+Letnia aktualizacja z 2025 roku wprowadziła biegłość w broni. Wybierz Biegłość w broni wśród przycisków sterowania, aby sprawdzić postępy w posługiwaniu się bronią.
+Broń zbiera własne doświadczenie, gdy z nią polujesz. Każdy jej poziom odblokowuje kolejną premię do wyboru.
+- Postęp należy do rodzaju broni. Nowy egzemplarz tej samej broni zaczyna tam, gdzie skończył poprzedni.
+- Poza walką możesz w każdej chwili wybrać inne premie.
+
+== Player Guide | Pierwsze kroki
+= Poruszanie się
+Użyj klawiszy strzałek lub kliknij dostępne pole mapy, aby się poruszyć. Kliknij stworzenie lub przedmiot prawym przyciskiem myszy, aby zobaczyć dostępne akcje.
+- Przytrzymaj strzałkę, aby iść dalej.
+- Kliknięcie na minimapie także prowadzi do celu, po terenie, który już znasz.
+- Drabin, dziur i drzwi używa się prawym przyciskiem myszy.
+= Profesje
+Profesja decyduje o tym, jak walczysz oraz jakich zaklęć i broni używasz.
+- Rycerze stoją z przodu. Mocno biją mieczami, toporami i obuchami i przyjmują najwięcej obrażeń.
+- Paladyni walczą z dystansu łukami, kuszami i bronią miotaną, a przy tym dobrze się leczą.
+- Czarodzieje władają najsilniejszą magią ataku.
+- Druidzi leczą przyjaciół i władają lodem oraz ziemią.
+- Mnisi walczą pięściami i gromadzą harmonię na najsilniejsze ciosy.
+Od 20. poziomu postać z czasem Premium może otrzymać promocję. Promocja przyspiesza regenerację i zmniejsza straty po śmierci.
+= Poziomy i umiejętności
+@control-skills
+Doświadczenie za pokonane potwory podnosi poziom. Poziom daje więcej punktów życia i many, udźwigu oraz szybkości.
+Umiejętność rośnie przez używanie: każdy cios mieczem ćwiczy walkę mieczem, każdy zablokowany cios obronę tarczą, a każde zaklęcie poziom magii.
+Okno Umiejętności pokazuje, ile brakuje do kolejnego poziomu każdej z nich.
+= Wytrzymałość
+Masz najwyżej 42 godziny wytrzymałości. Spada, gdy zdobywasz doświadczenie na polowaniu, i wraca, gdy jesteś wylogowany.
+- Ostatnie trzy godziny to czas premiowy: z Premium zdobywasz o połowę więcej doświadczenia.
+- Poniżej 14 godzin zdobywasz tylko połowę doświadczenia i nie ma łupów.
+= Śmierć i błogosławieństwa
+Po śmierci tracisz część doświadczenia i umiejętności i możesz upuścić przedmioty. Budzisz się w świątyni rodzinnego miasta.
+# Jak stracić mniej
+- Każde z siedmiu błogosławieństw zmniejsza straty. Śmierć je zużywa.
+- Amulet straty chroni przedmioty przy jednej śmierci.
+- Okno Błogosławieństw pokazuje, które masz i ile kosztowałaby teraz śmierć.
+
+== Player Guide | Walka
+= Walka
+Wybierz stworzenie z listy walki, aby je zaatakować. Wybierz postawę ofensywną, zrównoważoną lub defensywną i zdecyduj, czy pozostać w miejscu, czy ruszyć w pościg. Obserwuj zdrowie, manę i aktywne efekty oraz trzymaj środki lecznicze pod ręką.
+# Tryby walki
+- Ofensywny zadaje najwięcej obrażeń i najsłabiej broni.
+- Zrównoważony leży pośrodku.
+- Defensywny bije słabiej, ale lepiej blokuje.
+= Zaklęcia i runy
+@control-spell-list
+Zaklęć uczą nauczyciele twojej profesji. Wypowiedz słowa albo umieść zaklęcie na pasku akcji.
+- Zaklęcia jednej grupy mają wspólny czas odnowienia: po zaklęciu ataku poczekaj na kolejne, ale leczyć się możesz.
+- Runy nie zużywają many przy użyciu, wymagają tylko podanego poziomu magii.
+= Stany postaci
+Małe obrazki obok zdrowia pokazują, co na ciebie działa.
+- Trucizna, ogień, energia i krwawienie ranią raz po raz, aż zostaną wyleczone lub miną.
+- Paraliż cię spowalnia. Usuwa go zaklęcie leczące.
+- Gdy widać skrzyżowane miecze, nie możesz się wylogować. Przestań walczyć i poczekaj, aż znikną.
+= Walka z innymi graczami
+@control-unjustified-points
+Tryby walki z graczami obok trybów walki decydują, kogo trafiają twoje ataki. Na polowaniu zostań przy pokojowym.
+- Zabicie niewinnego gracza jest nieuzasadnione i daje białą czaszkę.
+- Zbyt wiele takich zabójstw daje czerwoną czaszkę na 30 dni, a potem czarną na 45 dni.
+- Okno Nieuzasadnionych punktów pokazuje, ile zabójstw pozostało.
+
+== Player Guide | Polowanie
+= Bestiariusz i amulety
+@control-cyclopedia
+Cyklopedia liczy pokonane stworzenia każdego gatunku. Każdy etap wpisu mówi więcej: najpierw nazwę, potem zdrowie i łupy, a na końcu słabości i miejsca.
+Ukończony wpis daje punkty amuletów. Kup za nie amulet i przypisz go do ukończonego stworzenia, a zadziała sam w każdej walce z nim.
+- Stworzenie możesz śledzić w oknie obok gry.
+- Zdjęcie amuletu kosztuje złoto, tym więcej, im wyższy masz poziom.
+= Bosstiariusz i miejsca na bossów
+@control-bosstiary
+Bossowie mają własną księgę. Każde zwycięstwo daje punkty bossów, a one zwiększają szansę na lepszy ekwipunek od bossów umieszczonych w miejscach.
+Jeden boss dziennie jest wzmocniony. Daje więcej łupów, a zwycięstwa nad nim liczą się bardziej.
+= Ofiara
+Miejsce na ofiarę daje premię przeciw jednemu gatunkowi na dwie godziny polowania: więcej obrażeń, mniej otrzymanych obrażeń, więcej doświadczenia lub więcej łupów.
+# Jak to działa
+- Wybierz jedno z dziewięciu zaproponowanych stworzeń. Premia jest losowana i ma do dziesięciu gwiazdek.
+- Nowa lista jest darmowa co 20 godzin. Wcześniej kosztuje złoto zależnie od poziomu.
+- Jedna karta ofiary losuje lepszą premię, a pięć pozwala wybrać dowolne stworzenie.
+= Tablica zadań
+Tablica zadań proponuje polowania za nagrodę. Wybierz zlecenie o odpowiedniej trudności, od Początkującego po Mistrza, i pokonaj wymaganą liczbę stworzeń.
+- Zadania tygodniowe wymagają zwycięstw i dostaw i co tydzień zaczynają się od nowa.
+- Żetony losowania wymieniają ofertę. Jeden dziennie jest darmowy, a możesz mieć ich do dziesięciu.
+= Polowanie w drużynie
+@control-party
+Zaproś gracza prawym przyciskiem myszy. Przywódca może włączyć wspólne doświadczenie, a wtedy każdy dostaje część za każde zwycięstwo.
+# Warunki wspólnego doświadczenia
+- zbliżone poziomy: najniższy to co najmniej dwie trzecie najwyższego,
+- wszyscy blisko siebie,
+- każdy walczył lub leczył w ciągu ostatnich dwóch minut.
+Im więcej różnych profesji poluje razem, tym większa premia.
+
+== Player Guide | Przedmioty i handel
+= Ekwipunek
+Wybierz przedmiot z wyposażenia lub pojemnika, aby sprawdzić dostępne akcje. Przeciągaj przedmioty, by je przenosić, a w przypadku stosu wybierz liczbę sztuk. Zmiany w ekwipunku wymagają potwierdzenia serwera.
+= Depozyt, schowek i skrzynka
+W każdym mieście jest depozyt. To, co tam włożysz, jest bezpieczne i dostępne w każdym mieście.
+- Schowek trzyma ogromne ilości przedmiotów układanych w stosy i nie zajmuje miejsca w depozycie.
+- Paczki i towary kupione na Rynku trafiają do skrzynki.
+- Wyszukiwarka depozytu szuka przedmiotu wszędzie naraz.
+= Rynek
+Rynek obok depozytu łączy kupujących i sprzedających z całego świata. Przejrzyj oferty przedmiotu albo złóż własną.
+- Oferta jest ważna 30 dni. Jeśli jest anonimowa, nikt nie widzi twojego imienia.
+- Przy składaniu oferty pobierana jest opłata, której się nie zwraca.
+- Średnia cena na stronie Szczegółów pomaga znaleźć uczciwą cenę.
+= Ulepszanie
+Ołtarz ulepszeń nadaje wyposażeniu z wolnymi miejscami moc na 20 godzin używania, na przykład wysysanie życia, większy udźwig lub ochronę przed żywiołem.
+- Są trzy stopnie mocy: podstawowy, złożony i potężny. Im wyższy, tym więcej potrzeba składników ze stworzeń.
+- Większość ulepszeń zużywa się tylko w walce. Wyposażenie w plecaku zachowuje swój czas.
+- Podgląd ulepszeń pokazuje czas pozostały na noszonych rzeczach.
+= Kuźnia egzaltacji
+@control-forge
+Kuźnia podnosi tier broni, hełmów, zbroi, spodni i butów. Wyższy tier daje szansę na silny efekt w walce.
+- Fuzja łączy dwa jednakowe przedmioty w jeden wyższego tieru. Bez rdzenia egzaltacji możesz stracić jeden z nich.
+- Transfer przenosi tier na inny przedmiot tej samej klasy.
+- Pył pochodzi z natchnionych i diabelskich stworzeń.
+= Domy
+Domy zdobywa się na aukcji. Otwórz Domy w Cyklopedii, wybierz miasto i złóż ofertę. Oferta jest limitem: płacisz tylko tyle, ile trzeba do wygranej.
+Czynsz jest co miesiąc pobierany z konta w banku. Trzymaj tam dość złota, inaczej dom wróci na aukcję.
+
+== Player Guide | Wspólna gra
+= Rozmowa z innymi
+Wpisz tekst i naciśnij Enter, aby mówić do osób w pobliżu. Zakładki nad czatem to kanały, a dwukrotne kliknięcie imienia otwiera prywatną rozmowę.
+- Przywitaj mieszkańca miasta słowem hi i odpowiadaj wyróżnionymi słowami.
+- Osoby z listy ignorowanych milczą.
+= Przyjaciele i gildie
+@control-vip
+Lista VIP pokazuje, którzy znajomi są w grze. Nadaj im obrazek, notatkę i grupy oraz wybierz, czy chcesz wiedzieć o ich logowaniu.
+Gildia ma rangi, własny kanał i wspólne konto w banku. Jej przywódca może wypowiedzieć wojnę innej gildii.
+
+== Client Features | Twoja postać
+= Edytor stroju
+Wybierz Strój wśród przycisków sterowania, aby zmienić wygląd postaci. Wybierz wygląd, dostępne dodatki i kolory, a następnie zatwierdź przyciskiem OK.
+= Koło Przeznaczenia
+Od 51. poziomu każdy poziom postaci z promocją daje punkt do koła. Punkty wzmacniają wycinek, a pełny otwiera kolejne i swoją premię.
+- Klejnoty i ich modyfikatory wzbogacają układ.
+- Punkty można przenosić w świątyni. Zapisuj układy, aby szybko je zmieniać.
+= Cyklopedia
+@control-cyclopedia
+- Przedmioty: co robi przedmiot, kto go kupuje i ile jest dla ciebie wart.
+- Bestiariusz, Bosstiariusz i Amulety: twoje polowania.
+- Mapa: odkryte miejsca.
+- Domy: wolne domy i aukcje.
+- Postać: wszystko o twojej postaci, od wartości bojowych po osiągnięcia.
+
+== Client Features | Sterowanie
+= Lista walki
+Lista walki pokazuje pobliskie stworzenia. Użyj filtrów, aby zawęzić listę, i wybierz stworzenie do zaatakowania.
+@control-battle
+= Paski akcji i skróty
+Pasek akcji mieści zaklęcia, przedmioty, teksty i wyposażenie. Kliknij pusty przycisk prawym przyciskiem myszy, aby coś przypisać, albo przeciągnij na niego przedmiot.
+- Każdy przycisk może mieć własny klawisz. Działa, gdy czat jest wyłączony lub klawisz nie pisze litery.
+- Opcje, Sterowanie pokazują wszystkie klawisze gry. Zestawy pozwalają mieć osobne klawisze dla każdej postaci.
+= Szybkie zbieranie łupów
+Jedno kliknięcie zabiera z ciała wszystko, co chcesz. Wybierz pojemnik dla każdej kategorii oraz listę rzeczy, które zbierasz lub pomijasz.
+Klawisz zbierania zmienisz w opcjach. Zbiera on także z ciał leżących obok.
+
+== Client Features | Przydatne okna
+= Analizatory
+@control-analysers
+Analizatory mierzą polowanie w jego trakcie.
+- Polowanie: doświadczenie, łupy, zasoby i bilans sesji.
+- Łupy i Zasoby: każdy przedmiot z jego wartością.
+- Zadane i Otrzymane: obrażenia i leczenie, które dajesz i przyjmujesz.
+- Drużyna: kto zarobił, a kto wydał, wraz z kwotami do wyrównania.
+- Śledzenie łupów: przedmioty, na które czekasz.
+= Minimapa i znaczniki
+Minimapa pamięta, gdzie byłeś. Kółkiem zmieniasz powiększenie, a przyciskami oglądasz inne piętra.
+Prawy przycisk myszy stawia znacznik z obrazkiem i opisem. Duża mapa w Cyklopedii pokazuje te same znaczniki.
+= Zadania i pomoc
+Otwórz Dziennik skrótem Ctrl+J, aby przeglądać zadania i misje. Zaklęcia znajdziesz w Księdze zaklęć. Otwórz Opcje, aby skonfigurować klienta. Naciśnij Ctrl+Z, aby zgłosić błąd, i podaj kroki pozwalające go odtworzyć.
+@control-quest-log
+
+== Useful Info |
+= Kalendarz wydarzeń
+Otwórz Aktualności na ekranie logowania i wybierz Kalendarz. Przyciski Poprzedni miesiąc i Następny miesiąc pozwalają przeglądać wydarzenia opublikowane przez operatora.
+= Sklep
+Otwórz Sklep na pasku bocznym, aby zobaczyć aktualny katalog i ceny. Wybierz produkt, aby sprawdzić ofertę przed potwierdzeniem zakupu.
+Wszystko w Sklepie kupuje się za Tibia Coins. Twoje zakupy znajdziesz w historii Sklepu.
+> CoinHistory | Otwórz historię monet
+> CoinTransfer | Otwórz przekazywanie monet
+= Czas Premium
+Czas Premium otwiera więcej gry: promocje, więcej strojów i wierzchowców, większy depozyt, domy i szybsze podróże.
+Gdy się skończy, postać pozostaje taka sama. To, co wymaga Premium, poczeka, aż znów je będziesz mieć.
+= Zapis serwera
+Raz dziennie świat jest zapisywany i wszyscy zostają wylogowani. Gra kilka razy o tym ostrzega.
+- Odejdź w bezpieczne miejsce i wyloguj się na czas.
+- Po zapisie są nowe wzmocnione stworzenie, nowy wzmocniony boss i nowa nagroda dzienna.
+= Twój powrót do gry
+Witaj z powrotem! Te kroki pomogą ci po dłuższej przerwie.
+- Masz pełną wytrzymałość, więc pierwsze godziny polowania są najcenniejsze.
+- Zajrzyj do skrzynki i depozytu oraz sprawdź błogosławieństwa.
+- Przeczytaj Duże aktualizacje, aby zobaczyć, co się zmieniło.
+- Jeśli czeka na ciebie nagroda dla powracających, pokaże ją okno Codziennych nagród.
+= Powiadomienia
+!
+
+== Support |
+= Zgłoszenia do pomocy
+Otwórz stronę zgłoszeń do pomocy technicznej, aby skontaktować się z operatorem w sprawie konta lub gry. Aby zgłosić błąd w grze, naciśnij Ctrl+Z i opisz, jak go odtworzyć.
+> SupportTickets | Otwórz zgłoszenia
+= Zgłaszanie błędów
+Naciśnij Ctrl+Z, aby zgłosić błąd. Opisz wykonaną czynność, jej wynik i oczekiwane działanie.
+= Zgłaszanie gracza
+Kliknij imię lub wiadomość prawym przyciskiem myszy i wybierz zgłoszenie. Podaj powód i opisz, co się stało. Zgłaszaj tylko to, co łamie zasady.
+Gracza, który tylko przeszkadza, możesz dodać do listy ignorowanych.
+= Bezpieczeństwo konta
+- Nikt z gry nie prosi o twoje hasło.
+- Loguj się tylko na stronie, którą otwiera klient.
+- Uważaj na zbyt dobre oferty i sprawdzaj każdą wymianę, zanim ją zatwierdzisz.
+> CookiePolicy | Otwórz zasady plików cookie

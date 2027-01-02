@@ -31,10 +31,11 @@ struct HandItem {
 /// The defence of the hands `hand` resolves (`getShieldAndWeapon` over right (5) then left (6)):
 /// the shield is the hand item of type shield (a spellbook too) with the higher defence, the
 /// weapon the last other weapon. With a shield the value is the shield's defence plus the
-/// weapon's extra defence, scaled by shielding; with a weapon only, its base defence is
-/// scaled by its skill; empty hands defend with the fist value and the fist skill.
+/// weapon's extra defence, scaled by shielding; with a weapon only, its defence plus its extra
+/// defence, scaled by its skill (player.cpp:654); empty hands defend with the fist value and the fist skill.
 /// An unauthored extra defence contributes zero. Unknown base defence or conflicting facts
-/// still leave the hand defence unresolved.
+/// still leave the hand defence unresolved. Crystal's shield x1.3 and spellbook x1.6
+/// (player.cpp:662-664) are already in the content's defence values, so they are not applied here.
 pub fn hand_defence<'a>(
     content: &NativeGameplayState,
     constants: &AttackConstants,
@@ -90,8 +91,12 @@ pub fn hand_defence<'a>(
             Some(SHIELDING),
         ),
         (None, Some(weapon)) => (
-            DefenceSource::Weapon,
-            weapon.defense,
+            if weapon.defense > 0 {
+                DefenceSource::Weapon
+            } else {
+                DefenceSource::WeaponWithoutDefence
+            },
+            weapon.defense.saturating_add(extra),
             weapon_skill(weapon.kind),
         ),
         (None, None) => (

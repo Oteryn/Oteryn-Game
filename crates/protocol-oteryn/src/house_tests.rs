@@ -224,6 +224,7 @@ fn house_acl_read_round_trips_the_exact_list_and_bounded_snapshot()
     let decoded = decode_house_query(&encoded).map_err(|e| format!("{e:?}"))?;
     assert_eq!(decoded.acl, Some(read));
     let mut snapshot = HouseAclSnapshot {
+        member_names: Vec::new(),
         revision: 7,
         members: vec![id(2), id(3)],
         guild_selectors: None,
@@ -314,6 +315,7 @@ fn ordered_acl_preserves_rule_precedence_and_rejects_duplicate_mode() {
 #[test]
 fn ordered_acl_snapshot_round_trips_blank_lines_and_denials() -> Result<()> {
     let snapshot = HouseAclSnapshot {
+        member_names: Vec::new(),
         revision: 8,
         members: vec![id(3)],
         guild_selectors: None,
@@ -331,4 +333,26 @@ fn ordered_acl_snapshot_round_trips_blank_lines_and_denials() -> Result<()> {
     assert_eq!(decode_house_acl_rules_snapshot(&body)?, (snapshot, rules));
     assert!(decode_house_acl_snapshot(&body).is_err());
     Ok(())
+}
+
+#[test]
+fn house_named_members_are_bounded_and_only_allowed_for_access_lists() {
+    let mut guest = intent(4, &acl(1));
+    bytes(&mut guest, 9, b"Sir Aldric");
+    assert!(matches!(decode_house_intent(&guest), Ok(HouseIntent {
+        action: HouseAction::Acl { names, members, .. }, ..
+    }) if names == ["Sir Aldric"] && members == [id(0)]));
+    bytes(&mut guest, 9, b"Sir Aldric");
+    assert!(decode_house_intent(&guest).is_err());
+    let mut leave = intent(7, &[]);
+    bytes(&mut leave, 9, b"Sir Aldric");
+    assert!(decode_house_intent(&leave).is_err());
+    let mut full = intent(4, &acl(MAX_MEMBERS));
+    bytes(&mut full, 9, b"Sir Aldric");
+    assert!(decode_house_intent(&full).is_err());
+    for name in ["", "A", "A  B", "A\nB", "A@B", "*"] {
+        let mut invalid = intent(4, &acl(0));
+        bytes(&mut invalid, 9, name.as_bytes());
+        assert!(decode_house_intent(&invalid).is_err());
+    }
 }

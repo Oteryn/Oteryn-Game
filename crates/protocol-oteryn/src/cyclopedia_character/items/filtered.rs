@@ -32,6 +32,7 @@ impl Query {
             2 => Some(Location::Depot),
             3 => Some(Location::Stash),
             4 => Some(Location::Inbox),
+            5 => Some(Location::StoreInbox),
             _ => return Err(Error::Malformed),
         };
         let query = Self {
@@ -100,6 +101,16 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn store_inbox_filter_keeps_four_custody_buckets() -> Result<(), super::Error> {
+        let bytes = [super::SELECTOR, 0, 0, 5, 0];
+        let query = super::Query::decode(&bytes)?;
+        assert_eq!(query.location, Some(super::Location::StoreInbox));
+        assert_eq!(query.encode()?, bytes);
+        assert!(super::Query::decode(&[super::SELECTOR, 0, 0, 6, 0]).is_err());
+        Ok(())
+    }
+
     #[test]
     fn holdings_search_selector_does_not_shadow_blessings_dialog() {
         assert_ne!(

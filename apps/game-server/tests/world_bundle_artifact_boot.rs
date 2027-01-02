@@ -59,6 +59,116 @@ fn world_compiler(root: &Path) -> Command {
     }
 }
 
+/// The activated generation whose Item index and profiles the node serves.
+fn runtime_generation(
+    root: &Path,
+    world: WorldId,
+) -> oteryn_game_server::content::ContentActivationController {
+    use oteryn_game_server::content::{
+        ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
+        activate_native_entry_room_with_gameplay, native_gameplay::NativeGameplayInput,
+        qualify_selected_native_gameplay_room,
+    };
+    let input = NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))
+        .expect("native gameplay manifest");
+    let room = qualify_selected_native_gameplay_room(world, &input).expect("native room");
+    let issuance = NativeEntryActivationIssuance {
+        world_id: world,
+        activation_sequence: 1,
+        server_artifact_digest: room.compiled().server_digest(),
+        client_artifact_digest: room.compiled().client_digest(),
+        frame_binding_digest: room.frame_binding().digest(),
+    };
+    drop(room);
+    let mut controller = ContentActivationController::new();
+    activate_native_entry_room_with_gameplay(
+        &mut controller,
+        &NodeBootQuiescence::before_channel_runtime(),
+        world,
+        &issuance,
+        &input,
+    )
+    .expect("activate the runtime generation");
+    controller
+}
+
+/// Every World-change encounter boots on the real map with each of its layers, whichever one
+/// a reset draws; a layer that contradicts the day's recipe is named instead of served.
+fn every_encounter_layer_boots(root: &Path, data: &[u8], pins: &BootPins, world: WorldId) {
+    use oteryn_game_server::map::{boot::native_item_definition, daily::DailyMap};
+    use oteryn_gameplay_world_change::{daily, owner::encounters, recipes::Selected};
+    let channel =
+        ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2]).unwrap();
+    let controller = runtime_generation(root, world);
+    let native = controller
+        .active()
+        .and_then(|active| active.native_gameplay())
+        .expect("runtime Item index");
+    let boot = |epoch: u64, selection: u64, recipes: Selected| {
+        let mut day = daily::roll_calendar(world.as_bytes(), epoch, 12, 27);
+        day.recipes = recipes;
+        day.encounters = selection;
+        check(data.to_vec(), pins.clone())
+            .expect("the pinned artifact")
+            .compose_epoch_admitted_layers(epoch, &day.map_layers(), &day.exit_layers())
+            .expect("the day's layers")
+            .with_daily_map(DailyMap {
+                recipes,
+                unavailable_variants: Vec::new(),
+                seed: [0; 32],
+                fungus: false,
+                lumberjack: false,
+                thornfire_stage: day.thornfire_stage,
+                grimvale_full_moon: false,
+                items: Vec::new(),
+                seasonal_items: Vec::new(),
+                trader: None,
+                variants: None,
+                rotating_spawns: None,
+                lake_state: None,
+            })
+            .boot(world, channel, |key| {
+                native_item_definition(Some(native), key)
+            })
+            .expect("the day's map")
+    };
+    // One boot decodes the whole World: every day of the table runs on its own thread.
+    let mut days = Vec::new();
+    for encounter in encounters::definitions() {
+        for open in [true, false] {
+            let (epoch, selection, recipes) = (1..=64)
+                .find_map(|epoch| {
+                    let recipes = Selected::roll(world.as_bytes(), epoch).unwrap();
+                    let drawn = daily::roll_calendar(world.as_bytes(), epoch, 12, 27).encounters;
+                    let selection = encounters::follow_recipes(drawn, recipes);
+                    (encounter.is_open(selection) == open).then_some((epoch, selection, recipes))
+                })
+                .expect("a day with this layer");
+            days.push((epoch, selection, recipes, None));
+            if open {
+                // The draw of another day, sealed, on a map whose recipe opened the encounter.
+                let sealed = (1..=64)
+                    .map(|epoch| daily::roll_calendar(world.as_bytes(), epoch, 12, 27).encounters)
+                    .find(|drawn| !encounter.is_open(*drawn))
+                    .expect("a sealed draw");
+                let broken = (encounter.key.as_str(), encounter.sealed_layer.as_str());
+                days.push((epoch, sealed, recipes, Some(broken)));
+            }
+        }
+    }
+    std::thread::scope(|scope| {
+        for (epoch, selection, recipes, broken) in days {
+            let boot = &boot;
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn_scoped(scope, move || {
+                    assert_eq!(boot(epoch, selection, recipes).broken_encounter(), broken);
+                })
+                .expect("start a day");
+        }
+    });
+}
+
 #[test]
 fn the_pinned_artifact_passes_the_node_boot_checks() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -100,7 +210,8 @@ fn the_pinned_artifact_passes_the_node_boot_checks() {
         },
     };
     // `check` compares `map_revision` with the bundle's own `sha256:<digest>` and the start tile.
-    let checked = check(data, pins).expect("the pinned artifact passes the boot checks");
+    let checked =
+        check(data.clone(), pins.clone()).expect("the pinned artifact passes the boot checks");
     let world = WorldId::decode(&[1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]).unwrap();
     let channel =
         ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2]).unwrap();
@@ -110,6 +221,14 @@ fn the_pinned_artifact_passes_the_node_boot_checks() {
         checked.boot(world, channel, |_| None).map(|_| ())
     );
     let _ = std::fs::remove_dir_all(&out);
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn_scoped(scope, || {
+                every_encounter_layer_boots(&root, &data, &pins, world)
+            })
+            .expect("start encounter boot thread");
+    });
 }
 
 #[test]
@@ -117,11 +236,6 @@ fn compiled_town_bundle_loads_with_the_runtime_item_index() {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            use oteryn_game_server::content::{
-                ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
-                activate_native_entry_room_with_gameplay, native_gameplay::NativeGameplayInput,
-                qualify_selected_native_gameplay_room,
-            };
             use oteryn_game_server::map::boot::native_item_definition;
 
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -195,27 +309,7 @@ fn compiled_town_bundle_loads_with_the_runtime_item_index() {
             let channel =
                 ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2])
                     .expect("channel id");
-            let input =
-                NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))
-                    .expect("native gameplay manifest");
-            let room = qualify_selected_native_gameplay_room(world, &input).expect("native room");
-            let issuance = NativeEntryActivationIssuance {
-                world_id: world,
-                activation_sequence: 1,
-                server_artifact_digest: room.compiled().server_digest(),
-                client_artifact_digest: room.compiled().client_digest(),
-                frame_binding_digest: room.frame_binding().digest(),
-            };
-            drop(room);
-            let mut controller = ContentActivationController::new();
-            activate_native_entry_room_with_gameplay(
-                &mut controller,
-                &NodeBootQuiescence::before_channel_runtime(),
-                world,
-                &issuance,
-                &input,
-            )
-            .expect("activate the runtime generation");
+            let controller = runtime_generation(&root, world);
             let native = controller
                 .active()
                 .and_then(|active| active.native_gameplay())

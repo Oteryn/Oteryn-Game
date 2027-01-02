@@ -316,9 +316,24 @@ fn scenario(case: Case) -> TestResult {
                         .any(|entry| entry.identity == peer.placement_identity()
                             && entry.display_name.is_none())
                 );
-                assert_eq!(
-                    owner.observe_projected_entities(deps.actor, named).await,
-                    Err(AdmissionRefusal::Rejected)
+                // Without a durable session the peer has no name to read: it is left out, and the
+                // observer keeps the rest of the view.
+                let shown = owner
+                    .observe_projected_entities(deps.actor, named)
+                    .await
+                    .map_err(debug)?;
+                assert!(
+                    shown
+                        .entities
+                        .iter()
+                        .all(|entry| entry.identity != peer.placement_identity())
+                );
+                assert!(
+                    shown
+                        .entities
+                        .iter()
+                        .any(|entry| entry.identity == deps.actor.placement_identity()
+                            && entry.display_name.is_some())
                 );
             }
             Case::CreatureVariants => {

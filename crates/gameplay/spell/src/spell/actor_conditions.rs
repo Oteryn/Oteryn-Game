@@ -2,8 +2,8 @@
 //! Channel transaction qualifies actors and commits its final revision once.
 mod item_actions;
 pub use item_actions::{
-    stage_item_costume, stage_item_health_loss, stage_quest_disguise, stage_quest_disguise_for,
-    stage_timed_outfit,
+    stage_item_costume, stage_item_curse, stage_item_health_loss, stage_item_poison_cure,
+    stage_outfit_end, stage_quest_disguise, stage_quest_disguise_for, stage_timed_outfit,
 };
 
 use super::cast::PlayerSpellState;
@@ -1342,6 +1342,7 @@ fn stage_hit_with_gate(
     // Crystal 201189f src/game/game.cpp:8142 excludes Undefined only from mana
     // shield, while creature.cpp:842-845 retains baseline mitigation and the
     // normal HP owner below retains reductions, Gift and the lethal lifecycle.
+    let mut shield_mana_spent = 0;
     if (mitigated || direct_health) && delivery != HitDelivery::Undefined {
         let capacity = next
             .conditions
@@ -1361,6 +1362,7 @@ fn stage_hit_with_gate(
                     .map_err(|_| SpellCastDisposition::Rejected)?;
             }
             next.mana -= mana_spent;
+            shield_mana_spent = mana_spent;
             remaining -= absorbed;
             primary_remaining = primary_remaining.saturating_sub(absorbed);
         }
@@ -1373,8 +1375,11 @@ fn stage_hit_with_gate(
     if mitigated || direct_health {
         next.apply_wheel_gift(remaining, now)?;
     }
-    let damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
+    let mut damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
+    damage.shield_mana_spent = shield_mana_spent;
     next.health = damage.health_after;
+    next.recent_damage
+        .record(now, damage.applied.saturating_add(shield_mana_spent));
     if next.health == 0 {
         next.clear_wheel_gift_battle(now);
         clear_on_lifecycle(&mut next);

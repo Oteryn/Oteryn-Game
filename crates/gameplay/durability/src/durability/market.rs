@@ -107,6 +107,9 @@ pub struct Offer {
     pub anonymous: bool,
     pub created_at_us: i64,
     pub expires_at_us: i64,
+    /// Optional read projection, never used to decide or settle a trade.
+    pub holder_name: Option<String>,
+    pub occurred_at_us: Option<i64>,
     pub state: OfferState,
     pub escrow_gold: u64,
     pub held_credit_gold: u64,
@@ -238,6 +241,18 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<Offer> {
         anonymous: row.try_get("anonymous")?,
         created_at_us: row.try_get("created_at_us")?,
         expires_at_us: row.try_get("expires_at_us")?,
+        holder_name: if row.try_column("holder_name").is_ok()
+            && !row.try_get::<bool, _>("anonymous")?
+        {
+            row.try_get("holder_name")?
+        } else {
+            None
+        },
+        occurred_at_us: if row.try_column("occurred_at_us").is_ok() {
+            Some(row.try_get("occurred_at_us")?)
+        } else {
+            None
+        },
         state: state(row.try_get("state")?, row.try_get("ended_as")?)?,
         escrow_gold: numeric_u64(row, "escrow_gold")?,
         held_credit_gold: numeric_u64(row, "held_credit_gold")?,

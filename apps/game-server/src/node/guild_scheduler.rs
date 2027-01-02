@@ -35,12 +35,17 @@ pub(super) async fn run(
             return;
         };
         pass.finish(result.is_ok());
-        if super::cancellation::first(
-            tokio::time::sleep(Duration::from_secs(60)),
-            stop.cancelled(),
-        )
-        .await
-        .is_none()
+        // A busy write connection cut the pass short: a leader must not wait another minute for
+        // the disband that it held back.
+        let busy = matches!(
+            &result,
+            Err(crate::durability::guild::GuildError::Unavailable(error))
+                if error.is_holder_unavailable()
+        );
+        let wait = Duration::from_secs(if busy { 5 } else { 60 });
+        if super::cancellation::first(tokio::time::sleep(wait), stop.cancelled())
+            .await
+            .is_none()
         {
             return;
         }

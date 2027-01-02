@@ -1,16 +1,27 @@
+import json
 import unittest
 
 from fill_links import (
+    ASSET_MANIFEST,
+    ROOT,
     commit_tree,
     git_object,
     intervals,
     sheet_for,
     spawn_core,
+    verify_asset_inventory,
     verify_tree,
 )
 
 
 class SourceBoundaries(unittest.TestCase):
+    def test_official_inventory_and_separate_client_additions(self):
+        manifest = json.loads((ROOT / ASSET_MANIFEST).read_bytes())
+        verify_asset_inventory(manifest)
+        manifest["files"].pop()
+        with self.assertRaisesRegex(ValueError, "asset inventory differs"):
+            verify_asset_inventory(manifest)
+
     def test_sprite_sheet_gaps_and_shared_boundaries_are_not_guessed(self):
         rows, starts = intervals(
             [

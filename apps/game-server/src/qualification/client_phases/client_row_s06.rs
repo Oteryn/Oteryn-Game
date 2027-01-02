@@ -36,7 +36,7 @@ async fn change(
         .map_err(|error| format!("appearance change encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             appearance::CAPABILITY_APPEARANCE_V1,
             appearance::COMMAND_TYPE_APPEARANCE_CHANGE,
             &payload,

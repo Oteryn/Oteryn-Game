@@ -36,6 +36,14 @@
         "oteryn:quest-progress/authored/bewitched/defense",
         "oteryn:quest-progress/authored/bewitched/bane-bringer"
       ]
+    },
+    {
+      "transitions": [
+        "oteryn:quest-reward/forgotten-knowledge/girl-picture"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/forgotten-knowledge/old-silver-key"
+      ]
     }
   ]
 }

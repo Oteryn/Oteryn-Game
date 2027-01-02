@@ -50,6 +50,8 @@ pub(super) struct CreatureEntries {
     steps: BTreeSet<(u64, EntryKey)>,
     open: BTreeSet<EntryKey>,
     watching: BTreeSet<EntryKey>,
+    /// Wild creatures of a faction: the only ones another creature may hunt.
+    factions: BTreeSet<EntryKey>,
     /// Rows that came back without a step since the timer owner last asked.
     stepless: BTreeSet<EntryKey>,
     /// Where the last bounded sweep stopped.
@@ -88,6 +90,7 @@ impl CreatureEntries {
 
     pub(super) fn remove(&mut self, key: &EntryKey) -> Option<CreatureAiEntry> {
         let entry = self.rows.remove(key)?;
+        self.factions.remove(key);
         match entry.place {
             Some(place) => self.leave(key, place),
             None => self.touched.retain(|held| held != key),
@@ -160,6 +163,12 @@ impl CreatureEntries {
             };
             let place = Place::of(entry);
             entry.place = Some(place);
+            let state = &entry.state;
+            if state.companion.is_none() && !state.profile.default_source_faction() {
+                self.factions.insert(key);
+            } else {
+                self.factions.remove(&key);
+            }
             if let Some(due) = place.think {
                 self.thinks.insert((due, key));
             }
@@ -188,6 +197,12 @@ impl CreatureEntries {
     pub(super) fn thinks(&mut self) -> &BTreeSet<(u64, EntryKey)> {
         self.settle();
         &self.thinks
+    }
+
+    /// The wild creatures of a faction, in key order.
+    pub(super) fn of_factions(&mut self) -> impl Iterator<Item = &CreatureAiEntry> {
+        self.settle();
+        self.factions.iter().filter_map(|key| self.rows.get(key))
     }
 
     /// [`Self::thinks`] beside a read of the rows. The caller asked for `thinks` first and has

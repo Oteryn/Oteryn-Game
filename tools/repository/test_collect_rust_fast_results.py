@@ -152,6 +152,19 @@ class CollectRustFastResultsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.extract / "lib/junit.xml").exists())
 
+    def test_scenario_suite_is_evidence_only_of_a_selected_dispatch(self):
+        report = self.results["dispatch-1"].parent / "junit.xml"
+        report.write_text(report.read_text().replace(
+            'name="a"', 'name="oteryn-gameplay-dispatch-scenarios::oteryn-gameplay-dispatch-scenarios"'))
+        self.assert_rejected()
+        packages = ["a", "oteryn-gameplay-dispatch"]
+        self.env["RUST_SELECTION"] = json.dumps({"mode": "packages", "packages": packages})
+        self.env["TEST_SHARDS"] = json.dumps({"tests-2-5": packages})
+        for role in self.results:
+            self.change(role, pending_packages=packages)
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def assert_dispatch_role_is_collected(self, role):
         self.env["ARCHIVE_ROLES"] = json.dumps([role, "dispatch-1"])
         source = self.results["lib"]

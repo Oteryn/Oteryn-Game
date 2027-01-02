@@ -10,11 +10,17 @@ use sqlx::{Postgres, Transaction};
 
 use super::QuestWorldPartyMember;
 
-pub const KEY: &str = "oteryn:boss.phosphorus";
-pub const FINAL_CREATURE: &str = "oteryn:creature.phosphorus_final";
-pub const AURIC_MOON_SIGIL: &str = "oteryn:item.tibia.i54480";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/encounters/bosses/phosphorus-keys.json"),
+    key: Key,
+    auric_moon_sigil: Key,
+    lever: Key,
+);
+
+pub const KEY: &str = PROFILE.key;
+pub const FINAL_CREATURE: &str = oteryn_gameplay_entities::carrier::PHOSPHORUS_FINAL;
+pub const AURIC_MOON_SIGIL: &str = PROFILE.auric_moon_sigil;
 const MAX_MEMBERS: usize = 5;
-const LEVER: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-lever";
+const LEVER: &str = PROFILE.lever;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PhosphorusSelection {
@@ -65,10 +71,9 @@ pub(in crate::durability) async fn admit(
             AND character_lease_generation=$5::text::numeric AND scope_key=$6
             AND scope_ownership_generation=$7::text::numeric AND boss_key=$8
             AND start_command_id=$9::text::numeric AND progress_details AND NOT closed
-            AND EXISTS (SELECT 1 FROM game_boss_room_catalogue catalogue
-                        WHERE catalogue.boss_key=game_boss_difficulty_contexts.boss_key
-                          AND catalogue.content_revision=game_boss_difficulty_contexts.content_revision
-                          AND catalogue.enabled FOR SHARE)
+            AND EXISTS (SELECT 1 FROM
+                        game_boss_room_catalogue_read_locked(game_boss_difficulty_contexts.boss_key,false) catalogue
+                        WHERE catalogue.content_revision=game_boss_difficulty_contexts.content_revision)
           FOR UPDATE",
     )
     .bind(input.context.as_slice())

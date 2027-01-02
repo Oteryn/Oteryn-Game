@@ -1,0 +1,144 @@
+//! Shooting lanes with a player in them, in Channel memory only.
+use super::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+use world_callbacks::TargetRange;
+
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::target_range::Lane;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::target_range::Lanes;
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) fn turn_target_lanes(
+        &self,
+        map: &BundleMap,
+        runtime: &ChannelRuntimeV1,
+    ) {
+        self.quests().turn_target_lanes(map, runtime);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+
+    const SECOND: u64 = 1_000_000;
+
+    /// Crystal movements_task_shooting.lua:12-24,69: a new dummy every 4 seconds until the
+    /// player leaves; actions_shooting.lua:9,21: only the shown one can be hit.
+    #[test]
+    fn a_lane_turns_every_four_seconds_and_closes_behind_its_player() {
+        let (_, actor, session) = runtime_with_player(0x74);
+        let (_, _, other) = runtime_with_player(0x75);
+        let at = |y| TilePos {
+            x: 32751,
+            y,
+            floor: -10,
+        };
+        let position = Position {
+            x: 32751,
+            y: 31784,
+            floor: -10,
+        };
+        let hit = |appearance| world_callbacks::TargetHit {
+            position,
+            appearance,
+        };
+        let mut lanes = Lanes::default();
+        lanes.0.insert(
+            at(31784),
+            Lane {
+                actor,
+                session,
+                stand: at(31789),
+                rule: TargetRange {
+                    position,
+                    every_seconds: 4,
+                },
+                turn: 0,
+                next_us: 0,
+                shown: None,
+            },
+        );
+        let in_lane = |_, _| Some(at(31789));
+        let alternate = |_, turn: u64| usize::try_from(turn).unwrap_or_default();
+        assert!(!lanes.raised(session, hit(15710)));
+        for (now, shown, hidden) in [(0, 15710, 15711), (4, 15711, 15710), (8, 15710, 15711)] {
+            let turns = lanes.turn(now * SECOND, in_lane, alternate);
+            assert_eq!(turns.len(), 1);
+            assert_eq!(turns[0].raise, Some((shown, (now + 4) * SECOND)));
+            assert!(lanes.raised(session, hit(shown)));
+            assert!(!lanes.raised(session, hit(hidden)));
+            assert!(!lanes.raised(other, hit(shown)));
+            assert!(
+                lanes
+                    .turn((now + 3) * SECOND, in_lane, alternate)
+                    .is_empty()
+            );
+        }
+        let turns = lanes.turn(12 * SECOND, |_, _| Some(at(31790)), alternate);
+        assert!(turns.len() == 1 && turns[0].raise.is_none());
+        assert!(lanes.0.is_empty());
+    }
+
+    /// The raised target is a map object of its own and leaves with a hit.
+    #[test]
+    fn a_fresh_hit_takes_the_target_down() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::map::boot::BundleCollisionIndexExt;
+        let world = crate::map::boot::tests::door_world_with(|key| {
+            if key != "oteryn:item.tibia.i15710" {
+                return crate::map::boot::tests::door_items(key);
+            }
+            let open = crate::map::boot::tests::door_items("oteryn:item.tibia.i1630")?;
+            Some(crate::map::facts::ItemDefinition {
+                reference: std::num::NonZeroU32::new(15711)?,
+                ..open
+            })
+        })?;
+        let mut world_id = [1; 16];
+        (world_id[6], world_id[8]) = (0x70, 0x80);
+        let room = crate::content::qualify_native_entry_room(crate::foundation::WorldId::decode(
+            &world_id,
+        )?)?;
+        let cells = world.movement_cells(room.movement_cells())?;
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            cells.index()
+        else {
+            return Err("bundle cells".into());
+        };
+        let map = index.map();
+        let (_, actor, session) = runtime_with_player(0x74);
+        let mut row = world_callbacks::load()?
+            .into_iter()
+            .find(|callback| callback.trigger == Trigger::Use)
+            .ok_or("callback")?;
+        row.effects = Default::default();
+        let position = Position {
+            x: 32751,
+            y: 31784,
+            floor: -10,
+        };
+        row.effects.target_hit = Some(world_callbacks::TargetHit {
+            position,
+            appearance: 15710,
+        });
+        assert!(
+            map.facts
+                .create_timed_movement_item(tile(position), 15710, 4 * SECOND)
+        );
+        let up = || {
+            map.facts
+                .movement_item_entries()
+                .iter()
+                .any(|(at, entry)| *at == tile(position) && entry.facts.appearance_id == 15710)
+        };
+        assert!(up());
+        assert!(!PendingCallbacks::default().publish_target_range(map, (actor, session), &row, 1));
+        assert!(!up());
+        Ok(())
+    }
+}

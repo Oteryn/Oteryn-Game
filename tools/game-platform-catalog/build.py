@@ -36,6 +36,7 @@ BUILD_INPUTS = (
     "imports/crystalserver/ordinary-corpses",
     "imports/official/appearance-membership",
     "tools/architecture-check",
+    "tools/content-schema/area-authoring/samples",
     "tools/content-schema/craft-authoring/samples",
     "tools/content-schema/item-authoring/samples",
     "tools/content-schema/native-gameplay",
@@ -43,6 +44,7 @@ BUILD_INPUTS = (
     "tools/content-schema/spell-authoring/samples",
     "tools/dev-client",
     "tools/game-platform-catalog/producer.py",
+    "tools/game-platform-catalog/world-towns.json",
     "tools/oteryn-game-ops-top",
     "tools/player-bots",
     "tools/synthetic-asset-compiler",
@@ -108,7 +110,10 @@ def build(
     preproduction: bool = False,
     testing: bool = False,
     achievement_feed: bool = False,
+    towns: bool = False,
 ) -> str:
+    if towns and not (preproduction or testing):
+        raise ValueError("towns need the preproduction or testing mode")
     if preproduction + testing + achievement_feed > 1:
         raise ValueError(
             "the private achievement, public preproduction and testing modes are exclusive"
@@ -162,6 +167,8 @@ def build(
                 adapter_args.append("--preproduction")
             elif testing:
                 adapter_args.append("--testing")
+            if towns:
+                adapter_args.append("--towns")
             producer_command = ["produce", source, output]
         command = [
             "cargo", "run", "--locked", "--quiet",
@@ -201,11 +208,15 @@ if __name__ == "__main__":
     )
     modes.add_argument("--achievement-feed", action="store_true",
                        help="emit the private G-4 achievement catalogue")
+    parser.add_argument("--towns", action="store_true",
+                        help="add the optional town capability to a populated mode; "
+                             "off until the consumer confirms its reader")
     args = parser.parse_args()
     try:
         print(build(args.root, args.output, preproduction=args.preproduction,
                     testing=args.testing,
-                    achievement_feed=args.achievement_feed))
+                    achievement_feed=args.achievement_feed,
+                    towns=args.towns))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"catalogue build refused: {str(error)[:512]}", file=sys.stderr)
         sys.exit(1)

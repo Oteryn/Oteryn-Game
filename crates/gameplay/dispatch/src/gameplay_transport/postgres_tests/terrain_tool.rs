@@ -22,8 +22,39 @@ fn dead_archer_terrain_receipt_recovery_advances_quest_once() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("dead-archer-terrain-recovery", || {
-        scenario_with_voice("oteryn:item.tibia.i3457", 867, 868, &[], None, true, false, None)
+        scenario_with_voice(
+            "oteryn:item.tibia.i3457",
+            867,
+            868,
+            &[],
+            None,
+            Some(false),
+            false,
+            None,
+        )
     })
+}
+
+#[test]
+fn active_terrain_use_retries_quest_observation_after_copy_is_unavailable() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "active-terrain-quest-observation",
+        || {
+            scenario_with_voice(
+                "oteryn:item.tibia.i3457",
+                867,
+                868,
+                &[],
+                None,
+                Some(true),
+                false,
+                None,
+            )
+        },
+    )
 }
 
 #[test]
@@ -133,7 +164,7 @@ fn run_case_with_decay(tool: &'static str, before: u16, after: u16, decay: Vec<u
 }
 
 fn scenario(tool: &str, before: u16, after: u16, decay: &[u16]) -> TestResult {
-    scenario_with_voice(tool, before, after, decay, None, false, false, None)
+    scenario_with_voice(tool, before, after, decay, None, None, false, None)
 }
 
 #[test]
@@ -175,7 +206,7 @@ fn worldchg_voice_case(
                 12065,
                 &[],
                 Some(active),
-                false,
+                None,
                 near_slimer,
                 busy_at_cursor,
             )
@@ -199,7 +230,7 @@ fn scenario_with_voice(
     after: u16,
     decay: &[u16],
     voice: Option<bool>,
-    recover_quest: bool,
+    recover_quest: Option<bool>,
     near_slimer: bool,
     busy_at_cursor: Option<bool>,
 ) -> TestResult {
@@ -209,7 +240,7 @@ fn scenario_with_voice(
                 .await?;
         super::reset();
         prepare_current_session(&harness).await?;
-        let recovery = if recover_quest {
+        let recovery = if recover_quest.is_some() {
             Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
         } else {
             None
@@ -488,7 +519,13 @@ fn scenario_with_voice(
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
             let result = Box::pin(recover_dead_archer(
-                &mut owner, &harness, admitted, &intent, before, after,
+                &mut owner,
+                &harness,
+                admitted,
+                &intent,
+                before,
+                after,
+                recover_quest == Some(true),
             ))
             .await;
             drop(owner);
@@ -588,7 +625,7 @@ fn scenario_with_voice(
             .await?;
             assert_eq!(
                 result,
-                UseDisposition::Rejected,
+                UseDisposition::Exhausted,
                 "five-second per-character exhaustion"
             );
             assert_eq!(
@@ -804,7 +841,10 @@ fn scenario_with_voice(
         // retained deadline until the final stage and every recovered revision.
         for (step, expected) in decay.iter().enumerate() {
             sqlx::query("UPDATE game_terrain_tool_transforms SET decay_at_unix_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-1").execute(&harness.pool).await?;
+            // A changed object that is nowhere on the map comes first in placement order.
+            sqlx::query("INSERT INTO game_terrain_tool_transforms (world_id,channel_id,placement,reset_epoch,map_revision,content_generation,state_item_id,object_revision,decay_states,decay_delays) SELECT world_id,channel_id,substr(placement,1,32)||decode('0000000000000000','hex'),reset_epoch,map_revision,content_generation,state_item_id,1,'{}','{}' FROM game_terrain_tool_transforms").execute(&harness.pool).await?;
             restarted.refresh_terrain_tools().await;
+            sqlx::query("DELETE FROM game_terrain_tool_transforms WHERE substr(placement,33)=decode('0000000000000000','hex')").execute(&harness.pool).await?;
             let revision = i64::try_from(step)? + 2;
             let state: (i64,i64,bool) = sqlx::query_as("SELECT state_item_id,object_revision,decay_at_unix_ms IS NULL FROM game_terrain_tool_transforms").fetch_one(&harness.pool).await?;
             assert_eq!(
@@ -984,6 +1024,7 @@ async fn recover_dead_archer(
     intent: &UseIntent,
     before: u16,
     after: u16,
+    active: bool,
 ) -> TestResult {
     use crate::durability::terrain_tool::TerrainMutation;
     use crate::foundation::{AuthenticatedTransportRefV1, CommandId, CommandRef};
@@ -1022,6 +1063,52 @@ async fn recover_dead_archer(
     let fence = admitted.item_fence.ok_or("item fence")?;
     let ordinal = admitted.continuity.next_command_id;
     let reference = CommandRef::new(session, CommandId::new(ordinal).map_err(debug)?);
+    if active {
+        owner
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(debug)?
+            .get_mut(&session)
+            .ok_or("quest session")?
+            .replace_copy(None);
+        let definition = owner
+            .active_generation
+            .and_then(|g| g.native_gameplay())
+            .and_then(|native| native.item_index())
+            .and_then(|index| {
+                index.definition_ref("Item", "oteryn:item.tibia.i3457", "definition-r1")
+            })
+            .ok_or("shovel definition")?;
+        let wire = encode_item_use_intent(intent).map_err(debug)?;
+        let (_, result, _) = exchange(owner, admitted, ordinal, &wire, Some(definition)).await?;
+        assert_eq!(result, UseDisposition::Committed);
+        assert_eq!(
+            owner
+                .states
+                .command_ingress
+                .recovered_terrain_quest(session),
+            Some(reference.command_id())
+        );
+        owner.refresh_due_quest_sessions().await;
+        let receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_quest_receipts WHERE cause_kind='command'",
+        )
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(receipts, 1);
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .recovered_terrain_quest(session)
+                .is_none()
+        );
+        eprintln!(
+            "PG_EXECUTED active_terrain_use_retries_quest_observation_after_copy_is_unavailable"
+        );
+        return Ok(());
+    }
     let ingress = &owner.states.command_ingress;
     ingress.admit(session);
     let mut stream =

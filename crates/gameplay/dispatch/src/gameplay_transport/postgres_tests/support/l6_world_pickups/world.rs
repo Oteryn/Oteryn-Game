@@ -79,6 +79,32 @@ pub(crate) fn native_scene_with_appearances(
     native_scene_with_tile_edit(native, specs, teleports, appearances, |_, _, _| Ok(()))
 }
 
+/// The World compiler leaves an Item without an admitted definition, and what lies in it, out
+/// of the tile. The case names those Items, so another one still stops it.
+pub(crate) fn native_scene_without(
+    native: &NativeGameplayState,
+    specs: Vec<NativeCrop>,
+    appearances: &[u16],
+    provisional: &[u16],
+) -> TestResult<crate::map::boot::BundleWorld> {
+    native_scene_with_tile_edit(native, specs, &[], appearances, |_, tile, palette| {
+        let mut omitted = None;
+        tile.items.retain(|item| {
+            if omitted.is_some_and(|depth| item.depth > depth) {
+                return false;
+            }
+            let provisional = palette
+                .get(item.palette as usize)
+                .and_then(|key| key.rsplit_once("item/"))
+                .and_then(|(_, id)| id.parse::<u16>().ok())
+                .is_some_and(|id| provisional.contains(&id));
+            omitted = provisional.then_some(item.depth);
+            !provisional
+        });
+        Ok(())
+    })
+}
+
 pub(crate) fn native_scene_with_tile_edit(
     native: &NativeGameplayState,
     specs: Vec<NativeCrop>,

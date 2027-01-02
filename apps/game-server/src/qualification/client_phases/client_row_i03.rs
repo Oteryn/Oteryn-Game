@@ -14,7 +14,7 @@ async fn look(
         .map_err(|error| format!("I03.client LOOK encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::ITEM_LOOK_CAPABILITY_ID.ok_or("I03.client LOOK capability unallocated")?,
             wire::ITEM_LOOK_COMMAND_ID.ok_or("I03.client LOOK command unallocated")?,
             &request,

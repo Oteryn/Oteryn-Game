@@ -147,14 +147,17 @@ pub async fn resolve_broadcast_plan(
         return Err(E::AudienceNotAllowed.into());
     }
     let message_digest = digest(&rendered_message).map_err(|_| E::AdmInternal)?;
+    let scope = BroadcastScope {
+        world_id: world,
+        channel_ids: channels,
+        reaches_whole_world: whole_world,
+        effective_risk,
+        topology_revision,
+    };
+    // An execution must sign the job; the preview digest below binds it too.
+    params.signed_job_plan(request, &scope)?;
     let preview = BroadcastPreview {
-        scope: BroadcastScope {
-            world_id: world,
-            channel_ids: channels,
-            reaches_whole_world: whole_world,
-            effective_risk,
-            topology_revision,
-        },
+        scope,
         schedule: BroadcastSchedule {
             starts_at: params.starts_at,
             broadcast_expires_at: params.broadcast_expires_at,
@@ -163,6 +166,7 @@ pub async fn resolve_broadcast_plan(
         template,
         rendered_message,
         message_digest,
+        plan_digest: params.plan_digest,
     };
     let preview_digest = preview
         .intent_digest(request, reason, &params.audience, &params.message)

@@ -92,13 +92,7 @@ fn lane03_hireling_outfit_preview_is_visible_before_saving() -> TestResult {
 }
 
 fn edit(app: &mut App, index: usize, value: &str) -> TestResult {
-    let world = app.world_mut();
-    let (_, mut text) = world
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(world)
-        .find(|(field, _)| field.0 == index)
-        .ok_or("hireling field")?;
-    *text = EditableText::new(value);
+    services::pick(app, index, value);
     app.update();
     Ok(())
 }
@@ -118,4 +112,66 @@ fn preview(app: &mut App) -> Result<(HirelingPreview, Vec<u8>), Box<dyn std::err
         .and_then(|image| image.data.clone())
         .ok_or("outfit pixels")?;
     Ok((preview, pixels))
+}
+
+#[test]
+fn a_question_about_the_hirelings_does_not_resize_the_banker_window() -> TestResult {
+    use oteryn_client_ui::hireling_management::{Intent, wire};
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_hireling_management_selected();
+    press(
+        &mut app,
+        11,
+        Modifiers::one(Modifier::Control).with(Modifier::Shift),
+    )?;
+    let _ = commands.try_recv()?;
+    let mut hireling = [1; 16];
+    hireling[6] = 0x70;
+    hireling[8] = 0x80;
+    outbox.bevy_hireling_management_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: wire::Reply::State(vec![wire::Entry {
+            hireling,
+            name: "Alice".into(),
+            sex: 2,
+            look_type: 1107,
+            colors: [1, 2, 3, 4],
+            skills: 1,
+            outfits: 1,
+            position: Some((7, 9, 7)),
+        }])
+        .encode_wire()
+        .ok_or("hireling state")?,
+    });
+    app.update();
+    edit(&mut app, 0, "1")?;
+    click(&mut app, Some(0))?;
+    app.update();
+    click(&mut app, Some(12))?;
+    app.update();
+    assert!(form_open(&app, "Banker Hireling")?);
+    // The list is already on its way; a second question only says so.
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.hireling_management_request(Intent::List);
+    assert_eq!(
+        link.hireling_management_panel().feedback,
+        Some("Waiting for the server")
+    );
+    app.update();
+    let world = app.world_mut();
+    let rows: Vec<_> = world
+        .query::<(&Text, &Node)>()
+        .iter(world)
+        .map(|(text, node)| (text.0.as_str(), node.min_height))
+        .collect();
+    assert!(rows.contains(&("Waiting for the server", px(14.))));
+    assert!(
+        rows.iter()
+            .any(|(text, _)| *text == "Alice\nBanker hireling: summoned")
+    );
+    Ok(())
 }

@@ -45,9 +45,12 @@ pub(super) mod adm_g10;
 mod adm_g12_test;
 #[cfg(test)]
 pub(crate) use adm_g12_test::execute_adm_g12_case;
+pub(in crate::node) mod channels;
 mod character_rescue;
 #[cfg(test)]
 pub(crate) mod conformance_socket;
+mod drain;
+mod event;
 pub(super) mod gpo_3;
 mod guild_disband;
 mod guild_moderation;
@@ -55,9 +58,11 @@ mod house_moderation;
 #[path = "admin_item_corrections.rs"]
 mod item_corrections;
 mod market_cancel;
+pub(in crate::node) mod messages;
 #[path = "admin_placement.rs"]
 mod placement;
 pub(in crate::node) mod raid;
+pub(crate) mod save;
 pub(in crate::node) mod spawn;
 pub(super) mod staff_rename;
 #[path = "world_maintenance.rs"]
@@ -77,6 +82,9 @@ pub(super) struct Scope<'a> {
     pub generation: u64,
     pub staff_rename_recovery: Option<staff_rename::StaffRenameRecovery>,
     pub value_changes: Option<adm_g10::Owner<'a>>,
+    pub messages: Option<messages::Context<'a>>,
+    /// The background save of every Channel of this node. Absent outside the running node.
+    pub saves: Option<Vec<crate::gameplay_transport::gameplay_drain::ChannelSaves>>,
 }
 
 struct Socket {
@@ -150,11 +158,7 @@ fn peer_allowed(node_uid: u32, agent_uid: u32, peer: u32) -> bool {
 pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
-    scope: Scope<'_>,
-    rescue_map: RescuePlacementMap<'_>,
-    outfit_correction: Option<
-        &super::admin_outfit_correction::OutfitCorrectionExecutor<'_, '_, '_>,
-    >,
+    channels: Vec<channels::ChannelAdmin<'_, '_, '_>>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -192,23 +196,36 @@ pub(super) async fn serve(
         };
         // After issuance the operation runs to its own bounded conclusion even
         // if the client closes the socket. A retry consults the durable receipt.
-        let reply = if socket_operation(&request.request.operation) {
-            timeout(COMMAND_TIMEOUT, async {
-                match Operation::parse(&request.request.operation) {
-                    Some(Operation::CharacterOutfitCorrect) => match outfit_correction {
-                        Some(executor) => executor.execute_socket(&request).await,
-                        None => refused(E::AdmUnknownOperation),
-                    },
-                    Some(Operation::CharacterRescueTeleport) => {
-                        execute_character_rescue(root, &rescue_map, request).await
-                    }
-                    _ => execute(root, &scope, request).await,
-                }
-            })
-            .await
-            .unwrap_or(Reply::IssuedUnknown)
-        } else {
+        let reply = if !socket_operation(&request.request.operation) {
             refused(E::AdmUnknownOperation)
+        } else {
+            match channels::route(root, &request.request, &channels).await {
+                Err(reply) => reply,
+                Ok(None) => refused(E::AdmTargetUnavailable),
+                Ok(Some(channel)) => {
+                    let within = if request.request.operation == Operation::WorldSaveNow.name() {
+                        save::COMMAND_WITHIN
+                    } else {
+                        COMMAND_TIMEOUT
+                    };
+                    timeout(within, async {
+                        match Operation::parse(&request.request.operation) {
+                            Some(Operation::CharacterOutfitCorrect) => {
+                                match &channel.outfit_correction {
+                                    Some(executor) => executor.execute_socket(&request).await,
+                                    None => refused(E::AdmUnknownOperation),
+                                }
+                            }
+                            Some(Operation::CharacterRescueTeleport) => {
+                                execute_character_rescue(root, &channel.rescue_map, request).await
+                            }
+                            _ => execute(root, &channel.scope, request).await,
+                        }
+                    })
+                    .await
+                    .unwrap_or(Reply::IssuedUnknown)
+                }
+            }
         };
         if let Ok(bytes) = serde_json::to_vec(&reply)
             && let Ok(length) = u32::try_from(bytes.len())
@@ -319,6 +336,8 @@ pub async fn execute_offline_character_admin(
         generation: assignment.ownership_generation,
         staff_rename_recovery: None,
         value_changes,
+        messages: None,
+        saves: None,
     };
     if root.await_ready().await.is_err() {
         return Node(refused(E::AdmBusy));
@@ -431,6 +450,8 @@ struct Validated {
     envelope: NodeAdminRequest,
     command: NodeCommand,
     binding: String,
+    /// What `world.save_now` saved before the write connection was taken.
+    flushed: Option<Result<save::Flushed, E>>,
 }
 
 impl Validated {
@@ -465,8 +486,10 @@ impl Validated {
         } else if op != Operation::CharacterRenameStaff
             && !op.is_item_correction()
             && (request.target.account_ref.is_some()
-                || (!matches!(op, Operation::GuildMemberRemove | Operation::PlayerKick)
-                    && request.target.character_id.is_some()))
+                || (!matches!(
+                    op,
+                    Operation::GuildMemberRemove | Operation::PlayerKick | Operation::PlayerMessage
+                ) && request.target.character_id.is_some()))
         {
             return Err(E::AdmInvalidParams);
         }
@@ -478,6 +501,7 @@ impl Validated {
             envelope,
             command,
             binding,
+            flushed: None,
         })
     }
 }
@@ -510,10 +534,24 @@ async fn execute_with_receipt(
     if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
         return Node(gpo_3::execute_on_route(root, scope, envelope).await);
     }
-    let input = match Validated::new(scope, envelope) {
+    let mut input = match Validated::new(scope, envelope) {
         Ok(input) => input,
         Err(code) => return Node(refused(code)),
     };
+    if matches!(input.command, NodeCommand::WorldSaveNow(_)) {
+        // The saver needs the write connection, so this ends before the checkout below. Only a
+        // command that may run now starts a save. Any other gets its stored receipt or its refusal
+        // from the ordinary path, so a failure is told only where neither exists.
+        input.flushed = Some(if save::may_run(root, scope, &input).await {
+            save::flush(scope, &input.envelope.request).await
+        } else {
+            Err(E::AdmBusy)
+        });
+        let ready = root.await_ready_by(tokio::time::Instant::now() + FRAME_TIMEOUT);
+        if ready.await.is_err() {
+            return Node(refused(E::AdmBusy));
+        }
+    }
     let mut holder = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         CheckoutOutcome::Busy(_) => return Node(refused(E::AdmBusy)),
@@ -557,6 +595,7 @@ async fn execute_with_receipt(
         | NodeCommand::PlayerTeleport(_)
         | NodeCommand::WorldBroadcast(_)
         | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldEventControl(_)
         | NodeCommand::WorldMaintenanceControl(_)
         | NodeCommand::WorldMotdSet(_)
         | NodeCommand::WorldRaidSchedule(_)
@@ -586,9 +625,15 @@ async fn execute_with_receipt(
             Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
             Ok(Prepared::Replied(reply)) | Err(reply) => break 'commit reply,
         };
+        // A message is already visible here, so a failed commit is never a
+        // definitive refusal.
+        let shown =
+            matches!(&reply, Node(Reply::Completed { receipt }) if messages::shown(receipt));
         return match commit_holder_transaction(tx, deadline).await {
+            Err(_) if shown => Node(Reply::IssuedUnknown),
             Ok(()) => match reply {
                 Node(Reply::Completed { receipt }) => {
+                    messages::settle(scope, &receipt);
                     Node(spawn::publish(&mut holder, scope, receipt).await)
                 }
                 reply => reply,
@@ -601,7 +646,10 @@ async fn execute_with_receipt(
     };
     // A retained completion still publishes a placement a lost reply left pending.
     match replied {
-        Reply::Completed { receipt } => Node(spawn::publish(&mut holder, scope, receipt).await),
+        Reply::Completed { receipt } => {
+            messages::settle(scope, &receipt);
+            Node(spawn::publish(&mut holder, scope, receipt).await)
+        }
         reply => Node(reply),
     }
 }
@@ -780,6 +828,8 @@ async fn prepare_in(
     }
     let canonical_preview = attempt != Attempt::Legacy;
     let mut preview_revision = None;
+    let mut notice = None;
+    let mut drained = None;
     let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
         match placement::execute(
             root,
@@ -825,9 +875,13 @@ async fn prepare_in(
                         | Operation::HouseReset
                         | Operation::HouseTransfer
                         | Operation::MarketOfferCancel
+                        | Operation::PlayerMessage
+                        | Operation::WorldBroadcast
+                        | Operation::WorldEventControl
                         | Operation::WorldMaintenanceControl
                         | Operation::WorldRaidSchedule
                         | Operation::WorldRaidTrigger
+                        | Operation::WorldSaveNow
                         | Operation::WorldSpawnCreature
                 )
         }) {
@@ -889,6 +943,15 @@ async fn prepare_in(
                         .await;
                     }
                 }
+            }
+            NodeCommand::NodeDrain(params) => {
+                let (result, planned) =
+                    drain::execute(admission, scope, request, params, canonical_preview).await?;
+                let preview = planned.map(|(revision, preview)| {
+                    preview_revision = Some(revision);
+                    preview
+                });
+                (result, preview)
             }
             command @ NodeCommand::PlayerGmGrant(_) => {
                 adm_g10::prepare(
@@ -959,6 +1022,19 @@ async fn prepare_in(
                     .map(|_| result.fenced_session_generation.as_str().into());
                 (NodeResult::PlayerKick(result), preview)
             }
+            NodeCommand::PlayerMessage(params) => {
+                let (result, planned) = messages::plan_player(
+                    admission.connection(),
+                    scope,
+                    request,
+                    &request_json,
+                    params,
+                    attempt,
+                )
+                .await?;
+                notice = Some(planned);
+                (result, None)
+            }
             command @ NodeCommand::PlayerStatsSet(_) => {
                 adm_g10::prepare(
                     tx,
@@ -971,12 +1047,29 @@ async fn prepare_in(
                 )
                 .await?
             }
+            NodeCommand::WorldBroadcast(params) => {
+                let (result, planned) = messages::plan_world(
+                    admission.connection(),
+                    scope,
+                    request,
+                    &request_json,
+                    params,
+                    attempt,
+                )
+                .await?;
+                notice = Some(planned);
+                (result, None)
+            }
+            NodeCommand::WorldEventControl(params) => {
+                event::control(tx, scope, request, &request_json, &params, attempt).await?
+            }
             NodeCommand::WorldMaintenanceControl(params) => {
                 world_maintenance::prepare(
                     admission.connection(),
                     scope,
                     request,
                     &request_json,
+                    &input.envelope.agent_id,
                     params,
                     canonical_preview,
                 )
@@ -988,6 +1081,19 @@ async fn prepare_in(
             }
             NodeCommand::WorldRaidTrigger(params) => {
                 raid::trigger(tx, scope, request, &request_json, params, attempt).await?
+            }
+            NodeCommand::WorldSaveNow(params) => {
+                let (result, planned) = save::execute(
+                    admission.connection(),
+                    scope,
+                    (request, &request_json),
+                    params,
+                    input.flushed.unwrap_or(Err(E::AdmInternal)),
+                    attempt,
+                )
+                .await?;
+                drained = planned;
+                (result, None)
             }
             NodeCommand::WorldSpawnCreature(params) => {
                 spawn::place(tx, scope, request, &request_json, params, attempt).await?
@@ -1048,8 +1154,14 @@ async fn prepare_in(
     )
     .await
     .map_err(attempt_error)?;
+    if let Some(drained) = &drained {
+        save::issue(tx, scope, request, drained).await?;
+    }
     adm_g10::record_anl_event(tx, request, &receipt).await?;
     check_expiry(tx, &request.expires_at).await?;
+    if let Some(notice) = notice {
+        messages::publish(tx, scope, &notice).await?;
+    }
     Ok(Step::Commit(Box::new(receipt)))
 }
 
@@ -1100,16 +1212,26 @@ fn match_node_receipt(
 }
 
 async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_>) -> Result<(), Reply> {
+    check_channel_custody(tx, scope, &scope.channel, scope.generation).await
+}
+
+/// Whether this node still holds this Channel of its World.
+async fn check_channel_custody(
+    tx: &mut PgConnection,
+    scope: &Scope<'_>,
+    channel: &str,
+    generation: u64,
+) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_admin_lock_ready_channel($1::text::uuid,$2::text::uuid,false)
          WHERE holder_node_id=$3::text::uuid AND holder_registration_revision=$4::text::numeric
            AND ownership_generation=$5::text::numeric",
     )
     .bind(&scope.world)
-    .bind(&scope.channel)
+    .bind(channel)
     .bind(uuid_text(scope.registration.node_id().as_bytes()))
     .bind(scope.registration.registration_revision().to_string())
-    .bind(scope.generation.to_string())
+    .bind(generation.to_string())
     .fetch_optional(tx)
     .await
     .map_err(read_error)?;
@@ -1588,6 +1710,8 @@ mod tests {
             generation: 1,
             staff_rename_recovery: None,
             value_changes: None,
+            messages: None,
+            saves: None,
         };
         let character = uuid_text(&id(CHARACTER));
         let logged_out = uuid_text(&id(SESSION));
@@ -1759,6 +1883,8 @@ mod tests {
             generation: 1,
             staff_rename_recovery: None,
             value_changes: None,
+            messages: None,
+            saves: None,
         };
         let mut connection = harness.pool.acquire().await?;
         let mut revision = "0".to_owned();

@@ -6,7 +6,6 @@ use super::{
 };
 use crate::content::NativeEntryStart;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{ChannelContentPin, CommandId, CommandRef};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN;
@@ -17,9 +16,8 @@ use oteryn_protocol_oteryn::quest_log::{QuestLogQuery, QuestLogView, decode_ques
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use std::sync::Arc;
 
-const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline";
 // Palimuth's source-lowered questline update to 53: later progress must survive a threshold-21 gate.
-const ADVANCE: &str = "oteryn:quest-transition/quest/u8_4/in_service_of_yalahar/questline/npc_23";
+const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline";
 const SOURCE: Position = Position {
     x: 32743,
     y: 31161,
@@ -113,9 +111,13 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
     let started = std::time::Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         run(async |admin| {
-            let harness =
-                Harness::create_with_admission_seed(admin, name, matches!(case, Case::Wheel), false)
-                    .await?;
+            let harness = Harness::create_with_admission_seed(
+                admin,
+                name,
+                matches!(case, Case::Wheel),
+                false,
+            )
+            .await?;
             let result = exercise(&harness, case).await;
             harness.cleanup().await?;
             result
@@ -365,20 +367,15 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
             if text == "The gate mechanism won't move. You probably have to find a way around until you figure out how to operate the gate."))
     );
-    let catalogue = owner.quest_catalogue.clone().ok_or("quest catalogue")?;
-    let request = QuestTransitionRequest {
-        transition_key: ADVANCE.into(),
-        cause: QuestCause::Command(CommandRef::new(
-            session,
-            CommandId::new(900).map_err(debug)?,
-        )),
-    };
-    assert!(matches!(
-        h.root
-            .commit_character_quest_transition(&authority, &h.node, fence, request, catalogue)
-            .await?,
-        QuestTransitionOutcome::Committed(_)
-    ));
+    // The bound rewards own this track, so the stage is stored as Palimuth left it.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        &owner,
+        &admitted,
+        &[(QUESTLINE.into(), 53)],
+        150,
+    )
+    .await?;
     owner.refresh_quest_session(session, false).await;
     let changed = owner
         .observe_quest_log(deps.actor, session, journal.version())
@@ -710,7 +707,10 @@ async fn relocate(
     admitted: AdmittedSession,
     destination: Position,
 ) -> TestResult {
-    let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+    let _permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("spell lane")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
@@ -903,7 +903,10 @@ async fn wrath_display_replay(
         };
         // Commit only the first phase of a pre-upgrade MOVE, then retry via the current owner.
         let committed = {
-            let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+            let permit = owner
+                .optional_spell_lane_permit()
+                .await
+                .ok_or("spell lane")?;
             let mut frozen = h
                 .root
                 .freeze_map_item_mint(owner.character, owner.holder, fence, mint)
@@ -1210,7 +1213,13 @@ async fn wrath_capacity(
             let id = admitted.continuity.next_command_id;
             let response = wire(owner, &mut admitted, id, 2, payload).await?;
             let (result, actual) = split_refusal_detail(&response).map_err(debug)?;
-            results.push((uid, count, decode_use_result(result).map_err(debug)?, actual, detail));
+            results.push((
+                uid,
+                count,
+                decode_use_result(result).map_err(debug)?,
+                actual,
+                detail,
+            ));
         }
     }
     for (uid, count, result, actual, expected) in results {
@@ -1219,7 +1228,10 @@ async fn wrath_capacity(
             RefusalDetail::NotEnoughRoom => UseDisposition::NoRoom,
             _ => UseDisposition::Rejected,
         };
-        assert_eq!(result, expected_disposition, "chest {uid}, {count} carried items");
+        assert_eq!(
+            result, expected_disposition,
+            "chest {uid}, {count} carried items"
+        );
     }
     let ledger: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_reward_claims), (SELECT count(*) FROM game_reward_claim_mint_reservations), (SELECT count(*) FROM game_reward_claim_mint_receipts)",

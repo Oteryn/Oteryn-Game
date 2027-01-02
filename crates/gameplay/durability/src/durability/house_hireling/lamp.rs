@@ -1,3 +1,4 @@
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
@@ -37,7 +38,7 @@ impl DurabilityRoot {
     ) -> Result<ItemUseInventory, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(current.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -66,7 +67,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(current.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -135,12 +136,13 @@ impl DurabilityRoot {
                     return Ok(reply);
                 }};
             }
+            // The fence above locks the House property, which names the owner.
             let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_ownership o \
                 JOIN game_durability_reconnect_sessions s ON s.world_id=o.world_id AND s.runtime_scope_house_key=o.house_key \
                 JOIN game_character_roots r ON r.character_id=s.character_id \
                 WHERE s.game_session_id=encode($1,'hex')::uuid AND o.house_key=$2 \
                   AND game_house_effective_owner(o.world_id,o.house_key)=s.character_id \
-                  AND r.content_revision=$3 AND r.ruleset_revision=$4 FOR SHARE OF o)")
+                  AND r.content_revision=$3 AND r.ruleset_revision=$4)")
                 .bind(current.game_session_id.as_bytes().as_slice()).bind(&plan.house)
                 .bind(&plan.item_use.content_revision).bind(&plan.item_use.ruleset_revision)
                 .fetch_one(&mut **tx).await?;

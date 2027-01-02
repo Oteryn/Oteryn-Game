@@ -214,32 +214,26 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_item_only_fence(
-                        &mut tx,
-                        &fence.item_fence(),
-                        &node,
-                    )
-                    .await?
-                    .is_err()
-                    {
-                        return Ok(false);
-                    }
-                    let state = load_state(&mut tx, fence).await?;
-                    let now_ms = now(&mut tx).await?;
-                    let can_leave = !pending_relocation(&mut tx, fence, &state).await?
-                        && !pit_lease::owned(&mut tx, fence, &state, now_ms).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(can_leave)
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if super::super::character_progression::observe_item_only_fence(
+                    tx,
+                    &fence.item_fence(),
+                    &node,
+                )
+                .await?
+                .is_err()
+                {
+                    return Ok(false);
+                }
+                let state = super::read_state(tx, fence, false).await?;
+                let now_ms = now(tx).await?;
+                let can_leave = !pending_relocation(tx, fence, &state).await?
+                    && !pit_lease::owned(tx, fence, &state, now_ms).await?;
+                Ok(can_leave)
             })
-            .await
+        })
+        .await
     }
 
     /// Check a census row again after taking the Channel spell lane.
@@ -255,26 +249,17 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let state = state.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if assert_gameplay_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_err()
-                    {
-                        return Ok(false);
-                    }
-                    let current = load_state(&mut tx, fence).await? == state;
-                    let dead = dead_since_entry(&mut tx, fence.character_id, &state).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(current && !dead)
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if observe_gameplay_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(false);
+                }
+                let current = super::read_state(tx, fence, false).await? == state;
+                let dead = dead_since_entry(tx, fence.character_id, &state).await?;
+                Ok(current && !dead)
             })
-            .await
+        })
+        .await
     }
 
     /// Acknowledge the originating transition only after the same fenced session projects it.

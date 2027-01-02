@@ -262,6 +262,9 @@ pub enum FoundationProtocolError {
     AdmissionPremiumRequired = 1126,
     /// Fresh admission could not acquire the ready durability holder before any session write.
     AdmissionRootUnavailable = 1127,
+    /// The authenticated Character carries an active name lock. It enters again once it has a new
+    /// name or the lock is lifted.
+    AdmissionCharacterNameLocked = 1128,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +315,8 @@ impl FoundationProtocolError {
             | Self::AdmissionCapacityExceeded
             | Self::AdmissionCapabilityRequired
             | Self::AdmissionPremiumRequired
-            | Self::AdmissionRootUnavailable => ProtocolDisposition::TransportFatal,
+            | Self::AdmissionRootUnavailable
+            | Self::AdmissionCharacterNameLocked => ProtocolDisposition::TransportFatal,
             Self::UnknownMessageType
             | Self::ProtocolMajorMismatch
             | Self::TransportProfileMismatch
@@ -390,6 +394,7 @@ impl Display for FoundationProtocolError {
             Self::ReconnectCapabilityRequired => "a required reconnect capability is missing",
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
             Self::AdmissionRootUnavailable => "admission is temporarily unavailable",
+            Self::AdmissionCharacterNameLocked => "the character's name is locked",
             Self::ReconnectProofInvalid => "reconnect proof authentication failed",
             Self::ReconnectPreparedExpired => "prepared reconnect candidate expired",
             Self::ReconnectHealthyBindingPresent => {
@@ -408,9 +413,8 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows and root readiness refusal (1127);
-/// 1128..1199 are reserved for later
-/// admission rows and never reused.
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows the root readiness refusal (1127)
+/// and the name lock (1128); 1129..1199 are reserved for later admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
 /// FND-04A §11 progression of one admission refusal: what the client may do next on its own.
@@ -441,7 +445,7 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 28] = {
+); 29] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
         AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, PremiumRequired,
@@ -556,6 +560,11 @@ const ADMISSION_REFUSAL_ROWS: [(
             E::AdmissionRootUnavailable,
             Retryable,
             TemporarilyUnavailable,
+        ),
+        (
+            E::AdmissionCharacterNameLocked,
+            Terminal,
+            SessionUnavailable,
         ),
     ]
 };
@@ -783,6 +792,7 @@ impl std::fmt::Debug for WireEnvelopeView<'_> {
 // allocating from peer-controlled counts. Material/build strings borrow input.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BootstrapIngressView<'a> {
+    language: Option<&'a str>,
     schema_revision: u32,
     identity: [u8; 16],
     material: &'a [u8],
@@ -794,6 +804,8 @@ struct BootstrapIngressView<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ClientBootstrapView<'a> {
+    /// User interface locale, never identity or authorization.
+    pub language: Option<&'a str>,
     pub protocol_major: u32,
     pub transport_profile: u32,
     pub schema_revision: u32,
@@ -911,6 +923,21 @@ impl std::fmt::Debug for ClientBootstrapValue<'_> {
 pub fn encode_client_bootstrap(
     value: &ClientBootstrapValue<'_>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
+    encode_client_bootstrap_with_language(value, None)
+}
+
+fn bootstrap_language(code: &[u8]) -> Result<&str, FoundationProtocolError> {
+    if code.len() != 2 || !code.iter().all(u8::is_ascii_lowercase) {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    std::str::from_utf8(code).map_err(|_| FoundationProtocolError::MalformedEnvelope)
+}
+
+/// Include the optional UI language without altering the advertised capability set.
+pub fn encode_client_bootstrap_with_language(
+    value: &ClientBootstrapValue<'_>,
+    language: Option<&str>,
+) -> Result<Vec<u8>, FoundationProtocolError> {
     if value.schema_revision == 0 || value.client_build_id.is_empty() {
         return Err(FoundationProtocolError::MalformedEnvelope);
     }
@@ -938,6 +965,13 @@ pub fn encode_client_bootstrap(
     push_bytes(&mut payload, 5, value.admission_material);
     push_bytes(&mut payload, 6, value.character_id.as_bytes());
     push_bytes(&mut payload, 7, value.client_build_id.as_bytes());
+    if let Some(code) = language {
+        push_bytes(
+            &mut payload,
+            18,
+            bootstrap_language(code.as_bytes())?.as_bytes(),
+        );
+    }
     let mut output = vec![8, MessageType::ClientBootstrap as u8];
     push_bytes(&mut output, 4, &payload);
     Ok(output)
@@ -2373,6 +2407,7 @@ impl<'a> WireEnvelopeView<'a> {
             .as_ref()
             .ok_or(FoundationProtocolError::MalformedEnvelope)?;
         Ok(ClientBootstrapView {
+            language: view.language,
             protocol_major: PROTOCOL_MAJOR_V1,
             transport_profile: TRANSPORT_PROFILE_TCP_TLS13_V1,
             schema_revision: view.schema_revision,
@@ -2745,6 +2780,7 @@ fn validate_bootstrap_ingress(
     let mut material = None;
     let mut identity = None;
     let mut build_id = None;
+    let mut language = None;
     let mut capability_count = 0usize;
     let mut previous_capability = None;
     let mut capabilities = [0u32; MAX_CAPABILITY_COUNT];
@@ -2811,6 +2847,15 @@ fn validate_bootstrap_ingress(
             if value.is_empty() || std::str::from_utf8(value).is_err() {
                 return Err(FoundationProtocolError::MalformedEnvelope);
             }
+        } else if field == 18 && message_type == MessageType::ClientBootstrap {
+            read_singular_bytes(
+                payload,
+                &mut cursor,
+                wire,
+                &mut language,
+                2,
+                FoundationProtocolError::MalformedEnvelope,
+            )?;
         } else if sequence_field == Some(field) {
             read_singular_varint(payload, &mut cursor, wire, &mut last_applied_sequence)?;
         } else {
@@ -2837,6 +2882,7 @@ fn validate_bootstrap_ingress(
         return Err(FoundationProtocolError::MalformedEnvelope);
     }
     Ok(BootstrapIngressView {
+        language: language.map(bootstrap_language).transpose()?,
         schema_revision: u32::try_from(
             schema_revision.ok_or(FoundationProtocolError::MalformedEnvelope)?,
         )

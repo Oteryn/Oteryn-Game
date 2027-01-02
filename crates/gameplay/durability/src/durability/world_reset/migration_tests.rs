@@ -73,7 +73,7 @@ fn death_tree_retirement_adds_private_source_proofs_without_replacing_authority_
     }
     assert!(!sql.contains("GRANT INSERT ON game_player_death_retirement_edges"));
     assert!(!sql.contains("DISABLE TRIGGER"));
-    for key in super::ground_step::EQUIPPED_QUIVERS {
+    for key in *super::ground_step::EQUIPPED_QUIVERS {
         assert!(sql.contains(key), "missing admitted equipped quiver: {key}");
     }
     Ok(())

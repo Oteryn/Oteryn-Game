@@ -9,6 +9,7 @@ pub(super) enum Case {
     Entry,
     Return,
     LostExpiry,
+    Debt,
 }
 
 #[test]
@@ -29,6 +30,85 @@ fn activity_return_settles_partial_equipment_time_postgres() -> TestResult {
 #[test]
 fn lost_activity_participant_can_settle_expiring_equipment_postgres() -> TestResult {
     scenario_thread(Case::LostExpiry)
+}
+
+#[test]
+fn a_move_between_owners_pays_the_script_debts_first_postgres() -> TestResult {
+    scenario_thread(Case::Debt)
+}
+
+/// The way back to the Channel ends the session of the Instance. While its debt cannot be
+/// paid, the player stays and the debt stays; then it is paid once and he goes.
+pub(super) async fn return_pays_the_debt(
+    h: &Harness,
+    origin: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    handoff: [u8; 16],
+) -> TestResult {
+    use super::super::script_debt_fixtures::{ROW, catalogue, paid, pump};
+    use crate::durability::activity_handoff::ActivityReturnReason;
+    use crate::gameplay_transport::native_activity::NativeActivityOutcome;
+    let actor = admitted.runtime_actor.ok_or("activity actor")?;
+    let session = admitted.game_session_id;
+    let character = admitted.item_fence.ok_or("activity fence")?.character_id;
+    owner.quest_catalogue = Some(catalogue(pump())?);
+    let command = CommandRef::new(session, CommandId::new(80_001).map_err(debug)?);
+    owner.owe_credit_for_test((actor, session), command, ROW);
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_boss_room_activities SET deadline=opened_at+1 WHERE admission=encode($1,'hex')::uuid")
+        .bind(handoff.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_activity_runtime_entries SET deadline=0 WHERE handoff_id=encode($1,'hex')::uuid")
+        .bind(handoff.as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    // Another write of this character is on its way.
+    let slot = owner.revision_sequencer.acquire(character).await;
+    let refused = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        owner.return_due_activity(admitted, ActivityReturnReason::Timeout),
+    )
+    .await?;
+    assert_eq!(refused, Err(()), "the move waits for the debt");
+    assert_eq!(paid(h, ROW).await?, (0, None));
+    assert_eq!(owner.open_script_debts(), 1, "it is still owed");
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(session)
+        .await?;
+    assert!(matches!(
+        current.current_runtime_scope(),
+        RuntimeScopeRefV1::Instance { .. }
+    ));
+    drop(slot);
+
+    let outcome = owner
+        .return_due_activity(admitted, ActivityReturnReason::Timeout)
+        .await
+        .map_err(|_| "return after the payment failed")?;
+    let NativeActivityOutcome::Committed(commit) = outcome else {
+        return Err(format!("return refused: {outcome:?}").into());
+    };
+    origin
+        .publish_activity_commit(&commit)
+        .map_err(|_| "publish return")?;
+    assert_ne!(
+        origin
+            .activity_runtimes
+            .current_connection(admitted)
+            .game_session_id,
+        session
+    );
+    assert_eq!(
+        paid(h, ROW).await?,
+        (1, Some(1)),
+        "paid once, before the session ended"
+    );
+    assert_eq!(owner.open_script_debts(), 0);
+    Ok(())
 }
 
 pub(super) async fn settle_lost_expiry(

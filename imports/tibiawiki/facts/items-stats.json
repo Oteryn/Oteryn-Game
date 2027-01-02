@@ -17479,92 +17479,6 @@
         }
       ]
     },
-    "53192": {
-      "item_id": 53192,
-      "observations": [
-        {
-          "content_sha256": "d79ade07e6e9bc1e4a0919eed3b8b697fa49ddc2d9fb277a6c81a2a0a04d859f",
-          "fields": {
-            "imbueslots": "1",
-            "objectclass": "Household Items",
-            "primarytype": "Containers",
-            "secondarytype": "Backpacks",
-            "slot": "Container",
-            "volume": "24",
-            "weight": "15.00"
-          },
-          "page_id": 111236,
-          "revision_id": 1199436,
-          "revision_sha1": "8be0b447eaa3f2739a19035351fcc3c9d42f72ab",
-          "revision_timestamp": "2026-08-05T21:03:04Z",
-          "url": "https://tibia.fandom.com/wiki/Sailor's_Backpack",
-          "wiki_title": "Sailor's Backpack"
-        }
-      ]
-    },
-    "53287": {
-      "item_id": 53287,
-      "observations": [
-        {
-          "content_sha256": "b8d220ae8d7337ce37b0d414feeaf3eda9e1ab227f0da38a2d8ddc66014ee2a2",
-          "fields": {
-            "objectclass": "Tools and other Equipment",
-            "primarytype": "Tools",
-            "weight": "7.20"
-          },
-          "page_id": 111235,
-          "revision_id": 1202209,
-          "revision_sha1": "c3d46b16089f042c5e6a54428229fc087e19161a",
-          "revision_timestamp": "2026-08-18T13:27:49Z",
-          "url": "https://tibia.fandom.com/wiki/Mariner's_Fishing_Rod",
-          "wiki_title": "Mariner's Fishing Rod"
-        }
-      ]
-    },
-    "53288": {
-      "item_id": 53288,
-      "observations": [
-        {
-          "content_sha256": "9e0792de20b00af5498554e56a21a1b76a3ba60431e9af94517fe59b29eda322",
-          "fields": {
-            "attrib": "hard drinking",
-            "objectclass": "Other Items",
-            "primarytype": "Quest Items",
-            "secondarytype": "Extra Slot",
-            "slot": "Extra Slot",
-            "weight": "2.50"
-          },
-          "page_id": 111234,
-          "revision_id": 1199434,
-          "revision_sha1": "4b967b56df6f49100165549b13c6e66340ab33e5",
-          "revision_timestamp": "2026-08-05T20:56:26Z",
-          "url": "https://tibia.fandom.com/wiki/Mariner's_Anchor",
-          "wiki_title": "Mariner's Anchor"
-        }
-      ]
-    },
-    "53423": {
-      "item_id": 53423,
-      "observations": [
-        {
-          "content_sha256": "dcacbe405df3c6e111bbd4163aa0b6d73a3445c1c61299b2e216baf68446e4d4",
-          "fields": {
-            "objectclass": "Other Items",
-            "primarytype": "Quest Items",
-            "resist": "physical -20%, critical hit chance 1%",
-            "secondarytype": "Extra Slot",
-            "slot": "Extra Slot",
-            "weight": "7.50"
-          },
-          "page_id": 111233,
-          "revision_id": 1199416,
-          "revision_sha1": "c9f9c16b8be6275c4b487be441af5a446f31751b",
-          "revision_timestamp": "2026-08-05T20:41:15Z",
-          "url": "https://tibia.fandom.com/wiki/Cursed_Coin",
-          "wiki_title": "Cursed Coin"
-        }
-      ]
-    },
     "53574": {
       "item_id": 53574,
       "observations": [
@@ -233728,6 +233642,29 @@
         }
       ]
     },
+    "oteryn:item.tibia.i53192": {
+      "item_id": 53192,
+      "observations": [
+        {
+          "content_sha256": "d79ade07e6e9bc1e4a0919eed3b8b697fa49ddc2d9fb277a6c81a2a0a04d859f",
+          "fields": {
+            "imbueslots": "1",
+            "objectclass": "Household Items",
+            "primarytype": "Containers",
+            "secondarytype": "Backpacks",
+            "slot": "Container",
+            "volume": "24",
+            "weight": "15.00"
+          },
+          "page_id": 111236,
+          "revision_id": 1199436,
+          "revision_sha1": "8be0b447eaa3f2739a19035351fcc3c9d42f72ab",
+          "revision_timestamp": "2026-08-05T21:03:04Z",
+          "url": "https://tibia.fandom.com/wiki/Sailor's_Backpack",
+          "wiki_title": "Sailor's Backpack"
+        }
+      ]
+    },
     "oteryn:item.tibia.i53197": {
       "item_id": 53197,
       "observations": [
@@ -234681,6 +234618,69 @@
           "revision_timestamp": "2026-09-06T23:33:04Z",
           "url": "https://tibia.fandom.com/wiki/Moonsilver_Strike_Helm",
           "wiki_title": "Moonsilver Strike Helm"
+        }
+      ]
+    },
+    "oteryn:item.tibia.i53287": {
+      "item_id": 53287,
+      "observations": [
+        {
+          "content_sha256": "b8d220ae8d7337ce37b0d414feeaf3eda9e1ab227f0da38a2d8ddc66014ee2a2",
+          "fields": {
+            "objectclass": "Tools and other Equipment",
+            "primarytype": "Tools",
+            "weight": "7.20"
+          },
+          "page_id": 111235,
+          "revision_id": 1202209,
+          "revision_sha1": "c3d46b16089f042c5e6a54428229fc087e19161a",
+          "revision_timestamp": "2026-08-18T13:27:49Z",
+          "url": "https://tibia.fandom.com/wiki/Mariner's_Fishing_Rod",
+          "wiki_title": "Mariner's Fishing Rod"
+        }
+      ]
+    },
+    "oteryn:item.tibia.i53288": {
+      "item_id": 53288,
+      "observations": [
+        {
+          "content_sha256": "9e0792de20b00af5498554e56a21a1b76a3ba60431e9af94517fe59b29eda322",
+          "fields": {
+            "attrib": "hard drinking",
+            "objectclass": "Other Items",
+            "primarytype": "Quest Items",
+            "secondarytype": "Extra Slot",
+            "slot": "Extra Slot",
+            "weight": "2.50"
+          },
+          "page_id": 111234,
+          "revision_id": 1199434,
+          "revision_sha1": "4b967b56df6f49100165549b13c6e66340ab33e5",
+          "revision_timestamp": "2026-08-05T20:56:26Z",
+          "url": "https://tibia.fandom.com/wiki/Mariner's_Anchor",
+          "wiki_title": "Mariner's Anchor"
+        }
+      ]
+    },
+    "oteryn:item.tibia.i53423": {
+      "item_id": 53423,
+      "observations": [
+        {
+          "content_sha256": "dcacbe405df3c6e111bbd4163aa0b6d73a3445c1c61299b2e216baf68446e4d4",
+          "fields": {
+            "objectclass": "Other Items",
+            "primarytype": "Quest Items",
+            "resist": "physical -20%, critical hit chance 1%",
+            "secondarytype": "Extra Slot",
+            "slot": "Extra Slot",
+            "weight": "7.50"
+          },
+          "page_id": 111233,
+          "revision_id": 1199416,
+          "revision_sha1": "c9f9c16b8be6275c4b487be441af5a446f31751b",
+          "revision_timestamp": "2026-08-05T20:41:15Z",
+          "url": "https://tibia.fandom.com/wiki/Cursed_Coin",
+          "wiki_title": "Cursed Coin"
         }
       ]
     },
@@ -278547,7 +278547,7 @@
     }
   },
   "schema": "OTERYN_ITEM_WIKI_STATS_SNAPSHOT/v1",
-  "snapshot_sha256": "241f197052d19638b40c075e58bcbee515bffaf6e8a5667cf84293de51bd6b6d",
+  "snapshot_sha256": "a769bceab016a1f26cb36cca6406dd8c8ec7bddad67123eb5001e1640b6d0e96",
   "source": {
     "api": "https://tibia.fandom.com/api.php",
     "attribution": {

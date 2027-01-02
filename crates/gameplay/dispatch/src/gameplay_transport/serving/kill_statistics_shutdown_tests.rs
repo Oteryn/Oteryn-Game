@@ -96,7 +96,7 @@ fn final_kill_cut_covers_an_event_captured_in_the_same_millisecond() {
         );
         // This fixture has no concurrent producer; the finalized owner turn is
         // therefore the same quiesced state that serving proves after its joins.
-        let proof = QuiescedKillOwners(());
+        let proof = QuiescedKillOwners::after_owners_joined();
         let batch = queue.final_batch(now, &proof).expect("final batch");
         assert!(!batch.more);
         assert_eq!(batch.events.len(), 1);
@@ -194,7 +194,7 @@ fn final_kill_snapshot_waits_for_input_permits_and_autonomous_owner_join() {
                     );
                     release_owner.notify_one();
                     owners_joined.notified().await;
-                    let proof = QuiescedKillOwners(());
+                    let proof = QuiescedKillOwners::after_owners_joined();
                     let final_batch = queue
                         .final_batch(now, &proof)
                         .expect("joined-owner final snapshot");

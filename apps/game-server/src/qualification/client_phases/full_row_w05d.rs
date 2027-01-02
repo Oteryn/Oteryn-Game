@@ -69,7 +69,7 @@ async fn query(
 ) -> TestResult<wire::WorldEventState> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_WORLD_EVENT_V1,
             wire::COMMAND_TYPE_WORLD_EVENT_QUERY,
             &[],

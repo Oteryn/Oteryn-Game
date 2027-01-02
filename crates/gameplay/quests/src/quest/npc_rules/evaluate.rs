@@ -1,3 +1,4 @@
+use super::NPC_RULES;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
@@ -9,7 +10,8 @@ use super::{
 #[path = "renown.rs"]
 mod renown;
 
-fn remaining_time(seconds: u64) -> String {
+/// `seconds` in words, as a waiting reply says them.
+pub fn remaining_time(seconds: u64) -> String {
     let mut parts = Vec::new();
     for (unit, amount) in [
         ("day", seconds / 86_400),
@@ -28,6 +30,7 @@ fn remaining_time(seconds: u64) -> String {
     parts.join(", ")
 }
 
+#[derive(Clone)]
 struct Staged<'a> {
     definitions: BTreeMap<&'a str, &'a NpcTrackDefinition>,
     original: &'a BTreeMap<String, i64>,
@@ -516,7 +519,12 @@ fn plan_inner(
                 } else {
                     (rule.effects.as_slice(), rule.reply.as_slice())
                 };
-            for effect in rule_effects {
+            // What a first rule that names a refusal line staged before its removal failed.
+            let untouched = (selected_rule_keys.is_empty()
+                && !rule.inventory_failure_reply.is_empty())
+            .then(|| state.clone());
+            let mut missing = false;
+            'effects: for effect in rule_effects {
                 // A receipt binds the first selected rule. The hit must come from
                 // that rule so a locked reevaluation binds the same damage.
                 if matches!(effect, NpcRuleEffect::DamagePlayer { .. })
@@ -569,13 +577,31 @@ fn plan_inner(
                     _ => std::slice::from_ref(effect),
                 };
                 for effect in concrete {
-                    if state.effect(effect, input.now_epoch_seconds)? {
+                    let applied = match state.effect(effect, input.now_epoch_seconds) {
+                        Err(NpcRuleError::MissingItems(_) | NpcRuleError::MissingMoney)
+                            if untouched.is_some() =>
+                        {
+                            missing = true;
+                            break 'effects;
+                        }
+                        applied => applied?,
+                    };
+                    if applied {
                         effects.push(effect.clone());
                         if effects.len() > MAX_NPC_EFFECTS {
                             return Err(NpcRuleError::LimitExceeded);
                         }
                     }
                 }
+            }
+            if missing && let Some(before) = untouched {
+                // The donor answers, takes nothing and closes the question.
+                state = before;
+                state.topic = 0;
+                effects.clear();
+                selected_rule_keys.push(rule.key.clone());
+                reply.clone_from(&rule.inventory_failure_reply);
+                break;
             }
             completes |= rule.completes;
             selected_rule_keys.push(rule.key.clone());
@@ -660,7 +686,7 @@ fn plan_inner(
 }
 
 pub(super) fn soul_melody_track(note: u8) -> String {
-    format!("oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone{note}")
+    format!("{}{note}", NPC_RULES.melody)
 }
 
 fn resolve_native<'a>(
@@ -671,19 +697,21 @@ fn resolve_native<'a>(
     let resolved = resolutions
         .get(rule)
         .ok_or_else(|| NpcRuleError::MissingNativeResolution(rule.to_owned()))?;
-    let prefix = "oteryn:quest-progress/quest/u9_60/bigfoots_burden/";
+    let first = i64::from(NPC_RULES.first_crystal);
     // Crystal gnomeral.lua:85 and gnomelvis.lua:75-77. These are the only
     // accepted writes; the server RNG owner cannot inject a different effect.
     let valid = match effect {
         NpcRuleEffect::BigfootMatchmakerTarget => matches!(resolved.as_slice(),
             [NpcRuleEffect::Set { track, value }]
-            if track == &format!("{prefix}matchmaker_id_needed") && (15809..=15815).contains(value)),
+            if track == NPC_RULES.matchmaker && (first..first+i64::from(NPC_RULES.crystals)).contains(value)),
         NpcRuleEffect::BigfootSoulMelody => {
-            resolved.len() == 7
-                && (1..=7).zip(resolved.iter()).all(|(note, effect)| {
-                    matches!(effect, NpcRuleEffect::Set { track, value }
-                if track == &soul_melody_track(note) && (1..=4).contains(value))
-                })
+            resolved.len() == usize::from(NPC_RULES.notes)
+                && (1..=NPC_RULES.notes)
+                    .zip(resolved.iter())
+                    .all(|(note, effect)| {
+                        matches!(effect, NpcRuleEffect::Set { track, value }
+                if track == &soul_melody_track(note) && (1..=NPC_RULES.tones).contains(value))
+                    })
         }
         _ => false,
     };

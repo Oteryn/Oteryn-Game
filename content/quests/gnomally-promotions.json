@@ -1,0 +1,22 @@
+[
+  {
+    "renown": 30,
+    "stage": 26,
+    "achievement": "Gnome Little Helper"
+  },
+  {
+    "renown": 120,
+    "stage": 27,
+    "achievement": "Gnome Friend"
+  },
+  {
+    "renown": 480,
+    "stage": 28,
+    "achievement": "Gnomelike"
+  },
+  {
+    "renown": 1440,
+    "stage": 30,
+    "achievement": "Honorary Gnome"
+  }
+]

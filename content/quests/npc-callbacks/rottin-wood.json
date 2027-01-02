@@ -55,11 +55,25 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rottin_wood.lua:129-137"
       ],
       "writable": true
+    },
+    {
+      "key": "oteryn:quest-progress/rottin-wood/fake-feet-delivered",
+      "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Bunny_Slipped"
+      ],
+      "writable": true
     }
   ],
   "callbacks": [
     {
       "key": "oteryn:quest-reward/rottin-wood/bushwhacking",
+      "completes": true,
       "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
       "npc": "oteryn:npc.rottin_wood",
       "keywords": [
@@ -287,12 +301,15 @@
         "count": 5
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/bunny_slipped",
+      "achievement": null,
       "reply": [
         "Good hunt. That will be enough to help us uhm... get through the winter yes. Here is your reward for today."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rottin_wood.lua:239-259"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rottin_wood.lua:239-259",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Bunny_Slipped"
       ],
       "requires": [
         {
@@ -347,6 +364,154 @@
           "maximum": 4294967295
         }
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/rottin-wood/lucky-loop-fake",
+      "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+      "npc": "oteryn:npc.rottin_wood",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 10,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/task01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/rottin-wood/fake-feet-delivered",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12174",
+          "count": 7
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 3
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/bunny_slipped",
+      "reply": [
+        "Good hunt. That will be enough to help us uhm... get through the winter yes. Here is your reward for today."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rottin_wood.lua:239-259",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Bunny_Slipped"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/questline",
+          "minimum": 2,
+          "maximum": 6
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/lucky-loop-task",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "failure_reply": [
+        "You do not have sufficient rabbit's foot."
+      ],
+      "experience": 100,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12173",
+          "minimum": 0,
+          "maximum": 6
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rottin-wood/lucky-loop-fake-repeat",
+      "quest": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+      "npc": "oteryn:npc.rottin_wood",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 10,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/task01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12174",
+          "count": 7
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 3
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good hunt. That will be enough to help us uhm... get through the winter yes. Here is your reward for today."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rottin_wood.lua:239-259",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest",
+        "https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Bunny_Slipped"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_7/rottin_wood_and_the_married_men/questline",
+          "minimum": 2,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/rottin-wood/fake-feet-delivered",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/lucky-loop-task",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "failure_reply": [
+        "You do not have sufficient rabbit's foot."
+      ],
+      "experience": 100,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12173",
+          "minimum": 0,
+          "maximum": 6
+        }
+      ],
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/rottin-wood/lucky-loop-repeat",

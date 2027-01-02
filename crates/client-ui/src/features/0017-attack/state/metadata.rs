@@ -13,6 +13,8 @@ pub struct PlayerMetadataState {
     pub selected: bool,
     pub values: BTreeMap<EntityRef, PlayerMetadata>,
     pending: Vec<EntityRef>,
+    pending_creatures: Vec<EntityRef>,
+    summons: std::collections::BTreeSet<EntityRef>,
     last_query: Option<Instant>,
     cursor: usize,
     pub error: Option<&'static str>,
@@ -20,6 +22,15 @@ pub struct PlayerMetadataState {
 pub fn request(
     state: &mut PlayerMetadataState,
     visible: &[EntityRef],
+    now: Instant,
+) -> Option<ServerMechanicCommand> {
+    request_page(state, visible, &[], now)
+}
+
+fn request_page(
+    state: &mut PlayerMetadataState,
+    visible: &[EntityRef],
+    creatures: &[EntityRef],
     now: Instant,
 ) -> Option<ServerMechanicCommand> {
     if !state.selected
@@ -40,7 +51,18 @@ pub fn request(
         .take(visible.len().min(battle_metadata::MAX_ENTRIES))
         .copied()
         .collect::<Vec<_>>();
-    let payload = battle_metadata::encode_query(&refs)?;
+    let pending_creatures = refs
+        .iter()
+        .copied()
+        .filter(|entity| creatures.contains(entity))
+        .collect::<Vec<_>>();
+    let payload = if pending_creatures.is_empty() {
+        battle_metadata::encode_query(&refs)?
+    } else {
+        battle_metadata::encode_actor_query(&refs)?
+    };
+    state.pending_creatures = pending_creatures;
+    state.summons.retain(|entity| visible.contains(entity));
     state.cursor = (start + refs.len()) % visible.len();
     state.pending = refs;
     state.last_query = Some(now);
@@ -52,6 +74,21 @@ pub fn request(
     })
 }
 impl PlayerMetadataState {
+    pub fn request_actors(
+        &mut self,
+        visible: &[EntityRef],
+        creatures: &[EntityRef],
+        now: Instant,
+    ) -> Option<ServerMechanicCommand> {
+        request_page(self, visible, creatures, now)
+    }
+    pub fn is_summon(&self, entity: EntityRef) -> bool {
+        self.summons.contains(&entity)
+    }
+    pub fn retain_visible(&mut self, visible: &[EntityRef]) {
+        self.values.retain(|entity, _| visible.contains(entity));
+        self.summons.retain(|entity| visible.contains(entity));
+    }
     pub fn new(selected: bool) -> Self {
         Self {
             selected,
@@ -76,11 +113,13 @@ impl PlayerMetadataState {
     }
     pub fn finish(&mut self, response: &ServerMechanicResponse) {
         let expected = std::mem::take(&mut self.pending);
+        let creatures = std::mem::take(&mut self.pending_creatures);
         if expected.is_empty() {
             return;
         }
         for entity in &expected {
             self.values.remove(entity);
+            self.summons.remove(entity);
         }
         let refusal = match response.status {
             CommandStatus::Rejected => {
@@ -95,16 +134,26 @@ impl PlayerMetadataState {
             self.error = refusal;
             return;
         }
-        let Some(rows) = battle_metadata::decode_reply(&response.payload) else {
+        let decoded = if creatures.is_empty() {
+            battle_metadata::decode_reply(&response.payload).map(|rows| (rows, Vec::new()))
+        } else {
+            battle_metadata::decode_actor_reply(&response.payload)
+        };
+        let Some((mut rows, summons)) = decoded else {
             self.error = Some("Invalid player details reply; Any filters include unknown players");
             return;
         };
-        if rows.len() != expected.len() || rows.iter().any(|row| !expected.contains(&row.entity)) {
+        if rows.len() != expected.len()
+            || rows.iter().any(|row| !expected.contains(&row.entity))
+            || summons.iter().any(|entity| !creatures.contains(entity))
+        {
             self.error = Some(
                 "Player details reply did not match the requested players; Any filters include unknown players",
             );
             return;
         }
+        self.summons.extend(summons);
+        rows.retain(|row| !creatures.contains(&row.entity));
         self.error = rows
             .iter()
             .any(|row| row.vocation.is_none() || row.same_guild.is_none())

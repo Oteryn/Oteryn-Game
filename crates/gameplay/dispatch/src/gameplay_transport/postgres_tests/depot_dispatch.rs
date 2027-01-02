@@ -457,6 +457,12 @@ fn stash_chosen_quantity_preserves_the_source_remainder_on_wire() -> TestResult 
 }
 
 #[test]
+fn stash_refuses_a_bound_stack_and_skips_it_in_a_matching_stow() -> TestResult {
+    run_stash_actions(stash_cases::ActionCase::BoundSource)?;
+    run_stash_actions(stash_cases::ActionCase::BoundSibling)
+}
+
+#[test]
 fn stash_browse_failure_returns_sequenced_rejection() -> TestResult {
     run_stash_failure(stash_cases::FailureCase::Browse)
 }
@@ -1015,7 +1021,7 @@ fn scenario_with_premium(
             None
         };
         let mut first_page_item = None;
-        let seeded: u32 = if managed {
+        let seeded: u32 = if managed || mode == Mode::MailPostCapacity {
             4
         } else if mode == Mode::List {
             5
@@ -1046,8 +1052,9 @@ fn scenario_with_premium(
                 });
             let bag = ordinal == 0
                 || (ground_container && ordinal <= 2)
-                || (contents && ordinal == 2)
+                || ((contents || mode == Mode::StashStackMaximum) && ordinal == 2)
                 || (batch && ordinal == 1)
+                || (mode == Mode::MailPostCapacity && ordinal == 4)
                 || (managed && ordinal == 2);
             let mut seed = harness
                 .root
@@ -1419,6 +1426,17 @@ fn scenario_with_premium(
                 };
                 mail_cases::exercise_royal(&owner, admitted, &harness.pool, letter, mailbox).await?;
             } else {
+                if mode == Mode::MailPostCapacity {
+                    mail_cases::reject_nested_parcel(
+                        &owner,
+                        admitted,
+                        &harness.pool,
+                        parcel,
+                        label,
+                        *stacks.get(3).ok_or("carried source bag")?,
+                    )
+                    .await?;
+                }
                 mail_cases::exercise(
                     &owner,
                     admitted,

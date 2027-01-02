@@ -11,6 +11,7 @@ pub(super) mod files;
 mod install;
 mod provision;
 mod reconcile;
+mod rejection;
 mod transitions;
 
 struct TestDirectory(PathBuf);
@@ -424,6 +425,7 @@ async fn replacement_invocation_leaves_last_safe_point_and_blocks_another_start(
     ));
     assert_eq!(machine.starts.get(), 1);
     let mut status = parse_json(&authority.start(2, false)?)?;
+    status["command_id"] = json!("status-2");
     status["action"] = json!({"verb":"status","arguments":{}});
     status["signature"] = sign(&status, &authority.signer)?.into();
     let status = result(

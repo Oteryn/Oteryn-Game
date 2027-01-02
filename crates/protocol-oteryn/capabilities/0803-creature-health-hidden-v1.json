@@ -1,0 +1,17 @@
+{
+  "id": 803,
+  "name": "CREATURE_HEALTH_HIDDEN_V1",
+  "constant": "world_spatial_entities::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1",
+  "requires": [
+    6
+  ],
+  "acceptance_requires": false,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

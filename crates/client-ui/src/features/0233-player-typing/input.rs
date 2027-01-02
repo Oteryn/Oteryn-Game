@@ -1,13 +1,8 @@
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 
 #[must_use]
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-            if code.get() == 23 && modifiers.contains(Modifier::Control)
-                && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Alt)
-                && !modifiers.contains(Modifier::Super))
-    })
+    crate::registered_key::pressed("0233-player-typing-open", events)
 }
 
 /// Coalesce edits and bound starts; stops never wait for an in-flight start.

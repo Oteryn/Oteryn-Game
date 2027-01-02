@@ -1,0 +1,18 @@
+{
+  "events": [
+    [
+      "oteryn:creature.hirintror",
+      "HirintrorHeal",
+      1000,
+      "raids/hirintror"
+    ],
+    [
+      "oteryn:creature.white_pale",
+      "WhitePaleHeal",
+      400,
+      "raids/white_pale"
+    ]
+  ],
+  "marker_sub_id": 88888,
+  "marker_duration_ms": 900000
+}

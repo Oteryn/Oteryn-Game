@@ -180,7 +180,7 @@ async fn browse_open(
             .map_err(|error| format!("step=browse-encode observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             browse::CAPABILITY_BROWSE_FIELD_V1,
             browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -570,7 +570,7 @@ async fn refuse_field_move(
     .map_err(|error| format!("refusal Look request: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             look::ITEM_LOOK_CAPABILITY_ID.ok_or("Look capability absent")?,
             look::ITEM_LOOK_COMMAND_ID.ok_or("Look command absent")?,
             &payload,

@@ -159,7 +159,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .map_err(|error| format!("M04 blocked push encode: {error:?}"))?;
     let blocked = pusher
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CREATURE_PUSH_V1,
             COMMAND_TYPE_CREATURE_PUSH_INTENT,
             &blocked_intent,
@@ -185,7 +185,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .map_err(|error| format!("M04 push encode: {error:?}"))?;
     let reply = pusher
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CREATURE_PUSH_V1,
             COMMAND_TYPE_CREATURE_PUSH_INTENT,
             &intent,

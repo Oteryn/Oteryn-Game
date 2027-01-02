@@ -2,7 +2,8 @@ mod input;
 mod state;
 pub use input::open_key;
 pub use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
-use state::{guest_edit_feedback, named_character};
+pub use state::request_window_message;
+use state::{guest_edit_feedback, guild_intent_feedback, named_character};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -48,10 +49,12 @@ pub struct GuildPanel {
     pub by_name: bool,
     /// The request in flight takes back an invitation, so its refusal reads differently.
     pub revoking: bool,
+    /// The guild window sent the message in flight, so the answer belongs there, not in the chat.
+    pub messaging: bool,
 }
 
 pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
-    if !panel.selected || panel.pending {
+    if !panel.selected || panel.pending || state::refuse_unsendable(panel, &intent) {
         return None;
     }
     let command = match intent {
@@ -112,27 +115,6 @@ pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
     panel.pending = true;
     panel.feedback = None;
     Some(command)
-}
-
-fn guild_intent_feedback(code: u8) -> &'static str {
-    // The server sends the durable GuildResult code plus one, with 14 for an invalid name.
-    match code {
-        1 => tr!("Guild action accepted"),
-        2 => "You cannot perform this guild action",
-        3 => "You are already in a guild",
-        4 => "The guild is full",
-        5 => "You have not been invited to this guild",
-        6 => "The guild has reached its invitation limit",
-        7 => "The guild is disbanding",
-        8 => "The guild deadline has passed",
-        9 => "That guild name is already taken",
-        10 => "This account already holds a guild position",
-        11 => "Premium Time is required for this guild action",
-        12 => "Characters on the starter island cannot hold this guild position",
-        13 => "The guild has changed. Refresh and try again",
-        14 => "Enter a valid guild name",
-        _ => "Invalid guild reply",
-    }
 }
 
 pub fn request_message(

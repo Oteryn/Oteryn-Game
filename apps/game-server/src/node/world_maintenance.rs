@@ -2,10 +2,12 @@
 use super::{E, Reply, Scope, bind_effect_preview, read_error, refused, uuid_text, write_error};
 use oteryn_admin_contracts::{
     Effect, MaintenanceAction, MaintenanceChannel, MaintenanceParams, MaintenancePlan,
-    MaintenanceResult, MaintenanceStage, MaintenanceStageKind, MaintenanceWindow, NodeResult,
-    Preview, PreviewImpact, Request, WorldState, digest,
+    MaintenanceResult, MaintenanceStage, MaintenanceWindow, NodeResult, Preview, PreviewImpact,
+    Request, WorldState, digest,
 };
-use oteryn_gameplay_durability::admin_effects::{AuthorityError, authorize_effect};
+use oteryn_gameplay_durability::admin_effects::{
+    AuthorityError, admit_effect_job, authorize_effect,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::PgConnection;
@@ -70,6 +72,7 @@ pub(super) async fn prepare(
     scope: &Scope<'_>,
     request: &Request,
     request_json: &Value,
+    agent: &str,
     params: MaintenanceParams,
     canonical_attempt: bool,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
@@ -80,6 +83,10 @@ pub(super) async fn prepare(
         E::AdmPreviewStale
     };
     let plan = resolve_plan(tx, scope, &params, mismatch).await?;
+    // An execution must sign the job of the plan resolved here.
+    let job = params
+        .signed_job_plan(request, &plan.window)
+        .map_err(refused)?;
     let authorization_targets = targets(request, &plan)?;
     if request.dry_run {
         authorize(tx, request_json, &authorization_targets).await?;
@@ -114,7 +121,19 @@ pub(super) async fn prepare(
         PreviewImpact::WorldMaintenance { plan: plan.clone() },
     )
     .await?;
-    admit(tx, request_json, &authorization_targets, plan).await
+    let job = job.ok_or_else(|| refused(E::AdmInvalidParams))?;
+    let (Ok(stages), Ok(stages_digest)) = (serde_json::to_value(&job), job.digest()) else {
+        return Err(refused(E::AdmInternal));
+    };
+    let admitted = admit(tx, request_json, &authorization_targets, plan).await?;
+    // The deferred stages of the job. Each needs its own authority before it can run.
+    if !admit_effect_job(tx, request_json, agent, &stages, &stages_digest)
+        .await
+        .map_err(write_error)?
+    {
+        return Err(refused(E::AdmForbidden));
+    }
+    Ok(admitted)
 }
 
 fn validate_request(
@@ -260,25 +279,8 @@ async fn resolve_plan(
 }
 
 fn stages(action: MaintenanceAction, deadline: &str) -> Vec<MaintenanceStage> {
-    use MaintenanceStageKind as K;
-    let requested = action.permission();
-    let drain = MaintenanceAction::Drain.permission();
-    let stages: &[(K, &str)] = match action {
-        MaintenanceAction::EnterMaintenance => &[(K::CloseAdmission, requested)],
-        MaintenanceAction::ExitMaintenance => &[
-            (K::VerifyReadiness, requested),
-            (K::OpenAdmission, requested),
-        ],
-        MaintenanceAction::Drain => &[(K::CloseAdmission, drain), (K::Drain, drain)],
-        MaintenanceAction::Restart => &[
-            (K::CloseAdmission, drain),
-            (K::Drain, drain),
-            (K::Save, requested),
-            (K::Restart, requested),
-            (K::VerifyReadiness, requested),
-        ],
-    };
-    stages
+    action
+        .stages()
         .iter()
         .map(|&(stage, permission)| MaintenanceStage {
             stage,

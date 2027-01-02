@@ -40,14 +40,17 @@ fn world_requirements_reject_unbounded_and_read_only_authority() -> Result<(), S
         "../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
     ))?;
     // Merge base 118 questpc7 callbacks: q115 train 1 adds 64 and q115 train 3 adds 55.
-    assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));
+    // The four Grave Danger boss levers and the crackler room lever add five, the
+    // Scarlett alcove wall one and the Grave Danger ways back thirteen.
+    // Hero of Rathleton adds hero-shared-lava-machine-8.
+    assert_eq!((callbacks.len(), phase_callbacks.len()), (257, 2));
     let keys: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
     let phase_keys: BTreeSet<_> = phase_callbacks
         .iter()
         .map(|callback| &callback.key)
         .collect();
     assert!(keys.is_disjoint(&phase_keys));
-    assert_eq!(keys.len() + phase_keys.len(), 239);
+    assert_eq!(keys.len() + phase_keys.len(), 259);
     for case in 0..4 {
         let mut row = document["callbacks"][0].clone();
         match case {
@@ -189,6 +192,32 @@ fn carried_source_requirements_reject_unbounded_and_ambiguous_inputs() -> Result
             "case {case}"
         );
     }
+    Ok(())
+}
+
+/// Crystal's movements_teleportTo.lua gives "Spectulation" on the step into the liquid temple.
+#[test]
+fn a_passage_that_raises_its_stage_may_grant_an_achievement() -> Result<(), String> {
+    let document: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/world-callbacks/r4_secret_library.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let mut row = document["callbacks"]
+        .as_array()
+        .ok_or("callbacks")?
+        .iter()
+        .find(|c| c["key"] == "oteryn:quest-callback/secret-library/liquid-temple-entry")
+        .ok_or("liquid temple entry")?
+        .clone();
+    row["achievements"] = serde_json::json!(["oteryn:achievement/spectulation"]);
+    let encode =
+        |row: serde_json::Value| serde_json::json!({"schema":1,"callbacks":[row]}).to_string();
+    assert_eq!(parse(&encode(row.clone()))?.len(), 1);
+    row["storage"][0]["at_least"] = false.into();
+    assert!(
+        parse(&encode(row)).is_err(),
+        "a step that may be refused or repeated without a stage grants nothing"
+    );
     Ok(())
 }
 

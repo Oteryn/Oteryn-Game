@@ -31,7 +31,9 @@
 use super::floor_catalogue::{ITEM, OBJECT, TERRAIN};
 mod door_displacement;
 mod house;
-pub use door_displacement::{prepare_quest_door_displacement, prepare_quest_door_opening};
+pub use door_displacement::{
+    DoorOccupant, prepare_quest_door_displacement, prepare_quest_door_opening,
+};
 mod source_scene;
 pub use source_scene::{
     SceneEvacuation, SceneOccupants, SourceSceneRelocation, prepare_source_scene,
@@ -60,7 +62,7 @@ pub use quest_callback::{
 };
 pub use quest_callback_scene::{PreparedSceneRelocations, prepare_scene_relocations};
 pub use rope::{
-    LadderTarget, is_bundle_rope_spot, is_rope_spot_item, prepare_bundle_ladder,
+    LadderTarget, is_bundle_rope_spot, is_rope_spot_item, preload_content, prepare_bundle_ladder,
     prepare_bundle_rope,
 };
 pub use scripted_teleport::{
@@ -74,6 +76,46 @@ use {
     },
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DoomforgePortal {
+    source: (u16, u16, i8),
+    destination: (u16, u16, i8),
+    appearance: u16,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static DOOMFORGE: std::sync::LazyLock<DoomforgePortal> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/doomforge-portal.json"
+    ))
+    .expect("invalid movement/doomforge-portal")
+});
+
+#[test]
+fn doomforge_loads() {
+    assert!(DOOMFORGE.source != DOOMFORGE.destination && DOOMFORGE.appearance > 0);
+}
+
+// The quest's native facts reader validates the complete Koshei document.
+#[allow(clippy::expect_used)]
+static OPEN_COFFIN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    struct Coffin {
+        opened: u16,
+    }
+    serde_json::from_str::<Coffin>(include_str!(
+        "../../../../../content/quests/native-facts/koshei-amulet.json"
+    ))
+    .expect("missing Koshei coffin appearance")
+    .opened
+});
+#[test]
+fn embedded_open_coffin_loads() {
+    std::sync::LazyLock::force(&OPEN_COFFIN);
+}
 
 /// Known immovable ladders selected from the authoritative object catalogue.
 pub fn is_ladder_appearance(appearance: u16) -> bool {
@@ -104,7 +146,7 @@ pub fn palette_mask(family: Family, key: &str) -> u8 {
     };
     // The timed Koshei coffin is a canonical Item state outside the static
     // floor catalogue. Crystal 201189f8 items.xml:223–226 gives it floorchange=down.
-    if family == Family::Item && appearance == 167 {
+    if family == Family::Item && appearance == *OPEN_COFFIN {
         return DOWN;
     }
     let lookup = |table: &[(u16, u8)]| {
@@ -210,11 +252,11 @@ impl FloorTable {
     }
 
     fn doomforge_portal(&self, at: TilePos) -> Option<u8> {
-        if (at.x, at.y, at.floor) != (34041, 32330, -14) {
+        if (at.x, at.y, at.floor) != DOOMFORGE.source {
             return None;
         }
         let &(ordinal, appearance) = self.teleport_sources.get(&at)?;
-        (appearance == 37000).then_some(ordinal)
+        (appearance == DOOMFORGE.appearance).then_some(ordinal)
     }
 
     /// How many tiles teleport.
@@ -274,6 +316,14 @@ pub type Cell = (i32, i32, i32);
 /// only the few cells it considers, so an implementation answers by lookup, not by a set built
 /// per step.
 pub trait CellBlocker: Sync {
+    fn permits_party_walkthrough(
+        &self,
+        _runtime: &ChannelRuntimeV1,
+        _mover: (ExactActorRef, GameSessionId),
+        _occupant: (ExactActorRef, GameSessionId),
+    ) -> bool {
+        false
+    }
     fn permits_house_door(&self, _cell: LogicalCell) -> bool {
         false
     }
@@ -402,6 +452,23 @@ fn resolve_landing_with_exhaust(
         |at| table.teleport(at),
         owns_transition,
     )
+    .map(|(cell, starts_stairhop, _)| (cell, starts_stairhop))
+}
+
+/// The landing cell, whether the step starts a stairhop, and the facing of its last floor change.
+type Landing = (Cell, bool, Option<MovementFacing>);
+
+/// Crystal game.cpp:1866-1875: a creature turns to the way its last floor change moved it. A
+/// straight or exactly diagonal change keeps the direction of the step (tools.cpp:642-686).
+fn floor_change_facing(from: Cell, to: Cell) -> Option<MovementFacing> {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    match dx.abs().cmp(&dy.abs()) {
+        std::cmp::Ordering::Greater if dx > 0 => Some(MovementFacing::East),
+        std::cmp::Ordering::Greater => Some(MovementFacing::West),
+        std::cmp::Ordering::Less if dy > 0 => Some(MovementFacing::South),
+        std::cmp::Ordering::Less => Some(MovementFacing::North),
+        std::cmp::Ordering::Equal => None,
+    }
 }
 
 fn resolve_landing_with_teleports(
@@ -412,12 +479,12 @@ fn resolve_landing_with_teleports(
     mask: &impl Fn(Cell) -> u8,
     teleport: impl Fn(TilePos) -> Option<TilePos>,
     owns_transition: &impl Fn(Cell) -> bool,
-) -> Result<(Cell, bool), Refusal> {
+) -> Result<Landing, Refusal> {
     let (dx, dy) = direction.delta();
     let next = (origin.0 + dx, origin.1 + dy, origin.2);
     match ground(next) {
         Ground::Absent => Err(Refusal::Absent),
-        Ground::Blocked if owns_transition(next) => Ok((next, false)),
+        Ground::Blocked if owns_transition(next) => Ok((next, false, None)),
         Ground::Blocked => Err(Refusal::Blocked),
         Ground::Walkable => follow(&ground, &landable, &teleport, next, mask, owns_transition),
     }
@@ -431,9 +498,10 @@ fn follow(
     mut next: Cell,
     floor_mask: &impl Fn(Cell) -> u8,
     owns_transition: &impl Fn(Cell) -> bool,
-) -> Result<(Cell, bool), Refusal> {
+) -> Result<Landing, Refusal> {
     let mut changed_floor = false;
-    let land = |cell: Cell, changed_floor: bool| match ground(cell) {
+    let mut turn = None;
+    let land = |cell: Cell, changed_floor: bool, turn: Option<MovementFacing>| match ground(cell) {
         Ground::Walkable => {
             let target = teleported(
                 ground,
@@ -441,23 +509,30 @@ fn follow(
                 &|at| teleport(at).filter(|_| !owns_transition(cell)),
                 cell,
             );
-            Ok((target, changed_floor || target != cell))
+            Ok((
+                target,
+                changed_floor || target != cell,
+                turn.filter(|_| target == cell),
+            ))
         }
         _ => Err(Refusal::Blocked),
     };
     for _ in 0..MAX_DESTINATIONS {
         let entered = ground(next);
         if entered == Ground::Blocked {
-            return Err(Refusal::Blocked);
+            // A callback may own a blocked tile below a hole, like Crystal's waterfall cliff.
+            return owns_transition(next)
+                .then_some((next, changed_floor, turn))
+                .ok_or(Refusal::Blocked);
         }
         let mask = floor_mask(next);
         if mask != 0 && owns_transition(next) {
             return (entered == Ground::Walkable)
-                .then_some((next, changed_floor))
+                .then_some((next, changed_floor, turn))
                 .ok_or(Refusal::Blocked);
         }
         if mask == 0 {
-            return land(next, changed_floor);
+            return land(next, changed_floor, turn);
         }
         let target = if mask & DOWN != 0 {
             let below = (next.0, next.1, next.2 + 1);
@@ -483,7 +558,7 @@ fn follow(
                 }
                 shifted(offset.0, offset.1)
             } else {
-                return land(next, changed_floor);
+                return land(next, changed_floor, turn);
             }
         } else {
             let mut offset = (0, 0);
@@ -502,9 +577,10 @@ fn follow(
             (next.0 + offset.0, next.1 + offset.1, next.2 - 1)
         };
         if ground(target) == Ground::Absent {
-            return land(next, changed_floor);
+            return land(next, changed_floor, turn);
         }
         changed_floor |= target.2 != next.2;
+        turn = floor_change_facing(next, target);
         next = target;
     }
     Err(Refusal::Chain)
@@ -565,7 +641,7 @@ pub fn resolve_teleport_arrival(
 
 /// The floor table of the bundle `cells` run over; `None` on a fixture or source World.
 pub fn table_of(cells: &NativeEntryMovementCells) -> Option<&FloorTable> {
-    bundle_map(cells).map(|map| &map.floors)
+    bundle_map(cells).map(|map| map.floors.as_ref())
 }
 
 fn bundle_map(cells: &NativeEntryMovementCells) -> Option<&super::boot::BundleMap> {
@@ -616,9 +692,9 @@ fn is_doomforge_portal(cells: &NativeEntryMovementCells, cell: Cell) -> bool {
     // Crystal forge_teleport.lua returns a refused entrant to the source tile.
     // Keep the original position instead of committing movement onto the portal.
     pos(cell.0, cell.1, cell.2).is_some_and(|at| {
-        map.floors
-            .doomforge_portal(at)
-            .is_some_and(|ordinal| source_appearance(map, at, ordinal) == Some(37000))
+        map.floors.doomforge_portal(at).is_some_and(|ordinal| {
+            source_appearance(map, at, ordinal) == Some(DOOMFORGE.appearance)
+        })
     })
 }
 
@@ -712,6 +788,7 @@ pub struct BundleStepProof<'a> {
     closed: &'a dyn CellBlocker,
     destination: MovementLocalPosition,
     starts_stairhop: bool,
+    turn: Option<MovementFacing>,
 }
 
 /// Proves `actor`'s step `direction` from its current position over the bundle `cells`.
@@ -733,7 +810,7 @@ pub fn prepare_bundle_step<'a>(
 ) -> Result<BundleStepProof<'a>, MovementError> {
     let table = table_of(cells).ok_or(MovementError::NotQualified)?;
     qualify_origin(runtime, cells, actor, session, expected, Some(direction))?;
-    let (destination, starts_stairhop) = destination(
+    let (destination, starts_stairhop, turn) = destination(
         runtime.arbaziloth_doomforge_open(),
         cells,
         table,
@@ -753,6 +830,7 @@ pub fn prepare_bundle_step<'a>(
         closed,
         destination,
         starts_stairhop,
+        turn,
     };
     proof.validate(runtime)?;
     Ok(proof)
@@ -815,6 +893,97 @@ pub fn player_door_entry_blocked(
     )))
 }
 
+/// Whether an ordinary route can enter this cell without changing floors.
+pub fn is_level_route_cell(
+    cells: &NativeEntryMovementCells,
+    table: &FloorTable,
+    cell: LogicalCell,
+) -> bool {
+    pos(cell.x, cell.y, cell.z).is_some()
+        && live_floor_mask(cells, table, (cell.x, cell.y, cell.z)) == 0
+}
+
+/// The floor change of `cell` as it reads now: a projected source state, else the bundle's own.
+fn live_floor_mask(cells: &NativeEntryMovementCells, table: &FloorTable, cell: Cell) -> u8 {
+    if let NativeMovementCollisionIndex::Bundle(index) = cells.index()
+        && let Some(at) = pos(cell.0, cell.1, cell.2)
+        && let Some(mask) = index
+            .map()
+            .facts
+            .projected_floor_mask(index.map().overlay.base(), at)
+    {
+        return mask;
+    }
+    table.mask(cell)
+}
+
+/// `inner` for a walk that may end on a base-blocked tile, to learn which one it reaches.
+struct BlockedLanding<'a>(&'a dyn CellBlocker);
+
+impl CellBlocker for BlockedLanding<'_> {
+    fn permits_house_door(&self, cell: LogicalCell) -> bool {
+        self.0.permits_house_door(cell)
+    }
+    fn blocks(&self, cell: LogicalCell) -> bool {
+        self.0.blocks(cell)
+    }
+    fn releases_static_blocker(&self, cell: LogicalCell) -> bool {
+        self.0.releases_static_blocker(cell)
+    }
+    fn admits_door_entry(&self, requirement: super::door::DoorEntryRequirement) -> bool {
+        self.0.admits_door_entry(requirement)
+    }
+    fn suppresses_native_teleport(&self, cell: LogicalCell) -> bool {
+        self.0.suppresses_native_teleport(cell)
+    }
+    fn admits_blocked_native_transition(&self, _cell: LogicalCell) -> bool {
+        true
+    }
+    fn owns_native_transition(&self, cell: LogicalCell) -> bool {
+        self.0.owns_native_transition(cell)
+    }
+}
+
+/// The base-blocked tile a step `direction` from `origin` meets, on the origin's floor or after
+/// the floor changes of the entered tile. A step callback may own that tile; it proves nothing
+/// by itself, [`prepare_bundle_step`] still asks `admits_blocked_native_transition`.
+pub fn blocked_step_source(
+    runtime: &ChannelRuntimeV1,
+    cells: &NativeEntryMovementCells,
+    origin: MovementLocalPosition,
+    direction: CardinalStep,
+    closed: &dyn CellBlocker,
+) -> Option<MovementLocalPosition> {
+    let (dx, dy) = direction.delta();
+    let entered = MovementLocalPosition {
+        x: origin.x.checked_add(dx)?,
+        y: origin.y.checked_add(dy)?,
+        floor: origin.floor,
+    };
+    let ground = ground_of(cells);
+    let cell = |at: MovementLocalPosition| (at.x, at.y, i32::from(at.floor));
+    match ground(cell(entered)) {
+        Ground::Blocked => return Some(entered),
+        Ground::Absent => return None,
+        Ground::Walkable => {}
+    }
+    let table = table_of(cells)?;
+    if live_floor_mask(cells, table, cell(entered)) == 0 {
+        return None;
+    }
+    let (landing, ..) = destination(
+        runtime.arbaziloth_doomforge_open(),
+        cells,
+        table,
+        origin,
+        direction,
+        false,
+        &BlockedLanding(closed),
+    )
+    .ok()?;
+    (ground(cell(landing)) == Ground::Blocked).then_some(landing)
+}
+
 fn destination(
     doomforge_open: bool,
     cells: &NativeEntryMovementCells,
@@ -823,7 +992,7 @@ fn destination(
     direction: CardinalStep,
     pz_blocked: bool,
     closed: &dyn CellBlocker,
-) -> Result<(MovementLocalPosition, bool), MovementError> {
+) -> Result<(MovementLocalPosition, bool, Option<MovementFacing>), MovementError> {
     let floor = i32::from(origin.floor);
     // A closed door blocks the entered tile and every tile a floor change resolves onto
     // before any teleport on it applies (WORLD-INTERACTION-0 §6.6); `landable` guards the
@@ -850,23 +1019,12 @@ fn destination(
             }
         }
     };
-    let ((x, y, z), starts_stairhop) = resolve_landing_with_teleports(
+    let ((x, y, z), starts_stairhop, turn) = resolve_landing_with_teleports(
         ground,
         landable_of(cells, pz_blocked, closed),
         (origin.x, origin.y, floor),
         direction,
-        &|cell| {
-            if let NativeMovementCollisionIndex::Bundle(index) = cells.index()
-                && let Some(at) = pos(cell.0, cell.1, cell.2)
-                && let Some(mask) = index
-                    .map()
-                    .facts
-                    .projected_floor_mask(index.map().overlay.base(), at)
-            {
-                return mask;
-            }
-            table.mask(cell)
-        },
+        &|cell| live_floor_mask(cells, table, cell),
         |at| {
             let cell = LogicalCell {
                 x: i32::from(at.x),
@@ -882,11 +1040,8 @@ fn destination(
                     (i32::from(at.x), i32::from(at.y), -i32::from(at.floor)),
                 )
             {
-                Some(TilePos {
-                    x: 34062,
-                    y: 32334,
-                    floor: -14,
-                })
+                let (x, y, floor) = DOOMFORGE.destination;
+                Some(TilePos { x, y, floor })
             } else {
                 current_teleport(cells, at)
             }
@@ -909,6 +1064,7 @@ fn destination(
             floor: i16::try_from(z).map_err(|_| MovementError::CoordinateOverflow)?,
         },
         starts_stairhop,
+        turn,
     ))
 }
 
@@ -947,7 +1103,7 @@ impl BundleStepProof<'_> {
             self.pz_blocked,
             self.closed,
         )?;
-        if observed != (self.destination, self.starts_stairhop) {
+        if observed != (self.destination, self.starts_stairhop, self.turn) {
             return Err(MovementError::SnapshotMismatch);
         }
         let origin = self.expected.position();
@@ -956,14 +1112,24 @@ impl BundleStepProof<'_> {
             && Some(self.destination.y) == origin.y.checked_add(dy)
             && self.destination.floor == origin.floor
         {
-            let can_walk_through = !self.starts_stairhop
-                && matches!(self.cells.index(), NativeMovementCollisionIndex::Bundle(index)
-                    if pos(self.destination.x, self.destination.y, i32::from(self.destination.floor))
-                        .and_then(|tile| index.map().zone_flags(tile))
-                        .is_some_and(|(_, protection_zone)| protection_zone))
+            let ordinary = !self.starts_stairhop
                 && !runtime.forced_player_step_current(self.actor, self.session);
+            let in_protection_zone = matches!(self.cells.index(), NativeMovementCollisionIndex::Bundle(index)
+                if pos(self.destination.x, self.destination.y, i32::from(self.destination.floor))
+                    .and_then(|tile| index.map().zone_flags(tile))
+                    .is_some_and(|(_, protection_zone)| protection_zone));
             if runtime
-                .player_step_occupied(self.actor, self.destination, |_, _| can_walk_through)
+                .player_step_occupied(self.actor, self.destination, |occupant, session| {
+                    ordinary
+                        && (in_protection_zone
+                            || session.is_some_and(|session| {
+                                self.closed.permits_party_walkthrough(
+                                    runtime,
+                                    (self.actor, self.session),
+                                    (occupant, session),
+                                )
+                            }))
+                })
                 .map_err(MovementError::Actor)?
             {
                 return Err(MovementError::Blocked);
@@ -992,7 +1158,7 @@ impl crate::foundation::SourceStepCommitProof for BundleStepProof<'_> {
         MovementLocalPosition,
         MovementFacing,
     ) {
-        let facing = self.direction.facing();
+        let facing = self.turn.unwrap_or(self.direction.facing());
         (self.actor, self.expected, self.destination, facing)
     }
 }
@@ -1343,6 +1509,32 @@ mod tests {
     }
 
     #[test]
+    fn a_fall_onto_a_blocked_tile_ends_there_only_for_its_callback() {
+        // Like Crystal's waterfall: a hole drops onto the blocked cliff tile below it.
+        let origin = (3, 3, 4);
+        let cliff = (4, 3, 5);
+        let table = table(&[((4, 3, 4), DOWN)]);
+        for (owned, expected) in [
+            (Some(cliff), Ok((cliff, true))),
+            (Some((4, 4, 5)), Err(Refusal::Blocked)),
+            (None, Err(Refusal::Blocked)),
+        ] {
+            assert_eq!(
+                resolve_landing_with_exhaust(
+                    &table,
+                    world(&[4, 5], &[cliff]),
+                    |_| true,
+                    origin,
+                    CardinalStep::East,
+                    &|cell| table.mask(cell),
+                    &|cell| Some(cell) == owned,
+                ),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn callback_owned_step_stops_before_cellar_floor_change() {
         let origin = (32035, 32277, 6);
         let cellar = (32036, 32277, 6);
@@ -1452,6 +1644,45 @@ mod tests {
             Err(Refusal::Chain)
         );
         assert_eq!(looped.validate(&w), Err(pos(3, 2, 7).expect("pos")));
+    }
+
+    #[test]
+    fn the_last_floor_change_turns_the_creature() {
+        let turn = |table: &FloorTable, origin, direction| {
+            resolve_landing_with_teleports(
+                world(&[7, 8, 9], &[]),
+                |_| true,
+                origin,
+                direction,
+                &|cell| table.mask(cell),
+                |at| table.teleport(at),
+                &|_| false,
+            )
+            .map(|(_, _, turn)| turn)
+        };
+        // A north stair entered from the side turns the creature north, and back south below it.
+        let up = table(&[((3, 3, 8), NORTH)]);
+        assert_eq!(
+            turn(&up, (4, 3, 8), CardinalStep::West),
+            Ok(Some(MovementFacing::North))
+        );
+        let down = table(&[((3, 3, 8), NORTH), ((3, 3, 7), DOWN)]);
+        assert_eq!(
+            turn(&down, (4, 3, 7), CardinalStep::West),
+            Ok(Some(MovementFacing::South))
+        );
+        // The longer axis decides, and an exact diagonal keeps the step's direction.
+        let long = table(&[((3, 3, 8), EASTALT | NORTH)]);
+        assert_eq!(
+            turn(&long, (3, 4, 8), CardinalStep::North),
+            Ok(Some(MovementFacing::East))
+        );
+        let corner = table(&[((3, 3, 8), EAST | NORTH)]);
+        assert_eq!(turn(&corner, (4, 3, 8), CardinalStep::West), Ok(None));
+        // A level step and a straight fall keep the step's direction.
+        assert_eq!(turn(&up, (6, 6, 8), CardinalStep::West), Ok(None));
+        let hole = table(&[((3, 3, 7), DOWN)]);
+        assert_eq!(turn(&hole, (4, 3, 7), CardinalStep::West), Ok(None));
     }
 
     #[test]

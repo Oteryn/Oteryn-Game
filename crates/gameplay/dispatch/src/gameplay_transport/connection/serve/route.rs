@@ -10,11 +10,28 @@ pub(super) enum StepAction {
     Dispatch(Dispatch),
 }
 
+// Only a step already waiting on this deadline can recover commit latency.
+// Keep at least half the interval after a long stall to prevent bursts.
+fn remaining_step_interval(
+    buffered_at: Option<tokio::time::Instant>,
+    previous_due: Option<tokio::time::Instant>,
+    committed_at: tokio::time::Instant,
+    duration: std::time::Duration,
+) -> std::time::Duration {
+    match (buffered_at, previous_due) {
+        (Some(arrival), Some(due)) if arrival < due && due <= committed_at => {
+            duration - committed_at.duration_since(due).min(duration / 2)
+        }
+        _ => duration,
+    }
+}
+
 pub(super) async fn step<A: FreshAdmissionAuthority>(
     authority: &A,
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     arrived_while_buffered: bool,
+    buffered_at: Option<tokio::time::Instant>,
 ) -> StepAction {
     StepAction::Dispatch(
         // SPEED-1 (CONDITIONS-0 §4.3): every player step is paced. An early step waits in the
@@ -101,12 +118,20 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                 );
                 let _ = crate::gameplay_transport::within_operation(deadline, async {
+                    let remaining = duration.map(|interval| {
+                        remaining_step_interval(
+                            buffered_at,
+                            session.pacer.next_due(),
+                            tokio::time::Instant::now(),
+                            interval,
+                        )
+                    });
                     let _moved_at = record_actor_step(
                         &mut session.pacer,
                         authority,
                         session.actor,
                         &session.step_holder,
-                        duration,
+                        remaining,
                     )
                     .await;
                     if outcome.disposition == StepDisposition::Moved {
@@ -547,6 +572,30 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(200)).await;
             LogoutReply::Result(LogoutResult::Busy)
         }
+    }
+
+    #[test]
+    fn buffered_step_recovers_bounded_commit_latency() {
+        let start = tokio::time::Instant::now();
+        let interval = Duration::from_millis(550);
+        let mut due = start + interval;
+        for step in 1..=4 {
+            let arrival = due - Duration::from_millis(30);
+            let commit = due + Duration::from_millis(120);
+            let wait = remaining_step_interval(Some(arrival), Some(due), commit, interval);
+            due = commit + wait;
+            assert_eq!(due, start + interval * (step + 1));
+        }
+        let late = due + Duration::from_millis(10);
+        let commit = due + interval;
+        assert_eq!(
+            remaining_step_interval(Some(late), Some(due), commit, interval),
+            interval
+        );
+        assert_eq!(
+            remaining_step_interval(Some(start), Some(due), commit, interval),
+            interval / 2
+        );
     }
 
     #[test]

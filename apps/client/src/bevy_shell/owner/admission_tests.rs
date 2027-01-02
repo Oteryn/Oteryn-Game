@@ -10,15 +10,6 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestResult {
-    login_queue(false)
-}
-
-#[test]
-fn login_form_probes_selected_world_and_renders_online_count() -> TestResult {
-    login_queue(true)
-}
-
-fn login_queue(check_world_probe: bool) -> TestResult {
     test_thread(move || {
         let refusal = encode_queue_refusal(AdmissionQueue {
             position: 3,
@@ -75,17 +66,11 @@ fn login_queue(check_world_probe: bool) -> TestResult {
             );
         };
         assert_queue_text(&mut app);
-        if check_world_probe {
-            assert_eq!(
-                stack.world_probes.load(std::sync::atomic::Ordering::SeqCst),
-                1
-            );
-            let world = app.world_mut();
-            assert!(world.query::<&Text>().iter(world).any(|text| {
-                text.0.contains("Players online: 17")
-                    && text.0.contains("No daily boost is available.")
-            }));
-        }
+        assert_eq!(
+            stack.world_probes.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a queued admission must not start a World probe",
+        );
 
         // Reentry after a Channel switch uses the shell while the login window is hidden.
         app.world_mut().non_send_mut::<HostOwner>().login.visible = false;
@@ -117,6 +102,11 @@ fn login_queue(check_world_probe: bool) -> TestResult {
         assert_eq!(
             stack.admissions.load(std::sync::atomic::Ordering::SeqCst),
             1
+        );
+        assert_eq!(
+            stack.world_probes.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "cancelling the queue must not start a World probe",
         );
         assert!(app.world().non_send::<HostOwner>().play.is_none());
         stack.finish();
@@ -204,15 +194,74 @@ fn bevy_explicit_selection(unknown: bool) -> TestResult {
     })
 }
 
-const EXPLICIT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
+pub(super) const EXPLICIT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
 
 #[test]
-fn authorize_post_logout_rejects_different_pick_before_ticket() -> TestResult {
+fn authorize_enters_with_the_typed_character_name() -> TestResult {
+    test_thread(|| {
+        let stack = Stack::start_training()?;
+        let mut owner = sign_in_with_character(&stack, " bo ")?;
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(EXPLICIT_CHARACTER)
+        );
+        owner.finish_play(PlayEnd::LoggedOut);
+        poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
+        let picker = owner.selection.pending().ok_or("post-logout picker")?;
+        assert_eq!(picker.preselect, "");
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn a_logout_opens_the_character_list_and_its_button_the_worlds() -> TestResult {
+    use crate::character_selection::SelectionAction;
+
+    test_thread(|| {
+        let stack = Stack::start_training()?;
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        owner.finish_play(PlayEnd::LoggedOut);
+        let wait = |owner: &mut HostOwner, world_page: bool| -> TestResult {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                owner.selection.poll();
+                owner.poll([800, 600]);
+                let worlds = owner.selection.topology_pending().is_some();
+                let characters = owner.selection.pending().is_some();
+                if worlds || characters {
+                    assert_eq!((worlds, characters), (world_page, !world_page));
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!("no page opened: {}", owner.status).into());
+                }
+                std::thread::yield_now();
+            }
+        };
+        wait(&mut owner, false)?;
+        assert!(
+            owner.selection.chosen_directory,
+            "the list opens on its characters"
+        );
+        let list = owner.selection.pending().ok_or("character list")?.id;
+        assert!(owner.selection.respond(list, SelectionAction::Worlds));
+        wait(&mut owner, true)?;
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+/// The preselection belongs to the login: the list after a logout is for any character.
+#[test]
+fn authorize_post_logout_enters_with_a_different_character() -> TestResult {
     authorize_post_logout(false)
 }
 
 #[test]
-fn authorize_refreshed_roster_refuses_missing_explicit_id_before_ticket() -> TestResult {
+fn authorize_post_logout_enters_when_the_login_character_is_gone() -> TestResult {
     authorize_post_logout(true)
 }
 
@@ -228,7 +277,7 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         owner.finish_play(PlayEnd::LoggedOut);
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
-        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        assert_eq!(picker.preselect, "");
         let characters: Vec<_> = picker
             .rows
             .iter()
@@ -263,19 +312,11 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         assert!(owner.selection.respond(picker.id, different));
         poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
 
-        assert_eq!(ticket_requests(&stack), 1, "ticket issued after logout");
-        assert_eq!(owner.phase, Phase::Offline);
-        let error = if remove_explicit {
-            crate::GameplayEntryError::PreselectedCharacterUnavailable
-        } else {
-            crate::GameplayEntryError::Rejected(
-                oteryn_platform_client::native_login::PublicClass::RetryLogin,
-            )
-        };
-        assert!(
-            owner.status.ends_with(&error_text(error)),
-            "{}",
-            owner.status
+        assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+        assert_eq!(ticket_requests(&stack), 2);
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(ARI)
         );
         owner.close();
         stack.finish();
@@ -424,14 +465,26 @@ fn in_world_training_validates_batch_before_requesting_logout() -> TestResult {
                     characters: batch.clone()
                 }
             ));
+            let generation = |owner: &HostOwner| {
+                let play = owner.play.as_ref().ok_or("active game session")?;
+                Ok::<_, Box<dyn std::error::Error>>(play.link.logout_generation())
+            };
+            let before = generation(&owner)?;
             owner.poll([800, 600]);
+            let asked = generation(&owner)? != before;
             let play = owner.play.as_ref().ok_or("active game session")?;
             let submitted = play.link.take_training_logout_batch();
             if channel == CHANNEL_B {
-                assert!(submitted.is_empty(), "invalid batch requested a logout");
+                assert!(
+                    !asked && submitted.is_empty(),
+                    "invalid batch requested a logout"
+                );
                 assert_eq!(owner.phase, Phase::Playing);
             } else {
-                assert_eq!(submitted, batch, "valid batch did not request a logout");
+                assert!(asked, "valid batch did not request a logout");
+                // The scripted node knows no logout, so the session may have ended and dropped
+                // the batch before this line.
+                assert!(submitted.is_empty() || submitted == batch);
             }
         }
         owner.close();
@@ -449,7 +502,7 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
         stack.set_training_roster(true);
         let mut config = stack.config();
         let confirmed = config.channel_ref.clone();
-        let (mut picker, callback) = crate::bevy_shell::selection::SelectionBridge::new();
+        let (mut picker, callback) = crate::bevy_shell::selection_bridge::SelectionBridge::new();
         config.select_character = callback;
         let queue = config.training_queue.clone();
         let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));
@@ -510,9 +563,25 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
     })
 }
 
-fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
+pub(super) fn sign_in_with_explicit_character(
+    stack: &Stack,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
+    sign_in_with_character(stack, EXPLICIT_CHARACTER)
+}
+
+fn sign_in_with_character(
+    stack: &Stack,
+    character: &str,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut config = stack.config();
-    config.character_id = EXPLICIT_CHARACTER.into();
+    config.character_id = character.into();
+    sign_in(stack, config)
+}
+
+pub(super) fn sign_in(
+    stack: &Stack,
+    config: crate::NativeLoginConfig,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.request_login();
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -524,7 +593,10 @@ fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn s
     Ok(owner)
 }
 
-fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool) -> TestResult {
+pub(super) fn poll_authorize_until(
+    owner: &mut HostOwner,
+    done: impl Fn(&HostOwner) -> bool,
+) -> TestResult {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done(owner) {
         owner.selection.poll();
@@ -608,4 +680,91 @@ fn rem01c_switch_maintenance_keeps_carried_advice_through_countdown() -> TestRes
         assert!(text.contains("Moved 1. 2 remaining."), "{text}");
     }
     Ok(())
+}
+
+#[test]
+fn a_confirmed_channel_switch_shows_the_wait_notice_until_it_has_entered() -> TestResult {
+    use crate::native_entry::test_support::channel_node;
+    fn poll_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool) -> TestResult {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(owner) {
+            if Instant::now() >= deadline {
+                return Err(format!("expected state not reached: {}", owner.status).into());
+            }
+            std::thread::yield_now();
+            owner.poll([800, 600]);
+        }
+        Ok(())
+    }
+    fn shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "Changing Channel… Please wait")
+    }
+    test_thread(move || {
+        let stack = Stack::start_two_channels()?;
+        let channel = channel_node::uuid(channel_node::CHANNEL_B).ok_or("Channel B")?;
+        let mut owner = HostOwner::new(None)?;
+        let mut entry = crate::reentry::Reentry::new(
+            crate::ClientBootstrap::new()?.with_native_login(stack.config()),
+        );
+        assert!(entry.request());
+        owner.entry = Some(entry);
+        poll_until(&mut owner, |owner| {
+            owner.phase == Phase::Playing
+                && owner
+                    .play
+                    .as_ref()
+                    .is_some_and(|play| play.link.channel_switch_panel().selected)
+        })?;
+        owner
+            .play
+            .as_ref()
+            .ok_or("playing")?
+            .link
+            .channel_switch_open();
+        poll_until(&mut owner, |owner| {
+            owner.play.as_ref().is_some_and(|play| {
+                let panel = play.link.channel_switch_panel();
+                !panel.pending && panel.status.is_some()
+            })
+        })?;
+        let link = &owner.play.as_ref().ok_or("playing")?.link;
+        link.channel_switch_select(channel);
+        assert!(link.channel_switch_confirm());
+        poll_until(&mut owner, |owner| owner.phase == Phase::Entering)?;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .insert_non_send(owner)
+            .add_systems(Startup, (ui::setup, login::setup).chain())
+            .add_systems(Update, (login::project, ui::project).chain());
+        modal::install(&mut app);
+        app.update();
+        assert!(shown(&mut app), "the notice is up at once");
+        // Every frame of the fresh admission keeps it.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);
+            app.update();
+            match app.world().non_send::<HostOwner>().phase {
+                Phase::Entering => assert!(shown(&mut app), "the notice stays"),
+                Phase::Playing => break,
+                _ => return Err("the switch did not enter the channel".into()),
+            }
+            if Instant::now() >= deadline {
+                return Err("the channel entry did not complete".into());
+            }
+            std::thread::yield_now();
+        }
+        assert!(!shown(&mut app), "the notice ends with the entry");
+        app.world_mut().non_send_mut::<HostOwner>().close();
+        stack.finish();
+        Ok(())
+    })
 }

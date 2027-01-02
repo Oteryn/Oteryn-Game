@@ -1,50 +1,17 @@
 use super::channel_journal::RunEnd;
 use super::*;
+#[cfg(test)]
 use crate::durability::DurabilityError;
 
-/// Constructed only here after the listener and physical owner jobs have joined
-/// (or been dropped) and the shared input gate has drained. A disabled ready
-/// guard or a source-cycle cancellation alone cannot construct this proof.
-pub(super) struct QuiescedKillOwners(());
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::serving::{
+    QuiescedKillOwners, read_startup_owner,
+};
 
 fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV1) {
     let scope = world_respawns::log_scope(scope);
     operator_event(&format!(
         "event=gameplay_owner_unavailable owner={owner} scope={scope}"
     ));
-}
-
-/// A startup read that ended without an answer, and not because the answer is bad: a holder
-/// refusal, or a pass that ran out of its own deadline or lost its connection while the node was
-/// still busy starting. Such a read wrote nothing, so repeating it has no unknown commit.
-fn startup_read_unanswered(error: &DurabilityError) -> bool {
-    use crate::durability::SqlxFailureClass;
-    checkout_outcome(error).is_some()
-        || matches!(
-            error,
-            DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::Database(
-                    SqlxFailureClass::RetryableStatement | SqlxFailureClass::Transport
-                )
-        )
-}
-
-/// Retries only a read-only step that got no answer ([`startup_read_unanswered`]); every other
-/// error stays fatal. Startup callers use the bound from `AdmissionRetryBudget::for_initial_read`.
-pub(super) async fn read_startup_owner<T>(
-    budget: &AdmissionRetryBudget<'_>,
-    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
-) -> Result<T, DurabilityError> {
-    loop {
-        match read().await {
-            Err(error)
-                if startup_read_unanswered(&error)
-                    && budget
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await => {}
-            result => return result,
-        }
-    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -208,6 +175,22 @@ fn report_channel_limits(players: ChannelPlayerLimit, limits: ListenerLimits) {
     );
 }
 
+/// A pinned boss room that the running content cannot serve keeps its lever
+/// closed, so the boot names it.
+fn report_unqualified_source_room(room: &str, reason: &str) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(
+            Level::Warn,
+            "gameplay_transport",
+            "activity_source_room_unavailable",
+        )
+        .field("room", FieldValue::Owned(room.to_owned()))
+        .field("reason", FieldValue::Owned(reason.to_owned())),
+    );
+}
+
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
@@ -265,20 +248,24 @@ pub async fn serve_gameplay(
             PinnedActivitySourceRoom::ALL
                 .into_iter()
                 .filter_map(move |source| {
-                    active
-                        .qualify_activity_source_room(room, source)
-                        .ok()
-                        .and_then(|room| {
-                            activity_runtime::source_bundle::qualify(
-                                &room,
-                                source,
-                                active,
-                                owners.world_id,
-                                owners.channel_id,
-                            )
-                            .ok()
-                        })
-                        .map(|room| (source, room))
+                    let view = match active.qualify_activity_source_room(room, source) {
+                        Ok(view) => view,
+                        Err(reason) => {
+                            report_unqualified_source_room(source.name(), &format!("{reason:?}"));
+                            return None;
+                        }
+                    };
+                    let qualified = activity_runtime::source_bundle::qualify(
+                        &view,
+                        source,
+                        active,
+                        owners.world_id,
+                        owners.channel_id,
+                    );
+                    if qualified.is_err() {
+                        report_unqualified_source_room(source.name(), "Bundle");
+                    }
+                    qualified.ok().map(|room| (source, room))
                 })
         })
         .collect();
@@ -301,79 +288,91 @@ pub async fn serve_gameplay(
         GameplayServeError::OwnerUnavailable
     })?;
     let authority = ComposedFreshAdmission {
+        owners: AdmissionOwners {
+            server_motd: &config.server_motd,
+            reset_epoch: drain.epoch(),
+            emit: owners.emit,
+            root: owners.root,
+            character: owners.character,
+            holder: owners.holder,
+            world_id: owners.world_id,
+            channel_id: owners.channel_id,
+            premium_only: owners.premium_only,
+            required_capabilities: owners.required_capabilities,
+            runtime: owners.runtime.into(),
+            movement_cells: owners.movement_cells.into(),
+            door: owners.door.into(),
+            chest: owners.chest,
+            spells: owners.spells,
+            active_generation: owners.active_generation,
+            premium_coordinator: owners.premium_coordinator,
+            rooms: owners.rooms,
+            achievements: owners.achievements,
+            imported_charms: owners.imported_charms,
+            proficiency_catalogue: weapon_proficiency::ProductionProficiencyCatalogue::embedded(),
+            clock_origin: std::time::Instant::now(),
+            revision_sequencer: owners.revision_sequencer,
+            quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
+            quest_log_content: Some(owners.quest_log_content.clone()),
+            // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
+            wheel_ruleset: crate::wheel_gem_data::WheelGemData::embedded()
+                .ok()
+                .and_then(|data| data.wheel_ruleset().ok())
+                .map(std::sync::Arc::new),
+            // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
+            // and every other Premium gate read; a node without the Premium reads keeps its own.
+            premium: crate::premium::refresh::PremiumRefresher::new(
+                owners
+                    .premium_coordinator
+                    .map_or_else(Default::default, |reads| reads.consumer()),
+                owners.root.clone(),
+                owners.premium_client,
+            ),
+            spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
+                owners.world_id,
+                owners.channel_id,
+            ),
+            coins: owners
+                .coins
+                .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
+            states: std::sync::Arc::new(channel_states::ChannelSessionStates {
+                platform_enforcement_enabled: owners.platform_enforcement_enabled,
+                platform_jail_enabled,
+                // The node refuses an invalid value before it serves.
+                premium_scroll_grants_enabled: crate::platform_streams::enabled(
+                    crate::premium::scroll_grants::ENABLED_VAR,
+                    std::env::var_os(crate::premium::scroll_grants::ENABLED_VAR),
+                )
+                .unwrap_or(false),
+                // Like the revocation gate, an unreadable switch closes admission.
+                ip_ban_enabled: crate::platform_streams::enabled(
+                    crate::platform_streams::ip_ban::ENABLED_VAR,
+                    std::env::var_os(crate::platform_streams::ip_ban::ENABLED_VAR),
+                )
+                .unwrap_or(true),
+                security_revocation_stream_enabled: crate::platform_streams::enabled(
+                    crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
+                    std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
+                )
+                .unwrap_or(true),
+                casts,
+                bulletin_source: config.bulletin_source,
+                game_reconnect_key,
+                gameplay_idle_policy: owners.gameplay_idle_policy,
+                server_messages: drain.messages().hub_for_players(players),
+                spell_states: tokio::sync::Mutex::new(
+                    actor_spell::ChannelSpellStates::for_players(players),
+                ),
+                ..Default::default()
+            }),
+        },
         analytics_spool: owners.analytics_spool,
-        server_motd: &config.server_motd,
-        reset_epoch: drain.epoch(),
-        emit: owners.emit,
-        root: owners.root,
-        character: owners.character,
-        holder: owners.holder,
         evidence: owners.evidence,
-        world_id: owners.world_id,
-        channel_id: owners.channel_id,
-        premium_only: owners.premium_only,
-        required_capabilities: owners.required_capabilities,
-        runtime: owners.runtime.into(),
-        movement_cells: owners.movement_cells.into(),
-        door: owners.door.into(),
-        chest: owners.chest,
-        spells: owners.spells,
-        active_generation: owners.active_generation,
-        premium_coordinator: owners.premium_coordinator,
-        rooms: owners.rooms,
-        achievements: owners.achievements,
-        imported_charms: owners.imported_charms,
-        proficiency_catalogue: weapon_proficiency::ProductionProficiencyCatalogue::embedded(),
-        clock_origin: std::time::Instant::now(),
         #[cfg(test)]
         test_step_wait_receipts: None,
         activity_runtimes: Default::default(),
-        states: std::sync::Arc::new(channel_states::ChannelSessionStates {
-            platform_enforcement_enabled: owners.platform_enforcement_enabled,
-            platform_jail_enabled,
-            security_revocation_stream_enabled: crate::platform_streams::enabled(
-                crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
-                std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
-            )
-            .unwrap_or(true),
-            casts,
-            bulletin_source: config.bulletin_source,
-            game_reconnect_key,
-            gameplay_idle_policy: owners.gameplay_idle_policy,
-            server_messages: std::sync::Arc::new(raid_notices::ServerMessageHub::for_players(
-                players,
-            )),
-            spell_states: tokio::sync::Mutex::new(actor_spell::ChannelSpellStates::for_players(
-                players,
-            )),
-            ..Default::default()
-        }),
-        revision_sequencer: owners.revision_sequencer,
-        quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
-        quest_log_content: Some(owners.quest_log_content.clone()),
-        // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
-        wheel_ruleset: crate::wheel_gem_data::WheelGemData::embedded()
-            .ok()
-            .and_then(|data| data.wheel_ruleset().ok())
-            .map(std::sync::Arc::new),
-        // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
-        // and every other Premium gate read; a node without the Premium reads keeps its own.
-        premium: crate::premium::refresh::PremiumRefresher::new(
-            owners
-                .premium_coordinator
-                .map_or_else(Default::default, |reads| reads.consumer()),
-            owners.root.clone(),
-            owners.premium_client,
-        ),
-        spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
-            owners.world_id,
-            owners.channel_id,
-        ),
         store: owners
             .store
-            .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
-        coins: owners
-            .coins
             .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
         store_purchases: owners.store_purchases,
     };
@@ -410,6 +409,9 @@ pub async fn serve_gameplay(
         .open_list(owners.background_save)
         .await
         .ok_or(GameplayServeError::OwnerUnavailable)?;
+    drain
+        .saves()
+        .opened(authority.states.journal.get().cloned());
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await
@@ -529,6 +531,14 @@ pub async fn serve_gameplay(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
+    // With it, the looks at the World's online record and its cake event; none delays a player.
+    let mut lost_items = Box::pin(DurabilityRoot::with_background_holder(async {
+        tokio::join!(
+            authority.run_lost_items(shutdown),
+            authority.run_online_record(shutdown),
+            authority.run_cake_news(shutdown),
+        )
+    }));
     let mut owner_failed = false;
     let mut owner_watch = Box::pin(authority.run_owner_watch());
     let mut countdown = pin!(authority.run_server_save_countdown(shutdown));
@@ -547,17 +557,19 @@ pub async fn serve_gameplay(
     let mut flush = pin!(async {
         match owners.last_position_flush {
             Some(flush) => {
-                // Unsaved items go first: no command adds one any more, and the sessions are still
-                // fenced in.
-                flush.requested().await;
-                authority.states.input_gate.quiesce().await;
-                list_stop.cancel();
-                list_saved.cancelled().await;
-                flush.serve(&authority).await;
+                authority
+                    .flush_at_stop(flush, &list_stop, &list_saved)
+                    .await;
             }
             None => std::future::pending().await,
         }
     });
+    // A stop without the node's flush settles the debts too, once nobody hits any more.
+    let mut debts = Box::pin(async {
+        authority.states.input_gate.quiesce().await;
+        authority.settle_debts_at_stop().await;
+    });
+    let mut debts_done = false;
     // CHAT-2B: the relay listener; it parks once shutdown is requested.
     let mut relay = pin!(async {
         match authority.states.chat.relay() {
@@ -636,16 +648,23 @@ pub async fn serve_gameplay(
         if !cycles_done && cycles.as_mut().poll(context).is_ready() {
             cycles_done = true;
         }
-        // Never ends.
+        // Neither ends.
         let _ = deaths.as_mut().poll(context);
+        let _ = lost_items.as_mut().poll(context);
         if !activities_done && activities.as_mut().poll(context).is_ready() {
             activities_done = true;
         }
         if serving_done && cycles_done && activities_done {
-            // Nothing adds to the list any more.
-            list_stop.cancel();
-            if saver_done {
-                return Poll::Ready(());
+            // A debt may still go into the list, so the list ends after the last one.
+            if !debts_done && debts.as_mut().poll(context).is_ready() {
+                debts_done = true;
+            }
+            if debts_done {
+                // Nothing adds to the list any more.
+                list_stop.cancel();
+                if saver_done {
+                    return Poll::Ready(());
+                }
             }
         }
         Poll::Pending
@@ -657,6 +676,8 @@ pub async fn serve_gameplay(
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
     drop(deaths);
+    drop(debts);
+    drop(lost_items);
     if !saver_done {
         // Another part of the owner failed. What the players were shown is saved all the same, if
         // this owner still has the right to it. Nobody may hold a lock or a lane meanwhile.
@@ -674,7 +695,7 @@ pub async fn serve_gameplay(
     }
     if !owner_failed && serving_done && cycles_done && activities_done {
         authority.states.input_gate.quiesce().await;
-        let quiesced = QuiescedKillOwners(());
+        let quiesced = QuiescedKillOwners::after_owners_joined();
         authority.finish_daily_kill_statistics(&quiesced).await;
         // Activity views share this same closed input gate. Their autonomous
         // jobs have joined too; include each still-registered Instance queue.

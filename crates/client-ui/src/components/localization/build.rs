@@ -27,18 +27,20 @@ pub fn generate(root: &Path, out: &Path) -> Result<(), String> {
             );
         }
     }
-    let mut rust = String::from(
-        "fn catalog_text(language: Language, source: &str) -> Option<&'static str> { match source {\n",
+    // Sorted by source, as the map is: every caption of every frame is looked up here.
+    let mut rust = format!(
+        "static CATALOG: [(&str, [&str; {}]); {}] = [\n",
+        catalogs.len(),
+        keys.len()
     );
     for source in catalogs[0].keys() {
         let targets: Vec<_> = catalogs
             .iter()
             .map(|catalog| catalog[source].as_str())
             .collect();
-        writeln!(rust, "{source:?} => Some({targets:?}[language as usize]),")
-            .map_err(|e| e.to_string())?;
+        writeln!(rust, "({source:?}, {targets:?}),").map_err(|e| e.to_string())?;
     }
-    rust.push_str("_ => None } }\n");
+    rust.push_str("];\n");
     rust.push_str("#[macro_export] macro_rules! tr {\n");
     for source in catalogs[0].keys() {
         writeln!(

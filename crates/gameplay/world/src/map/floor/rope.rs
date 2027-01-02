@@ -1,20 +1,49 @@
 //! WORLD-INTERACTION-0 §6.3: rope-spot ascent uses the existing movement owner.
 use super::*;
 
+/// The rope spell's ground items (ascending) and its single top-level item.
+struct RopeSpots {
+    ground: Vec<u32>,
+    overlay: u32,
+}
 // canary:data/global.lua:83-84 and data/libs/functions/tile.lua:96.
-const ROPE_GROUND: &[u32] = &[
-    386, 421, 7762, 12202, 12936, 14238, 17238, 21965, 21966, 21967, 21968, 23363,
-];
+#[allow(clippy::expect_used)] // Embedded player spell data is required at build time.
+static ROPE_SPOTS: std::sync::LazyLock<RopeSpots> = std::sync::LazyLock::new(|| {
+    let spells: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("player spells");
+    let parameters = spells["bundles"]
+        .as_array()
+        .expect("spell bundles")
+        .iter()
+        .filter_map(|row| row.pointer("/bundle/spell/execution/native_behavior/parameters"))
+        .find(|p| p["mode"] == "rope_up")
+        .expect("rope spell");
+    let mut ground: Vec<u32> =
+        serde_json::from_value(parameters["rope_ground_items"].clone()).expect("rope ground items");
+    ground.sort_unstable();
+    let [overlay]: [u32; 1] =
+        serde_json::from_value(parameters["rope_top_items"].clone()).expect("rope overlay");
+    RopeSpots { ground, overlay }
+});
+/// Parses the large embedded content of this module before the node serves.
+pub fn preload_content() {
+    std::sync::LazyLock::force(&ROPE_SPOTS);
+}
 /// Whether an authored ground or top-level item marks a rope spot.
 pub fn is_rope_spot_item(source_id: u32, ground: bool) -> bool {
     if ground {
-        ROPE_GROUND.contains(&source_id)
+        ROPE_SPOTS.ground.binary_search(&source_id).is_ok()
     } else {
-        source_id == ROPE_OVERLAY
+        source_id == ROPE_SPOTS.overlay
     }
 }
 
-const ROPE_OVERLAY: u32 = 12935;
+#[test]
+fn rope_overlay_content_loads() {
+    assert_ne!(ROPE_SPOTS.overlay, 0);
+}
 
 /// Whether a resolved tile has a ground or top-level rope spot.
 pub fn is_bundle_rope_spot(tile: &crate::map::view::ComposedTile) -> bool {
@@ -259,4 +288,11 @@ impl crate::foundation::SourceStepCommitProof for RopeProof<'_> {
             self.expected.facing().unwrap_or(MovementFacing::South),
         )
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rope_catalogue_invariants() {
+    assert_eq!(ROPE_SPOTS.ground.len(), 12);
+    assert!(ROPE_SPOTS.ground.windows(2).all(|w| w[0] < w[1]));
 }

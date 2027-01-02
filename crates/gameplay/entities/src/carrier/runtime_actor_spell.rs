@@ -165,6 +165,8 @@ pub struct ActorCombatState {
     /// None for ordinary creatures, an empty range while an encounter shield is raised.
     pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
+    /// The Characters that can hurt this creature; without it everybody can.
+    pub(super) harm_ward: Option<super::harm_ward::HarmWard>,
     pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     pub(super) moonsnow: super::moonsnow::Revival,
     pub(super) thalassara_fanatic_armed: bool,
@@ -215,6 +217,7 @@ impl ActorCombatState {
         self.arbaziloth_shields = None;
         self.encounter_damage_rule = None;
         self.encounter_move_locked = false;
+        self.harm_ward = None;
         self.mimar_shield = None;
         self.encounter_health_floor = 0;
         self.encounter_hits = 0;
@@ -887,6 +890,22 @@ impl ChannelRuntimeV1 {
     /// Invalid/stale actor references never advertise an available mutation lane.
     pub fn actor_spell_reserved(&self, actor: ExactActorRef) -> bool {
         self.assert_actor_spell_unreserved(actor).is_err()
+    }
+    /// What refuses [`Self::assert_actor_spell_unreserved`] for `actor`, as a closed word for the
+    /// log. `None` when nothing does.
+    pub fn actor_reservation_holder(&self, actor: ExactActorRef) -> Option<&'static str> {
+        let Ok(index) = self.carrier.validate_ref(&self.continuity, actor.0) else {
+            return Some("actor_gone");
+        };
+        if self.carrier.encounter_slot_reserved(index) {
+            return Some("encounter_access");
+        }
+        match state(&self.carrier.slots[index]) {
+            Ok(state) if state.pending_owner.is_some() => Some("spell_batch"),
+            Ok(state) if state.pending_source.is_some() => Some("source_action"),
+            Ok(_) => None,
+            Err(_) => Some("actor_gone"),
+        }
     }
     /// Whether an unresolved spell or PvP batch holds `actor`. Its install replaces exactly the
     /// state it staged, so no other writer may replace that state before the batch resolves.

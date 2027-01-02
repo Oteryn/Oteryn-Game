@@ -61,10 +61,11 @@ fn optional_world_needs_a_war_hardcore_does_not() {
         war_between: true,
         ..r
     };
-    assert_eq!(
-        check(WorldPvpType::Optional, actor(), target(), war),
-        Ok(())
-    );
+    let dove = PvpActor {
+        expert_mode: ExpertMode::Dove,
+        ..actor()
+    };
+    assert_eq!(check(WorldPvpType::Optional, dove, target(), war), Ok(()));
     assert_eq!(check(WorldPvpType::Hardcore, actor(), target(), r), Ok(()));
 }
 

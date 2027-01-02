@@ -1,6 +1,6 @@
 //! The channel list dialog (Ctrl+O): selection, the private-message name box and what a
 //! confirmation opens. The native window only renders this state.
-use super::{ChannelEntry, Console};
+use super::{ChannelEntry, ChannelTab, Console};
 
 /// What confirming the dialog asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,16 +66,20 @@ impl ChannelDialog {
     }
 }
 
-/// One caption per row, in the order of `entries`; a row that already has a tab is marked open.
+/// One caption per row, in the order of `entries`: the name of the channel, as its tab.
 #[must_use]
 pub fn dialog_rows(entries: &[ChannelEntry], console: &Console) -> Vec<String> {
     entries
         .iter()
         .map(|entry| match entry {
             ChannelEntry::CreateOwn => tr!("Create own private channel").to_owned(),
-            _ => super::view::entry_text(entry, console)
-                .trim_end()
-                .to_owned(),
+            ChannelEntry::Room(room) => console.tab_label(&ChannelTab::Room(*room)),
+            ChannelEntry::Own(id) => console.tab_label(&ChannelTab::Private(*id)),
+            ChannelEntry::Invitation { owner_name, .. } => {
+                crate::chat_channel_participants::channel_label(owner_name)
+            }
+            ChannelEntry::Local(tab) => console.tab_label(tab),
+            ChannelEntry::Party => tr!("Party Chat").to_owned(),
         })
         .collect()
 }

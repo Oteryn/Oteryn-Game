@@ -19,4 +19,5 @@ pub fn resolve_house_step(
         return Err(MovementError::CoordinateOverflow);
     }
     destination(false, cells, table, origin, direction, pz_blocked, blocked)
+        .map(|(landing, starts_stairhop, _)| (landing, starts_stairhop))
 }

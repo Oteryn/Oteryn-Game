@@ -86,6 +86,26 @@ sys.exit(code)
                 self.assertEqual(args[args.index("-E") + 1],
                                  "(package(=crate-a)) & test(gameplay_transport::monk_save::postgres_tests::)")
 
+    def test_dispatch_archives_run_the_scenario_package_of_the_selected_dispatch(self):
+        self.env["RUST_SELECTION"] = json.dumps({"mode": "packages", "packages": ["oteryn-gameplay-dispatch"]})
+        self.env["TEST_SHARDS"] = json.dumps(
+            {f"tests-{shard}-5": ["oteryn-gameplay-dispatch"] for shard in range(1, 6)})
+        manifest = self.root / "crates/gameplay/dispatch-scenarios/Cargo.toml"
+        library = "package(=oteryn-gameplay-dispatch)"
+        scenarios = library + "|package(=oteryn-gameplay-dispatch-scenarios)"
+        for role, present, expected in (("dispatch-1", False, library), ("lib-1", True, library),
+                                        ("dispatch-1", True, scenarios)):
+            with self.subTest(role=role, present=present):
+                if present:
+                    manifest.parent.mkdir(parents=True, exist_ok=True)
+                    manifest.write_text("[package]\n")
+                self.env["ARCHIVE"] = role
+                self.plan()
+                result = self.invoke("run")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args = json.loads((self.root / "calls").read_text())
+                self.assertEqual(args[args.index("-E") + 1], expected)
+
     def test_planned_selection_is_reused_only_on_both_planned_runner_identities(self):
         for changed in ({}, {"ImageVersion": "image-b"}, {"BUILD_IMAGE": "image-b"},
                         {"RUNNER_ARCH": "ARM64"}, {"BUILD_PLATFORM": "Linux-ARM64"}):

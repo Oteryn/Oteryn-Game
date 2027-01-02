@@ -7,6 +7,7 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--death", help="Project only this native death binding (file stem)")
     args = parser.parse_args()
     authoring = Path(__file__).resolve().parent
     root = authoring.parents[3]
@@ -24,8 +25,17 @@ def main():
         outputs.append((source, root / "content/dialogues/quest-native/gnomadness.json"))
     for source in sorted((authoring / "deaths").glob("*.json")):
         outputs.append((source, root / "content/quests/native-death-bindings" / ("quest-batch3-c-" + source.stem + ".json")))
+    if args.death is not None:
+        outputs = [(source, target) for source, target in outputs
+                   if source.parent.name == "deaths" and source.stem == args.death]
+        if not outputs:
+            parser.error(f"unknown death binding: {args.death}")
     for source, target in outputs:
         document = json.loads(source.read_text())
+        if source.parent.name == "deaths":
+            # The loader refuses a disabled binding. batch3_report.py still reads the
+            # authoring files as inactive source data, so only the projection is enabled.
+            document["runtime_enabled"] = True
         canonical = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
         if args.check:
             if not target.is_file() or target.read_text() != canonical:

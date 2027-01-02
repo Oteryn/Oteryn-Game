@@ -1,5 +1,6 @@
 //! MAIL recipient resolution and atomic posting of letters and empty parcels.
 
+use super::db::pass_locks::PassKeys;
 use super::DurabilityError;
 use super::character_progression::uuid_text;
 use crate::domain::character_name::{CharacterName, NAMING_POLICY_REVISION};
@@ -23,7 +24,9 @@ pub const MAIL_INBOX_ITEM_CEILING: u64 = 50_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailPostRefusal {
     UnknownRecipient,
+    RecipientCannotReceiveParcels,
     NotMailable,
+    UnsupportedSource,
     RecipientInboxFull,
     Exhausted,
     MailboxOutOfReach,
@@ -82,7 +85,7 @@ impl crate::durability::DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -156,7 +159,7 @@ impl crate::durability::DurabilityRoot {
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_admission_relations(&mut tx).await?;
@@ -236,12 +239,13 @@ impl crate::durability::DurabilityRoot {
                 .bind(item.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let Some(row) = row else { return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)); };
             let key: String = row.try_get("definition_production_key")?;
+            use super::mail_text_policy::MAIL_SUPPLIES;
             let (address_text, stamp) = match key.as_str() {
-                "oteryn:item.tibia.i3505" => (row.try_get::<Option<String>,_>("text")?, "oteryn:item.tibia.i3506"),
-                "oteryn:item.tibia.i3503" => {
-                    let text = sqlx::query_scalar::<_, String>("SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i3507' AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1")
-                        .bind(item.as_slice()).fetch_optional(&mut *tx).await?;
-                    (text, "oteryn:item.tibia.i3504")
+                key if key == MAIL_SUPPLIES.letter => (row.try_get::<Option<String>,_>("text")?, MAIL_SUPPLIES.stamped_letter),
+                key if key == MAIL_SUPPLIES.parcel => {
+                    let text = sqlx::query_scalar::<_, String>("SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.definition_production_key=$2 AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1")
+                        .bind(item.as_slice()).bind(MAIL_SUPPLIES.label).fetch_optional(&mut *tx).await?;
+                    (text, MAIL_SUPPLIES.stamped_parcel)
                 }
                 _ => return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable)),
             };
@@ -261,11 +265,11 @@ impl crate::durability::DurabilityRoot {
                 let completed: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM game_character_quest_states
                      WHERE character_id=encode($1,'hex')::uuid
-                     AND quest_key='oteryn:quest.the_postman_missions_quest'
+                     AND quest_key=$2
                      AND completed_character_revision IS NOT NULL)",
                 )
                 .bind(fence.character_id.as_bytes().as_slice())
-                .fetch_one(&mut *tx)
+                .bind(MAIL_SUPPLIES.postman).fetch_one(&mut *tx)
                 .await?;
                 if !completed {
                     return Ok(MailPostOutcome::Refused(MailPostRefusal::PostmanRequired));
@@ -273,12 +277,22 @@ impl crate::durability::DurabilityRoot {
             }
             // The address was a hint read before the ordered root locks. Recheck it
             // under the sender lock before using the derived recipient and stamp.
-            let current: Option<(String, Option<String>)> = sqlx::query_as("SELECT i.definition_production_key, CASE WHEN i.definition_production_key='oteryn:item.tibia.i3503' THEN (SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances label USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=i.item_instance_id AND label.definition_production_key='oteryn:item.tibia.i3507' AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1) ELSE t.text END FROM game_item_instances i LEFT JOIN game_item_texts t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1")
-                .bind(item.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+            let current: Option<(String, Option<String>)> = sqlx::query_as("SELECT i.definition_production_key, CASE WHEN i.definition_production_key=$3 THEN (SELECT t.text FROM game_item_nested_entries e JOIN game_item_instances label USING(item_instance_id) JOIN game_item_texts t USING(item_instance_id) WHERE e.parent_item_instance_id=i.item_instance_id AND label.definition_production_key=$4 AND t.text<>'' ORDER BY e.placement_ordinal LIMIT 1) ELSE t.text END FROM game_item_instances i LEFT JOIN game_item_texts t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1")
+                .bind(item.as_slice()).bind(world.as_bytes().as_slice()).bind(MAIL_SUPPLIES.parcel).bind(MAIL_SUPPLIES.label).fetch_optional(&mut *tx).await?;
             if current != Some((key.clone(), address_text)) {
                 return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
             }
             if !lock_mail_recipient_root(&mut tx, world, recipient, &address).await? { return Ok(MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient)); }
+            if key == MAIL_SUPPLIES.parcel {
+                // MAIL-0 §5: parcels neither leave nor reach the starter island; letters do.
+                use super::bank::{is_junior, starter_island_fact};
+                if is_junior(starter_island_fact(&mut tx, fence.character_id).await?) {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
+                }
+                if is_junior(starter_island_fact(&mut tx, recipient).await?) {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::RecipientCannotReceiveParcels));
+                }
+            }
             let ids: (Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT uuid_send(game_character_uuid_v7()),uuid_send(game_character_uuid_v7())").fetch_one(&mut *tx).await?;
             let mut mail_id=[0;16]; mail_id.copy_from_slice(&ids.0);
             let mut transaction_id=[0;16]; transaction_id.copy_from_slice(&ids.1);
@@ -295,13 +309,19 @@ impl crate::durability::DurabilityRoot {
             }
             let hash = hash.finalize().into();
             sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
-            let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == "oteryn:item.tibia.i3503",stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
+            let outcome=post_mail_item(&mut tx,mail_id,*fence.game_session_id.as_bytes(),command_id,world,*channel_id.as_bytes(),fence.character_id,recipient,item,key == MAIL_SUPPLIES.parcel,stamp,&mailbox_placement_key.to_be_bytes(),hash,transaction_id,b"MAIL_POSTED").await?;
             if let (MailPostOutcome::Posted, Some(wire)) = (outcome, wire) {
                 sqlx::query("INSERT INTO game_mail_direct_post_intents (mail_id, wire_intent) VALUES (encode($1,'hex')::uuid,$2)")
                     .bind(mail_id.as_slice()).bind(wire.as_slice()).execute(&mut *tx).await?;
             }
             commit_semantic_transaction(tx,deadline).await?;
-            Ok(outcome)
+            // The item already matched an unstamped mail definition. A custody refusal
+            // from the posting owner must stay a mail refusal during a drag onto a mailbox.
+            Ok(match outcome {
+                MailPostOutcome::Refused(MailPostRefusal::NotMailable) =>
+                    MailPostOutcome::Refused(MailPostRefusal::UnsupportedSource),
+                outcome => outcome,
+            })
         })).await
     }
 }

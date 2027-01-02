@@ -68,9 +68,12 @@ mod tests {
                 terrain: None,
             };
             let resolved = palette_facts(&entry, &door_item).expect("source appearance");
-            facts.palette[3].facts.appearance_id = resolved.facts.appearance_id;
-            facts.palette[3].door_predicates = resolved.door_predicates;
-            facts.palette[3].door = door;
+            std::sync::Arc::make_mut(&mut facts.palette)[3]
+                .facts
+                .appearance_id = resolved.facts.appearance_id;
+            std::sync::Arc::make_mut(&mut facts.palette)[3].door_predicates =
+                resolved.door_predicates;
+            std::sync::Arc::make_mut(&mut facts.palette)[3].door = door;
             facts.push(
                 &bundle.manifest,
                 &Sector {
@@ -434,6 +437,42 @@ mod tests {
     }
 
     #[test]
+    fn a_pushed_movement_item_keeps_its_key_and_lies_on_top() {
+        let (bytes, _) = fixture::bundle();
+        let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
+        let items = |key: &str| {
+            if key == "oteryn:item.tibia.i435" || key == "oteryn:item.tibia.i13842" {
+                fixture::items("item:coin")
+            } else {
+                fixture::items(key)
+            }
+        };
+        let facts = BundleFacts::palette(&bundle.manifest, items).expect("palette");
+        let from = TilePos {
+            x: 32482,
+            y: 32170,
+            floor: -14,
+        };
+        let to = TilePos { x: 32483, ..from };
+        assert!(facts.create_movement_item(to, 13842, 0, || true));
+        let key = facts.place_movement_item(from, 435).expect("item");
+        assert!(!facts.move_movement_item(key, to, from), "wrong source");
+        assert!(!facts.move_movement_item(key + 1, from, to), "unknown key");
+        assert!(facts.move_movement_item(key, from, to));
+        assert!(MapFacts::movement_items(&facts, from).is_empty());
+        let there: Vec<_> = MapFacts::movement_items(&facts, to)
+            .iter()
+            .map(|entry| entry.facts.appearance_id)
+            .collect();
+        assert_eq!(there, [13842, 435]);
+        assert_eq!(
+            MapFacts::movement_item(&facts, key).map(|(pos, _)| pos),
+            Some(to)
+        );
+        assert!(!facts.move_movement_item(key, from, to), "a repeat");
+    }
+
+    #[test]
     fn qn5_feroxa_trap_counterparts_resolve_without_a_base_placement()
     -> Result<(), Box<dyn std::error::Error>> {
         let (bytes, _) = fixture::bundle();
@@ -508,7 +547,7 @@ mod tests {
         )
         .expect("placement");
         let mut facts = BundleFacts::default();
-        facts.placements.push((
+        std::sync::Arc::make_mut(&mut facts.placements).push((
             key,
             Placement {
                 palette: 0,
@@ -525,9 +564,12 @@ mod tests {
             },
         ));
         assert_eq!(facts.terrain_tool_action(key), None);
-        facts.placements[0].1.dropped = false;
+        std::sync::Arc::make_mut(&mut facts.placements)[0].1.dropped = false;
         assert_eq!(facts.terrain_tool_action(key), Some(Some(101)));
-        facts.placements[0].1.attrs.unique = Some(1);
+        std::sync::Arc::make_mut(&mut facts.placements)[0]
+            .1
+            .attrs
+            .unique = Some(1);
         assert_eq!(facts.terrain_tool_action(key), None);
     }
 
@@ -561,7 +603,7 @@ mod tests {
                 sub_type: 0,
             };
             let mut facts = BundleFacts::default();
-            facts.palette.push(PaletteFacts {
+            std::sync::Arc::make_mut(&mut facts.palette).push(PaletteFacts {
                 static_surface: false,
                 family: Family::Item,
                 id: 0,
@@ -571,7 +613,7 @@ mod tests {
                 door: PaletteDoor::No,
                 door_predicates: DoorPredicates::default(),
             });
-            facts.placements.push((
+            std::sync::Arc::make_mut(&mut facts.placements).push((
                 key,
                 Placement {
                     palette: 0,

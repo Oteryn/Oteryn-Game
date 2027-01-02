@@ -47,6 +47,17 @@
     },
     {
       "writable": true,
+      "key": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:80,96-105"
+      ]
+    },
+    {
+      "writable": true,
       "key": "oteryn:quest-progress/quest/u8_1/rest_in_hallowed_ground/graves/grave1",
       "quest": "oteryn:quest.tibia_tales",
       "initial": 0,
@@ -234,6 +245,17 @@
     },
     {
       "writable": true,
+      "key": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+      "quest": "oteryn:quest.tibia_tales",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ]
+    },
+    {
+      "writable": true,
       "key": "oteryn:quest-progress/quest/u8_1/to_outfox_afox_quest/mining_helmet",
       "quest": "oteryn:quest.tibia_tales",
       "initial": 0,
@@ -403,6 +425,99 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/tibia-tales/appease-appeasement",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.umar",
+      "keywords": [
+        "appeasement"
+      ],
+      "topic": 10,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Tell Kazzan that the Marid decline his offer."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/greeting",
+          "minimum": 1,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/start",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/appease-appeasement-first",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.umar",
+      "keywords": [
+        "appeasement"
+      ],
+      "topic": 10,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Tell Kazzan that the Marid decline his offer."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/greeting",
+          "minimum": 1,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/start",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/tibia-tales/appease-efreet",
       "quest": "oteryn:quest.tibia_tales",
       "npc": "oteryn:npc.ubaid",
@@ -427,7 +542,60 @@
         "Tell Kazzan that we decline his offer of peace."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ubaid.lua:102-118:sha256:5277b9b3db05cad4560c7d0f038aec28ab044de7e0ce55f5464d933f0e48674b"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ubaid.lua:102-118:sha256:5277b9b3db05cad4560c7d0f038aec28ab044de7e0ce55f5464d933f0e48674b",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/greeting",
+          "minimum": 1,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/marid_faction/start",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/appease-efreet-first",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.ubaid",
+      "keywords": [
+        "kazzan"
+      ],
+      "topic": 9,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Tell Kazzan that we decline his offer of peace."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ubaid.lua:102-118:sha256:5277b9b3db05cad4560c7d0f038aec28ab044de7e0ce55f5464d933f0e48674b",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -492,7 +660,7 @@
         "kazzan"
       ],
       "topic": 9,
-      "next_topic": 0,
+      "next_topic": 10,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
@@ -506,10 +674,146 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Tell Kazzan that we decline his offer of peace."
+        "I hear Kazzan is a good man. What does he want from the Marid?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/greeting",
+          "minimum": 1,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/start",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/appease-marid-mission",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.umar",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 9,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Who sent you to our fortress?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/greeting",
+          "minimum": 1,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/start",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/appease-marid-second",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.umar",
+      "keywords": [
+        "kazzan"
+      ],
+      "topic": 9,
+      "next_topic": 10,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I hear Kazzan is a good man. What does he want from the Marid?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/faction/greeting",
+          "minimum": 1,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_4/djinn_war/efreet_faction/start",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/appease_efreet_first",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/appease-peace",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.umar",
+      "keywords": [
+        "peace"
+      ],
+      "topic": 10,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/to_appease_the_mighty_quest",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Tell Kazzan that the Marid accept his offer of peace. We look forward to this partnership."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/umar.lua:102-118:sha256:392e2457a309053a4b12f27ea22368ec8a0b7b808e3151138d6791abcef91df7",
+        "https://tibia.fandom.com/wiki/To_Appease_the_Mighty_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -639,6 +943,345 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/boozer.lua:61-68:sha256:9a5d787bdb3ad7ac07eaf22c43c60f94467227363d9a01035e5d3b297ede379f"
       ],
       "experience": 100
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/crystal-repeat",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.one_eyed_joe",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/oneeyedjoe",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5926",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i16119",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i16120",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i16121",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Well done! Take this reward for your efforts. The cursed crystal regenerates over time. You may have to return and destroy it again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:68-81",
+        "https://tibia.fandom.com/wiki/The_Cursed_Crystal_Quest/Spoiler"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
+          "from": {
+            "kind": "between",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i6098",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i16119",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16120",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16121",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i6097",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i16119",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16120",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16121",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i6126",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i16119",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16120",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16121",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "uniform_rewards": true,
+      "requires_premium": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/crystal-restart",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.one_eyed_joe",
+      "keywords": [
+        "cursed",
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/oneeyedjoe",
+          "minimum": 4,
+          "maximum": 4,
+          "set": -1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": -1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/sheet_of_paper",
+          "minimum": -1,
+          "maximum": 1,
+          "set": -1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/small_crystal_bell",
+          "minimum": -1,
+          "maximum": 1,
+          "set": -1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "People disappear in the crystal gardens below. Do you want to hear what I know?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:96-112",
+        "https://tibia.fandom.com/wiki/The_Cursed_Crystal_Quest/Spoiler"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/tibia-tales/crystal-reward",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.one_eyed_joe",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/oneeyedjoe",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5926",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i16119",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i16120",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i16121",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/wail_of_the_banshee",
+      "reply": [
+        "Well done! Take this reward for your efforts. The cursed crystal regenerates over time. You may have to return and destroy it again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/one_eyed_joe.lua:68-81",
+        "https://tibia.fandom.com/wiki/The_Cursed_Crystal_Quest/Spoiler"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/the_cursed_crystal/rewarded_at",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 0
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i6098",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i16119",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16120",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16121",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i6097",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i16119",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16120",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16121",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i6126",
+            "count": 1,
+            "contents": [],
+            "additional": [
+              {
+                "item": "oteryn:item.tibia.i16119",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16120",
+                "count": 1
+              },
+              {
+                "item": "oteryn:item.tibia.i16121",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "uniform_rewards": true,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/tibia-tales/exterminator-accept",
@@ -1268,10 +1911,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Look for the gang’s hiding place southwest of here, near the coast."
+        "I knew you had the guts for that task! We presume the hideout of the Horned Fox somewhere in the southwest near the coast. Good luck!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:99-106:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:60-66,99-106:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5",
+        "https://tibia.fandom.com/wiki/To_Outfox_a_Fox_Quest/Spoiler#Transcripts"
       ]
     },
     {

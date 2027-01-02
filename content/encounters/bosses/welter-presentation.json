@@ -1,0 +1,7 @@
+{
+  "line": "<the welter devours his spawn and heals himself>",
+  "speaker": "The Welter",
+  "egg": "canary.appearance:effect/hitbypoison",
+  "spawn": "canary.appearance:effect/drawblood",
+  "healing": "canary.appearance:effect/magic_blue"
+}

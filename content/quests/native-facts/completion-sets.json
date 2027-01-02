@@ -1,0 +1,7 @@
+{
+  "CHEST_SUFFIX": "/chest",
+  "CLAIM_SUFFIX": "/claimed",
+  "CLAIM_PREFIX": "oteryn:reward-claim.",
+  "UNCLAIMED": 0,
+  "CLAIMED": 1
+}

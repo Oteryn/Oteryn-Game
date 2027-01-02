@@ -1,8 +1,10 @@
 //! I17d: hotkey equip, jewelry delay and the feared gate.
 //! Buys a scarf (3572) from Rudolph, equips it (Moved, Necklace) and immediately repeats
 //! the hotkey. The server must refuse `Rejected` during the jewelry delay and keep it worn; once the delay has
-//! passed the toggle must succeed. The feared gate needs the feared condition, which no player
-//! route in this run applies, so the row ends FAIL `needed:feared-condition` after the proven legs.
+//! passed the toggle must succeed.
+//! Then the feared gate: a strong Knight (declared fixture) fights the Soulpit until the last wave
+//! stands. A boss that drew the Oppressor ability roots and frightens the player; while feared the
+//! hotkey must refuse the scarf, and after the fear it must equip it.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,13 +16,20 @@ pub(super) async fn run_packet(
     fixture: &mut character_prep::PositionFixture,
 ) {
     let started = std::time::Instant::now();
-    let result = character_prep::from_npc_fixture(
-        clients,
-        fixture,
-        SELLER,
-        Duration::from_secs(300),
-        async |client| journey(clients, client).await,
-    )
+    let result = async {
+        let delay = character_prep::from_npc_fixture(
+            clients,
+            fixture,
+            SELLER,
+            Duration::from_secs(300),
+            async |client| journey(clients, client).await,
+        )
+        .await?;
+        let feared = verdict::indexed_timeout(Duration::from_secs(1_500), feared_gate(clients))
+            .await
+            .map_err(|_| "step=feared-gate observed=timeout")??;
+        TestResult::Ok(format!("{delay};{feared}"))
+    }
     .await;
     let (status, detail) = match result {
         Ok(detail) => ("PASS", token(&detail)),
@@ -124,20 +133,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -302,17 +298,28 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
     let amulet = reference(3572)?;
     buy(&mut client, world, 3572, 1).await?;
     expect(&mut client, amulet, "equip-amulet", Out::Moved).await?;
-    settle(&mut client, amulet, true).await?;
-    let slot = worn(&client, amulet).ok_or("step=equip observed=not-worn")?;
-    if slot != "Necklace" {
-        return Err(format!("step=equip observed=slot:{slot};needed=Necklace").into());
+    // The repeat follows the first answer at once: the server's delay runs from its commit.
+    // A slow answer can outlast the delay; then the amulet came off and the player tries again.
+    let mut refused = hotkey(&mut client, amulet).await?;
+    for _ in 0..5 {
+        if refused != Out::Moved {
+            break;
+        }
+        settle(&mut client, amulet, false).await?;
+        wait_for(&mut client, Duration::from_secs(3)).await?;
+        expect(&mut client, amulet, "equip-amulet-again", Out::Moved).await?;
+        refused = hotkey(&mut client, amulet).await?;
     }
-    let refused = hotkey(&mut client, amulet).await?;
-    if refused != Out::Rejected || worn(&client, amulet).is_none() {
+    if refused != Out::Rejected {
         return Err(format!(
             "step=immediate-repeat observed={refused:?};needed=Rejected-and-still-worn"
         )
         .into());
+    }
+    settle(&mut client, amulet, true).await?;
+    let slot = worn(&client, amulet).ok_or("step=equip observed=not-worn")?;
+    if slot != "Necklace" {
+        return Err(format!("step=equip observed=slot:{slot};needed=Necklace").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
@@ -325,5 +332,114 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
     }
     settle(&mut client, amulet, false).await?;
     logout(&mut client).await?;
-    Err("jewelry-delay-refusal-and-recovery-proven;needed:feared-condition-player-route".into())
+    Ok("jewelry-delay-refusal-and-recovery-proven".into())
+}
+
+const SCARF: u32 = 3572;
+/// One boss in three draws the Oppressor ability; ten fights miss it once in sixty runs.
+const FIGHTS: u32 = 10;
+const FEARED: u8 = 12;
+
+/// The condition the server reports, asked through the player's own condition query.
+async fn feared(client: &mut DevClientSession) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::condition_status as status;
+    let reply = client
+        .session_mut()
+        .settled_reply(
+            status::CAPABILITY_CONDITION_STATUS_V1,
+            status::COMMAND_TYPE_CONDITION_STATUS_QUERY,
+            &[],
+        )
+        .await?;
+    status::ConditionStatus::decode(&reply.payload)
+        .filter(|_| reply.status == CommandStatus::Accepted)
+        .map(|status| status.conditions.iter().any(|entry| entry.icon == FEARED))
+        .ok_or_else(|| format!("step=condition-status observed={:?}", reply.status).into())
+}
+
+async fn feared_gate(clients: &SeamClients<'_>) -> TestResult<String> {
+    use full_row_w07::{
+        FIGHTER, RAT_CORE, arena, enter, entry_tile, fight, fight_until, fighter_slots,
+        prepare_fighter, walk_to,
+    };
+    use oteryn_gameplay_domain::domain::soulpit::{MONSTERS_PER_WAVE, WAVE_COUNT};
+    let (accounts, characters) = fighter_slots(clients).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    prepare_fighter(clients, "I17d.full").await?;
+    let arena = arena(clients)?;
+    let mut seed = connect_character(clients, 0xe5, FIGHTER).await?;
+    character_prep::grant_items(&seed, &[(SCARF, 1), (RAT_CORE, FIGHTS)]).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    character_prep::place_released_character(
+        clients,
+        FIGHTER,
+        "I17d.full",
+        entry_tile(),
+        "soulpit-entry",
+    )
+    .await?;
+    let mut client = connect_character(clients, 0xe5, FIGHTER).await?;
+    let scarf = reference(SCARF)?;
+    if worn(&client, scarf).is_some() {
+        return Err("step=feared-start observed=scarf-already-worn".into());
+    }
+    let last_wave = MONSTERS_PER_WAVE * (usize::from(WAVE_COUNT) - 1);
+    for round in 1..=FIGHTS {
+        if round > 1 {
+            walk_to(&mut client, arena.world, "next-fight", entry_tile()).await?;
+        }
+        let instance = enter(&mut client, &arena, RAT_CORE).await?;
+        fight_until(&mut client, instance, last_wave).await?;
+        // The boss tries to frighten the player every two seconds.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
+        verdict::Harness::global().bounded_wait(deadline, "oppressor-fear");
+        while tokio::time::Instant::now() < deadline {
+            if !feared(&mut client).await? {
+                wait_for(&mut client, Duration::from_millis(300)).await?;
+                continue;
+            }
+            let refused = hotkey(&mut client, scarf).await?;
+            if refused != oteryn_dev_client::ItemMoveOutcome::Rejected {
+                let still = feared(&mut client).await?;
+                return Err(
+                    format!("step=feared-equip observed={refused:?};feared-after={still}").into(),
+                );
+            }
+            if worn(&client, scarf).is_some() {
+                return Err("step=feared-equip observed=worn-after-refusal".into());
+            }
+            equip_after_fear(&mut client, scarf).await?;
+            fight(&mut client, instance).await?;
+            full_row_p05::logout_after_combat(&mut client).await?;
+            return Ok(format!("feared-hotkey-refused-in-fight-{round}"));
+        }
+        evidence(&format!("I17D fight={round} observed=no-fear-in-40s"));
+        fight(&mut client, instance).await?;
+    }
+    Err(format!("step=feared-gate observed=no-oppressor-boss-in-{FIGHTS}-fights").into())
+}
+
+/// The boss may frighten again, so ask until one hotkey falls between two fears.
+async fn equip_after_fear(
+    client: &mut DevClientSession,
+    scarf: std::num::NonZeroU32,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    verdict::Harness::global().bounded_wait(deadline, "fear-over");
+    loop {
+        wait_for(client, Duration::from_millis(300)).await?;
+        if !feared(client).await?
+            && hotkey(client, scarf).await? == oteryn_dev_client::ItemMoveOutcome::Moved
+        {
+            return settle(client, scarf, true).await;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=equip-after-fear observed=still-refused".into());
+        }
+    }
 }

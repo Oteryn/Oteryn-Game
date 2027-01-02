@@ -1,4 +1,15 @@
 //! Crystal201189f soul_war_mechanics.lua579-666; source callback count, not a timer.
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../content/encounters/soul-war-hatred/mechanics.json",
+    ashes_at: u64,
+    spark_at: u64,
+    flame_at: u64,
+    blaze_at: u64,
+    sorrow: u64,
+    empower: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BurningForm {
     Ashes,
@@ -9,10 +20,10 @@ pub enum BurningForm {
 impl BurningForm {
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Ashes => "oteryn:creature.ashes_of_burning_hatred",
-            Self::Spark => "oteryn:creature.spark_of_burning_hatred",
-            Self::Flame => "oteryn:creature.flame_of_burning_hatred",
-            Self::Blaze => "oteryn:creature.blaze_of_burning_hatred",
+            Self::Ashes => realm::BURNING[0],
+            Self::Spark => realm::BURNING[1],
+            Self::Flame => realm::BURNING[2],
+            Self::Blaze => realm::BURNING[3],
         }
     }
 }
@@ -36,10 +47,10 @@ impl HatredRoom {
         self.remaining
     }
     pub fn lever_pulled(&mut self) {
-        self.remaining = 180;
+        self.remaining = FACTS.ashes_at;
     }
     pub fn sorrow_used(&mut self) -> Option<u64> {
-        self.remaining = self.remaining.checked_add(10)?;
+        self.remaining = self.remaining.checked_add(FACTS.sorrow)?;
         Some(self.remaining)
     }
     pub fn burning_think(
@@ -54,15 +65,15 @@ impl HatredRoom {
         self.last_think = Some(sequence);
         let old = self.remaining;
         if old == 0 {
-            self.remaining = 180;
+            self.remaining = FACTS.ashes_at;
             return Vec::new();
         }
         self.remaining -= 1;
         let next = match old {
-            180 => BurningForm::Ashes,
-            135 => BurningForm::Spark,
-            90 => BurningForm::Flame,
-            45 => BurningForm::Blaze,
+            n if n == FACTS.ashes_at => BurningForm::Ashes,
+            n if n == FACTS.spark_at => BurningForm::Spark,
+            n if n == FACTS.flame_at => BurningForm::Flame,
+            n if n == FACTS.blaze_at => BurningForm::Blaze,
             _ => return Vec::new(),
         };
         if form == next {
@@ -75,7 +86,7 @@ impl HatredRoom {
         if next == BurningForm::Ashes {
             effects.push(Effect::AshesSpeech);
             if boss_present {
-                effects.push(Effect::EmpowerBoss(10));
+                effects.push(Effect::EmpowerBoss(FACTS.empower));
             }
         }
         effects

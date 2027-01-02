@@ -1,12 +1,18 @@
 //! The original Magnolia's first lethal commits a revival instead of a death.
 use super::*;
 
-pub const MAGNOLIA: &str = "oteryn:creature.the_moonsnow_magnolia";
-pub const REVIVED_HEALTH: i64 = 52_000;
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/moonsnow-revival.json"),
+    magnolia: Key,
+    revived_health: i64,
+    spawn: (i32,i32,i16),
+);
+
+pub const MAGNOLIA: &str = PROFILE.magnolia;
+pub const REVIVED_HEALTH: i64 = PROFILE.revived_health;
 const SPAWN: MovementLocalPosition = MovementLocalPosition {
-    x: 33929,
-    y: 32758,
-    floor: 9,
+    x: PROFILE.spawn.0,
+    y: PROFILE.spawn.1,
+    floor: PROFILE.spawn.2,
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

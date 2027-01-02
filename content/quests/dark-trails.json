@@ -1,6 +1,8 @@
 {
   "schema": "OTERYN_DARK_TRAILS_V1",
   "quest": "oteryn:quest.dark_trails_quest",
+  "track_prefix": "oteryn:quest-progress/quest/u10_50/dark_trails/",
+  "transition_prefix": "oteryn:quest-transition/dark-trails/",
   "tracks": [
     {
       "key": "oteryn:quest-progress/quest/u10_50/dark_trails/mission01",

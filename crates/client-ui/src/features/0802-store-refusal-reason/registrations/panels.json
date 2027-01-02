@@ -1,0 +1,7 @@
+{
+  "mechanic": "0802-store-refusal-reason",
+  "kind": "panels",
+  "id": "0802-store-refusal-reason-notice",
+  "status": "supported",
+  "entry": "protocol.rs::notice"
+}

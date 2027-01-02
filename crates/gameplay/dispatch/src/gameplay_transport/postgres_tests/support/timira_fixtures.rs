@@ -492,10 +492,38 @@ pub(super) async fn exercise_ordinary_water(
     assert_eq!(quantity(h, owner, DIRTY_BUCKET).await?, 1);
     assert_eq!(quantity(h, owner, EMPTY_BUCKET).await?, 0);
     assert_eq!(quantity(h, owner, SPARKLING_BUCKET).await?, 0);
+    // The ordinary conversion handler only accepts gathering hotkeys
+    // (item_craft/conversion.rs). Its unsupported definition requires resync.
     assert_eq!(
         interact_from(owner, admitted, DIRTY_BUCKET, SHARDS_APPROACH, SHARDS, 1).await?,
-        UseDisposition::NothingToUse,
+        UseDisposition::StaleState,
     );
+    assert_eq!(quantity(h, owner, DIRTY_BUCKET).await?, 1);
+
+    // Also use the actual inventory handle on the very same crystal.
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+    let bucket = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", &format!("oteryn:item.tibia.i{DIRTY_BUCKET}"), "definition-r1"))
+        .ok_or("native dirty bucket")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(bucket),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(object_target(owner, tile(SHARDS), 1)?)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    owner.clock_origin = owner.clock_origin.checked_sub(Duration::from_secs(2))
+        .ok_or("Timira bucket use clock")?;
+    let (next, result, _) = super::item_craft_fixtures::exchange(
+        owner, *admitted, admitted.continuity.next_command_id, &payload, Some(bucket),
+    ).await?;
+    *admitted = next;
+    assert_eq!(result, UseDisposition::NothingToUse);
     assert_eq!(quantity(h, owner, DIRTY_BUCKET).await?, 1);
     assert_eq!(
         interact_from(owner, admitted, DIRTY_BUCKET, SHORE_APPROACH, SHORE, 1).await?,

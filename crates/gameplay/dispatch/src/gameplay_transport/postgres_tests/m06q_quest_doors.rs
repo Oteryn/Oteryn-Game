@@ -33,6 +33,11 @@ fn m06_close_quest_door_step_out_moves_item_wire() -> TestResult {
 }
 
 #[test]
+fn m06_close_quest_door_after_lost_relocation_ack() -> TestResult {
+    closing_case(true, false, DoorInterleave::LostRelocationAck, false)
+}
+
+#[test]
 fn m06_close_quest_door_step_out_moves_authored_item_wire() -> TestResult {
     closing_case(false, true, DoorInterleave::None, false)
 }
@@ -282,6 +287,7 @@ enum DirectUse {
 #[derive(Clone, Copy)]
 enum DoorInterleave {
     None,
+    LostRelocationAck,
     Revision,
     BusyHolder(DoorContention),
     DirectUse(DirectUse),
@@ -1096,7 +1102,7 @@ fn scenario(
                     assert!(map.base().tile(1, 0, -7).is_some());
                     assert!(map.base().tile(6, 1, -7).is_none());
                     for (command_id, target, expected) in [
-                        (101, cell(1), LoopMoveResult::TooFar),
+                        (101, cell(22), LoopMoveResult::TooFar),
                         (
                             102,
                             WorldTilePosition { y: 1, ..cell(6) },
@@ -1454,6 +1460,20 @@ fn scenario(
                     oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
                 );
                 assert!(owner.states.player_trades.open(next.game_session_id));
+            } else if matches!(interleave, DoorInterleave::LostRelocationAck) {
+                use crate::durability::item_loop_move::LOSE_GROUND_RELOCATION_ACK;
+                let departed = LOSE_GROUND_RELOCATION_ACK
+                    .scope(std::cell::Cell::new(true), async {
+                        let departed = step_exchange(&owner, next, 3, StepDirection::West).await?;
+                        assert!(!LOSE_GROUND_RELOCATION_ACK.with(std::cell::Cell::get));
+                        Ok::<_, Box<dyn std::error::Error>>(departed)
+                    })
+                    .await?;
+                assert!(
+                    owner
+                        .settle_step_publications(deps.actor, departed.game_session_id)
+                        .await
+                );
             } else {
                 let _next = step_exchange(&owner, next, 3, StepDirection::West).await?;
             }

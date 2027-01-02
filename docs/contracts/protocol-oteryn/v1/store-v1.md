@@ -24,7 +24,17 @@ For a legacy request, command 184 response: up to 32 Platform purchase rows (ord
 
 Command 501 reuses the `StoreHistoryRequest` encoding. It lists only Game-recorded in-game purchases of the admitted account, newest first. An empty request starts the first page; a non-empty opaque cursor has the format `<purchased_at_ms decimal>.<32 lowercase hex purchase_request_id>`. The journal is display-only; Platform remains the coin and order ledger.
 
+Command 501 optionally requests a page count with length-delimited field 3
+containing the single byte 1. This field is exclusive to command 501.
+
 ## StorePurchaseHistoryPageV1
+
+For a count request, optional varint field 3 is the account's total number of
+32-entry pages before the cursor filter. An empty history has zero pages. A
+single statement counts at most 32,769 matching rows, including a sentinel.
+The count is omitted beyond 32,768 entries and on an empty continuation page.
+Legacy queries omit this field. Command 184 retains its Platform cursor contract.
+
 
 Command 501 reuses the `StoreHistoryPage` encoding and returns at most 32 Game-recorded in-game purchases of the admitted account, newest first. Its opaque continuation cursor has the format `<purchased_at_ms decimal>.<32 lowercase hex purchase_request_id>`. The journal is display-only; coin top-ups and payments remain on the Platform account page.
 
@@ -52,7 +62,11 @@ same purchase request returns the original result.
 
 Names follow Crystal `201189f` `data/modules/scripts/gamestore/init.lua:1475-1528,1888-1890`: letters/spaces, no leading space, at most one whitespace group, donor blocked words after removing spaces, and title casing. The normalized customization joins the immutable Game purchase binding. Platform continues to receive its existing unmodified purchase contract; it remains the only debit authority.
 
-Hireling categories `houses.hirelings` and `houses.hireling-dresses` share the Store revision with the item and coin cosmetic sections. Before deployment, export the current Platform S-5 catalogue and run `python3 tools/content-schema/store-authoring/build_runtime_catalogue.py --platform-base <current-s5.json>` in the Game build checkout. The generator retains the Platform Premium Time offers in `rulesets/economy/store/platform-catalogue.json`. Build Game from those combined bytes and import and activate those same bytes on Platform. Game quotes use the digest of the combined catalogue. All sixteen Hireling offers are generated from the pinned donor catalogue. Hireling purchases reserve the ten-slot character limit, character-wide entitlement or inactive target before requesting the debit. Uncertain results keep the reservation for a retry of the same request; terminal refusals release it. Accepted native lamp mint, Hireling identity or entitlement/change, immutable Store receipt and receipt outbox commit together. Replays never debit, mint, grant, rename or toggle twice.
+Hireling categories `houses.hirelings` and `houses.hireling-dresses` share the Store revision with the item and coin cosmetic sections. Before deployment, export the current Platform S-5 catalogue and run `python3 tools/content-schema/store-authoring/build_runtime_catalogue.py --platform-base <current-s5.json>` in the Game build checkout. The generator retains the Platform Premium Time offers in `rulesets/economy/store/platform-catalogue.json`; without `--platform-base` it keeps the ones already there. They are the web offers `premium-30d`, `premium-90d`, `premium-180d` and `premium-360d`: Platform sells them, and Game only registers their deliveries. Build Game from those combined bytes and import and activate those same bytes on Platform. Game quotes use the digest of the combined catalogue. All sixteen Hireling offers are generated from the pinned donor catalogue. Hireling purchases reserve the ten-slot character limit, character-wide entitlement or inactive target before requesting the debit. Uncertain results keep the reservation for a retry of the same request; terminal refusals release it. Accepted native lamp mint, Hireling identity or entitlement/change, immutable Store receipt and receipt outbox commit together. Replays never debit, mint, grant, rename or toggle twice.
+
+Offers whose key starts with `store:house:` sell House furniture, casks and beds. Each Platform unit names the finished furniture as its grant key. The Game delivers every unit as one decoration kit (`oteryn:item.tibia.i23398`) into the Store Inbox and keeps the furniture beside the delivery receipt. Only the buyer can unwrap the kit in a House, wrap the furniture again or carry it away (Crystal `201189f` `data/modules/scripts/gamestore/init.lua:1761-1807`, `src/game/game.cpp:4897-5083`). `store:gold-pouch` is sold once per Character; a second purchase is refused with `OfferUnavailable` before the debit.
+
+Catalogue and browse pages leave out potions and kegs whose potion the reader's vocation cannot drink. A level that is still too low hides nothing, and a purchase of a hidden offer is not refused for it.
 
 Production Store producer activation remains outside E12 under PR #2783 ANSWER 6547428201 Q6; no new endpoint or balance authority is introduced.
 

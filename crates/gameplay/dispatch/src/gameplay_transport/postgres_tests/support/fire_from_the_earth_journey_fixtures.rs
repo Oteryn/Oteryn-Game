@@ -217,7 +217,7 @@ async fn play(h: &Harness) -> TestResult {
         .bind(frame.as_slice()).execute(&h.pool).await?;
     owner.admit_progression_session(&mut admitted).await;
     super::annihilator_route_fixtures::level(&owner, admitted, 2000, 180).await?;
-    super::party_xp_fixtures::initialize_build(&owner, session, "knight", 220).await?;
+    super::character_build_fixtures::initialize_build(&owner, session, "knight", 220).await?;
     train_knight(h).await?;
     h.root
         .initialize_admission_equipment(

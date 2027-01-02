@@ -329,7 +329,12 @@ fn bottom_grip_preserves_width_under_market_percentage_cap() -> TestResult {
         .size()
         .x;
     assert!((982. ..=984.).contains(&width), "{width}");
-    drag_grip(&mut app, panel, IVec2::Y, Vec2::new(0., 66.))?;
+    drag_grip(
+        &mut app,
+        panel,
+        IVec2::Y,
+        Vec2::new(0., 700. - crate::bevy_shell::game_ui::otui::MARKET[1]),
+    )?;
     app.world_mut().write_message(AppExit::Success);
     app.update();
     assert_eq!(
@@ -366,7 +371,7 @@ fn concurrent_market_resizes_and_moves_merge_each_axis() -> TestResult {
         (
             &mut second,
             IVec2::Y,
-            Vec2::new(0., 66.),
+            Vec2::new(0., 700. - crate::bevy_shell::game_ui::otui::MARKET[1]),
             Vec2::new(0., 34.),
         ),
     ] {
@@ -409,5 +414,30 @@ fn oversized_window_layout_is_rejected() -> TestResult {
     assert!(
         matches!(WindowLayouts::load(&path), Err(error) if error.kind() == std::io::ErrorKind::InvalidData)
     );
+    Ok(())
+}
+
+/// Earlier clients wrote their own initial size for every window. The player who never touched
+/// a window must still get its present size; a size that the player chose stays.
+#[test]
+fn a_size_written_by_an_earlier_client_gives_way_to_the_present_one() -> TestResult {
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let path = fixture.join("windows.json");
+    std::fs::write(
+        &path,
+        r#"{"reward_wall":{"size":[538,522],"zoom":1,"offset":[3,4]},
+            "prey":{"size":[1032,780],"zoom":1.5,"offset":[0,0]},
+            "highscores":{"size":[800,600],"zoom":1,"offset":[0,0]}}"#,
+    )?;
+    let loaded = WindowLayouts::load(&path)?;
+    let fresh = WindowLayouts::default();
+    let wall = loaded.0.get("reward_wall").ok_or("reward_wall")?;
+    assert_eq!(wall.size, fresh.0["reward_wall"].size);
+    assert_eq!(wall.offset, Vec2::new(3., 4.));
+    assert_eq!(
+        loaded.0["prey"].size,
+        fresh.0["prey"].size.map(|size| size * 1.5)
+    );
+    assert_eq!(loaded.0["highscores"].size, Some(Vec2::new(800., 600.)));
     Ok(())
 }

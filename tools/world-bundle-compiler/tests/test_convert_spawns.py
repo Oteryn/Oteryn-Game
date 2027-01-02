@@ -39,14 +39,14 @@ class ConvertSpawnsTest(unittest.TestCase):
         scum = json.loads(self.files["spawns-q115-spectral-scum.json"])["records"]
         yalahar = json.loads(self.files[cs.YALAHAR_SHARD])["records"]
         supplemental = weighted + released + warrens + quarry + wedding + scum + yalahar
-        self.assertEqual(len(self.records) - len(supplemental), 55092)
+        self.assertEqual(len(self.records) - len(supplemental), 55118)
         self.assertEqual(
             sum(len(r["declaration"]["points"]) for r in self.records)
             - sum(len(r["declaration"]["points"]) for r in supplemental),
-            88494,
+            88520,
         )
-        self.assertEqual(len(self.records), 55145)
-        self.assertEqual(self.index["point_count"], 88904)
+        self.assertEqual(len(self.records), 55171)
+        self.assertEqual(self.index["point_count"], 88930)
         self.assertEqual(self.index["record_count"], len(self.records))
         self.assertEqual(
             self.index["point_count"],
@@ -157,8 +157,8 @@ class ConvertSpawnsTest(unittest.TestCase):
         unsupported = json.loads(self.files["unsupported-crystal-201189f8.json"])[
             "records"
         ]
-        self.assertEqual(len(delta), 386)
-        self.assertEqual(len(unsupported), 26)
+        self.assertEqual(len(delta), len(capture["groups"]))
+        self.assertEqual(unsupported, [])
 
         def key(source, creature, cell, direction, ms):
             return source, creature, cell["x"], cell["y"], cell["floor"], direction, ms
@@ -175,16 +175,6 @@ class ConvertSpawnsTest(unittest.TestCase):
             for record in delta
             for point in record["declaration"]["points"]
         )
-        observed.update(
-            key(
-                row["source"],
-                row["point"]["creature"],
-                row["point"]["cell"],
-                row["point"]["direction"],
-                row["point"]["respawn_ms"],
-            )
-            for row in unsupported
-        )
         expected = Counter(
             key(
                 f"oteryn:spawn.crystal_201189f8.g{group['group']:05d}",
@@ -197,10 +187,13 @@ class ConvertSpawnsTest(unittest.TestCase):
             for point in group["points"]
         )
         self.assertEqual(observed, expected)
-        self.assertEqual(
-            Counter(row["reason"] for row in unsupported),
-            {"unsupported-source-behavior": 26},
-        )
+        for record in delta:
+            for point in record["declaration"]["points"]:
+                if point["creature"] in {
+                    "oteryn:creature.cobra_assassin",
+                    "oteryn:creature.cobra_scout",
+                }:
+                    self.assertEqual(point["owner"], "World")
 
     def test_provenance_is_crystalserver(self):
         self.assertEqual(

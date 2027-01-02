@@ -3,7 +3,7 @@ pub(super) async fn task_board(client: &mut oteryn_dev_client::DevClientSession)
     use oteryn_dev_client::client_ui::task_board as ui;
     if !client.selected_capabilities().contains(&72) {
         evidence(
-            "mechanic=task_board skipped=capability_72_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=task_board skipped=capability_72_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }

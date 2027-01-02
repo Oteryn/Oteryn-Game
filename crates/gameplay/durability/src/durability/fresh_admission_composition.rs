@@ -1182,6 +1182,15 @@ impl DurabilityRoot {
                         let Some(policy) = capability_store.current_runtime_policy(tx, scope, generation).await? else {
                             return Ok(FreshAdmissionDecision::StaleAuthority);
                         };
+                        if !super::platform_streams::admits_in_transaction(
+                            tx,
+                            false,
+                            check.connection_source(),
+                        )
+                        .await?
+                        {
+                            return Ok(FreshAdmissionDecision::StaleAuthority);
+                        }
                         Ok(check.decide(scope, generation, &policy))
                     }
                     Err(DurabilityError::Unavailable) => Ok(FreshAdmissionDecision::StaleAuthority),

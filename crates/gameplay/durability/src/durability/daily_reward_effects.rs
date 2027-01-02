@@ -39,8 +39,8 @@ pub(super) async fn grant(
     )
     .await?;
     for item in scrolls {
-        sqlx::query("INSERT INTO public.game_character_daily_reward_lines(claim_id,line,kind,definition,quantity,status,delivering_transaction_id,item_instance_id) VALUES(encode($1,'hex')::uuid,$2,'TEMPLE_SCROLL','oteryn:item.tibia.i25718',1,'DELIVERED',encode($1,'hex')::uuid,$3::text::uuid)")
-            .bind(claim).bind(line).bind(&item).execute(&mut ***tx).await?;
+        sqlx::query("INSERT INTO public.game_character_daily_reward_lines(claim_id,line,kind,definition,quantity,status,delivering_transaction_id,item_instance_id) VALUES(encode($1,'hex')::uuid,$2,'TEMPLE_SCROLL',$4,1,'DELIVERED',encode($1,'hex')::uuid,$3::text::uuid)")
+            .bind(claim).bind(line).bind(&item).bind(super::item_use::temple_scroll::TEMPLE_SCROLL_KEY).execute(&mut ***tx).await?;
         super::item_use::temple_scroll::schedule_delivered_scroll(
             tx,
             &item,

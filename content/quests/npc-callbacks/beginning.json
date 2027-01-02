@@ -8,7 +8,8 @@
       "keywords": [
         "yes",
         "help",
-        "ok"
+        "ok",
+        "meat"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -40,7 +41,8 @@
         "Ask me for a trade. I’ll pay two gold for a piece of meat or ham."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:166-176"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:166-176",
+        "https://tibia.fandom.com/wiki/The_Beginning_Quest/Spoiler"
       ],
       "inventory": [
         {
@@ -57,7 +59,8 @@
       "keywords": [
         "yes",
         "help",
-        "ok"
+        "ok",
+        "meat"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -89,7 +92,8 @@
         "Ask me for a trade. I’ll pay two gold for a piece of meat or ham."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:166-176"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carlos.lua:166-176",
+        "https://tibia.fandom.com/wiki/The_Beginning_Quest/Spoiler"
       ],
       "inventory": [
         {

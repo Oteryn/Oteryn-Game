@@ -43,10 +43,37 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/97/definition:sha256:52ca15b34f5be1ba6895fb0379d6f97d64b5074ba70825e2df62d2271f1f8579",
         "https://tibia.fandom.com/index.php?curid=68840&oldid=856177",
         "https://tibia.fandom.com/index.php?curid=68839&oldid=1198612",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dawnport/actions_legion_helmet.lua:1-4",
-        "canary:666a60f6fef803b043cbaf1c7b5fab219da9bfa9:data-otservbr-global/scripts/quests/dawnport/actions_legion_helmet.lua:15-26"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dawnport/actions_legion_helmet.lua:1-38",
+        "canary:666a60f6fef803b043cbaf1c7b5fab219da9bfa9:data-otservbr-global/scripts/quests/dawnport/actions_legion_helmet.lua:15-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:62-73"
       ],
-      "requires_world_admission": true
+      "requires_world_admission": true,
+      "effects": [
+        {
+          "position": {
+            "x": 32111,
+            "y": 31933,
+            "floor": -8
+          },
+          "effect": 18
+        },
+        {
+          "position": {
+            "x": 32110,
+            "y": 31933,
+            "floor": -8
+          },
+          "effect": 7
+        },
+        {
+          "position": {
+            "x": 32113,
+            "y": 31933,
+            "floor": -8
+          },
+          "effect": 7
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/qc-lizard-sanctuary-altar-2",
@@ -90,10 +117,37 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/97/definition:sha256:52ca15b34f5be1ba6895fb0379d6f97d64b5074ba70825e2df62d2271f1f8579",
         "https://tibia.fandom.com/index.php?curid=68840&oldid=856177",
         "https://tibia.fandom.com/index.php?curid=68839&oldid=1198612",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dawnport/actions_legion_helmet.lua:1-4",
-        "canary:666a60f6fef803b043cbaf1c7b5fab219da9bfa9:data-otservbr-global/scripts/quests/dawnport/actions_legion_helmet.lua:15-26"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dawnport/actions_legion_helmet.lua:1-38",
+        "canary:666a60f6fef803b043cbaf1c7b5fab219da9bfa9:data-otservbr-global/scripts/quests/dawnport/actions_legion_helmet.lua:15-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:62-73"
       ],
-      "requires_world_admission": true
+      "requires_world_admission": true,
+      "effects": [
+        {
+          "position": {
+            "x": 32112,
+            "y": 31933,
+            "floor": -8
+          },
+          "effect": 18
+        },
+        {
+          "position": {
+            "x": 32110,
+            "y": 31933,
+            "floor": -8
+          },
+          "effect": 7
+        },
+        {
+          "position": {
+            "x": 32113,
+            "y": 31933,
+            "floor": -8
+          },
+          "effect": 7
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/qc-lizard-sanctuary-portal",
@@ -131,13 +185,15 @@
       "offerings": [],
       "item_on_target": null,
       "effects": {
-        "scripted_teleport": true
+        "scripted_teleport": true,
+        "teleport_effect": 11
       },
       "return_on_failure": true,
       "failure_message": "Offer the lives of the yet unborn to the lizard god if you want to enter the sanctuary.",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dawnport/movements_legion_helmet.lua:1-20",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:62-73"
       ]
     }
   ]

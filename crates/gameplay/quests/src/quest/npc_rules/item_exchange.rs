@@ -1,25 +1,29 @@
 //! Closed, reusable storage-and-plain-item source plans. Durable owners supply custody.
 use super::*;
+use crate::quest::rule_bindings::NPC_RULES;
 use std::collections::BTreeSet;
 
-const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
-const GNOMERAL: &str = "oteryn:npc.gnomeral";
-const MATCHMAKER_ACCEPT: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomeral/branch-77-4-1-1";
+const BIGFOOT: &str = NPC_RULES.bigfoot;
+const GNOMERAL: &str = NPC_RULES.gnomeral;
+const MATCHMAKER_ACCEPT: &str = NPC_RULES.matchmaker_accept;
+
+const WAGER: u64 = NPC_RULES.wager;
 
 fn bigfoot_daily_contact(npc: &str) -> bool {
-    matches!(npc, GNOMERAL | "oteryn:npc.commander_stone")
+    [GNOMERAL, NPC_RULES.commander].contains(&npc)
 }
 
 /// Crystal gnomeral.lua:85 chooses one of the seven crystal appearances.
 pub(in crate::quest) fn matchmaker_target(draw: u8) -> Option<u16> {
-    (draw < 7).then(|| 15809 + u16::from(draw))
+    (draw < NPC_RULES.crystals).then(|| NPC_RULES.first_crystal + u16::from(draw))
 }
 
 impl NpcRuleCatalog {
-    /// A source NPC may require eight plain item types and grant twenty types.
+    /// A source NPC may require nine distinct plain item types across its recipes and grant twenty types.
     /// Outfit effects and the fixed Olrik wager use their dedicated durable participants.
     /// Bigfoot daily tools and promotion effects use the same fenced participants.
     pub fn item_exchange_keys(&self, npc: &str) -> Option<Vec<String>> {
+        self.equipped_requirements(npc)?;
         let mut keys = BTreeSet::new();
         let mut items = false;
         for rule in self
@@ -39,7 +43,8 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
                     | NpcRuleGuard::Outfit { .. }
-                    | NpcRuleGuard::Sex { .. } => {}
+                    | NpcRuleGuard::Sex { .. }
+                    | NpcRuleGuard::Equipped { .. } => {}
                     NpcRuleGuard::Item {
                         item,
                         count: 1..=100,
@@ -48,12 +53,12 @@ impl NpcRuleCatalog {
                     } => {
                         keys.insert(item.clone());
                         // An item can qualify a topic without being consumed.
-                        items |= matches!(npc, "oteryn:npc.eshaya" | "oteryn:npc.noodles");
+                        items |= [NPC_RULES.eshaya, NPC_RULES.noodles].contains(&npc);
                     }
                     NpcRuleGuard::Money {
-                        amount: 5,
+                        amount: WAGER,
                         include_bank: true,
-                    } if rule.key == "oteryn:quest-npc/postman/olrik/roll" => {}
+                    } if rule.key == NPC_RULES.olrik_roll => {}
                     NpcRuleGuard::ItemTotal {
                         items: ingredients, ..
                     } => {
@@ -68,9 +73,9 @@ impl NpcRuleCatalog {
             for effect in &rule.effects {
                 match effect {
                     NpcRuleEffect::GnomallyRenown { .. }
-                        if rule.quest == BIGFOOT && npc == "oteryn:npc.gnomally" =>
+                        if rule.quest == BIGFOOT && npc == NPC_RULES.gnomally =>
                     {
-                        keys.insert("oteryn:item.tibia.i16128".into());
+                        keys.insert(NPC_RULES.token.into());
                         items = true;
                     }
                     NpcRuleEffect::Set { .. }
@@ -97,18 +102,23 @@ impl NpcRuleCatalog {
                     NpcRuleEffect::TakeItem {
                         item,
                         count: count @ 1..=100,
-                        subtype: None,
+                        subtype: _,
                         optional,
                     } if !optional || (bigfoot_daily && *count == 1) => {
                         keys.insert(item.clone());
                         items = true;
                     }
                     NpcRuleEffect::TakeMoney {
-                        amount: 5,
+                        amount: WAGER,
                         include_bank: true,
-                    } if rule.key == "oteryn:quest-npc/postman/olrik/roll" => {
+                    } if rule.key == NPC_RULES.olrik_roll => {
                         items = true;
                     }
+                    // No owner takes this fee yet, so the rule answers that the money is missing.
+                    NpcRuleEffect::TakeMoney {
+                        include_bank: false,
+                        ..
+                    } if rule.quest == crate::quest::isle_of_evil::QUEST => {}
                     NpcRuleEffect::TakeAllItems { items: ingredients } => {
                         keys.extend(ingredients.iter().cloned());
                         items = true;
@@ -128,7 +138,8 @@ impl NpcRuleCatalog {
                     _ => return None,
                 }
             }
-            if grants > 20 || keys.len() > 8 {
+            // Arkulius refuses five gem and five soil kinds and takes one more item.
+            if grants > 20 || keys.len() > 11 {
                 return None;
             }
         }
@@ -136,6 +147,27 @@ impl NpcRuleCatalog {
     }
 
     pub fn optimistic_item_inventory(&self, npc: &str) -> Option<NpcInventorySnapshot> {
+        // A flask of one fluid is another key than the plain item.
+        let fluids = self
+            .programs
+            .iter()
+            .flat_map(|program| &program.document.rules)
+            .filter(|rule| rule.npc == npc)
+            .flat_map(|rule| &rule.effects)
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::TakeItem {
+                    item,
+                    subtype: subtype @ Some(_),
+                    ..
+                } => Some((
+                    NpcItemKey {
+                        item: item.clone(),
+                        subtype: *subtype,
+                    },
+                    100,
+                )),
+                _ => None,
+            });
         Some(NpcInventorySnapshot {
             items: self
                 .item_exchange_keys(npc)?
@@ -149,8 +181,10 @@ impl NpcRuleCatalog {
                         100,
                     )
                 })
+                .chain(fluids)
                 .collect(),
-            money: if npc == "oteryn:npc.olrik" { 5 } else { 0 },
+            money: if npc == NPC_RULES.olrik { WAGER } else { 0 },
+            equipped: self.equipped_requirements(npc)?,
             ..NpcInventorySnapshot::default()
         })
     }
@@ -183,7 +217,7 @@ impl NpcRuleCatalog {
                     resolutions.insert(
                         MATCHMAKER_ACCEPT.into(),
                         vec![NpcRuleEffect::Set {
-                            track: "oteryn:quest-progress/quest/u9_60/bigfoots_burden/matchmaker_id_needed".into(),
+                            track: NPC_RULES.matchmaker.into(),
                             value: i64::from(target),
                         }],
                     );
@@ -262,6 +296,22 @@ impl NpcRuleCatalog {
         (keys.len() <= 8).then(|| keys.into_iter().collect())
     }
 
+    /// Whether a Spike rule of `npc` answers `message` to the question which mission to report.
+    #[must_use]
+    pub fn answers_spike_report(&self, npc: &str, message: &str) -> bool {
+        self.programs
+            .iter()
+            .flat_map(|program| &program.document.rules)
+            .filter(|rule| rule.npc == npc && rule.key.starts_with("oteryn:quest-npc/spike/"))
+            .filter(|rule| {
+                rule.topics
+                    .as_ref()
+                    .is_some_and(|topics| topics.contains(&1))
+            })
+            .flat_map(|rule| &rule.keywords)
+            .any(|keyword| message.trim().eq_ignore_ascii_case(keyword))
+    }
+
     pub fn plan_outfit_exchange(
         &self,
         input: &NpcRuleInput<'_>,
@@ -320,6 +370,7 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
             subtype: None,
             ..
         } => true,
+        NpcRuleEffect::MapMark { mark, .. } => *mark == crate::quest::map_marks::NPC_RULE_CROSS,
         NpcRuleEffect::MagicEffect { effect } => effect == "CONST_ME_MAGIC_BLUE",
         _ => false,
     }

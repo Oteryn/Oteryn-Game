@@ -10,13 +10,16 @@
 //!    adjacent tile. Require `Committed`, a pushed map delta containing field
 //!    item 2118, and the exact one-rune inventory debit.
 //! 4. Send STEP onto that safe field. Require movement and no health debit.
-//!    A damaging-field contact remains a separate required observation.
+//!    This world lets no player burn another, so the rune's field stays harmless.
 //! 5. Wait on native liveness for the server-owned decay and require a pushed
 //!    map delta removing item 2118; step off and back on, requiring movement
 //!    but no further field-contact health loss.
 //! 6. Logout, perform a fresh admission, and require a different game session,
 //!    the retained position, and the remaining rune count. This re-checks the
 //!    durable payment/custody state; the expired field must not reappear.
+//! 7. Stand beside a fire of the authored map (declared placement) and step into it.
+//!    Require its first hit, the Burning condition, and after stepping out the next
+//!    tick of the same burning.
 
 use super::full_row_c01::admission_error;
 use super::*;
@@ -28,10 +31,10 @@ const FIELD_ID: u32 = 2118;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(560), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(870), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
-        Err(_) => Err("step=journey observed=timeout-560s need=server-complete-field-lifecycle".into()),
+        Err(_) => Err("step=journey observed=timeout-870s need=server-complete-field-lifecycle".into()),
     };
     if let Err(error) = &result {
         evidence(&format!("C07_GAP {error}"));
@@ -54,12 +57,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The two halves need nothing from each other, so the second runs even after a failure.
+    let own = character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C19B_SORCERER_ACCOUNT")]);
+    let (accounts, characters) = own.await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let rune = character_prep::part("C07", "field-rune", 700, field_rune(clients, world, &metadata.npcs)).await;
+    let fire = character_prep::part("C07", "map-fire", 150, burn_on_map_fire(clients, world)).await;
+    if rune.is_none() || fire.is_none() {
+        return Err(format!("step=journey observed=failed-parts field-rune={} map-fire={}", rune.is_some(), fire.is_some()).into());
+    }
+    Ok(())
+}
+
+async fn field_rune(clients: &SeamClients<'_>, world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table) -> TestResult {
+    // Read the content and choose the shop before the login: a client that is silent that long is
+    // logged out by the server.
+    let index = provisioning::item_index()?;
+    let reference = provisioning::item_reference(&index, RUNE_ID)?;
+    let field = provisioning::item_reference(&index, FIELD_ID)?;
+    let seller = rune_seller(world, npcs)?;
+    character_prep::declare_seeded(
+        "C07",
+        "a level 100 sorcerer and bank gold for the two runes",
+        "the rune needs a magic level, and the loot of a rat hunt is random",
+    );
+    character_prep::prepare_build(clients, 1, 100, "rune-sorcerer").await?;
+    let budget = i64::try_from(rune_budget(seller.1)?)?;
+    full_row_e06::deposit_bank_gold(clients, 1, "C07", budget).await?;
     let mut client = connect_world(clients, 0xc7)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
-    let reference = provisioning::item_reference(&provisioning::item_index()?, RUNE_ID)?;
-    let field = provisioning::item_reference(&provisioning::item_index()?, FIELD_ID)?;
-    let purchase_sequence = acquire(&mut client, world, &metadata.npcs, reference).await?;
+    let purchase_sequence = acquire(&mut client, world, seller, reference).await?;
     check("acquire", purchase_sequence);
 
     use oteryn_protocol_oteryn::actor_spell_catalog as spell_wire;
@@ -73,26 +101,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=rune-eligibility item={RUNE_ID} observed=unavailable required-level={} need=player-earned-fire-field-level-and-magic-level", entry.level).into());
     }
 
-    let pz_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
-            && adjacent(world, at).is_some()
-    })
-    .ok_or("step=protection-zone-refusal observed=no-reachable-pz-corridor need=compiled-pz-route")?;
-    walk(&mut client, world, &pz_path).await?;
-    let pz_target = adjacent(world, tile(client.world_spatial().actor_position)?)
-        .ok_or("step=protection-zone-refusal observed=no-adjacent-tile need=walkable-pz-target")?.1;
     let before_count = quantity(&client, reference)?;
-    let before_vitals = *client.actor_vitals().ok_or("step=protection-zone-refusal observed=no-vitals-frame need=actor-vitals")?;
-    let (disposition, refusal_sequence) =
-        use_rune(&mut client, reference, actor_position(pz_target)).await?;
-    if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::ProtectionZone {
-        return Err(format!("step=protection-zone-refusal observed={disposition:?} need=ProtectionZone").into());
-    }
-    later_frame(&mut client).await?;
-    if quantity(&client, reference)? != before_count || client.actor_vitals() != Some(&before_vitals) {
-        return Err("step=protection-zone-refusal observed=state-changed need=no-payment-or-vitals-delta".into());
-    }
-    check("pz-refusal", refusal_sequence);
+    let refused = character_prep::part("C07", "pz-refusal", 90, pz_refusal(&mut client, world, reference)).await;
 
     let site_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         world.base().tile(at.x, at.y, at.floor).is_some_and(|t| !t.protection_zone())
@@ -106,17 +116,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if map.tiles.iter().find(|tile| tile.position == target).is_none_or(|tile| tile.more || tile.items.len() != 1) {
         return Err("step=field-site observed=nonempty-target-stack need=bare-ground-before-placement".into());
     }
+    // The refused rune in the protection zone also costs the 2 s cooldown of the next rune.
+    client.service_liveness(Duration::from_secs(2)).await?;
     client.take_events();
     let (disposition, cast_sequence) = use_rune(&mut client, reference, target).await?;
     if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("step=field-cast observed={disposition:?} need=Committed-and-field-delta").into());
     }
     let placed = field_frame(&mut client, target, field, true, cast_sequence, Duration::from_secs(5)).await?;
-    inventory_count(&mut client, reference, before_count - 1).await?;
+    // The debit frame may have come before the field frame, so the held count is read, not the frame.
+    character_prep::await_state(&mut client, "the spent rune", |client, _| {
+        (quantity(client, reference).ok()? == before_count - 1).then_some(())
+    })
+    .await?;
     check("attack-rune", placed);
 
     use oteryn_protocol_oteryn::condition_status as condition;
-    let conditions = client.session_mut().gated_command(
+    let conditions = client.session_mut().settled_reply(
         condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
     ).await?;
     if conditions.status != CommandStatus::Accepted
@@ -132,7 +148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=field-step observed={step:?} need=Moved-position-delta").into());
     }
     observe_safe_contact(&mut client, health_before, target, step.result_server_sequence).await?;
-    let after = client.session_mut().gated_command(
+    let after = client.session_mut().settled_reply(
         condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
     ).await?;
     if after.status != CommandStatus::Accepted
@@ -178,7 +194,179 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     check("fresh-admission", fresh.last_server_sequence());
     logout(&mut fresh).await?;
-    Err("step=field-contact-damage observed=harmless-2118-on-baseline-world need=separate-damaging-field-and-PvP-eligible-target".into())
+    refused.ok_or_else(|| "step=protection-zone-refusal observed=failed-see-its-gap".into())
+}
+
+async fn pz_refusal(client: &mut DevClientSession, world: &BundleWorld, reference: std::num::NonZeroU32) -> TestResult {
+    let pz_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
+            && adjacent(world, at).is_some()
+    })
+    .ok_or("step=protection-zone-refusal observed=no-reachable-pz-corridor need=compiled-pz-route")?;
+    walk(client, world, &pz_path).await?;
+    let pz_target = adjacent(world, tile(client.world_spatial().actor_position)?)
+        .ok_or("step=protection-zone-refusal observed=no-adjacent-tile need=walkable-pz-target")?.1;
+    let before_count = quantity(client, reference)?;
+    let before_vitals = *client.actor_vitals().ok_or("step=protection-zone-refusal observed=no-vitals-frame need=actor-vitals")?;
+    let (disposition, refusal_sequence) =
+        use_rune(client, reference, actor_position(pz_target)).await?;
+    if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::ProtectionZone {
+        return Err(format!("step=protection-zone-refusal observed={disposition:?} need=ProtectionZone").into());
+    }
+    later_frame(client).await?;
+    if quantity(client, reference)? != before_count || client.actor_vitals() != Some(&before_vitals) {
+        return Err("step=protection-zone-refusal observed=state-changed need=no-payment-or-vitals-delta".into());
+    }
+    check("pz-refusal", refusal_sequence);
+    Ok(())
+}
+
+/// Authored fires with their first hit and the hit of each later tick, nine seconds apart
+/// (`content/combat/field-damage.json`).
+const MAP_FIRES: [(&str, u32, u32); 5] = [
+    ("oteryn:item.tibia.i1998", 19, 9),
+    ("oteryn:item.tibia.i2123", 19, 9),
+    ("oteryn:item.tibia.i1999", 9, 9),
+    ("oteryn:item.tibia.i2000", 9, 9),
+    ("oteryn:item.tibia.i2124", 9, 9),
+];
+const BURNING: u8 = 2;
+const PLAYER: usize = 1;
+
+struct MapFire {
+    start: TilePos,
+    step: StepDirection,
+    hits: [u32; 2],
+}
+
+/// A fire that a player can enter with one step from a harmless tile.
+fn map_fire(bytes: &[u8], world: &BundleWorld) -> TestResult<MapFire> {
+    let mut fires = std::collections::BTreeMap::new();
+    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+        for tile in sector.tiles {
+            for item in tile.items.iter().filter(|item| item.depth == 0) {
+                let key = &manifest.palette[item.palette as usize].key;
+                if let Some(&(_, first, later)) = MAP_FIRES.iter().find(|(fire, ..)| fire == key) {
+                    let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
+                    fires.insert((at.x, at.y, at.floor), (at, [first, later]));
+                }
+            }
+        }
+        Ok(())
+    })?;
+    let open = |at: TilePos| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+    };
+    fires
+        .values()
+        .filter(|(at, _)| open(*at) && world.enterable(*at))
+        .find_map(|&(at, hits)| {
+            [
+                (StepDirection::North, 0_i16, 1_i16),
+                (StepDirection::South, 0, -1),
+                (StepDirection::West, 1, 0),
+                (StepDirection::East, -1, 0),
+            ]
+            .into_iter()
+            .find_map(|(step, dx, dy)| {
+                let start = TilePos {
+                    x: at.x.checked_add_signed(dx)?,
+                    y: at.y.checked_add_signed(dy)?,
+                    floor: at.floor,
+                };
+                (open(start)
+                    && world.enterable(start)
+                    && !fires.contains_key(&(start.x, start.y, start.floor))
+                    && destination(world, start, step) == Some(at))
+                .then_some(MapFire { start, step, hits })
+            })
+        })
+        .ok_or_else(|| {
+            format!("step=map-fire observed=no-enterable-fire fires={} need=authored-map-fire", fires.len()).into()
+        })
+}
+
+async fn burning(client: &mut DevClientSession) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::condition_status as condition;
+    let reply = client.session_mut().settled_reply(
+        condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
+    ).await?;
+    condition::ConditionStatus::decode(&reply.payload)
+        .filter(|_| reply.status == CommandStatus::Accepted)
+        .map(|status| status.conditions.iter().any(|entry| entry.icon == BURNING))
+        .ok_or_else(|| format!("step=map-fire observed=condition-status-{:?}", reply.status).into())
+}
+
+/// Every loss of health in the served vitals until `wait` is over or `enough` losses came.
+async fn losses(
+    client: &mut DevClientSession,
+    health: &mut u32,
+    enough: usize,
+    wait: Duration,
+) -> TestResult<Vec<u32>> {
+    let deadline = tokio::time::Instant::now() + wait;
+    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut lost = Vec::new();
+    while lost.len() < enough && tokio::time::Instant::now() < deadline {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event {
+                if delta.value.health < *health {
+                    lost.push(*health - delta.value.health);
+                }
+                *health = delta.value.health;
+            }
+        }
+    }
+    Ok(lost)
+}
+
+async fn burn_on_map_fire(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let fire = map_fire(&std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?, world)?;
+    character_prep::declare_seeded(
+        "C07.full",
+        "released-position-beside-an-authored-map-fire",
+        "The rune's field cannot hurt on this world, a fire of the map can",
+    );
+    character_prep::place_released_character(clients, PLAYER, "C07.full", fire.start, "map-fire").await?;
+    let mut client = connect_world(clients, 0xc9)
+        .await
+        .map_err(|error| admission_error("map-fire-admission", error))?;
+    character_prep::owe_town_start(clients, PLAYER);
+    if burning(&mut client).await? {
+        return Err("step=map-fire observed=burning-before-contact".into());
+    }
+    client.take_events();
+    let mut health = client.actor_vitals().ok_or("step=map-fire observed=no-vitals")?.health;
+    let step = client.step_retrying(fire.step).await?;
+    if step.disposition != StepDisposition::Moved {
+        return Err(format!("step=map-fire observed={step:?} need=Moved").into());
+    }
+    let first = losses(&mut client, &mut health, 1, Duration::from_secs(3)).await?;
+    let alight = burning(&mut client).await?;
+    if first != [fire.hits[0]] || !alight {
+        return Err(format!(
+            "step=map-fire-contact observed={first:?} burning={alight} health={health} at={:?} need={}+burning",
+            client.world_spatial().actor_position, fire.hits[0]
+        ).into());
+    }
+    check("map-fire-contact", client.last_server_sequence());
+    let back = match fire.step {
+        StepDirection::North => StepDirection::South,
+        StepDirection::South => StepDirection::North,
+        StepDirection::East => StepDirection::West,
+        _ => StepDirection::East,
+    };
+    let step = client.step_retrying(back).await?;
+    if step.disposition != StepDisposition::Moved {
+        return Err(format!("step=map-fire-leave observed={step:?} need=Moved").into());
+    }
+    let next = losses(&mut client, &mut health, 1, Duration::from_secs(12)).await?;
+    if next != [fire.hits[1]] {
+        return Err(format!("step=map-fire-tick observed={next:?} need={}", fire.hits[1]).into());
+    }
+    check("map-fire-tick", client.last_server_sequence());
+    logout(&mut client).await
 }
 
 fn adjacent(world: &BundleWorld, at: TilePos) -> Option<(StepDirection, TilePos)> {
@@ -198,9 +386,12 @@ fn rune_budget(unit_price: u64) -> TestResult<u64> {
     unit_price.checked_mul(2).ok_or_else(|| "step=acquire observed=price-overflow".into())
 }
 
-async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table, reference: std::num::NonZeroU32) -> TestResult<u64> {
-    use oteryn_dev_client::client_runtime::npc_shop;
-    use oteryn_protocol_oteryn::npc_service as wire;
+fn route_to_vendor(world: &BundleWorld, here: TilePos, npc: &oteryn_world_bundle::npc::Npc) -> Option<Vec<StepDirection>> {
+    route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))
+}
+
+/// The cheapest rune seller that can be reached from the town start, with the price of one rune.
+fn rune_seller<'a>(world: &BundleWorld, npcs: &'a oteryn_world_bundle::npc::Table) -> TestResult<(&'a oteryn_world_bundle::npc::Npc, u64)> {
     let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{RUNE_ID}");
     let sellers: std::collections::BTreeMap<String, u64> = trades["records"].as_array().ok_or("C07 trade records absent")?.iter().filter_map(|r| {
@@ -208,22 +399,24 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
         let name = r["declaration"]["identity"]["key"].as_str()?.strip_prefix("oteryn:service.trade.")?;
         Some((format!("oteryn:npc.{name}"), offer["unit_price"].as_u64()?))
     }).collect();
-    let here = tile(client.world_spatial().actor_position)?;
-    let route_to_vendor = |here, npc: &oteryn_world_bundle::npc::Npc| {
-        route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))
-    };
     let (npc, price, _) = npcs.npcs.iter().filter_map(|npc| {
         let price = *sellers.get(&npc.key)?;
-        Some((npc, price, route_to_vendor(here, npc)?.len()))
+        Some((npc, price, route_to_vendor(world, TOWN, npc)?.len()))
     }).min_by_key(|&(_, price, length)| (price, length))
         .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
+    Ok((npc, price))
+}
+
+async fn acquire(client: &mut DevClientSession, world: &BundleWorld, (npc, price): (&oteryn_world_bundle::npc::Npc, u64), reference: std::num::NonZeroU32) -> TestResult<u64> {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    use oteryn_protocol_oteryn::npc_service as wire;
     let budget = rune_budget(price)?;
     full_e2ef7::earn_gold(client, world, budget).await
         .map_err(|error| format!("step=acquire-funds item={RUNE_ID} price={budget} observed={error} need=rat-loot-gold"))?;
-    let path = route_to_vendor(tile(client.world_spatial().actor_position)?, npc)
+    let path = route_to_vendor(world, tile(client.world_spatial().actor_position)?, npc)
         .ok_or("step=acquire observed=no-route-from-hunting-ground need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|es| es.iter().find(|e| e.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| e.position.x == i32::from(p.x) && e.position.y == i32::from(p.y) && e.position.floor == -i16::from(p.floor)))).map(|e| e.entity).ok_or("step=acquire observed=vendor-not-visible need=npc-entity-delta")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into()); }

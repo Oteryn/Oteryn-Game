@@ -1,14 +1,16 @@
 //! Fenced carried inventory snapshot and item-use PREPARE plans (BAGS-0 §8).
 
 use super::super::character_equipment::{
-    EquipmentError, EquipmentSnapshot, lock_equipment_content,
+    EquipmentError, EquipmentSnapshot, lock_equipment_content, observe_channel_equipment,
     read_current_equipment_snapshot_in_transaction,
 };
+use super::super::character_progression::observe_item_only_fence;
 use super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
 use super::super::torch_lifecycle::{self, TorchTime};
 use super::*;
+use crate::durability::db::pass_locks::PassKeys;
 use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_source};
 
 /// BAGS-0 §8 fallback until a complete runtime inventory projection exists. One fenced read
@@ -26,11 +28,48 @@ pub struct ItemUseInventory {
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
     /// The items with a binding (`game_item_bindings`). Their transactions refuse some moves.
     pub bound: std::collections::BTreeSet<[u8; 16]>,
+    /// The items on which a clock of the database runs, or whose clock it does not know. The
+    /// database moves them by rules of its own and refuses a plain move.
+    pub timed: std::collections::BTreeSet<[u8; 16]>,
     /// What each torch in the main backpack itself has left. A torch without one is not known.
     pub torches: std::collections::BTreeMap<[u8; 16], TorchTime>,
 }
 
+/// What the owners of one USE ask before any of them prepares a write.
+#[derive(Debug, Clone, Copy)]
+pub struct UseQuestion {
+    pub command: crate::foundation::CommandRef,
+    /// The used item instance, if the USE names one.
+    pub source: Option<[u8; 16]>,
+    /// The transaction a timed-item USE of this command would have.
+    pub timed_transaction: [u8; 16],
+}
+
+/// One answer for every owner of a USE, taken at one cut of the Character.
+#[derive(Debug, Clone)]
+pub struct UseAdmission {
+    pub inventory: ItemUseInventory,
+    /// Some owner of a carried USE has a receipt of this command. False proves that none has.
+    pub answered_before: bool,
+    /// The used item is a torch, wherever it lies.
+    pub torch: bool,
+}
+
 impl ItemUseInventory {
+    /// The definition of the carried or worn `item`.
+    pub fn definition_of(
+        &self,
+        item: [u8; 16],
+    ) -> Option<&super::super::item_mint::TypedDefinitionRef> {
+        self.backpack
+            .iter()
+            .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+            .chain(self.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(self.equipment.iter())
+            .find(|held| held.item_instance_id == item)
+            .map(|held| &held.definition)
+    }
+
     /// Whether this snapshot names `item`. It names nothing that lies in a quiver.
     pub fn holds(&self, item: [u8; 16]) -> bool {
         let is = |held: &InventoryItem| held.item_instance_id == item;
@@ -46,6 +85,11 @@ impl ItemUseInventory {
         let mut backpack = self.backpack?;
         backpack.fluids = self.fluids;
         Some(backpack)
+    }
+
+    /// A clock of the database runs on the item, or a torch burns that is lit and not saved yet.
+    pub fn clock_runs(&self, item: &[u8; 16]) -> bool {
+        self.timed.contains(item) || matches!(self.torches.get(item), Some(TorchTime::Burns { .. }))
     }
 
     /// Returns the immutable action id only when the instance is in this fenced carried tree.
@@ -227,6 +271,150 @@ impl DurabilityRoot {
         })
     }
 
+    /// The first read of a carried USE, for all of its owners. It answers whether any of them has a
+    /// receipt of the command and reads the carried tree in the same transaction, so a command
+    /// that was not answered before needs no receipt read and no second inventory read. The
+    /// Character root lock makes it wait for a write of the same command still in flight.
+    ///
+    /// The receipt question is wider than that of each owner: a row of any of them sends the USE
+    /// to the owners' own receipt reads, which compare the original intent.
+    pub async fn read_use_admission(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        question: UseQuestion,
+    ) -> Result<UseAdmission> {
+        if question.command.game_session_id() != fence.game_session_id {
+            return Err(ItemUseError::InvalidInput);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let root = match assert_item_only_fence(&mut tx, &fence, &node).await? {
+                        Ok(root) => root,
+                        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                    };
+                    let (answered_before, torch): (bool, bool) = sqlx::query_as(
+                        "WITH asked AS (
+                            SELECT encode($1,'hex')::uuid AS session, $2::text::numeric AS command,
+                                   encode($3,'hex')::uuid AS character
+                         )
+                         SELECT EXISTS(SELECT 1 FROM game_item_use_records r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_item_craft_records r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_item_consume_transform_records r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_coin_exchange_receipts r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_torch_transitions r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_item_timed_commands r WHERE r.transaction_id=encode($5,'hex')::uuid)
+                             OR EXISTS(SELECT 1 FROM game_quest_callback_consumptions r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_carried_presence r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_world_tool_reads r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_world_change_escort_actions r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_corpse_transforms r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_reward_sources r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command),
+                                EXISTS(SELECT 1 FROM game_item_instances i
+                                       CROSS JOIN LATERAL game_torch_stage(i.definition_production_key) stage
+                                       WHERE i.item_instance_id=encode($4::bytea,'hex')::uuid
+                                         AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1')
+                         FROM asked a",
+                    )
+                    .bind(fence.game_session_id.as_bytes().as_slice())
+                    .bind(question.command.command_id().get().to_string())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(question.source.map(|item| item.to_vec()))
+                    .bind(question.timed_transaction.as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    reconcile_carried_death_tree(&mut tx, &fence, &node, None).await?;
+                    match read_use_inventory(
+                        &mut tx,
+                        &fence,
+                        root.content_revision,
+                        root.ruleset_revision,
+                    )
+                    .await
+                    {
+                        Ok(inventory) => {
+                            // As in `checkout_initial_carried_view`: the repair belongs to no
+                            // command, so for the command this pass is a read.
+                            commit_semantic_read(tx, deadline).await?;
+                            Ok(Ok(UseAdmission {
+                                inventory,
+                                answered_before,
+                                torch,
+                            }))
+                        }
+                        Err(ItemUseError::Unavailable(error)) => Err(error),
+                        Err(error) => Ok(Err(error)),
+                    }
+                })
+            })
+            .await?
+    }
+
+    /// What [`Self::checkout_initial_carried_view`] shows, as one snapshot on a read connection
+    /// and without a lock, for the picture of a session. No write may be decided by it. `None`
+    /// when the carried tree still has the layout of an old death: only the locked read repairs
+    /// that layout, and it would show the tree without the items in it.
+    pub async fn observe_carried_view(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        equipment_content: Option<[u8; 32]>,
+    ) -> Result<Option<(ItemUseInventory, Option<EquipmentSnapshot>)>> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let root = match observe_item_only_fence(tx, &fence, &node).await? {
+                    Ok(root) => root,
+                    Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                };
+                if has_death_layout(tx, fence.character_id).await? {
+                    return Ok(Ok(None));
+                }
+                let revision = root.revision;
+                let inventory = match read_use_inventory(
+                    tx,
+                    &fence,
+                    root.content_revision,
+                    root.ruleset_revision,
+                )
+                .await
+                {
+                    Ok(inventory) => inventory,
+                    Err(ItemUseError::Unavailable(error)) => return Err(error),
+                    Err(error) => return Ok(Err(error)),
+                };
+                let equipment = match equipment_content {
+                    Some(digest) => {
+                        match observe_channel_equipment(tx, &fence, digest, revision).await {
+                            Ok(equipment) => Some(equipment),
+                            Err(EquipmentError::Durability(error)) => return Err(error),
+                            Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                        }
+                    }
+                    None => None,
+                };
+                Ok(Ok(Some((inventory, equipment))))
+            })
+        })
+        .await?
+    }
+
     /// Observe both domain-9 custody halves at the same committed Character cut.
     /// The equipment observer keeps its scope and Content checks in this transaction.
     pub async fn checkout_initial_carried_view(
@@ -235,7 +423,8 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         equipment_content: Option<[u8; 32]>,
-    ) -> super::super::CheckoutResult<(ItemUseInventory, Option<EquipmentSnapshot>), ItemUseError> {
+    ) -> super::super::CheckoutResult<(ItemUseInventory, Option<EquipmentSnapshot>), ItemUseError>
+    {
         use super::super::{CheckoutOutcome, CheckoutResult};
         let Ok(recovery) = authority.record_for(self) else {
             return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
@@ -259,11 +448,21 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if equipment_content.is_some() {
-                        let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+                        let crate::foundation::RuntimeScopeRefV1::Channel {
+                            world_id,
+                            channel_id,
+                        } = fence.runtime_scope
+                        else {
                             return Ok(Err(ItemUseError::AuthorityRejected));
                         };
                         // Match the equipment writer's Content-before-Character lock order.
-                        if let Err(error) = lock_equipment_content(&mut tx, world_id.as_bytes(), channel_id.as_bytes()).await {
+                        if let Err(error) = lock_equipment_content(
+                            &mut tx,
+                            world_id.as_bytes(),
+                            channel_id.as_bytes(),
+                        )
+                        .await
+                        {
                             return match error {
                                 EquipmentError::Durability(error) => Err(error),
                                 _ => Ok(Err(ItemUseError::AuthorityRejected)),
@@ -288,7 +487,9 @@ impl DurabilityRoot {
                             let equipment = if let Some(digest) = equipment_content {
                                 match read_current_equipment_snapshot_in_transaction(
                                     &mut tx, &recovery, &node, &fence, digest,
-                                ).await {
+                                )
+                                .await
+                                {
                                     Ok(equipment) => Some(equipment),
                                     Err(EquipmentError::Durability(error)) => return Err(error),
                                     Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
@@ -334,7 +535,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -477,6 +678,33 @@ pub(in crate::durability) async fn reconcile_carried_death_tree(
     Ok(())
 }
 
+/// Whether an item below the main backpack that was in a death holds direct entries, the layout
+/// that [`reconcile_carried_death_tree`] rewrites. It is the same question, without its locks.
+async fn has_death_layout(
+    connection: &mut PgConnection,
+    character: crate::domain::CharacterId,
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH RECURSIVE tree(item, depth) AS ( \
+           SELECT item_instance_id, 0 FROM game_item_container_slots \
+             WHERE character_id = encode($1,'hex')::uuid \
+           UNION ALL \
+           SELECT e.item_instance_id, t.depth + 1 FROM tree t JOIN ( \
+             SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries \
+             UNION ALL \
+             SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries \
+           ) e ON e.parent_item_instance_id = t.item WHERE t.depth <= $2 \
+         ) SELECT EXISTS (SELECT 1 FROM tree t JOIN game_item_container_entries e \
+             ON e.parent_item_instance_id = t.item WHERE t.depth > 0 \
+               AND EXISTS (SELECT 1 FROM game_player_death_item_records d \
+                 WHERE d.item_instance_id = t.item AND d.operation = 1))",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(ITEM_LOOP_DEPTH_MAX)
+    .fetch_one(connection)
+    .await
+}
+
 pub(in crate::durability) async fn read_use_inventory(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
@@ -527,7 +755,26 @@ pub(in crate::durability) async fn read_carried_inventory(
                   i.definition_family, i.definition_production_key, i.definition_revision_ref, \
                   i.quantity, i.lifecycle, k.key_number, f.fluid_subtype AS fluid, \
                   EXISTS (SELECT 1 FROM game_item_bindings b \
-                    WHERE b.item_instance_id = c.item) AS bound \
+                    WHERE b.item_instance_id = c.item) AS bound, \
+                  (EXISTS (SELECT 1 FROM game_spell_item_temporal_schedules s \
+                     WHERE s.item_instance_id = c.item) \
+                   OR EXISTS (SELECT 1 FROM game_spell_field_temporal_schedules s \
+                     WHERE s.item_instance_id = c.item) \
+                   OR EXISTS (SELECT 1 FROM game_item_timed_states s \
+                     LEFT JOIN game_item_timed_definitions d ON \
+                       (d.definition_family, d.definition_production_key, \
+                        d.definition_revision_ref) = (i.definition_family, \
+                        i.definition_production_key, i.definition_revision_ref) \
+                     WHERE s.item_instance_id = c.item AND (s.deadline_at IS NOT NULL \
+                       OR ((s.charges IS NOT NULL OR s.remaining_ms IS NOT NULL) \
+                         AND (i.quantity = 1 AND NOT d.lit_continuous \
+                           AND (s.charges IS NULL) = (d.full_charges IS NULL) \
+                           AND (s.remaining_ms IS NULL) = (d.full_remaining_ms IS NULL) \
+                           AND (s.charges IS NULL \
+                             OR s.charges BETWEEN 1 AND d.full_charges) \
+                           AND (s.remaining_ms IS NULL \
+                             OR s.remaining_ms BETWEEN 1 AND d.full_remaining_ms)) \
+                           IS NOT TRUE)))) AS timed \
              FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.item \
              LEFT JOIN game_item_keys k ON k.item_instance_id = i.item_instance_id \
              LEFT JOIN game_item_fluid_states f ON f.item_instance_id = i.item_instance_id \
@@ -546,6 +793,7 @@ pub(in crate::durability) async fn read_carried_inventory(
         keys: Vec::new(),
         fluids: std::collections::BTreeMap::new(),
         bound: std::collections::BTreeSet::new(),
+        timed: std::collections::BTreeSet::new(),
         torches: std::collections::BTreeMap::new(),
     };
     let mut seen = std::collections::BTreeSet::new();
@@ -569,6 +817,9 @@ pub(in crate::durability) async fn read_carried_inventory(
         }
         if row.try_get("bound")? {
             inventory.bound.insert(id);
+        }
+        if row.try_get("timed")? {
+            inventory.timed.insert(id);
         }
         let item = InventoryItem {
             item_instance_id: id,
@@ -643,6 +894,7 @@ mod key_tests {
             keys: vec![([7; 16], 4321)],
             fluids: Default::default(),
             bound: Default::default(),
+            timed: Default::default(),
             torches: Default::default(),
         };
         assert_eq!(inventory.key_action([7; 16]), Some(4321));

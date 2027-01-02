@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::inspect_player::inspect_player;
 use crate::{
     combat_input::PlayCommand,
     play::{PlayLink, PlayView, play_channel},
@@ -120,8 +121,17 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     response(&link, &equipment)?;
     app.update();
     let text = visible(&mut app);
-    assert!(text.contains("Slot 1: Player helmet"));
-    assert!(text.contains("Slot 10: Player backpack"));
+    assert!(text.contains("Inspecting Player helmet"));
+    assert!(text.contains("Inspect Character Unknown player 0707"));
+    assert!(!text.contains("Tier: 0") && !text.contains("Count: 1"));
+    let slots = |app: &mut App| {
+        app.world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .filter(|control| matches!(control.kind, Kind::Select(_)))
+            .count()
+    };
+    assert_eq!(slots(&mut app), 2);
     assert!(text.contains("Attack: 30"));
     assert_eq!(
         app.world_mut()
@@ -142,11 +152,11 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
         Ok(())
     };
     toggle(&mut app)?;
-    assert!(!visible(&mut app).contains("Slot 1: Player helmet"));
+    assert_eq!(slots(&mut app), 0);
     assert!(visible(&mut app).contains("Outfit unavailable"));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     app.world_mut().resource_mut::<portrait::Cache>().artwork =
-        Some(super::super::outfit::preview::Assets::load(&root)?);
+        Some(super::super::outfit_preview::Assets::load(&root)?);
     use oteryn_client_runtime::appearance::{Catalogue, Context};
     outbox.bevy_outfit_test_panel(oteryn_client_ui::appearance::Panel {
         catalogue: with_palette.then_some(Catalogue {
@@ -235,7 +245,7 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     );
 
     toggle(&mut app)?;
-    assert!(visible(&mut app).contains("Slot 1: Player helmet"));
+    assert_eq!(slots(&mut app), 2);
     Ok(())
 }
 type Fixture = (
@@ -365,6 +375,14 @@ fn confirmed_response_is_rendered_and_refresh_reuses_the_existing_request_once()
     app.world_mut().trigger(Activate { entity: refresh });
     assert!(commands.try_recv().is_err());
     assert!(link.inspection_panel().pending);
+    app.update();
+    let sorted = |text: &str| {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    let asked = visible(&mut app);
+    assert_eq!(sorted(&asked), sorted(&text), "the shown item stays");
     Ok(())
 }
 #[test]
@@ -487,13 +505,49 @@ fn enter_escape_respect_the_top_modal_and_do_not_repeat_permission_actions() -> 
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+/// A click on the description focuses it for copying; Enter still closes the window.
+#[test]
+fn enter_closes_the_window_after_a_click_on_the_description() -> TestResult {
+    let (mut app, link, mut commands, _outbox) = app(true)?;
+    inspect(&link, &mut commands, Request::Item(7.try_into()?))?;
+    response(&link, &reply("Server sword"))?;
+    app.update();
+    let chat = app.world_mut().spawn(EditableText::new("hi")).id();
+    let description = app
+        .world_mut()
+        .query::<(Entity, &EditableText)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| {
+            text.value()
+                .to_string()
+                .contains("Attack: 30")
+                .then_some(entity)
+        })
+        .ok_or("description")?;
+    for (focused, open) in [(chat, true), (description, false)] {
+        app.world_mut()
+            .resource_mut::<bevy::input_focus::InputFocus>()
+            .set(focused, bevy::input_focus::FocusCause::Navigated);
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::Enter,
+            logical_key: LogicalKey::Enter,
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert_eq!(link.inspection_panel().open, open);
+    }
+    Ok(())
+}
 #[test]
 fn clipboard_payload_contains_only_accepted_item_information() -> TestResult {
     let (mut app, link, mut commands, _outbox) = app(true)?;
     inspect(&link, &mut commands, Request::Item(7.try_into()?))?;
     response(&link, &reply("Server sword"))?;
     app.update();
-    let text = copy_text(&link.inspection_panel()).ok_or("copy text")?;
+    let text = copy_text(&link.inspection_panel(), 0).ok_or("copy text")?;
     assert!(text.contains("Server sword"));
     assert!(text.contains("Attack: 30"));
     assert!(!text.contains("definition_ref"));
@@ -722,10 +776,8 @@ async fn inspect_consent_flow() -> TestResult {
         consent_peer::connect(&requester, &recipient).await?;
     let (mut recipient_app, recipient_link, mut recipient_wire) =
         consent_peer::connect(&recipient, &requester).await?;
-    let target = oteryn_renderer::TileCoord::new(101, 100);
     assert!(inspect_player(
         requester_app.world().non_send::<HostOwner>(),
-        target,
         recipient.entity,
     ));
 
@@ -871,5 +923,13 @@ fn deny_pending_consent(keypad: bool) -> TestResult {
     Ok(())
 }
 
+#[path = "tests/batch24_player.rs"]
+mod batch24_player;
+#[path = "tests/batch29_consent.rs"]
+mod batch29_consent;
+mod batch40_marks;
+#[path = "tests/controls.rs"]
+mod controls;
 #[path = "tests/global_access.rs"]
 mod global_access;
+mod layout;

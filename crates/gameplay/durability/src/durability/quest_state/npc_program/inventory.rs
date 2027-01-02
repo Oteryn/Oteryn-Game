@@ -1,5 +1,10 @@
 //! Advisory branch classification reads the same bounded custody as the writer.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::assert_gameplay_fence;
+use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::{
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
+};
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -42,13 +47,20 @@ pub fn requires_current_inventory(request: &NpcProgramRequest, source: &NpcRuleC
                 || source.equipped_storage_requirements(&request.npc).is_some()))
 }
 
+/// Whether a rule of `npc` looks at what the player wears.
+pub(super) fn reads_equipment(source: &NpcRuleCatalog, npc: &str) -> bool {
+    source
+        .equipped_requirements(npc)
+        .is_some_and(|required| !required.is_empty())
+}
+
 /// Prefetch the supported owners before the runtime/NPC identity recheck.
 pub fn inventory_prefetch_required(npc: &str, source: &NpcRuleCatalog) -> bool {
     npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE
         || source.outfit_exchange_keys(npc).is_some()
         || source.item_exchange_keys(npc).is_some()
         || source.equipped_storage_requirements(npc).is_some()
-        || matches!(npc, "oteryn:npc.tereban" | "oteryn:npc.pemaret")
+        || [HANDOFFS.tereban, HANDOFFS.pemaret].contains(&npc)
         || npc == oteryn_gameplay_quests::quest::hot_cuisine::NPC
 }
 
@@ -84,6 +96,7 @@ impl DurabilityRoot {
             .outfit_exchange_keys(npc)
             .or_else(|| source.item_exchange_keys(npc));
         let equipped = source.equipped_storage_requirements(npc).is_some();
+        let worn = reads_equipment(&source, npc);
         if !inventory_prefetch_required(npc, &source) {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -93,7 +106,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let npc = npc.to_owned();
         let mut participant = content;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run_with_context(&mut participant, move |holder, deadline, content| {
                 Box::pin(async move {
@@ -103,7 +116,7 @@ impl DurabilityRoot {
                     if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
                         return Ok(Err(error));
                     }
-                    let snapshot = if npc == postman_olrik::NPC {
+                    let snapshot = if npc == postman_olrik::OLRIK.npc {
                         postman_olrik::inventory(&mut tx, fence).await?
                     } else if equipped {
                         super::equipped::inventory(
@@ -120,14 +133,28 @@ impl DurabilityRoot {
                             .map_err(|_| DurabilityError::InvalidStoredState)?;
                         fathers_burden::inventory_for(&mut tx, fence, &keys).await?
                     } else if let Some(keys) = plain {
-                        fathers_burden::inventory_for(&mut tx, fence, &keys).await?
+                        let mut carried =
+                            fathers_burden::inventory_for(&mut tx, fence, &keys).await?;
+                        if worn {
+                            carried.equipped = super::equipped::inventory(
+                                &mut tx,
+                                &recovery,
+                                &node,
+                                fence,
+                                command,
+                                content.loop_content_digest(),
+                            )
+                            .await?
+                            .equipped;
+                        }
+                        carried
                     } else if npc == oteryn_gameplay_quests::quest::npc_rules::teleport::EMILIE {
                         let berry = oteryn_gameplay_quests::quest::npc_rules::teleport::WINTERBERRY_BUNCH;
                         fathers_burden::inventory_for(&mut tx, fence, &[berry.into()]).await?
-                    } else if npc == "oteryn:npc.tereban" {
+                    } else if npc == HANDOFFS.tereban {
                         fathers_burden::inventory(&mut tx, fence).await?
-                    } else if npc == "oteryn:npc.pemaret" {
-                        fathers_burden::inventory_for(&mut tx, fence, &[marlin_trophy::FISH.into()])
+                    } else if npc == HANDOFFS.pemaret {
+                        fathers_burden::inventory_for(&mut tx, fence, &[HANDOFFS.fish.into()])
                             .await?
                     } else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));

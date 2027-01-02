@@ -16,6 +16,7 @@ fn reply(outcome: stash::StashOutcome) -> StashResponse {
                 definition_revision: "r1".into(),
                 quantity: 7,
                 migration_required: false,
+                marketable: None,
                 stack_maximum: None,
             }],
         },
@@ -111,6 +112,40 @@ fn visible_carried_selection_stows_the_server_handle_and_blocks_repeated_input()
     assert!(panel_text(&panel).contains("cannot be stowed"));
     panel.carried.clear();
     assert!(request(&mut panel, Intent::Stow(item.handle)).is_none());
+    panel.actions_selected = true;
+    let visible = prepare_request_with_visible(&mut panel, Intent::Stow(item.handle), Some(item))
+        .ok_or("visible stack")?;
+    assert_eq!(
+        stash::decode_stash_query(&visible.payload)
+            .map_err(|_| "visible payload")?
+            .0
+            .action,
+        stash::StashAction::Stow(item.handle)
+    );
+    assert!(
+        prepare_request_with_visible(
+            &mut panel,
+            Intent::Stow(std::num::NonZeroU64::MAX),
+            Some(item)
+        )
+        .is_none()
+    );
+    assert!(
+        prepare_request_with_visible(&mut panel, Intent::StowMatching(item.handle), Some(item))
+            .is_none()
+    );
+    assert!(
+        prepare_request_with_visible(
+            &mut panel,
+            Intent::StowQuantity {
+                handle: item.handle,
+                amount: 1
+            },
+            Some(item)
+        )
+        .is_none()
+    );
+    assert!(panel.carried.is_empty());
     panel.selected = false;
     panel.carried.push(item);
     assert!(request(&mut panel, Intent::Stow(item.handle)).is_none());
@@ -158,6 +193,7 @@ fn filtered_sorted_stash_withdraws_the_displayed_server_handle() -> Result<(), &
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
+            marketable: None,
             stack_maximum: None,
         });
     }
@@ -212,6 +248,93 @@ fn invalid_stash_filter_is_reported_without_sending_a_command() {
         panel
             .feedback
             .as_deref()
-            .is_some_and(|message| message.contains("128 UTF-8 bytes"))
+            .is_some_and(|message| message.contains("128 characters"))
     );
+}
+
+/// The pages of the server are one list for the player, also after something was taken from it.
+#[test]
+fn pages_make_one_list_that_a_withdrawal_changes_in_place() -> Result<(), &'static str> {
+    let answer = |page: u8, names: &[&str], outcome| {
+        let mut answer = reply(outcome);
+        answer.reply.page = page.into();
+        answer.reply.has_more = page < 2;
+        answer.reply.rows = (page * 2..)
+            .zip(names)
+            .map(|(id, name)| stash::StashRow {
+                marketable: None,
+                handle: [id; 16],
+                definition_key: (*name).into(),
+                definition_revision: "r1".into(),
+                quantity: 7,
+                migration_required: false,
+                stack_maximum: None,
+            })
+            .collect();
+        answer
+    };
+    let names = |panel: &StashPanel| -> Vec<String> {
+        panel
+            .rows
+            .iter()
+            .map(|row| row.definition_key.clone())
+            .collect()
+    };
+    let page = |command: StashCommand| {
+        stash::decode_stash_query(&command.payload).map(|(intent, _)| intent.page)
+    };
+    let (opened, committed) = (stash::StashOutcome::Opened, stash::StashOutcome::Committed);
+    let mut panel = StashPanel {
+        selected: true,
+        ..Default::default()
+    };
+    request(&mut panel, Intent::Refresh).ok_or("open")?;
+    apply_result(&mut panel, &answer(0, &["a", "b"], opened));
+    for (number, rows) in [(1, ["c", "d"]), (2, ["e", "f"])] {
+        panel.feedback = Some("kept".into());
+        let more = request_more(&mut panel).ok_or("more")?;
+        assert_eq!(page(more), Ok(u32::from(number)));
+        apply_result(&mut panel, &answer(number, &rows, opened));
+        assert_eq!(panel.feedback.as_deref(), Some("kept"));
+    }
+    assert_eq!(names(&panel), ["a", "b", "c", "d", "e", "f"]);
+    assert!(request_more(&mut panel).is_none(), "the list has an end");
+
+    // Part of a stack: the list stays. The whole stack: the later rows move up.
+    let taken = Intent::Withdraw { row: 2, amount: 1 };
+    let command = request(&mut panel, taken).ok_or("withdraw")?;
+    assert_eq!(page(command), Ok(1));
+    apply_result(&mut panel, &answer(1, &["c", "d"], committed));
+    assert_eq!(names(&panel), ["a", "b", "c", "d", "e", "f"]);
+    request(&mut panel, taken).ok_or("withdraw")?;
+    apply_result(&mut panel, &answer(1, &["d", "e"], committed));
+    assert_eq!(names(&panel), ["a", "b", "d", "e"]);
+    assert!(panel.has_more && !panel.stale);
+
+    // By quantity the changed stack may stand on an earlier page now.
+    panel.sort = Sort::Stock;
+    request(&mut panel, taken).ok_or("withdraw")?;
+    apply_result(&mut panel, &answer(1, &["e", "f"], committed));
+    assert!(panel.stale);
+    let again = request_more(&mut panel).ok_or("read anew")?;
+    assert_eq!(page(again), Ok(0));
+    apply_result(&mut panel, &answer(0, &["d", "a"], opened));
+    assert_eq!(names(&panel), ["d", "a"]);
+    assert!(!panel.stale);
+
+    // A refused page is not asked for without end.
+    request_more(&mut panel).ok_or("more")?;
+    let mut refused = answer(1, &[], opened);
+    refused.status = CommandStatus::Rejected;
+    apply_result(&mut panel, &refused);
+    assert_eq!(names(&panel), ["d", "a"]);
+    assert!(request_more(&mut panel).is_none());
+    Ok(())
+}
+
+/// The next page as the window asks for it: the message on screen stays.
+fn request_more(panel: &mut StashPanel) -> Option<StashCommand> {
+    let command = prepare_request(panel, Intent::Next)?;
+    panel.pending = true;
+    Some(command)
 }

@@ -21,26 +21,15 @@ fn open_save_as(
     app: &mut bevy::prelude::App,
 ) -> Result<bevy::prelude::Entity, Box<dyn std::error::Error>> {
     use super::super::*;
-    use bevy::{
-        picking::{
-            backend::HitData,
-            events::Pointer,
-            pointer::{Location, PointerButton, PointerId},
-        },
-        text::TextReadWriteMode,
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerButton, PointerId},
     };
-    let row = app
-        .world_mut()
-        .query::<(Entity, &EditableText, &TextReadWriteMode)>()
-        .iter(app.world())
-        .find_map(|(entity, text, mode)| {
-            (text.value().to_string().contains("select this message")
-                && *mode == TextReadWriteMode::ReadOnly)
-                .then_some(entity)
-        })
-        .ok_or("message row")?;
+    let tab =
+        super::batch9_channels::tab(app, &super::batch9_channels::local()).ok_or("local tab")?;
     app.world_mut().trigger(PointerClick {
-        entity: row,
+        entity: tab,
         pointer: Pointer::new(
             PointerId::Mouse,
             Location {
@@ -75,7 +64,10 @@ fn wait_for_log_export(app: &bevy::prelude::App) -> Result<(), Box<dyn std::erro
             .link
             .chat_panel()
             .feedback;
-        if feedback.as_deref() == Some("Channel log written") {
+        // The text can still be the one of the log before, and it comes before the task's end.
+        if feedback.as_deref() == Some("Channel log written")
+            && super::super::widgets::messages::log_export_idle(app.world())
+        {
             return Ok(());
         }
         if std::time::Instant::now() >= deadline {
@@ -86,7 +78,7 @@ fn wait_for_log_export(app: &bevy::prelude::App) -> Result<(), Box<dyn std::erro
 }
 
 #[test]
-fn message_menu_exports_to_chosen_path_with_append_or_overwrite()
+fn tab_menu_exports_to_chosen_path_with_append_or_overwrite()
 -> Result<(), Box<dyn std::error::Error>> {
     use super::super::*;
 

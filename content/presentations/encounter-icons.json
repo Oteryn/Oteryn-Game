@@ -1,0 +1,19 @@
+{
+  "echo_name": "Echo Warden",
+  "cradle": [
+    0,
+    9,
+    5
+  ],
+  "torment": [
+    "goshnars-hatred-damage",
+    0,
+    2
+  ],
+  "shield": [
+    "timira-secondStage",
+    0,
+    10,
+    1
+  ]
+}

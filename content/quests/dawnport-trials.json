@@ -1,0 +1,25 @@
+{
+  "actions": [
+    [
+      25000,
+      "monk"
+    ],
+    [
+      25005,
+      "sorcerer"
+    ],
+    [
+      25006,
+      "druid"
+    ],
+    [
+      25007,
+      "paladin"
+    ],
+    [
+      25008,
+      "knight"
+    ]
+  ],
+  "level_limit": 20
+}

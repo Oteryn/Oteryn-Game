@@ -3,16 +3,28 @@
     "mechanic": "0802-store-refusal-reason",
     "kind": "handlers",
     "id": "0802-store-refusal-reason-handler",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [],
-    "direction": "client_to_server",
-    "reason": "Refusal reason native client consumer pending.",
+    "direction": "server_to_client",
+    "capability": 802,
+    "entry": "protocol.rs::apply",
     "not_applicable": {
-      "state": "The reason belongs to one purchase answer and keeps no state.",
-      "protocol": "The reason extends the Store purchase result.",
-      "view": "The Store window already shows the purchase result.",
+      "state": "The existing StorePanel shows the reason and keeps nothing else.",
+      "view": "The existing Store purchase notice renders the reason.",
       "input": "The reason adds no player input.",
       "settings": "The extension has no separate settings."
-    }
+    },
+    "push_messages": [
+      "CommandResult::StorePurchaseResult"
+    ],
+    "reducer": "protocol.rs::apply",
+    "test": "protocol.rs::a_refused_paid_service_says_why_and_points_to_the_refund"
+  },
+  {
+    "mechanic": "0802-store-refusal-reason",
+    "kind": "panels",
+    "id": "0802-store-refusal-reason-notice",
+    "status": "supported",
+    "entry": "protocol.rs::notice"
   }
 ]

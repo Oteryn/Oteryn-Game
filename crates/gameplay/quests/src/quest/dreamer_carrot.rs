@@ -1,13 +1,36 @@
 //! Crystal 201189f movement_carrot.lua:9-32. A carried offering, not quest progress.
 use super::world_callbacks::{Callback, ItemOnTarget, Position, Selector, Trigger};
 
-pub const KEY: &str = "oteryn:quest-callback/dreamers-challenge-carrot-entry";
-pub const ITEM: &str = "oteryn:item.tibia.i3595";
-pub const PREMIUM_SPEECH: &str = "It seems that Hugo doesn't like free accounts";
+use crate::quest::native_facts::facts;
+facts! {
+    "../../../../../content/quests/native-facts/dreamer-carrot.json",
+    pub KEY: text,
+    pub ITEM: text,
+    pub PREMIUM_SPEECH: text,
+    X: u16,
+    Y: u16,
+    FLOOR: i8,
+    UNIQUE: u16,
+    EFFECT: u16,
+    COST: u16,
+}
+
+#[test]
+fn loads_dreamer_carrot() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/dreamer-carrot.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"KEY":KEY,"ITEM":ITEM,"PREMIUM_SPEECH":PREMIUM_SPEECH,"X":X,"Y":Y,"FLOOR":FLOOR,"UNIQUE":UNIQUE,"EFFECT":EFFECT,"COST":COST})
+    );
+    Ok(())
+}
+
 pub const DESTINATION: Position = Position {
-    x: 32861,
-    y: 32235,
-    floor: -9,
+    x: X,
+    y: Y,
+    floor: FLOOR,
 };
 
 pub(crate) fn callback() -> Callback {
@@ -21,13 +44,13 @@ pub(crate) fn callback() -> Callback {
         ordinal: None,
         native: None,
         position: None,
-        unique: Some(2241),
+        unique: Some(UNIQUE),
         action: None,
         appearance: None,
     };
     callback.storage.clear();
     callback.effects = Default::default();
-    callback.effects.teleport_effect = Some(11);
+    callback.effects.teleport_effect = Some(EFFECT);
     callback.teleport = Some(DESTINATION);
     callback.requires_premium = true;
     callback.return_on_failure = true;
@@ -36,7 +59,7 @@ pub(crate) fn callback() -> Callback {
         on_step: false,
         item: ITEM.into(),
         alternatives: vec![],
-        count: 1,
+        count: COST,
         replacement: None,
         target_replacement: None,
         reusable: false,

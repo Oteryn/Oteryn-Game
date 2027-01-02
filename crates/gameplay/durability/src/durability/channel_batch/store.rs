@@ -82,7 +82,7 @@ use crate::domain::ItemInstanceId;
 use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -126,6 +126,11 @@ pub trait ChannelStore {
         1
     }
 
+    /// The check that answered the last `LostRight`, as a closed word for the log.
+    fn lost_at(&self) -> &'static str {
+        "unknown"
+    }
+
     /// Begin saving `scope`. The answer has the number of its last save in each stream.
     fn open(
         &self,
@@ -146,6 +151,8 @@ pub struct DurableChannelStore<'a, 'f, 's> {
     root: &'a DurabilityRoot,
     authority: &'a ReconciledCharacterAuthority<'f, 's>,
     node: &'a NodeIncarnationProof,
+    /// See [`ChannelStore::lost_at`].
+    lost_at: Mutex<Option<&'static str>>,
 }
 
 impl<'a, 'f, 's> DurableChannelStore<'a, 'f, 's> {
@@ -159,7 +166,13 @@ impl<'a, 'f, 's> DurableChannelStore<'a, 'f, 's> {
             root,
             authority,
             node,
+            lost_at: Mutex::new(None),
         }
+    }
+
+    /// Keep the name of the check that found another owner.
+    fn lost(&self, site: &'static str) {
+        *self.lost_at.lock().unwrap_or_else(PoisonError::into_inner) = Some(site);
     }
 
     /// Whether the database serves this owner right now. A server that restarts, or that ends
@@ -185,7 +198,10 @@ impl<'a, 'f, 's> DurableChannelStore<'a, 'f, 's> {
         item: Option<[u8; 16]>,
     ) -> SaveOutcome {
         match stopped {
-            Some(Stopped::LostRight) => SaveOutcome::LostRight,
+            Some(Stopped::LostRight(site)) => {
+                self.lost(site);
+                SaveOutcome::LostRight
+            }
             Some(Stopped::Refused(refusal)) => SaveOutcome::Refused(refusal),
             None if !may_pass_later(error) && self.answers(scope, generation).await => {
                 SaveOutcome::Refused(SaveRefusal {
@@ -223,16 +239,23 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
         self.root.save_streams().min(SAVE_STREAMS)
     }
 
+    fn lost_at(&self) -> &'static str {
+        self.lost_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or("unknown")
+    }
+
     async fn open(
         &self,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
     ) -> Result<LastSaves, OpenFailure> {
-        let recovery = self
-            .authority
-            .record_for(self.root)
-            .map_err(|_| OpenFailure::LostRight)?;
+        let recovery = self.authority.record_for(self.root).map_err(|_| {
+            self.lost("open_authority_record");
+            OpenFailure::LostRight
+        })?;
         let (node, stop) = (self.node.clone(), Stop::default());
         let stopped = stop.clone();
         let streams = i32::try_from(self.streams()).unwrap_or(1);
@@ -243,11 +266,11 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             .run_channel_save(&keys, deadline, move |tx| {
                 Box::pin(async move {
                     if !recovery_fence_is_current(tx, &recovery, true).await? {
-                        return Err(stop.set(Stopped::LostRight));
+                        return Err(stop.set(Stopped::LostRight("open_recovery_fence")));
                     }
                     lock_admission_relations(tx).await?;
                     if !assert_runtime_scope_fence(tx, scope, generation, &node).await? {
-                        return Err(stop.set(Stopped::LostRight));
+                        return Err(stop.set(Stopped::LostRight("open_scope_fence")));
                     }
                     let last: Vec<i64> = sqlx::query_scalar(
                         "SELECT game_channel_batch_open_streams($1, $2::text::numeric(20,0), $3)",
@@ -268,11 +291,15 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             .await;
         match opened {
             ChannelSaveOutcome::Committed(last) => Ok(last),
-            ChannelSaveOutcome::Refused(_) if stopped.take().is_some() => {
-                Err(OpenFailure::LostRight)
-            }
             // A second open of the same generation keeps the number, so the caller repeats it.
-            ChannelSaveOutcome::Refused(_) | ChannelSaveOutcome::Unknown => Err(OpenFailure::Later),
+            ChannelSaveOutcome::Refused(_) => Err(match stopped.take() {
+                Some(Stopped::LostRight(site)) => {
+                    self.lost(site);
+                    OpenFailure::LostRight
+                }
+                Some(Stopped::Refused(_)) | None => OpenFailure::Later,
+            }),
+            ChannelSaveOutcome::Unknown => Err(OpenFailure::Later),
         }
     }
 
@@ -285,6 +312,7 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             });
         }
         let Ok(recovery) = self.authority.record_for(self.root) else {
+            self.lost("authority_record");
             return SaveOutcome::LostRight;
         };
         let (stopped, writing) = (Stop::default(), Arc::new(AtomicUsize::new(LOCKING)));
@@ -385,7 +413,7 @@ impl Sending {
         let (scope, generation) = (self.save.scope, self.save.generation);
         self.begun.get_or_init(Instant::now);
         if !recovery_fence_is_current(tx, &self.recovery, true).await? {
-            return Err(self.stop.set(Stopped::LostRight));
+            return Err(self.stop.set(Stopped::LostRight("recovery_fence")));
         }
         lock_admission_relations(tx).await?;
         let locked = Instant::now();
@@ -395,7 +423,7 @@ impl Sending {
             return Ok(Begun::Already(saved));
         }
         if !assert_runtime_scope_fence(tx, scope, generation, &self.node).await? {
-            return Err(self.stop.set(Stopped::LostRight));
+            return Err(self.stop.set(Stopped::LostRight("scope_fence")));
         }
         Ok(Begun::Locked(locked))
     }
@@ -432,7 +460,7 @@ impl Sending {
         if number.checked_add(1) == Some(batch.number) {
             Ok(None)
         } else {
-            Err(self.stop.set(Stopped::LostRight))
+            Err(self.stop.set(Stopped::LostRight("batch_number")))
         }
     }
 
@@ -517,9 +545,39 @@ impl Sending {
         match item.write.write(tx, &context).await {
             Ok(()) => Ok(()),
             Err(QueuedItemError::Unavailable(error)) => Err(error),
-            Err(QueuedItemError::Refused) => Err(refuse(SaveRefusalReason::ItemChanged)),
+            Err(QueuedItemError::Refused) => {
+                log_refused_item(item, QueuedItemError::last_reason());
+                Err(refuse(SaveRefusalReason::ItemChanged))
+            }
         }
     }
+}
+
+/// The player already saw this action, so the operator gets to know which one it was.
+fn log_refused_item(item: &QueuedItem, reason: Option<String>) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let write = format!("{:?}", item.write);
+    let action = write
+        .split(|letter: char| !letter.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    let definition = item
+        .ground
+        .as_ref()
+        .or(item.lifted.as_ref())
+        .map_or("none", |lying| {
+            lying.item.definition.production_key.as_str()
+        });
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(Level::Warn, "durability", "queued_item_refused")
+            .field("action", FieldValue::Owned(action.to_owned()))
+            .field("definition", FieldValue::Owned(definition.to_owned()))
+            .field(
+                "reason",
+                FieldValue::Owned(reason.unwrap_or_else(|| "unknown".to_owned())),
+            ),
+    );
 }
 
 /// Run every deferred guard now, on the rows as the last member of the group left them. A later
@@ -606,10 +664,10 @@ async fn last_batch(
         .await?
     };
     let Some(row) = row else {
-        return Err(stop.set(Stopped::LostRight));
+        return Err(stop.set(Stopped::LostRight("batch_row_absent")));
     };
     if numeric_u64(&row, "ownership_generation")? != save.generation.get() {
-        return Err(stop.set(Stopped::LostRight));
+        return Err(stop.set(Stopped::LostRight("batch_generation")));
     }
     let id: Option<Vec<u8>> = sqlx::Row::try_get(&row, "batch_id")?;
     let id = id

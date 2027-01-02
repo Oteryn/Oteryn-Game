@@ -1,0 +1,18 @@
+{
+  "skills": [
+    ["magic", 29410],
+    ["melee", 29411],
+    ["shielding", 29408],
+    ["distance", 29409]
+  ],
+  "specific": [
+    ["chilli con carniphila", 29412],
+    ["svargrond salmon filet", 29413],
+    ["carrion casserole", 29414],
+    ["consecrated beef", 29415],
+    ["roasted wyvern wings", 29408],
+    ["carrot pie", 29409],
+    ["tropical marinated tiger", 29410],
+    ["delicatessen salad", 29411]
+  ]
+}

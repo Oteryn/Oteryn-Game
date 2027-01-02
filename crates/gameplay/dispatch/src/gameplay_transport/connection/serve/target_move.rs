@@ -67,6 +67,16 @@ pub(super) async fn follow_state(
     }
 }
 
+#[cfg(feature = "qualification-cast-evidence")]
+fn trace_refusal(session: &ServeState, command_id: u64, reason: &str) {
+    operator_event(&format!(
+        "event=qualification_target_command_refused session={} command_id={command_id} server_sequence={} reason={reason} retained_walk={}",
+        super::super::super::format_connection_trace(*session.admitted.game_session_id.as_bytes()),
+        session.sequence,
+        session.target_walk.is_some(),
+    ));
+}
+
 pub(super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     session: &mut ServeState,
@@ -76,9 +86,13 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         .target_move_window
         .admit(tokio::time::Instant::now())
     {
+        #[cfg(feature = "qualification-cast-evidence")]
+        trace_refusal(session, command.command_id, "intent_window");
         return Ok(reply(3));
     }
     let Ok(intent) = decode_target_move_intent(command.payload) else {
+        #[cfg(feature = "qualification-cast-evidence")]
+        trace_refusal(session, command.command_id, "invalid_intent");
         return Ok(reply(3));
     };
     session.target_walk = None;
@@ -112,9 +126,14 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
                     Ok(None) => 3,
                     Err(()) => 2,
                 };
+                #[cfg(feature = "qualification-cast-evidence")]
+                if disposition == 3 {
+                    trace_refusal(session, command.command_id, "route_rejected");
+                }
                 let route = result.ok().flatten();
-                if route.is_some() {
-                    // Canary FOLLOW clears the attack target; walking uses one Movement clock.
+                if route.is_some() && matches!(target, AutoWalkTarget::Follow(_)) {
+                    // Canary FOLLOW clears the attack target; a walk to a cell keeps it (Crystal
+                    // `Game::playerAutoWalk`). Walking uses one Movement clock.
                     let _ = authority
                         .attack_target(actor, id, command.command_id, None)
                         .await;

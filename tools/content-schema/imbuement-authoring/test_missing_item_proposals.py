@@ -1,7 +1,7 @@
 """Check proposed Items against the owning contract and admission boundary."""
-from copy import deepcopy
 import json
 import unittest
+from copy import deepcopy
 from unittest.mock import patch
 
 import missing_item_proposals as proposals
@@ -10,7 +10,20 @@ import missing_item_proposals as proposals
 class MissingItemProposalTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.packet = proposals.build()
+        cls.current = proposals.build()
+        before = proposals.canonical_items()
+        del before["oteryn:item.tibia.i53192"]
+        with patch.object(proposals, "canonical_items", return_value=before):
+            cls.packet = proposals.build()
+
+    def test_sailors_backpack_retires_only_after_canonical_admission(self):
+        self.assertEqual(self.current["proposals"], [])
+        self.assertEqual(self.current["retired_proposals"][:1], self.packet["retired_proposals"])
+        self.assertEqual(len(self.current["retired_proposals"]), 2)
+        backpack = self.current["retired_proposals"][1]
+        self.assertEqual(backpack["source_client_id"], 53192)
+        self.assertEqual(backpack["identity_state"], "RETIRED_CANONICAL_IDENTITY")
+        self.assertEqual(backpack["item_ref"], self.packet["proposals"][0]["proposed_item_ref"])
 
     def test_active_proposal_passes_owning_validator_with_no_warnings(self):
         self.assertEqual(len(self.packet["proposals"]), 1)
@@ -47,21 +60,27 @@ class MissingItemProposalTests(unittest.TestCase):
         self.assertEqual(source["facts"]["introduced_on"], "2024-08-06")
 
     def test_retirement_requires_the_e06_canonical_identity(self):
-        with patch.object(proposals, "canonical_items", return_value={}):
-            with self.assertRaisesRegex(ValueError, "E06 canonical identity is missing"):
-                proposals.build()
+        with (
+            patch.object(proposals, "canonical_items", return_value={}),
+            self.assertRaisesRegex(ValueError, "E06 canonical identity is missing"),
+        ):
+            proposals.build()
 
     def test_future_introduction_cannot_be_qualified_for_current_target(self):
         self.assertEqual(proposals.qualify_current_target("2026-10-01", "2026-10-01"),
                          "PREEXISTING_TARGET_SOURCE_VERSION")
         for introduced in ("2026-10-02", "2027-01-01"):
-            with self.subTest(introduced=introduced):
-                with self.assertRaisesRegex(ValueError, "after the current target"):
-                    proposals.qualify_current_target(introduced, "2026-10-01")
+            with (
+                self.subTest(introduced=introduced),
+                self.assertRaisesRegex(ValueError, "after the current target"),
+            ):
+                proposals.qualify_current_target(introduced, "2026-10-01")
         for introduced in ("2026-02-30", "2026-8-4", "unknown"):
-            with self.subTest(introduced=introduced):
-                with self.assertRaises(ValueError):
-                    proposals.qualify_current_target(introduced, "2026-10-01")
+            with (
+                self.subTest(introduced=introduced),
+                self.assertRaises(ValueError),
+            ):
+                proposals.qualify_current_target(introduced, "2026-10-01")
 
     def test_revision_links_match_named_wiki_identity(self):
         for source in json.loads(proposals.FACTS.read_bytes())["records"]:
@@ -109,9 +128,11 @@ class MissingItemProposalTests(unittest.TestCase):
     def test_proposal_cannot_silently_overwrite_admitted_identity(self):
         admitted = proposals.canonical_items()
         admitted["oteryn:item.tibia.i53192"] = {}
-        with patch.object(proposals, "canonical_items", return_value=admitted):
-            with self.assertRaisesRegex(ValueError, "already admitted"):
-                proposals.build()
+        with (
+            patch.object(proposals, "canonical_items", return_value=admitted),
+            self.assertRaisesRegex(ValueError, "already admitted"),
+        ):
+            proposals.build()
 
     def test_test_labels_do_not_assert_obtainability(self):
         self.assertEqual(len(self.packet["test_item_evidence"]), 4)
@@ -169,14 +190,16 @@ class MissingItemProposalTests(unittest.TestCase):
                 source["facts"][field] = value
                 source["field_evidence"]["facts." + field]["observed_value"] = value
                 source["field_evidence_sha256"] = proposals.digest(source["field_evidence"])
-                from pathlib import Path
                 import tempfile
+                from pathlib import Path
                 with tempfile.TemporaryDirectory() as folder:
                     path = Path(folder) / "facts.json"
                     path.write_text(json.dumps(facts))
-                    with patch.object(proposals, "FACTS", path):
-                        with self.assertRaisesRegex(ValueError, expected_error):
-                            proposals.build()
+                    with (
+                        patch.object(proposals, "FACTS", path),
+                        self.assertRaisesRegex(ValueError, expected_error),
+                    ):
+                        proposals.build()
 
 
 if __name__ == "__main__":

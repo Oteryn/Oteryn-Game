@@ -102,6 +102,23 @@ pub(crate) fn select(epoch: u64, mut draw: impl FnMut(&str) -> u64) -> u64 {
     })
 }
 
+/// An encounter that is also a daily recipe has one state a day: the drawn recipe variant.
+/// Two draws would open the nest on the map while the encounter stays sealed.
+pub fn follow_recipes(mut selection: u64, recipes: crate::recipes::Selected) -> u64 {
+    for family in crate::recipes::definitions().into_iter().flatten() {
+        let Some(encounter) = definitions().iter().find(|entry| entry.key == family.key) else {
+            continue;
+        };
+        let open = recipes
+            .variant(family)
+            .is_some_and(|variant| variant.key != "sealed");
+        let shift = 2 * encounter.slot;
+        let chosen: u64 = if open { 2 } else { 1 };
+        selection = (selection & !(3_u64 << shift)) | (chosen << shift);
+    }
+    selection
+}
+
 pub(crate) fn valid(selection: u64) -> bool {
     let admitted = definitions()
         .iter()
@@ -121,6 +138,38 @@ mod tests {
     use super::*;
     use crate::daily::DailyWorldChanges;
     use crate::decision::NativeDecision;
+
+    #[test]
+    fn spider_nest_encounter_follows_the_drawn_recipe() -> Result<(), String> {
+        let encounter = definitions()
+            .iter()
+            .find(|entry| entry.key == "spider_nest")
+            .ok_or("Spider Nest recipe")?;
+        let foreign = 1_u64 << 40;
+        let (mut open_days, mut sealed_days) = (0, 0);
+        for epoch in 1..=64 {
+            let recipes = crate::recipes::Selected::roll(&[42; 16], epoch)?;
+            let portal = recipes
+                .active()
+                .any(|(family, variant)| family.key == "spider_nest" && variant.key == "open");
+            for drawn in [1_u64 << (2 * encounter.slot), 2_u64 << (2 * encounter.slot)] {
+                let selection = follow_recipes(drawn | foreign, recipes);
+                assert_eq!(encounter.is_open(selection), portal, "epoch {epoch}");
+                assert_eq!(
+                    encounter.layer(selection) == Some(encounter.sealed_layer.as_str()),
+                    !portal
+                );
+                assert_eq!(selection & foreign, foreign);
+            }
+            if portal {
+                open_days += 1;
+            } else {
+                sealed_days += 1;
+            }
+        }
+        assert!(open_days > 0 && sealed_days > 0);
+        Ok(())
+    }
 
     #[test]
     fn spider_nest_membership_survives_reload_and_rejects_other_homes() -> Result<(), String> {

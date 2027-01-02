@@ -79,7 +79,7 @@ custody from those authored loadouts. It requires every artifact when a
 capture directory is supplied.
 The routed PostgreSQL case `player_trade_e04_recorded_logout_race_and_fresh_custody`
 can also produce the files locally. With that same capture directory set,
-run `cargo test --locked -p oteryn-client --lib e04_replays_recorded_trade_and_logout_race`
+run `cargo test --locked -p oteryn-client-play --lib e04_replays_recorded_trade_and_logout_race`
 to exercise the exact recorded exchanges.
 
 MAPBOT-1 adds `client_phases/map_journey.rs` to the real-world journey. Its

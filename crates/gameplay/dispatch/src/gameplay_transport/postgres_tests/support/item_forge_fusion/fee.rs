@@ -89,6 +89,37 @@ pub(in super::super) async fn assert_charge(
     receipt(h, action, reply, Some((100, 0, FEE))).await
 }
 
+/// A roll that loses at the plain 50% wins inside a 120 forge chance event.
+pub(in super::super) async fn event_fusion(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"Forge Time","startdate":"01/01/2020",
+            "enddate":"12/31/9998","ingame":{"forgechance":120}}]}"#,
+    )
+    .map_err(debug)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let _event = test_clock::set(schedule, i64::try_from(now.as_secs())?);
+    let (mut action, bank_before) = prepare(h).await?;
+    action.occurrence =
+        occurrence_for(h, 146, |rolls| (50..70).contains(&rolls[0]) && rolls[2] < 7400).await?;
+    let (action, (status, reply)) = exchange_pair(
+        owner,
+        admitted,
+        action,
+        PairSelection {
+            indices: Some((4, 3)), // three newer coin stacks, donor, receiver
+            ..PairSelection::default()
+        },
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_charge(h, action, bank_before, &reply).await
+}
+
 pub(in super::super) async fn failure_then_success(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,

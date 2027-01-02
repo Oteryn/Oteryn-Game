@@ -144,14 +144,15 @@ fn run() -> Result {
         .ok_or("shop widgets")?
         .status;
     let labels = [
-        "Completed",
-        "NPC shop refused: not in range\nTrade refused: Move closer to the NPC",
-        "NPC shop refused: no open conversation\nTrade refused: Start a conversation with the NPC first",
-        "NPC shop refused: rate limited\nTrade refused: Too many requests. Wait a moment and try again",
-        "NPC shop refused: stale catalogue or price\nThe shop quote changed. Check the new price before trading",
-        "NPC shop request rejected\nTrade refused: The NPC could not complete the request",
-        "Insufficient funds",
-        "Trade refused: insufficient backpack space or carrying capacity",
+        // A done trade needs no words of the client.
+        "",
+        "Too far away.",
+        "Start a conversation with the NPC first",
+        "You are exhausted.",
+        "The shop quote changed. Check the new price before trading",
+        "Sorry, not possible.",
+        "You do not have enough money.",
+        "You do not have enough capacity.",
     ];
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -287,10 +288,7 @@ fn run_stale_actions() -> Result {
             tokio::time::timeout(Duration::from_secs(3), received).await??;
             app.update();
             let text = &app.world().get::<Text>(status).ok_or("shop status")?.0;
-            assert!(
-                text.contains("Quote refresh refused: Move closer to the NPC"),
-                "{action:?}: {text}"
-            );
+            assert!(text.contains("Too far away."), "{action:?}: {text}");
             task.abort();
         }
         Ok(())

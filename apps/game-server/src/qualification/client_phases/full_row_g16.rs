@@ -53,7 +53,7 @@ async fn send(
     gate(client, capability)?;
     let reply = client
         .session_mut()
-        .gated_command(capability, command, payload)
+        .settled_reply(capability, command, payload)
         .await?;
     client.service_liveness(Duration::from_millis(50)).await?;
     Ok((reply.status, reply.payload))

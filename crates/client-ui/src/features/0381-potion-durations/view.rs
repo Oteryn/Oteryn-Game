@@ -45,7 +45,7 @@ pub fn panel_text_at(panel: &PotionDurationsPanel, now: Instant) -> String {
     }
     text
 }
-fn potion_name(item: u32) -> &'static str {
+pub fn potion_name(item: u32) -> &'static str {
     match item {
         36723 => tr!("Kooldown Aid"),
         36724 => tr!("Strike Enhancement"),

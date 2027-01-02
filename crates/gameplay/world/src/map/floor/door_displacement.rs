@@ -1,6 +1,14 @@
 //! Source door closing pushes one occupant E, S, N, W before the door CAS.
 use super::*;
 
+/// Who stands in the closing doorway: its protection-zone lock and, for a player, the facts that
+/// decide which furniture and doors it may stand on. A creature has no such facts.
+#[derive(Clone, Copy)]
+pub struct DoorOccupant<'a> {
+    pub pz_blocked: bool,
+    pub player: Option<&'a dyn CellBlocker>,
+}
+
 struct DoorDisplacement<'a> {
     cells: &'a NativeEntryMovementCells,
     doors: &'a super::super::door::DoorBook,
@@ -9,7 +17,7 @@ struct DoorDisplacement<'a> {
     actor: ExactActorRef,
     expected: MovementPositionSnapshot,
     destination: MovementLocalPosition,
-    pz_blocked: bool,
+    occupant: DoorOccupant<'a>,
 }
 
 #[allow(
@@ -23,7 +31,7 @@ pub fn prepare_quest_door_displacement<'a>(
     key: u64,
     actor: ExactActorRef,
     expected: MovementPositionSnapshot,
-    pz_blocked: bool,
+    occupant: DoorOccupant<'a>,
 ) -> Result<impl crate::foundation::SourceStepCommitProof + 'a, MovementError> {
     let at = expected.position();
     for (dx, dy) in [(1, 0), (0, 1), (0, -1), (-1, 0)] {
@@ -42,7 +50,7 @@ pub fn prepare_quest_door_displacement<'a>(
                 y,
                 floor: at.floor,
             },
-            pz_blocked,
+            occupant,
         };
         if proof.check(runtime).is_ok() {
             return Ok(proof);
@@ -80,7 +88,23 @@ impl DoorDisplacement<'_> {
         // Canary's queryAdd uses FLAG_IGNOREBLOCKCREATURE. Terrain, other
         // doors and the native protection-zone policy still qualify the tile.
         if ground_of(self.cells)(cell) != Ground::Walkable
-            || !landable_of(self.cells, self.pz_blocked, &BundleDoors(self.doors))(cell)
+            || !landable_of(
+                self.cells,
+                self.occupant.pz_blocked,
+                &BundleDoors(self.doors),
+            )(cell)
+            // A player is not pushed onto a tile it would be sent back from.
+            || self.occupant.player.is_some_and(|access| {
+                player_door_entry_blocked(
+                    self.cells,
+                    LogicalCell {
+                        x: cell.0,
+                        y: cell.1,
+                        z: cell.2,
+                    },
+                    access,
+                )
+            })
         {
             return Err(MovementError::Blocked);
         }

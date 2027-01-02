@@ -23,6 +23,8 @@ pub struct Panel {
     pub committed_intent: Option<FeatureCommand>,
     pub bid_refresh: Option<(String, FeatureCommand)>,
     pub bid_refresh_next: Option<(String, String)>,
+    /// The house whose row the reload after the last bid replaced.
+    pub bid_refreshed: Option<String>,
     pub world: [u8; 16],
     pub town: String,
     pub page: Page,
@@ -48,6 +50,9 @@ impl Panel {
             .bid_refresh
             .take()
             .filter(|(_, pending)| pending == command);
+        if bid_refresh.is_none() {
+            self.bid_refreshed = None;
+        }
         let after = self.pending_after.take();
         let acl_write = std::mem::take(&mut self.pending_acl);
         let acl_read = std::mem::take(&mut self.pending_acl_read);
@@ -108,6 +113,7 @@ impl Panel {
                             self.page.rows.iter_mut().find(|row| row.house == *target)
                         {
                             *row = updated;
+                            self.bid_refreshed = Some(target.clone());
                         }
                     } else if let Some(cursor) = page.cursor
                         && &cursor < target

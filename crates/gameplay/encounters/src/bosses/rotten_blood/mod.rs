@@ -18,12 +18,10 @@ pub mod pillar_of_dark_energy_think;
 pub mod summon_wave;
 pub mod vemiath_think;
 
-const GLOOM_INITIAL_RANGE_TILES: u16 = 3;
-const GLOOM_JUMP_RANGE_TILES: u16 = 6;
-const GLOOM_BASE_DAMAGE: u32 = 2_250;
-const GLOOM_JUMP_NUMERATOR: u32 = 3;
-const GLOOM_JUMP_DENOMINATOR: u32 = 2;
-const ROTTEN_CHARGE_ROOM_DAMAGE: u32 = 1_250;
+use oteryn_gameplay_quests::quest::rotten_blood::{
+    GLOOM_BASE_DAMAGE, GLOOM_INITIAL_RANGE_TILES, GLOOM_JUMP_DENOMINATOR, GLOOM_JUMP_NUMERATOR,
+    GLOOM_JUMP_RANGE_TILES, ROTTEN_CHARGE_ROOM_DAMAGE,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RoomPosition {
@@ -141,4 +139,18 @@ impl RottenBloodEncounterOwner {
             }
         }
     }
+}
+
+#[test]
+fn rotten_room_damage_and_chain_parameters() {
+    assert_eq!((GLOOM_INITIAL_RANGE_TILES, GLOOM_JUMP_RANGE_TILES), (3, 6));
+    assert_eq!(
+        (
+            GLOOM_BASE_DAMAGE,
+            GLOOM_JUMP_NUMERATOR,
+            GLOOM_JUMP_DENOMINATOR
+        ),
+        (2_250, 3, 2)
+    );
+    assert_eq!(ROTTEN_CHARGE_ROOM_DAMAGE, 1_250);
 }

@@ -63,6 +63,7 @@ const SQL_KEY33_FUNCTIONS: [(&str, &str, &str); 6] = [
 #[rustfmt::skip]
 const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/arena_match/pit_reset.rs", "retire_arena_pit_items"),
+    ("crates/gameplay/durability/src/durability/character_stash.rs", "apply"),
     ("crates/gameplay/durability/src/durability/consume_transform.rs", "consume_count"),
     ("crates/gameplay/durability/src/durability/consume_transform.rs", "persist_action"),
     ("crates/gameplay/durability/src/durability/consume_transform/dispenser.rs", "prepare"),
@@ -79,7 +80,6 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_craft/soulpit.rs", "place_output"),
     ("crates/gameplay/durability/src/durability/item_decay_retire.rs", "apply_retire"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "apply_loop_move_with_source_policy"),
-    ("crates/gameplay/durability/src/durability/item_loop_move.rs", "read_item_loop_ground_container"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "write_loop_ground"),
     ("crates/gameplay/durability/src/durability/item_loop_move/altar_arrival.rs", "commit_item_loop_altar_arrival"),
     ("crates/gameplay/durability/src/durability/item_loop_move/dreamer_ring.rs", "commit_item_loop_dreamer_ring"),
@@ -93,7 +93,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_transfer.rs", "apply_transfer"),
     ("crates/gameplay/durability/src/durability/map_item_mint.rs", "apply_mint"),
     ("crates/gameplay/durability/src/durability/native_map_items.rs", "adopt_current_ground"),
-    ("crates/gameplay/durability/src/durability/native_map_items.rs", "initialize_in_transaction"),
+    ("crates/gameplay/durability/src/durability/native_map_items.rs", "initialize_placements"),
     ("crates/gameplay/durability/src/durability/native_map_items/elemental_energy.rs", "adopt"),
     ("crates/gameplay/durability/src/durability/player_death_items.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback.rs", "apply_input_in_scope"),
@@ -116,14 +116,12 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
 ];
 
 /// Non-lane readers use key 33 to stabilize custody, never to write a key-33 table.
-// WRITE-1: the container view rereads ancestry/placement after item locks; TEXT checks
-// Ground custody under its Character fence and writes only text state/receipts.
+// WRITE-1: TEXT checks Ground custody under its Character fence and writes only text state/receipts.
 // Keep each registration on one line so parallel additions remain insert-only.
 #[rustfmt::skip]
 const NON_LANE_KEY33_READS: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/consume_transform/dispenser.rs", "prepare"),
     ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "dispenser_row"),
-    ("crates/gameplay/durability/src/durability/item_loop_move.rs", "read_item_loop_ground_container"),
     ("crates/gameplay/durability/src/durability/item_text.rs", "lock_ground_text_item"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_read.rs", "matches"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "lock_ground_scope"),
@@ -146,7 +144,7 @@ const LANE_PROOFS: [&str; 6] = [
 const DELEGATED: [(&str, &str, &str); 1] = [(
     "crates/gameplay/durability/src/durability/native_map_items.rs",
     "adopt_current_ground",
-    "initialize_in_transaction",
+    "initialize_placements",
 )];
 
 /// Returning an authority does not prove that the caller held one. Only inputs
@@ -478,7 +476,7 @@ fn physical_item_owner_only_borrows_lane_authorities() {
 fn guarded_cast_writers_reserve_in_s_and_release_a_definite_rejection() {
     for (file, refusal, releases) in [
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
             "Rejected(NATIVE_NEW_WRITE_REFUSED)|item_tx::SpellItemError::FieldCapabilityRefused)=>{",
             &[
                 "release_definitely_uncommitted_spell_batch(&installation.physical)",
@@ -486,7 +484,7 @@ fn guarded_cast_writers_reserve_in_s_and_release_a_definite_rejection() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
             "Rejected(WORLD_ITEM_NEW_GRANT_REFUSED|\"no equipped main backpack\"|\"backpack capacity exceeded\")|items::SpellItemError::FieldCapabilityRefused)=>{",
             &[
                 "release_definitely_uncommitted_spell_batch(&attempt.physical)",
@@ -494,7 +492,7 @@ fn guarded_cast_writers_reserve_in_s_and_release_a_definite_rejection() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
             "Rejected(PARAMETER_NEW_GRANT_REFUSED)|items::SpellItemError::FieldCapabilityRefused)=>{",
             &["release_definitely_uncommitted_spell_batch(&installation.physical)"][..],
         ),
@@ -579,7 +577,7 @@ fn familiar_history_marks_the_window_before_any_fallible_reconciliation() {
 fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
     for (file, outcome, follow_ups) in [
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
             "letitems=matchitem_tx::apply_spell_items_in_transaction_guarded(",
             &[
                 "write_parameter_result_in_transaction(",
@@ -588,7 +586,7 @@ fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
             "letoutcome=matchitems::apply_spell_items_in_transaction_guarded(",
             &[
                 "prepare_character_build_in_transaction(",
@@ -596,7 +594,7 @@ fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
             "letoutcome=matchitems::apply_spell_items_in_transaction_guarded(",
             &[
                 "write_parameter_result_in_transaction(",
@@ -639,10 +637,10 @@ fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
 #[test]
 fn every_cast_writer_runs_its_pass_under_a_cancel_safe_guard() {
     for file in [
-        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/familiar_cast.rs",
     ] {
         let raw = fs::read_to_string(root().join(file)).expect("source");
         let text = collapse(&raw).replace(' ', "");
@@ -674,10 +672,10 @@ fn every_cast_writer_runs_its_pass_under_a_cancel_safe_guard() {
 #[test]
 fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
     for file in [
-        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/familiar_cast.rs",
     ] {
         let raw = fs::read_to_string(root().join(file)).expect("source");
         let text = collapse(&raw).replace(' ', "");
@@ -697,7 +695,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         }
     }
     let raw = fs::read_to_string(
-        root().join("../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs"),
+        root().join("../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs"),
     )
     .expect("source");
     let text = collapse(&raw).replace(' ', "");
@@ -717,7 +715,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         .expect("native records the installed cast under the guard");
     // A cast from memory records through the same function, which takes no lock of its own.
     let shared = fs::read_to_string(root().join(
-        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/from_memory.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast/from_memory.rs",
     ))
     .expect("source");
     let shared = collapse(&shared).replace(' ', "");
@@ -725,7 +723,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         .find("fnrecord_installed_cast(")
         .expect("the shared record of an installed cast");
     let kills = shared[at..]
-        .find("self.record_spell_kills_locked(attack,states,runtime,std::iter::once(batch));")
+        .find("self.host.record_spell_kills_locked(attack,states,runtime,std::iter::once(batch));")
         .expect("an installed cast records its kills under the caller's guards");
     assert!(
         !shared[at..at + kills].contains(".await") && !shared[at..at + kills].contains(".lock("),

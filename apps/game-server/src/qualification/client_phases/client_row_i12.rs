@@ -158,7 +158,11 @@ async fn refine(
     let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("pick reply: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!("pick refine returned {:?}/{disposition:?}", reply.status).into());
+        return Err(format!(
+            "pick refine returned {:?}/{disposition:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let delta = loop {

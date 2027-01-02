@@ -8,9 +8,26 @@ const CRYSTAL: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
 // Historical exact identity binding is preserved independently of current policy facts.
 const CRYSTAL_BINDING: &str = "ff7ede593c69d4c658b382c97443e8155926924a";
 const CANARY: &str = "47dfd51f45280a59a1d3e50ba7edd573d7234446";
-const IDS: [&str; 8] = [
-    "42069", "42070", "42071", "42072", "44684", "44685", "44686", "44687",
-];
+// Keep validation independent of the candidate bytes by reading the pinned capture.
+// An invalid embedded capture is a build defect.
+#[allow(clippy::expect_used)]
+static SOURCE: std::sync::LazyLock<serde_json::Value> =
+    std::sync::LazyLock::new(|| serde_json::from_slice(CAPTURE).expect("item capture"));
+#[allow(clippy::expect_used)] // Missing identity in the embedded capture is a build defect.
+static IDS: std::sync::LazyLock<[&str; 8]> = std::sync::LazyLock::new(|| {
+    let records = SOURCE["records"].as_array().expect("item records");
+    assert_eq!(records.len(), 8);
+    std::array::from_fn(|i| {
+        records[i]["production_binding"]["external_id"]
+            .as_str()
+            .expect("external item id")
+    })
+});
+#[test]
+fn source_ids_are_sorted_and_unique() {
+    assert!(IDS.windows(2).all(|w| w[0] < w[1]));
+}
+
 const CAPTURE: &[u8] = include_bytes!(
     "../../../../../../tools/content-schema/native-gameplay/m25-corpse-item-profiles.json"
 );
@@ -32,9 +49,8 @@ fn qualify(capture: &[u8], packet: &[u8]) -> Result<Vec<ItemProfileRecord>, Cont
         .map_err(|_| invalid("M25 corpse existing identity packet"))?;
     if capture["schema"] != "OTERYN_M25_CORPSE_ITEM_PROFILES/v1"
         || capture["source_revisions"] != serde_json::json!({"crystal":CRYSTAL,"canary":CANARY})
-        || capture["roots"] != serde_json::json!([42069, 44687])
-        || capture["decay_chains"]
-            != serde_json::json!([[42069, 42072, 42071, 42070], [44687, 44686, 44685, 44684]])
+        || capture["roots"] != SOURCE["roots"]
+        || capture["decay_chains"] != SOURCE["decay_chains"]
         || packet["schema"] != "OTERYN_SOURCE_ITEM_IDENTITY_CANDIDATE/v1"
         || packet["family"] != "Item"
         || packet["qualification"]["source_revision"] != CANARY
@@ -54,7 +70,7 @@ fn qualify(capture: &[u8], packet: &[u8]) -> Result<Vec<ItemProfileRecord>, Cont
             return Err(invalid("M25 corpse Canary existing reference"));
         }
     }
-    for (record, id) in records.iter().zip(IDS) {
+    for (record, id) in records.iter().zip(*IDS) {
         let binding = &record.production_binding;
         let canary = id.starts_with("446");
         if !exact_binding(

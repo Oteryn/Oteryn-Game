@@ -3,6 +3,7 @@ pub mod character_views;
 pub mod daily_kills;
 pub mod online_sessions;
 mod validation;
+pub mod world_daily;
 pub(super) use validation::publication_supported;
 pub use validation::{decode_character_snapshot, decode_watermark};
 
@@ -21,9 +22,10 @@ pub enum Family {
     CharacterOutfit,
     CharacterOnlineSessions,
     WorldDailyKills,
+    WorldDaily,
 }
 impl Family {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::CharacterDeaths,
         Self::Guild,
         Self::House,
@@ -33,6 +35,7 @@ impl Family {
         Self::CharacterOutfit,
         Self::CharacterOnlineSessions,
         Self::WorldDailyKills,
+        Self::WorldDaily,
     ];
     pub const fn wire(self) -> &'static str {
         match self {
@@ -45,6 +48,7 @@ impl Family {
             Self::CharacterOutfit => "character_outfit",
             Self::CharacterOnlineSessions => "character_online_sessions",
             Self::WorldDailyKills => "world_daily_kills",
+            Self::WorldDaily => "world_daily",
         }
     }
     pub const fn operation(self) -> Operation {
@@ -58,6 +62,7 @@ impl Family {
             Self::CharacterOutfit => Operation::PublishCharacterOutfitV2,
             Self::CharacterOnlineSessions => Operation::PublishCharacterOnlineSessionV2,
             Self::WorldDailyKills => Operation::PublishWorldDailyKillsV2,
+            Self::WorldDaily => Operation::PublishWorldDailyV2,
         }
     }
 }
@@ -72,6 +77,7 @@ pub struct Activation {
     pub character_outfit: bool,
     pub character_online_sessions: bool,
     pub world_daily_kills: bool,
+    pub world_daily: bool,
 }
 impl Family {
     /// All compiled snapshot families have durable sources; activation remains independent.
@@ -90,6 +96,7 @@ impl Family {
             Self::CharacterOutfit => activation.character_outfit,
             Self::CharacterOnlineSessions => activation.character_online_sessions,
             Self::WorldDailyKills => activation.world_daily_kills,
+            Self::WorldDaily => activation.world_daily,
         }
     }
 }
@@ -213,6 +220,7 @@ pub enum Body {
 
     OnlineSessions(Vec<online_sessions::Session>),
     DailyKills(Vec<daily_kills::Day>),
+    WorldDaily(Vec<world_daily::Daily>),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
@@ -254,6 +262,7 @@ impl Snapshot {
             Body::Outfit(_) => Family::CharacterOutfit,
             Body::OnlineSessions(_) => Family::CharacterOnlineSessions,
             Body::DailyKills(_) => Family::WorldDailyKills,
+            Body::WorldDaily(_) => Family::WorldDaily,
         }
     }
     fn valid(&self) -> bool {
@@ -285,6 +294,14 @@ impl Snapshot {
             Body::DailyKills(rows) => {
                 id(&self.world_id)
                     && daily_kills::valid(&self.subject, self.source_observed_at, rows)
+            }
+            Body::WorldDaily(rows) => {
+                id(&self.subject)
+                    && self.world_id.is_empty()
+                    && rows.len() <= 1
+                    && rows
+                        .iter()
+                        .all(|daily| daily.valid(self.source_observed_at))
             }
             Body::OnlineSessions(rows) => {
                 id(&self.subject)
@@ -408,6 +425,7 @@ impl Serialize for Wire<'_> {
 
             Family::CharacterOnlineSessions => "PublishCharacterOnlineSessionV2",
             Family::WorldDailyKills => "PublishWorldDailyKillsV2",
+            Family::WorldDaily => "PublishWorldDailyV2",
         };
         map.serialize_entry("operation", op)?;
         map.serialize_entry("source_authority", self.authority)?;
@@ -426,6 +444,7 @@ impl Serialize for Wire<'_> {
             | Family::CharacterEquipment
             | Family::CharacterOutfit => map.serialize_entry("character_id", &s.subject)?,
             Family::Guild => map.serialize_entry("guild_id", &s.subject)?,
+            Family::WorldDaily => map.serialize_entry("world_id", &s.subject)?,
             Family::House => {
                 map.serialize_entry("world_id", &s.world_id)?;
                 map.serialize_entry("house_key", &s.subject)?;
@@ -445,6 +464,7 @@ impl Serialize for Wire<'_> {
 
             Body::OnlineSessions(v) => map.serialize_entry("sessions", v)?,
             Body::DailyKills(v) => map.serialize_entry("days", v)?,
+            Body::WorldDaily(v) => map.serialize_entry("daily", v)?,
         }
         map.end()
     }
@@ -494,7 +514,7 @@ pub fn decode_response(raw: &[u8]) -> Result<Delivery, SourceError> {
     }
 }
 
-/// Shared closed watermark vocabulary; WorldDaily's payload remains owned by G-12.
+/// Shared closed watermark vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WatermarkFamily {
@@ -535,6 +555,7 @@ impl From<Family> for WatermarkFamily {
             Family::CharacterOutfit => Self::CharacterOutfit,
             Family::CharacterOnlineSessions => Self::CharacterOnlineSessions,
             Family::WorldDailyKills => Self::WorldDailyKills,
+            Family::WorldDaily => Self::WorldDaily,
         }
     }
 }

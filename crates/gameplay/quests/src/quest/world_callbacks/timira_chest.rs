@@ -1,16 +1,18 @@
 //! The two native trial chests use Crystal's two loot pools.
 use super::{Callback, Position, Trigger};
 
-const QUEST: &str = "oteryn:quest.within_the_tides_quest";
-const WATER: &str = "oteryn:quest-callback/authored-within-the-tides/timira-water-chest";
-const CORRUPTION: &str = "oteryn:quest-callback/authored-within-the-tides/timira-corruption-chest";
-pub const APPEARANCE: u16 = 39390;
-pub const VISIBLE_CHANCE_BOUND: i32 = 100_001;
-const EQUIPMENT_THRESHOLD: i32 = 24;
-const VALUABLES: [u16; 6] = [3043, 32626, 30061, 32622, 33778, 33779];
-const EQUIPMENT: [u16; 13] = [
-    39164, 39166, 39158, 39161, 39165, 39167, 39155, 39156, 39157, 39162, 39163, 39159, 39160,
-];
+use super::timira_group::QUEST;
+crate::quest::const_profile::profile! { "timira-chest.json";
+    WATER: &'static str = water: text,
+    CORRUPTION: &'static str = corruption: text,
+    pub APPEARANCE: u16 = appearance: word,
+    pub VISIBLE_CHANCE_BOUND: i32 = visible_chance_bound: signed,
+    EQUIPMENT_THRESHOLD: i32 = equipment_threshold: signed,
+    VALUABLES: [u16; 6] = valuables: word[6],
+    EQUIPMENT: [u16; 13] = equipment: word[13],
+    WATER_POSITION: Position = water_position: position,
+    CORRUPTION_POSITION: Position = corruption_position: position,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Room {
@@ -23,16 +25,8 @@ impl Room {
 
     pub const fn position(self) -> Position {
         match self {
-            Self::Water => Position {
-                x: 33789,
-                y: 32699,
-                floor: -10,
-            },
-            Self::Corruption => Position {
-                x: 33802,
-                y: 32703,
-                floor: -9,
-            },
+            Self::Water => WATER_POSITION,
+            Self::Corruption => CORRUPTION_POSITION,
         }
     }
 
@@ -45,12 +39,8 @@ impl Room {
 
     pub fn from_completed_crystal(key: &str) -> Option<Self> {
         match key {
-            "oteryn:quest-callback/authored-within-the-tides/timira-shattered-water-open" => {
-                Some(Self::Water)
-            }
-            "oteryn:quest-callback/authored-within-the-tides/timira-corrupted-water-open" => {
-                Some(Self::Corruption)
-            }
+            super::timira_group::SHATTERED_OPEN => Some(Self::Water),
+            super::timira_group::CORRUPTED_OPEN => Some(Self::Corruption),
             _ => None,
         }
     }

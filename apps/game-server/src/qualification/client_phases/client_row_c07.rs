@@ -96,7 +96,11 @@ async fn client_journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=field-cast observed={disposition:?} need=Committed-and-field-delta").into());
     }
     let placed = field_frame(&mut client, target, field, true, cast_sequence, Duration::from_secs(5)).await?;
-    inventory_count(&mut client, reference, before_count - 1).await?;
+    // The debit frame may have come before the field frame, so the held count is read, not the frame.
+    character_prep::await_state(&mut client, "the spent rune", |client, _| {
+        (quantity(client, reference).ok()? == before_count - 1).then_some(())
+    })
+    .await?;
     check("attack-rune", placed);
 
     let step = client.step_retrying(direction).await?;
@@ -172,7 +176,7 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
     let (npc, path) = npcs.npcs.iter().filter(|n| sellers.contains(&n.key)).filter_map(|n| route(world, here, |at| n.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|p| (n,p))).min_by_key(|(_,p)| p.len())
         .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|es| es.iter().find(|e| e.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| e.position.x == i32::from(p.x) && e.position.y == i32::from(p.y) && e.position.floor == -i16::from(p.floor)))).map(|e| e.entity).ok_or("step=acquire observed=vendor-not-visible need=npc-entity-delta")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into()); }

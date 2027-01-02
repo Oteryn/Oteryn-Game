@@ -1,5 +1,4 @@
 //! PLAT-WIRE-1 store passes: reconciled authority and existing durability deadlines.
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::native_admission_source::public_projections::world_totals::{
     BATCH, TotalsFacts, TotalsSnapshot,
@@ -60,15 +59,11 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Vec<TotalsSnapshot>> {
         let recovery = authority.record_for(self)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     let rows = sqlx::query(NEXT)
                         .bind(i64::try_from(BATCH).unwrap_or(i64::MAX))
-                        .fetch_all(&mut *tx)
+                        .fetch_all(&mut **tx)
                         .await?;
                     let mut samples = Vec::with_capacity(rows.len());
                     for row in &rows {
@@ -81,7 +76,6 @@ impl DurabilityRoot {
                             player_deaths: count(row, "player_deaths")?,
                         });
                     }
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(samples))
                 })
             })
@@ -124,9 +118,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Option<TotalsFacts>> {
         let recovery = authority.record_for(self)?;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             // The aggregate returns one bounded row. A missing current head stalls
             // coverage, even when the delivery queue is empty.
             let query = format!("WITH worlds AS ({WORLDS}) \
@@ -139,7 +131,7 @@ impl DurabilityRoot {
                 FROM game_public_projection_epoch e LEFT JOIN worlds w ON true \
                 LEFT JOIN game_public_world_totals_heads h USING(world_id) \
                 WHERE e.epoch_scope=1 GROUP BY e.projection_epoch");
-            let row = sqlx::query(sqlx::AssertSqlSafe(query)).fetch_one(&mut *tx).await?;
+            let row = sqlx::query(sqlx::AssertSqlSafe(query)).fetch_one(&mut **tx).await?;
             let facts = row.try_get::<Option<i64>, _>("through")?.map(|through| {
                 Ok::<_, sqlx::Error>(TotalsFacts {
                     projection_epoch: count(&row, "projection_epoch")?,
@@ -147,7 +139,6 @@ impl DurabilityRoot {
                     observed_at: row.try_get("now")?,
                 })
             }).transpose()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(facts))
         })).await?
     }

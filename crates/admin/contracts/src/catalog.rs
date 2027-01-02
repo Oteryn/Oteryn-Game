@@ -23,6 +23,8 @@ macro_rules! closed {
 mod adm_g14;
 #[path = "adm_g14_house.rs"]
 mod adm_g14_house;
+#[path = "adm_g14_population.rs"]
+mod adm_g14_population;
 #[path = "bazaar_custody.rs"]
 mod bazaar_custody;
 mod incident;
@@ -32,6 +34,7 @@ pub use incident::*;
 mod phase2;
 pub use adm_g14::*;
 pub use adm_g14_house::*;
+pub use adm_g14_population::*;
 pub use bazaar_custody::*;
 pub use phase2::*;
 #[path = "restore_lifecycle.rs"]
@@ -207,6 +210,9 @@ macro_rules! operations {
                 crate::schema::insert_pair::<HouseOccupancyParams, HouseOccupancyResult>(
                     out, "analytics.query.house_occupancy",
                 )?;
+                crate::schema::insert_pair::<PopulationParams, PopulationResult>(
+                    out, "analytics.query.population",
+                )?;
                 crate::schema::insert_pair::<KillsByCreatureParams, KillsByCreatureResult>(
                     out, "analytics.query.kills_by_creature",
                 )
@@ -227,6 +233,7 @@ macro_rules! operations {
 }
 
 operations! {
+    AccountSessionRevocationStatusGet => ("account.session.revocation.status.get", 1, Query, R1, "game.account.session.revocation.read", crate::SessionRevocationStatusParams, crate::SessionRevocationStatus),
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AdminLedgerQuery => ("admin.ledger.query", 1, Query, R1, "game.audit.read", LedgerQuery, LedgerPage),
     AdminPolicyGet => ("admin.policy.get", 1, Query, R0, "game.ops.read", ReadParams, PolicyView),
@@ -255,6 +262,7 @@ operations! {
     HouseGet => ("house.get", 3, Query, R1, "game.player.read", crate::HouseGetParams, crate::HouseModerationImpact),
     HouseReset => ("house.reset", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
     HouseTransfer => ("house.transfer", 3, Command, R3, "game.player.manage", crate::HouseTransferParams, crate::HouseModerationResult),
+    IncidentEvidenceActivityList => ("incident.evidence.activity.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentActivityPage),
     IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
     MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
@@ -286,6 +294,9 @@ operations! {
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
     WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
+    WorldEventControl => ("world.event.control", 3, Command, R4, "game.world.event.control", crate::EventControlParams, crate::EventControlResult),
+    WorldEventDefinitionList => ("world.event.definition.list", 1, Query, R1, "game.world.event.read", Page, crate::EventDefinitionPage),
+    WorldEventInstanceList => ("world.event.instance.list", 1, Query, R1, "game.world.event.read", Page, crate::EventInstancePage),
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMaintenanceControl => ("world.maintenance.control", 3, Command, R4, "game.world.maintenance.set", crate::MaintenanceParams, crate::MaintenanceResult),
@@ -368,7 +379,11 @@ impl Operation {
         }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
-            Self::WorldBroadcastPublish => target
+            Self::AccountSessionRevocationStatusGet
+            | Self::WorldBroadcastPublish
+            | Self::WorldEventControl
+            | Self::WorldEventDefinitionList
+            | Self::WorldEventInstanceList => target
                 .world_id
                 .as_ref()
                 .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
@@ -463,7 +478,11 @@ impl Operation {
         let incompatible = match self {
             Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
             op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
-            Self::WorldBroadcastPublish => {
+            Self::AccountSessionRevocationStatusGet
+            | Self::WorldBroadcastPublish
+            | Self::WorldEventControl
+            | Self::WorldEventDefinitionList
+            | Self::WorldEventInstanceList => {
                 target.node_id.is_some()
                     || target.character_id.is_some()
                     || target.account_ref.is_some()

@@ -62,9 +62,18 @@ pub(in crate::durability) async fn observe_active_house_session(
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
 ) -> Result<bool, DurabilityError> {
-    Ok(check_active_house_session(tx, node, fence, false)
+    Ok(observe_house_session_account(tx, node, fence)
         .await?
         .is_some())
+}
+
+/// [`active_house_session_account`] for a look.
+pub(in crate::durability) async fn observe_house_session_account(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+) -> Result<Option<String>, DurabilityError> {
+    check_active_house_session(tx, node, fence, false).await
 }
 
 async fn check_active_house_session(

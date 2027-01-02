@@ -1,7 +1,7 @@
 use super::{TestResult, debug, fixture::id};
 
 #[test]
-fn questpc7_wayland_callbacks_require_premium_and_level_without_make_believe() -> TestResult {
+fn questpc7_wayland_callbacks_require_premium_level_and_make_believe() -> TestResult {
     use oteryn_gameplay_quests::quest::{loader, reward_callbacks};
 
     let loaded = loader::load_embedded_quest_state("content-1").map_err(debug)?;
@@ -15,9 +15,13 @@ fn questpc7_wayland_callbacks_require_premium_and_level_without_make_believe() -
             .ok_or("Wayland requirements")?;
         assert_eq!(requirements.min_level, 1000);
         assert!(requirements.premium);
-        assert!(
-            requirements.completed_quests.is_empty(),
-            "Wayland {stage} must be available without Make Believe"
+        // Fandom Illuminated Warrior Outfits Quest: the first exchange needs Make Believe done.
+        let make_believe = ["oteryn:quest.authored.make_believe_quest"];
+        let parent: &[&str] = if stage == "basic" { &make_believe } else { &[] };
+        assert!(requirements.completed_quests.is_empty());
+        assert_eq!(
+            callback.requires_completed_quests, parent,
+            "Wayland {stage}"
         );
     }
     Ok(())

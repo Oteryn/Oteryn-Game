@@ -26,6 +26,8 @@ pub struct HighscoresPanel {
     pub vocation: u32,
     pub reply: Option<HighscoresResult>,
     pub feedback: Option<String>,
+    /// A retry hint only for a server-confirmed transient refusal.
+    pub busy_retry: Option<Action>,
     pub(super) query: Option<HighscoresQuery>,
     pub(super) admitted_world: Option<WorldId>,
     pub(super) refresh_expired_snapshot: bool,
@@ -50,6 +52,7 @@ impl Default for HighscoresPanel {
             vocation: 0,
             reply: None,
             feedback: None,
+            busy_retry: None,
             query: None,
             admitted_world: None,
             refresh_expired_snapshot: false,
@@ -57,7 +60,51 @@ impl Default for HighscoresPanel {
     }
 }
 impl HighscoresPanel {
-    fn page_limit(&self) -> u32 {
+    /// What the window shows, for comparison: a request on its way and the cut of the list change
+    /// nothing in a table that is already there.
+    pub fn displayed(&self) -> Self {
+        let mut shown = self.clone();
+        if let Some(reply) = &mut shown.reply {
+            reply.snapshot_id = 0;
+            reply.computed_at = 0;
+            shown.pending = false;
+            shown.catalogue_pending = false;
+            shown.busy_retry = None;
+            shown.query = None;
+            shown.refresh_expired_snapshot = false;
+        }
+        shown
+    }
+    // submit_query already committed the filters and world. Retry the
+    // requested page against its retained snapshot via a new exchange.
+    pub(super) fn retry_action(&self) -> Option<Action> {
+        if self.catalogue_pending {
+            return Some(Action::Catalogue);
+        }
+        let query = self.query.as_ref()?;
+        if query.snapshot_id == 0 {
+            return Some(Action::Refresh);
+        }
+        let reply = self.reply.as_ref()?;
+        if query.snapshot_id != reply.snapshot_id {
+            return None;
+        }
+        if self.own_page() == Some(query.page) {
+            Some(Action::ShowMe)
+        } else if reply.total_pages == Some(query.page) && query.page > reply.page {
+            Some(Action::Last)
+        } else if query.page == reply.page.saturating_add(1) {
+            Some(Action::Next)
+        } else if query.page == reply.page.saturating_sub(1) {
+            Some(Action::Previous)
+        } else if query.page == 1 {
+            Some(Action::First)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn page_limit(&self) -> u32 {
         if super::loyalty_v2::is_active(self) {
             6
         } else {
@@ -77,14 +124,26 @@ impl HighscoresPanel {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Catalogue,
     WorldType(Option<oteryn_client_runtime::highscores::catalogue::WorldType>),
     Refresh,
     World(Option<oteryn_client_runtime::highscores::wire::WorldId>),
     ShowMe,
+    Last,
     Next,
     Previous,
-    Filter { category: u32, vocation: u32 },
+    First,
+    Filter {
+        category: u32,
+        vocation: u32,
+    },
+    /// Every filter of the window at once: the first page of a new list.
+    Submit {
+        world: Option<WorldId>,
+        world_type: Option<oteryn_client_runtime::highscores::catalogue::WorldType>,
+        category: u32,
+        vocation: u32,
+    },
 }

@@ -427,22 +427,28 @@ async fn achievement(h: &Harness, key: &str) -> TestResult {
 pub(super) async fn current_premium(
     h: &Harness,
 ) -> TestResult<crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator> {
+    current_premium_of(&h.root, id(40)).await
+}
+
+pub(super) async fn current_premium_of(
+    root: &crate::durability::DurabilityRoot,
+    account: [u8; 16],
+) -> TestResult<crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator> {
     use crate::gameplay_transport::spell_premium_coordinator::{
         SpellPremiumCoordinator, purchase_fixture,
     };
-    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-    h.root
-        .latch_premium_activation(
-            &activation.activation_id,
-            activation.switch_over_us,
-            activation.switch_over_us + 60_000_000,
-        )
-        .await
-        .map_err(debug)?;
+    let (consumer, clock, activation, _) = purchase_fixture::current(account);
+    root.latch_premium_activation(
+        &activation.activation_id,
+        activation.switch_over_us,
+        activation.switch_over_us + 60_000_000,
+    )
+    .await
+    .map_err(debug)?;
     Ok(SpellPremiumCoordinator::new(
         consumer,
         Some(clock),
         Some(activation),
-        Some(h.root.clone()),
+        Some(root.clone()),
     ))
 }

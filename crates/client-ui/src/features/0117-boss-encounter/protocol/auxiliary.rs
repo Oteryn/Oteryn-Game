@@ -78,7 +78,17 @@ pub(super) fn summary(panel: &mut BossEncounterPanel, bytes: &[u8]) -> Option<St
             _ => None,
         },
         wire::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS => {
-            let reply = BossSlotReply::decode(bytes)?;
+            let mut reply = BossSlotReply::decode(bytes)?;
+            // Mutation receipts carry BD1. Keep the last confirmed thresholds
+            // only while their source bonus and daily boss still match.
+            if let Some(details) = &mut reply.details
+                && details.progress.is_none()
+                && let Some(previous) = panel.slots.as_ref().and_then(|s| s.details.as_ref())
+                && previous.base_bonus == details.base_bonus
+                && previous.boosted == details.boosted
+            {
+                details.progress = previous.progress;
+            }
             let status = match reply.status {
                 0 => tr!("Updated"),
                 1 => tr!("Locked or ineligible"),

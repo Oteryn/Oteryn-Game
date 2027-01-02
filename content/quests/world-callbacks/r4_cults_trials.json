@@ -1,0 +1,350 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-exit-31450",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 31450,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 31450,
+            "floor": -8
+          },
+          "appearance": 27866,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32736,
+            "y": 31450,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 31451,
+        "floor": -8
+      },
+      "success_message": "You traverse the tar unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-exit-31451",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 31451,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 31451,
+            "floor": -8
+          },
+          "appearance": 27866,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32736,
+            "y": 31451,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 31451,
+        "floor": -8
+      },
+      "success_message": "You traverse the tar unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-exit-31452",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 31452,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 31452,
+            "floor": -8
+          },
+          "appearance": 25739,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32736,
+            "y": 31452,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 31451,
+        "floor": -8
+      },
+      "success_message": "You traverse the tar unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-exit-31443",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31443,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31443,
+            "floor": -8
+          },
+          "appearance": 25740,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 31443,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      },
+      "success_message": "You traverse the sulphur unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-exit-31444",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31444,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31444,
+            "floor": -8
+          },
+          "appearance": 25740,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 31444,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      },
+      "success_message": "You traverse the sulphur unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-exit-31445",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31445,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31445,
+            "floor": -8
+          },
+          "appearance": 25740,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 31445,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      },
+      "success_message": "You traverse the sulphur unharmed.",
+      "failure_message": "You are not ready yet."
+    }
+  ]
+}

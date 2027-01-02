@@ -1,5 +1,8 @@
 //! Capability 486 `ANALYSER_HIT_ATTRIBUTION_V1`: a received hit names its attacker.
-use oteryn_client_runtime::analyser::{AnalyserFact, AttributedFact};
+use oteryn_client_runtime::{
+    analyser::{AnalyserFact, AttributedFact},
+    combat::EntityRef,
+};
 
 /// The facts without their attackers, as the analyser reducer consumes them.
 #[must_use]
@@ -17,6 +20,18 @@ pub fn own_hit_flash(attributed: &[AttributedFact], has_attack_target: bool) -> 
             entry.attacker.is_some() && matches!(entry.fact, AnalyserFact::DamageInput { .. })
         })
 }
+
+/// Everyone who wounded the own character in this batch, whether or not the player attacks.
+pub fn attackers(attributed: &[AttributedFact]) -> impl Iterator<Item = EntityRef> + '_ {
+    attributed
+        .iter()
+        .filter(|entry| matches!(entry.fact, AnalyserFact::DamageInput { .. }))
+        .filter_map(|entry| entry.attacker)
+}
+
+/// How long the square around an attacker stays after its latest hit (the reference client's
+/// timed square).
+pub const ATTACK_SQUARE_LIFETIME: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// How long the own-character frame blinks after a hit.
 pub const HIT_FLASH_LIFETIME: std::time::Duration = std::time::Duration::from_millis(300);

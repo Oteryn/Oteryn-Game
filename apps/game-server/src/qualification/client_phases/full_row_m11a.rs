@@ -126,7 +126,7 @@ async fn observed_level(client: &mut DevClientSession) -> TestResult<u32> {
     let request = [wire::CharacterTab::GeneralStats as u8, 0, 0, 1];
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
+        .settled_reply(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
         .await?;
     if reply.status != CommandStatus::Accepted
         || general_stats::validate(&reply.payload, general_stats::selected(client)).is_err()
@@ -220,7 +220,7 @@ fn level_gap(
     down: ChatDisposition,
 ) -> Option<String> {
     (player_level < required).then(|| format!(
-        "step=levitate-eligibility observed=level-{player_level}-required-{required} up={up:?} down={down:?} missing=earned-level-before-successful-cast owner=crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs:570"
+        "step=levitate-eligibility observed=level-{player_level}-required-{required} up={up:?} down={down:?} missing=earned-level-before-successful-cast owner=crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs:588"
     ))
 }
 

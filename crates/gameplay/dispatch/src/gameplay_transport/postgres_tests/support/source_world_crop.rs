@@ -173,6 +173,19 @@ pub(super) fn compiled_regions(
     })
 }
 
+/// The same region as the node's bundle has it: the World compiler leaves an Item without an
+/// admitted definition out of the tile and reports it. The entry tile must be complete.
+pub(super) fn node_regions(
+    minimum: crate::map::overlay::TilePos,
+    maximum: crate::map::overlay::TilePos,
+    start: crate::map::overlay::TilePos,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    compile_regions(minimum, maximum, start, native, |diagnostic| {
+        (start.x, start.y, start.floor) == (diagnostic.x, diagnostic.y, diagnostic.floor)
+    })
+}
+
 /// A direct STEP passage uses its approach, trigger and landing on their source floors.
 pub(super) fn compiled_step_passage(
     cells: [crate::map::overlay::TilePos; 3],

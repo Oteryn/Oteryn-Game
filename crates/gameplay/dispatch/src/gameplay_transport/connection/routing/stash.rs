@@ -1,9 +1,11 @@
 //! Stash rows are server-issued versions, valid only on the connection's open page.
+use super::super::serve::busy_attempt;
 use super::super::{
     AdmittedSession, ExactActorRef, FreshAdmissionAuthority, SessionItemView, UseCommand,
 };
 use super::Dispatch;
 use crate::durability::DurabilityError;
+use crate::gameplay_transport::command_refused;
 use oteryn_protocol_oteryn::{ClientCommandView, stash::*};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -45,6 +47,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             row_open,
         )
         .await;
+    if let Err(error) = &result
+        && let Some(busy) = busy_attempt(error, intent.action == StashAction::Browse)
+    {
+        return Some(busy);
+    }
     let mut reply = match result {
         Ok(reply) => reply,
         Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
@@ -53,7 +60,20 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             *open_rows = None;
             return None;
         }
-        Err(_) => crate::gameplay_transport::stash::rejected_reply(intent.page),
+        Err(error) => {
+            // Nothing of the player's request was judged: the open rows stay as they are.
+            if error.is_holder_unavailable()
+                || matches!(error, DurabilityError::RootPassDeadlineExceeded)
+            {
+                command_refused(command.command_id, "stash_database_busy");
+                return Some(Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                ));
+            }
+            command_refused(command.command_id, "stash_database_error");
+            crate::gameplay_transport::stash::rejected_reply(intent.page)
+        }
     };
     if !admitted
         .continuity
@@ -94,7 +114,7 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
         return Some(Dispatch::Unregistered);
     }
     let row_open = open_rows.is_some_and(|rows| rows.contains(&intent.row));
-    match authority
+    let result = authority
         .stash_row_action(
             actor,
             UseCommand {
@@ -105,8 +125,13 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
             intent,
             row_open,
         )
-        .await
+        .await;
+    if let Err(error) = &result
+        && let Some(busy) = busy_attempt(error, !intent.action.changes_loot_list())
     {
+        return Some(busy);
+    }
+    match result {
         Ok(Some(reference)) => Some(Dispatch::Reply(
             CommandStatus::Accepted,
             encode_stash_row_result(reference),

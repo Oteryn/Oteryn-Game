@@ -94,6 +94,7 @@ mod scope_tests {
             ItemHandle::MIN,
             GearRecord {
                 name: "Helmet".into(),
+                tier: 0,
                 timers: Vec::new(),
                 empty: Vec::new(),
                 ended: Vec::new(),

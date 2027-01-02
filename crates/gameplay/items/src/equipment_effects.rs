@@ -24,19 +24,9 @@ impl EquipmentEffectInput<'_> {
     }
 
     fn contributes_extra_protection(&self) -> bool {
-        // Crystal items.xml:50349–50375 equips these permanent quest vessels in
-        // Ammo. Player::blockHit at player.cpp:3896–3926 includes their resistance.
-        self.in_own_slot
-            && self.slot == EquipmentSlot::Ammo
-            && matches!(
-                self.definition_key,
-                (
-                    "oteryn:item.tibia.i25975"
-                        | "oteryn:item.tibia.i25976"
-                        | "oteryn:item.tibia.i25977",
-                    "definition-r1"
-                )
-            )
+        // Crystal player.cpp:3896-3926 (blockHit) counts the resistance of every item whose
+        // equip slot is `ammo` while it is worn there: vessels, soul weapon parts, relics.
+        self.in_own_slot && self.slot == EquipmentSlot::Ammo
     }
 }
 
@@ -77,10 +67,13 @@ pub fn derive_equipment_effects(
     let mut effects = EquipmentEffects::default();
     for mut item in equipment {
         let contributes_speed = item.contributes_speed();
-        if !contributes_speed && (item.profile.timed || item.slot != EquipmentSlot::Ammo) {
+        let contributes_extra_protection = item.contributes_extra_protection();
+        if !contributes_speed
+            && !contributes_extra_protection
+            && (item.profile.timed || item.slot != EquipmentSlot::Ammo)
+        {
             continue;
         }
-        let contributes_extra_protection = item.contributes_extra_protection();
         item.profile.abilities.sort();
         for ability in item.profile.abilities {
             // Ordinary resistance stays active for the item's hosted duration.

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.rose",
+      "keywords": [
+        "hydra tongue"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Do you want to buy a Hydra Tongue for 100 gold?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.rose",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not."
+      ]
+    }
+  ]
+}

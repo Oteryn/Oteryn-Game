@@ -8,20 +8,11 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-
-use crate::foundation::{CommandId, CommandRef};
-
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
-    wrath_sleeping_dragon as quest,
-};
+use oteryn_gameplay_quests::quest::wrath_sleeping_dragon as quest;
 
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
-
-use std::sync::Arc;
 
 fn advance(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     owner.clock_origin = owner
@@ -44,58 +35,21 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let started = std::time::Instant::now();
     let dragon = super::questpc8_wrath_source_dragon::install(owner, admitted).await?;
-    let canonical = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
-    let keys = [
-        quest::QUESTLINE,
-        quest::MISSION,
-        quest::POTION,
-        super::questpc8_wrath_dream::STAGE,
-    ];
     // Only prerequisites are seeded. The real NPC must earn the dream receipt.
-    let setup_key = "oteryn:quest-transition/nx6-fixture-dream-ready";
-    let catalogue = Arc::new(
-        canonical
-            .with_fixture_transition(QuestTransition {
-                world_change: None,
-                key: setup_key.into(),
-                quest: quest::QUEST.into(),
-                effects: keys
-                    .into_iter()
-                    .zip([27, 1, 1, 6])
-                    .map(|(key, value)| QuestEffect {
-                        track: key.into(),
-                        from: QuestComparison::Any,
-                        effect: QuestEffectKind::Set(value),
-                    })
-                    .collect(),
-                completes: false,
-                experience: None,
-            })
-            .map_err(debug)?,
-    );
-    owner.quest_catalogue = Some(catalogue.clone());
-    let fence = ready_quest_fence(owner, admitted.game_session_id).await?;
-    {
-        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        let outcome = slot
-            .commit_quest_transition(
-                owner.root,
-                owner.character,
-                owner.holder,
-                fence,
-                QuestTransitionRequest {
-                    transition_key: setup_key.into(),
-                    cause: QuestCause::Command(CommandRef::new(
-                        admitted.game_session_id,
-                        CommandId::new(6000).map_err(debug)?,
-                    )),
-                },
-                catalogue,
-            )
-            .await
-            .map_err(debug)?;
-        assert!(matches!(outcome, QuestTransitionOutcome::Committed(_)));
-    }
+    let prerequisites = [
+        (quest::QUESTLINE.to_owned(), 27),
+        (quest::MISSION.to_owned(), 1),
+        (quest::POTION.to_owned(), 1),
+        (super::questpc8_wrath_dream::STAGE.to_owned(), 6),
+    ];
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &prerequisites,
+        201,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
@@ -237,7 +191,9 @@ pub(super) async fn exercise(
     let lines = recovered.conversation.ok_or("final speech")?.lines;
     let session = command.game_session_id;
     owner.recovered_npc_reply_delivered(session, command.command_id - 1);
-    let (id, reply) = owner.recovered_npc_reply(session).ok_or("undelivered finale")?;
+    let (id, reply) = owner
+        .recovered_npc_reply(session)
+        .ok_or("undelivered finale")?;
     assert_eq!(id, command.command_id);
     assert_eq!(reply.lines, lines);
     owner.recovered_npc_reply_delivered(session, id);

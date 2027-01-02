@@ -534,10 +534,7 @@ async fn assert_herald_callbacks(
         owner.record_spell_kills_locked(&attack, &states, &mut runtime, std::iter::once(&receipt));
         assert!(attack.kills().has_session(admitted.game_session_id));
     }
-    assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
-        DrainOutcome::Drained
-    );
+    drain_in_turns(owner, admitted.game_session_id).await?;
     assert_eq!(
         map.facts
             .movement_items(portal_tile)
@@ -1057,10 +1054,7 @@ async fn assert_periodic_exit(
                 "the room and quest must use the same exact deadline millisecond",
             );
         }
-        assert_eq!(
-            owner.drain_kill_rewards(admitted.game_session_id).await,
-            DrainOutcome::Drained
-        );
+        drain_in_turns(owner, admitted.game_session_id).await?;
         let rewards: (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_character_xp_receipts WHERE character_id=encode($2,'hex')::uuid AND experience_awarded>0),
                     (SELECT count(*) FROM game_item_mint_receipts WHERE loot_purpose_key='CORPSE_MATERIALIZATION'),
@@ -1084,6 +1078,21 @@ async fn assert_periodic_exit(
     owner.drain_monster_melee().await;
     assert_eq!(count_portals(), 1);
     Ok(())
+}
+
+/// A pass that a busy write connection refuses leaves the kill in the queue, and the next refresh
+/// of the Channel goes on with it.
+async fn drain_in_turns(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    for _ in 0..20 {
+        if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    Err("the Herald's reward was not drained in 20 turns".into())
 }
 
 async fn assert_fire_field_attack(
@@ -1305,6 +1314,17 @@ async fn assert_red_floors(
         } else {
             [Some(53096); 3]
         };
+        if i == 2 {
+            // The step tries the reset at once. A dropped pass leaves it to the monster cycle.
+            for _ in 0..5 {
+                if appearances() == expected {
+                    break;
+                }
+                owner.root.await_ready().await?;
+                let permit = owner.spell_lane.acquire().await.map_err(|_| "Herald lane")?;
+                owner.drain_herald_floor_reset(&permit).await;
+            }
+        }
         assert_eq!(appearances(), expected, "Crystal red-floor StepIn state");
         // The step can cancel an optional ground read; its dropped pass returns the holder
         // in the background, and this fixture has no node pump to wait for it.

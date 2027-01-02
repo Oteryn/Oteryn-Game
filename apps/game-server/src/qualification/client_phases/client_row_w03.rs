@@ -25,7 +25,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x06).await?;
     let open = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
             boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN,
             &boss_encounter::encode_reward_chest_query(None)
@@ -38,7 +38,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let chest = boss_encounter::decode_rewards(&open.payload).ok_or("chest reply malformed")?;
     let browse = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
             &boss_rewards::boss_rewards::encode_browse_request(&BrowseRequest {
@@ -52,7 +52,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("browse reply malformed: {error:?} status={:?}", browse.status))?;
     let collect = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL,
             &boss_rewards::boss_rewards::encode_collect_all_request(&CollectAllRequest {

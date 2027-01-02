@@ -113,17 +113,22 @@ where
     }
 }
 
+/// One length-prefixed frame in one buffer. Written in two parts, the second would wait on the
+/// wire until the peer has acknowledged the first: one more round trip for every message.
+pub(super) fn encode_frame(body: &[u8]) -> Result<Vec<u8>, SessionError> {
+    let length = FrameLength::new(
+        u32::try_from(body.len()).map_err(|_error| FoundationProtocolError::FrameTooLarge)?,
+    )?;
+    Ok([length.to_prefix().as_slice(), body].concat())
+}
+
 /// Writes one length-prefixed frame. Generic over the stream type (client or server side of any
 /// transport) so a fake peer can frame with the exact same code the session uses.
 pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream: &mut S,
     body: &[u8],
 ) -> Result<(), SessionError> {
-    let length = FrameLength::new(
-        u32::try_from(body.len()).map_err(|_error| FoundationProtocolError::FrameTooLarge)?,
-    )?;
-    stream.write_all(&length.to_prefix()).await?;
-    stream.write_all(body).await?;
+    stream.write_all(&encode_frame(body)?).await?;
     stream.flush().await?;
     Ok(())
 }

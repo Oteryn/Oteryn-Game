@@ -233,9 +233,11 @@ async fn seed_full_list(
         wire(owner, admitted, vec![0, 2]).await?,
         (CommandStatus::Accepted, vec![1])
     );
-    // Canary 47dfd51f config.lua.dist:99 sets maxExivaWhitelist to 100.
     // Seed a full list directly so only the overflow edit goes through the route.
-    let full: Vec<_> = (1..=100).map(id).collect();
+    let full: Vec<_> = (1..=202)
+        .filter(|n| !matches!(*n, 101 | 125))
+        .map(id)
+        .collect();
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -563,11 +565,24 @@ fn f_p17_reconnect_replays_the_unread_edit_acknowledgement_once() -> TestResult 
             client.shutdown().await?;
             Ok::<_, Box<dyn std::error::Error>>(sequence)
         };
-        let (end, last_applied) = tokio::time::timeout(
-            Duration::from_secs(30),
-            super::fixture::join_two(serving, driving),
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(original).map_err(debug)?,
+        );
+        let (served, reached) = crate::durability::with_store_commit_ack_loss_at(
+            "gameplay_transport/exiva_settings.rs",
+            crate::durability::observe_store_command_commit(
+                reference,
+                |_| {},
+                tokio::time::timeout(
+                    Duration::from_secs(30),
+                    super::fixture::join_two(serving, driving),
+                ),
+            ),
         )
-        .await?;
+        .await;
+        assert!(reached, "lost the Exiva settings COMMIT acknowledgment");
+        let (end, last_applied) = served?;
         let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
             return Err(format!("original transport ended with {end:?}").into());
         };
@@ -679,4 +694,42 @@ async fn snapshot_sequence(client: &mut tokio::io::DuplexStream) -> TestResult<u
             return Ok(envelope.server_sequence());
         }
     }
+}
+
+#[test]
+fn f_p17_guild_name_list_and_permission_are_world_scoped() -> TestResult {
+    postgres(
+        "f_p17_guild_name_list_and_permission_are_world_scoped",
+        async |h, owner, mut admitted| {
+            let guild = id(125);
+            seed_guild(h, guild, 2).await?;
+            for edit in [b"\x08Fixture Guild".to_vec(), vec![9, 0]] {
+                assert_eq!(
+                    wire(owner, &mut admitted, edit).await?,
+                    (CommandStatus::Accepted, vec![1])
+                );
+            }
+            let before = snapshot(h).await?;
+            let mut list = vec![3, 0, 1];
+            list.extend(guild);
+            list.push(13);
+            list.extend(b"Fixture Guild");
+            assert_eq!(
+                wire(owner, &mut admitted, vec![7]).await?,
+                (CommandStatus::Accepted, list)
+            );
+            assert_eq!(snapshot(h).await?, before);
+            let mut remove = vec![4];
+            remove.extend(guild);
+            assert_eq!(
+                wire(owner, &mut admitted, remove).await?,
+                (CommandStatus::Accepted, vec![1])
+            );
+            assert_eq!(
+                wire(owner, &mut admitted, vec![7]).await?,
+                (CommandStatus::Accepted, vec![3, 0, 0])
+            );
+            Ok(())
+        },
+    )
 }

@@ -20,6 +20,7 @@ impl ReportClock for Clock {
 struct MemoryStore {
     snapshot: Option<Snapshot>,
     acks: usize,
+    busy_acks: usize,
     quarantined: bool,
     feed_quarantined: bool,
 }
@@ -32,6 +33,10 @@ impl Store for MemoryStore {
         })
     }
     async fn acknowledge(&mut self, snapshot: &Snapshot) -> Result<(), ()> {
+        if self.busy_acks > 0 {
+            self.busy_acks -= 1;
+            return Err(());
+        }
         if self
             .snapshot
             .as_ref()
@@ -133,6 +138,7 @@ fn publisher(seen: Seen, floor: u64) -> Result<Fixture, Box<dyn std::error::Erro
             MemoryStore {
                 snapshot: Some(snapshot),
                 acks: 0,
+                busy_acks: 0,
                 quarantined: false,
                 feed_quarantined: false,
             },
@@ -202,6 +208,29 @@ fn character_services_projection_lost_ack_retries_identical_bytes()
             .collect();
         assert_eq!(bytes.len(), 2);
         assert_eq!(bytes[0], bytes[1]);
+        Ok(())
+    })
+}
+#[test]
+fn character_services_projection_busy_store_acknowledges_without_a_second_send()
+-> Result<(), Box<dyn std::error::Error>> {
+    runtime()?.block_on(async {
+        let (mut p, seen) = publisher(Seen::default(), 1)?;
+        p.store.busy_acks = 2;
+        assert!(!p.step().await);
+        assert!(!p.step().await);
+        assert!(p.store.snapshot.is_some());
+        assert!(p.step().await);
+        assert_eq!(p.store.acks, 1);
+        assert!(p.store.snapshot.is_none());
+        assert!(!p.step().await);
+        let seen = seen.lock().map_err(|_| "peer lock")?;
+        let states = seen
+            .requests
+            .iter()
+            .filter(|(op, _)| *op == Operation::PublishCharacterServiceStateV2)
+            .count();
+        assert_eq!(states, 1);
         Ok(())
     })
 }

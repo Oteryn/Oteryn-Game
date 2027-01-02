@@ -27,7 +27,7 @@ async fn command(
         wire::encode_request(request).map_err(|error| format!("market input: {error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_MARKET_V1,
             wire::COMMAND_TYPE_MARKET,
             &payload,

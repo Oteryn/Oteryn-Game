@@ -1,19 +1,14 @@
 #[cfg(bevy_shell)]
 #[test]
 fn rest_shortcut_opens_rest_window_with_streak_and_bonuses()
--> Result<(), crate::play::feature_0276_condition_status::protocol::test_support::Error> {
-    use crate::play::feature_0276_condition_status::protocol::test_support::{
-        StatusWindowTest, scenario,
-    };
+-> Result<(), crate::window_tests::status_support::Error> {
+    use crate::window_tests::status_support::{StatusWindowTest, scenario};
     use oteryn_session::{CommandStatus, rest_status::RestStatus};
 
     scenario(|| {
         let mut fixture = StatusWindowTest::new(277, false)?;
         fixture.press(21)?;
-        assert!(StatusWindowTest::shows(
-            &mut fixture.app,
-            &["Rest and stamina"]
-        ));
+        assert!(StatusWindowTest::tells(&fixture.app, &["Rest and stamina"]));
         let status = RestStatus {
             inside_resting_area: true,
             streak: 5,
@@ -30,12 +25,12 @@ fn rest_shortcut_opens_rest_window_with_streak_and_bonuses()
             &status.encode().ok_or("rest payload")?,
         )?;
         fixture.wait_for(|app| {
-            StatusWindowTest::shows(
+            StatusWindowTest::tells(
                 app,
                 &[
-                    "Daily streak: 5",
-                    "Rest health bonus: double",
-                    "Rest mana bonus: normal",
+                    "Daily streak | 5",
+                    "Rest health bonus | double",
+                    "Rest mana bonus | normal",
                 ],
             )
         })

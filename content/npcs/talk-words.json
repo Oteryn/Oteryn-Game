@@ -1,0 +1,6 @@
+{
+  "greetings": ["hi", "hello", "hail"],
+  "farewells": ["bye", "farewell", "goodbye"],
+  "topics": ["job", "offer", "trade", "travel"],
+  "trade": ["trade", "offers"]
+}

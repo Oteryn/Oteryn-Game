@@ -117,6 +117,7 @@ pub fn request_action(panel: &mut Panel, action: Action) -> Option<FeatureComman
         panel.feedback = None;
     }
     panel.party_pending = true;
+    panel.party_import_newer = false;
     panel.party_pending_revision = panel.party_revision;
     panel.party_feedback = Some(tr!("Reading confirmed current-party measurements"));
     Some(FeatureCommand {
@@ -200,8 +201,10 @@ fn apply_result(panel: &mut Panel, reply: &GatedCommandResult, shared: bool) {
                     .retain(|name, _| rows.iter().any(|row| &row.name == name));
             }
             panel.party_interval = interval;
-            panel.party_import = None;
-            panel.party_split_error = None;
+            if !std::mem::take(&mut panel.party_import_newer) {
+                panel.party_import = None;
+                panel.party_split_error = None;
+            }
             panel.party = rows;
             panel.party_feedback = None;
         }
@@ -355,6 +358,36 @@ fn render_hunt_log(
     Some(text)
 }
 
+/// The line that `lootsplitter.lua` writes above the transfers.
+pub(super) fn profit_text(rows: &[Member], adjustments: &Adjustments) -> String {
+    let (mut total, mut members) = (0i128, 0i128);
+    for row in rows {
+        let adjustment = adjustments.get(&row.name).copied().unwrap_or_default();
+        if !adjustment.excluded {
+            total += i128::from(row.loot_value)
+                - i128::from(row.supply_cost)
+                - i128::from(adjustment.extra_cost);
+            members += 1;
+        }
+    }
+    lfmt!(
+        "Total profit: {} gp ({} gp each)\r\n",
+        grouped(total),
+        grouped(total.div_euclid(members.max(1)))
+    )
+}
+fn grouped(value: i128) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut text = String::from(if value < 0 { "-" } else { "" });
+    for (index, digit) in digits.chars().enumerate() {
+        if index != 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 pub fn instructions(panel: &Panel) -> Option<String> {
     if panel.party_split_error.is_some() {
         return None;
@@ -369,10 +402,10 @@ pub fn instructions(panel: &Panel) -> Option<String> {
         (&panel.party, &panel.party_adjustments)
     };
     let transfers = split_adjusted(rows, adjustments)?;
+    let mut text = profit_text(rows, adjustments);
     if transfers.is_empty() {
-        return Some(tr!("Already balanced\r\n").into());
+        text.push_str(tr!("Already balanced\r\n"));
     }
-    let mut text = String::new();
     for transfer in transfers {
         let name = |handle| {
             rows.iter()
@@ -409,7 +442,7 @@ pub fn text(panel: &Panel) -> String {
         }
         return text;
     }
-    let mut text = String::from("Party Hunt\r\n");
+    let mut text = String::from(analyser_local!("Party Hunt\r\n", "Polowanie drużynowe\r\n"));
     if let Some(interval) = panel.party_interval.filter(|_| !panel.party.is_empty()) {
         let source = valuation_label(interval.source);
         let _ = lwriteln!(
@@ -420,9 +453,12 @@ pub fn text(panel: &Panel) -> String {
             source = source
         );
     } else if !panel.capabilities.party_interval {
-        text.push_str("Confirmed current-party members · each current connection interval\r\n");
+        text.push_str(analyser_local!(
+            "Confirmed current-party members · each current connection interval\r\n",
+            "Potwierdzeni członkowie drużyny i czas połączenia\r\n"
+        ));
     }
-    text.push_str("Name | seconds | kills | XP | loot items/value | supplies/cost | balance | damage/healing\r\n");
+    text.push_str(analyser_local!("Name | seconds | kills | XP | loot items/value | supplies/cost | balance | damage/healing\r\n", "Imię | sekundy | zabicia | PD | łupy/wartość | zapasy/koszt | bilans | obrażenia/leczenie\r\n"));
     for row in &panel.party {
         if !row.available {
             let _ = lwriteln!(text, "{} | measurements unavailable", row.name);
@@ -457,8 +493,16 @@ pub fn text(panel: &Panel) -> String {
                 text,
                 "  Price needed for item #{}: {}{}\r\n",
                 needed.item,
-                if needed.loot { "loot " } else { "" },
-                if needed.supply { "supply" } else { "" }
+                if needed.loot {
+                    analyser_local!("loot ", "łupy ")
+                } else {
+                    ""
+                },
+                if needed.supply {
+                    analyser_local!("supply", "zapasy")
+                } else {
+                    ""
+                }
             );
         }
     }
@@ -477,6 +521,7 @@ pub fn text(panel: &Panel) -> String {
         text.push_str(tr!(
             "Equal balance split · suggestions only; no currency is moved\r\n"
         ));
+        text.push_str(&profit_text(&panel.party, &panel.party_adjustments));
         if transfers.is_empty() {
             text.push_str(tr!("Already balanced\r\n"));
         }

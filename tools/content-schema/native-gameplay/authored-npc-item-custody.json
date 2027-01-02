@@ -23,7 +23,7 @@
     },
     {
       "path": "content/dialogues/quest-rules-supplemental/postman.json",
-      "sha256": "21f60d59c85829f7ecbe07964151554a37e577b04f5e035c926cfec77a2cc8cc",
+      "sha256": "11c181ed2ce9e8d965ae03d7c6dbac190cc74db3f25c1661454903b9059199ff",
       "quest": "oteryn:quest.the_postman_missions_quest"
     },
     {
@@ -32,7 +32,7 @@
     },
     {
       "path": "content/dialogues/quest-rules-supplemental/sea-of-light.json",
-      "sha256": "48a93ea3ed5415e6e9a545cacf488ce525c29a44dc32f4ce00a78363ef062939",
+      "sha256": "d82e4163df59a7e44d767e37009ebf35e08e6d342fc9268d16f4d6554041984e",
       "quest": "oteryn:quest.sea_of_light_quest"
     }
   ]

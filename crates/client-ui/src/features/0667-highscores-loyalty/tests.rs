@@ -38,6 +38,7 @@ fn loyalty_v2_reply_projects_the_world_rank() -> Result<(), String> {
             value: 900,
         }],
         own_row: None,
+        total_pages: None,
         own_page: None,
     };
     apply_result(

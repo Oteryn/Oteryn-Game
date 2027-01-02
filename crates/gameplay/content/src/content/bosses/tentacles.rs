@@ -1,110 +1,59 @@
 //! Exact source-qualified tentacle callback geometry and item definitions.
 // Exact pinned donor callback geometry/item IDs. Constructor proof and source hashes retained in lane.
 // Validation only; source-qualified death registry remains the caller, current Map owner grants mutation.
-pub const TENTACLE_SOURCE_MAP_ROWS: &[TentacleSourceMapRow] = &[
-    (
-        "oteryn:creature.tentacle",
-        &[(33723, 31180, 7), (33724, 31180, 7), (33725, 31180, 7)],
-        (33726, 31180, 7),
-        35126,
-        35119,
-        35120,
-    ),
-    (
-        "oteryn:creature.tentacle2",
-        &[
-            (33723, 31186, 7),
-            (33723, 31187, 7),
-            (33723, 31188, 7),
-            (33723, 31189, 7),
-        ],
-        (33723, 31191, 7),
-        35112,
-        35109,
-        35110,
-    ),
-    (
-        "oteryn:creature.tentacle3",
-        &[(33727, 31184, 7), (33727, 31185, 7)],
-        (33727, 31186, 7),
-        35112,
-        35109,
-        35110,
-    ),
-    (
-        "oteryn:creature.tentacle4",
-        &[
-            (33731, 31180, 7),
-            (33732, 31180, 7),
-            (33733, 31180, 7),
-            (33734, 31180, 7),
-            (33735, 31180, 7),
-        ],
-        (33736, 31180, 7),
-        35126,
-        35119,
-        35120,
-    ),
-    (
-        "oteryn:creature.tentacle5",
-        &[(33718, 31180, 7), (33718, 31179, 7), (33718, 31178, 7)],
-        (33718, 31177, 7),
-        35112,
-        35510,
-        35107,
-    ),
-    (
-        "oteryn:creature.tentacle6",
-        &[(33714, 31180, 6), (33714, 31179, 6), (33714, 31178, 6)],
-        (33714, 31177, 6),
-        35112,
-        35510,
-        35107,
-    ),
-    (
-        "oteryn:creature.tentacle7",
-        &[
-            (33726, 31182, 6),
-            (33726, 31181, 6),
-            (33726, 31180, 6),
-            (33726, 31179, 6),
-            (33726, 31178, 6),
-        ],
-        (33726, 31177, 6),
-        35112,
-        35510,
-        35107,
-    ),
-    (
-        "oteryn:creature.tentacle8",
-        &[
-            (33718, 31187, 6),
-            (33718, 31188, 6),
-            (33718, 31189, 6),
-            (33718, 31190, 6),
-        ],
-        (33718, 31191, 6),
-        35112,
-        35109,
-        35110,
-    ),
-    (
-        "oteryn:creature.tentacle9",
-        &[(33714, 31185, 6), (33713, 31185, 6), (33712, 31185, 6)],
-        (33711, 31185, 6),
-        35126,
-        35511,
-        35122,
-    ),
-    (
-        "oteryn:creature.tentacle10",
-        &[(33716, 31181, 6), (33716, 31182, 6)],
-        (33716, 31183, 6),
-        35112,
-        35109,
-        35110,
-    ),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row<'a> {
+    creature: &'a str,
+    line: Vec<(i32, i32, i16)>,
+    end: (i32, i32, i16),
+    line_item: u32,
+    end_item: u32,
+    replacement: u32,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: String,
+    #[serde(borrow)]
+    rows: [Row<'a>; 10],
+    colliding_items: [u32; 4],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/tentacles.json"
+    ))
+    .expect("invalid embedded tentacles")
+});
+pub static TENTACLE_SOURCE_MAP_ROWS: std::sync::LazyLock<[TentacleSourceMapRow; 10]> =
+    std::sync::LazyLock::new(|| {
+        DATA.rows.each_ref().map(|r| {
+            (
+                r.creature,
+                r.line.as_slice(),
+                r.end,
+                r.line_item,
+                r.end_item,
+                r.replacement,
+            )
+        })
+    });
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.rows.len(), 10);
+    assert!(DATA.rows.iter().enumerate().all(|(i, row)| {
+        !DATA.rows[..i]
+            .iter()
+            .any(|other| other.creature == row.creature)
+    }));
+    assert!(DATA.colliding_items.windows(2).all(|w| w[0] < w[1]));
+}
 
 pub type TentacleSourceMapRow = (
     &'static str,
@@ -116,4 +65,5 @@ pub type TentacleSourceMapRow = (
 );
 
 /// Source item states that retain physical collision after a tentacle callback.
-pub const TENTACLE_COLLIDING_ITEM_IDS: &[u32] = &[35112, 35126, 35510, 35511];
+pub static TENTACLE_COLLIDING_ITEM_IDS: std::sync::LazyLock<[u32; 4]> =
+    std::sync::LazyLock::new(|| DATA.colliding_items);

@@ -1208,6 +1208,14 @@ fn converter_scenario() -> TestResult {
 
         // L23-55: the owner tick upgrades a carried 100-stack and spends one durable charge.
         owner.states.tutorial_sessions.take_inventory_changed(session);
+        // The answer to its commit is lost: the coins are changed and nobody knows it yet.
+        let (kept, lost) = crate::durability::coin_exchange::with_stalled_coin_finalization(owner.tick_magic_converter(session)).await;
+        assert!(kept && lost);
+        assert!(!owner.states.tutorial_sessions.take_inventory_changed(session));
+        assert_eq!(quantity(&h, "3031").await?, 0);
+        assert_eq!(quantity(&h, "3035").await?, 100);
+        // The next tick settles that upgrade and does not take the platinum under its receipt.
+        owner.root.await_ready().await?;
         assert!(owner.tick_magic_converter(session).await);
         assert!(owner.states.tutorial_sessions.take_inventory_changed(session));
         assert_eq!(quantity(&h, "3031").await?, 0);

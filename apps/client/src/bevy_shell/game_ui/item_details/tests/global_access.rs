@@ -176,3 +176,41 @@ fn granted_inspection_permission_can_be_revoked_after_pending_request_disappears
     }
     Ok(())
 }
+
+#[test]
+fn a_granted_player_gets_to_see_the_wheel_and_loses_it_again() -> TestResult {
+    let (mut app, link, mut commands, _outbox) = app(true)?;
+    let requester = consent_peer::player(1, "Ari", 100)?.entity;
+    let ask = Request::Permission {
+        action: 6,
+        target: None,
+    };
+    inspect(&link, &mut commands, ask)?;
+    let mut pending = Reply::refused(8);
+    pending.requests.push(requester);
+    response(&link, &pending)?;
+    app.update();
+    click_caption(&mut app, "Grant")?;
+    let _ = commands.try_recv()?;
+    response(&link, &Reply::refused(8))?;
+    app.update();
+    for (button, action) in [("Share wheel", 7), ("Hide wheel", 8)] {
+        click_caption(&mut app, button)?;
+        assert_eq!(
+            commands.try_recv()?,
+            PlayCommand::ServerMechanic(ServerMechanicCommand {
+                capability: 132,
+                command_type: 153,
+                payload: encode_request(Request::Permission {
+                    action,
+                    target: Some(requester)
+                })
+                .map_err(|error| format!("{button}: {error:?}"))?,
+            }),
+        );
+        response(&link, &Reply::refused(8))?;
+        app.update();
+    }
+    assert!(visible(&mut app).contains("Share wheel"));
+    Ok(())
+}

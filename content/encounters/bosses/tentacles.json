@@ -1,0 +1,130 @@
+{
+  "source": "Crystal tentacle death callbacks, tentacles.rs:4-119 and native_death.rs:23-212",
+  "rows": [
+    {
+      "creature": "oteryn:creature.tentacle",
+      "line": [
+        [33723, 31180, 7],
+        [33724, 31180, 7],
+        [33725, 31180, 7]
+      ],
+      "end": [33726, 31180, 7],
+      "line_item": 35126,
+      "end_item": 35119,
+      "replacement": 35120
+    },
+    {
+      "creature": "oteryn:creature.tentacle2",
+      "line": [
+        [33723, 31186, 7],
+        [33723, 31187, 7],
+        [33723, 31188, 7],
+        [33723, 31189, 7]
+      ],
+      "end": [33723, 31191, 7],
+      "line_item": 35112,
+      "end_item": 35109,
+      "replacement": 35110
+    },
+    {
+      "creature": "oteryn:creature.tentacle3",
+      "line": [
+        [33727, 31184, 7],
+        [33727, 31185, 7]
+      ],
+      "end": [33727, 31186, 7],
+      "line_item": 35112,
+      "end_item": 35109,
+      "replacement": 35110
+    },
+    {
+      "creature": "oteryn:creature.tentacle4",
+      "line": [
+        [33731, 31180, 7],
+        [33732, 31180, 7],
+        [33733, 31180, 7],
+        [33734, 31180, 7],
+        [33735, 31180, 7]
+      ],
+      "end": [33736, 31180, 7],
+      "line_item": 35126,
+      "end_item": 35119,
+      "replacement": 35120
+    },
+    {
+      "creature": "oteryn:creature.tentacle5",
+      "line": [
+        [33718, 31180, 7],
+        [33718, 31179, 7],
+        [33718, 31178, 7]
+      ],
+      "end": [33718, 31177, 7],
+      "line_item": 35112,
+      "end_item": 35510,
+      "replacement": 35107
+    },
+    {
+      "creature": "oteryn:creature.tentacle6",
+      "line": [
+        [33714, 31180, 6],
+        [33714, 31179, 6],
+        [33714, 31178, 6]
+      ],
+      "end": [33714, 31177, 6],
+      "line_item": 35112,
+      "end_item": 35510,
+      "replacement": 35107
+    },
+    {
+      "creature": "oteryn:creature.tentacle7",
+      "line": [
+        [33726, 31182, 6],
+        [33726, 31181, 6],
+        [33726, 31180, 6],
+        [33726, 31179, 6],
+        [33726, 31178, 6]
+      ],
+      "end": [33726, 31177, 6],
+      "line_item": 35112,
+      "end_item": 35510,
+      "replacement": 35107
+    },
+    {
+      "creature": "oteryn:creature.tentacle8",
+      "line": [
+        [33718, 31187, 6],
+        [33718, 31188, 6],
+        [33718, 31189, 6],
+        [33718, 31190, 6]
+      ],
+      "end": [33718, 31191, 6],
+      "line_item": 35112,
+      "end_item": 35109,
+      "replacement": 35110
+    },
+    {
+      "creature": "oteryn:creature.tentacle9",
+      "line": [
+        [33714, 31185, 6],
+        [33713, 31185, 6],
+        [33712, 31185, 6]
+      ],
+      "end": [33711, 31185, 6],
+      "line_item": 35126,
+      "end_item": 35511,
+      "replacement": 35122
+    },
+    {
+      "creature": "oteryn:creature.tentacle10",
+      "line": [
+        [33716, 31181, 6],
+        [33716, 31182, 6]
+      ],
+      "end": [33716, 31183, 6],
+      "line_item": 35112,
+      "end_item": 35109,
+      "replacement": 35110
+    }
+  ],
+  "colliding_items": [35112, 35126, 35510, 35511]
+}

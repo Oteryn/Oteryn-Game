@@ -1,8 +1,54 @@
 //! Pure map-authored item pickup eligibility.
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/parchment-seal.json"),
+    parchment_seal_item: Key,
+    placement: (u64,u64,u64,u64),
+);
+
+#[test]
+fn loads_parchment_seal() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/parchment-seal.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "parchment_seal_item": PROFILE.parchment_seal_item,
+            "placement": PROFILE.placement,
+        })
+    );
+    Ok(())
+}
+
 // Crystal 201189f8, parchment_room/parchment.lua. The retained B3 seal is ordinal 2.
-pub const PARCHMENT_SEAL_PLACEMENT: u64 = (33063 << 32) | (31624 << 16) | (15 << 8) | 2;
-pub const PARCHMENT_SEAL_ITEM: &str = "oteryn:item.tibia.i2819";
+pub const PARCHMENT_SEAL_PLACEMENT: u64 = (PROFILE.placement.0 << 32)
+    | (PROFILE.placement.1 << 16)
+    | (PROFILE.placement.2 << 8)
+    | PROFILE.placement.3;
+pub const PARCHMENT_SEAL_ITEM: &str = PROFILE.parchment_seal_item;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushableItems<'a> {
+    #[serde(borrow)]
+    counts: [(&'a str, u32); 2],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static PUSHABLE_ITEMS: std::sync::LazyLock<PushableItems<'static>> =
+    std::sync::LazyLock::new(|| {
+        let data: PushableItems =
+            serde_json::from_str(include_str!("../../../../content/items/ground-push.json"))
+                .expect("invalid ground-push content");
+        assert!(data.counts[0].0 != data.counts[1].0);
+        data
+    });
+
+#[test]
+fn loads_pushable_items() {
+    std::sync::LazyLock::force(&PUSHABLE_ITEMS);
+}
 
 /// Why an entry stays in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,11 +120,11 @@ pub fn eligibility(facts: PickupFacts) -> Result<(), Ineligible> {
 /// Empty Ground-only props use the ordinary source-binding refusals.
 /// The amphora encodes an empty fluid subtype as zero. The barrel is one unit.
 pub fn flat_ground_push_quantity(key: &str, facts: PickupFacts) -> Result<u32, Ineligible> {
-    let source_count = match key {
-        "oteryn:item.tibia.i2904" => 0,
-        "oteryn:item.tibia.i2523" => 1,
-        _ => return Err(Ineligible::NotPickupable),
-    };
+    let source_count = PUSHABLE_ITEMS
+        .counts
+        .iter()
+        .find_map(|&(item, n)| (item == key).then_some(n))
+        .ok_or(Ineligible::NotPickupable)?;
     if facts.quantity != source_count {
         return Err(Ineligible::Quantity);
     }

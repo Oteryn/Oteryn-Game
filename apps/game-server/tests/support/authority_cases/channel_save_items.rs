@@ -993,36 +993,49 @@ impl Stage<'_, '_, '_> {
         (request, slot): (&LoopMoveRequest, Option<u32>),
     ) -> TestResult<crate::durability::item_loop_move::LoopMoveRefusal> {
         let fence = who.fence()?;
-        let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
         let command = command_of(who.session, command)?;
-        let (h, request) = (self.h, request.clone());
-        let answer = match slot {
-            Some(slot) => {
-                h.root
-                    .commit_item_loop_move_to_slot(
-                        &permit,
-                        self.authority,
-                        &h.node,
-                        &fence,
-                        command,
-                        &Content,
-                        request,
-                        slot,
-                    )
-                    .await
-            }
-            None => {
-                h.root
-                    .commit_item_loop_move(
-                        &permit,
-                        self.authority,
-                        &h.node,
-                        &fence,
-                        command,
-                        &Content,
-                        request,
-                    )
-                    .await
+        let h = self.h;
+        let end = soon();
+        // A busy holder refuses the attempt unsent: it is repeated with a fresh permit, as a
+        // parked command does.
+        let answer = loop {
+            let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
+            let request = request.clone();
+            let answer = match slot {
+                Some(slot) => {
+                    h.root
+                        .commit_item_loop_move_to_slot(
+                            &permit,
+                            self.authority,
+                            &h.node,
+                            &fence,
+                            command,
+                            &Content,
+                            request,
+                            slot,
+                        )
+                        .await
+                }
+                None => {
+                    h.root
+                        .commit_item_loop_move(
+                            &permit,
+                            self.authority,
+                            &h.node,
+                            &fence,
+                            command,
+                            &Content,
+                            request,
+                        )
+                        .await
+                }
+            };
+            match answer {
+                Err(error) if error.is_holder_unavailable() && Instant::now() < end => {
+                    drop(permit);
+                    tokio::task::yield_now().await;
+                }
+                answer => break answer,
             }
         };
         match answer.map_err(debug)? {
@@ -2445,11 +2458,19 @@ fn a_short_outage_delays_the_play_and_loses_nothing() -> TestResult {
             stage.carry(A, 4, STONE, 1).await?,
         ];
         let memory = stage.stored().await?;
-        let outage = [(
-            "game_channel_batches",
-            "TRIGGER channel_save_kill BEFORE UPDATE ON game_channel_batches \
-             FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
-        )];
+        // Also a save that ends early, after one item action and before any place, takes no number.
+        let outage = [
+            (
+                "game_channel_batches",
+                "TRIGGER channel_save_kill BEFORE UPDATE ON game_channel_batches \
+                 FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
+            ),
+            (
+                "game_item_loop_move_receipts",
+                "TRIGGER channel_save_kill BEFORE INSERT ON game_item_loop_move_receipts \
+                 FOR EACH ROW",
+            ),
+        ];
         let journal = ChannelJournal::new(
             true,
             scope_of(CHANNEL)?,

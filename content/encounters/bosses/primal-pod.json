@@ -1,0 +1,5 @@
+{
+  "damage_window_ms": [2000, 4000],
+  "health_percent": 5,
+  "flat_damage": 500
+}

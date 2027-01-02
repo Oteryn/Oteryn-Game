@@ -131,7 +131,12 @@ pub(super) async fn exercise(
     let [npc, zizzle, dragon] = super::questpc8_wrath_hunt_npc::install(owner, admitted).await?;
     owner.admit_premium(id(40), admitted.game_session_id);
     // Zlak's read-only offer uses the admitted account's settled Premium view.
-    assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -139,66 +144,53 @@ pub(super) async fn exercise(
     native
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
-    let canonical = owner.quest_catalogue.clone().ok_or("catalogue")?;
-    let setup = "oteryn:quest-transition/questpc8-fixture-imperial-hunt-ready";
-    let catalogue = Arc::new(
-        canonical
-            .with_fixture_transition(QuestTransition {
-                world_change: None,
-                key: setup.into(),
-                quest: QUEST.into(),
-                effects: if legacy {
-                    vec![
-                        (STAGE, 5),
-                        (dream::QUESTLINE, 23),
-                        (
-                            "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
-                            5,
-                        ),
-                    ]
-                } else {
-                    vec![(STAGE, 5)]
-                }
-                .into_iter()
-                .map(|(key, value)| QuestEffect {
-                    track: key.into(),
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(value),
-                })
-                .collect(),
-                completes: false,
-                experience: None,
-            })
-            .map_err(debug)?,
-    );
-    owner.quest_catalogue = Some(catalogue.clone());
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    {
-        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        let result = slot
-            .commit_quest_transition(
-                owner.root,
-                owner.character,
-                owner.holder,
-                fence,
-                QuestTransitionRequest {
-                    transition_key: setup.into(),
-                    cause: QuestCause::Command(CommandRef::new(
-                        admitted.game_session_id,
-                        CommandId::new(8000).map_err(debug)?,
-                    )),
-                },
-                catalogue,
-            )
-            .await
-            .map_err(debug)?;
-        assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
-    }
     if legacy {
+        let canonical = owner.quest_catalogue.clone().ok_or("catalogue")?;
+        let setup = "oteryn:quest-transition/questpc8-fixture-imperial-hunt-ready";
+        let catalogue = Arc::new(
+            canonical
+                .with_fixture_transition(QuestTransition {
+                    world_change: None,
+                    key: setup.into(),
+                    quest: QUEST.into(),
+                    effects: vec![QuestEffect {
+                        track: "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06"
+                            .into(),
+                        from: QuestComparison::Any,
+                        effect: QuestEffectKind::Set(5),
+                    }],
+                    completes: false,
+                    experience: None,
+                })
+                .map_err(debug)?,
+        );
+        owner.quest_catalogue = Some(catalogue.clone());
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "fence")?
+            .ok_or("fence")?;
+        {
+            let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+            let result = slot
+                .commit_quest_transition(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    QuestTransitionRequest {
+                        transition_key: setup.into(),
+                        cause: QuestCause::Command(CommandRef::new(
+                            admitted.game_session_id,
+                            CommandId::new(8000).map_err(debug)?,
+                        )),
+                    },
+                    catalogue,
+                )
+                .await
+                .map_err(debug)?;
+            assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
+        }
         // Model an unfinished save from the train base, including its original receipt pin.
         let prior = "43fbc448d162ab6f6801c1de3b566669a10d2bee97b27b1fc10058a9ff7d99cd";
         let mut saved = h.pool.begin().await?;
@@ -220,6 +212,18 @@ pub(super) async fn exercise(
         saved.commit().await?;
         owner.quest_catalogue = Some(canonical);
     }
+    let mut prerequisites = vec![(STAGE.to_owned(), 5)];
+    if legacy {
+        prerequisites.push((dream::QUESTLINE.to_owned(), 23));
+    }
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &prerequisites,
+        203,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
@@ -451,13 +455,23 @@ pub(super) async fn exercise(
     // Send the identical command twice on one connection and require DuplicateReplay.
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-            owner.offered_capabilities(), &[3],
-        ).ok_or("NPC dialogue capability")?;
+            owner.offered_capabilities(),
+            &[3],
+        )
+        .ok_or("NPC dialogue capability")?;
     let next = admitted.continuity.next_command_id;
-    super::grizzly_npc_fixtures::wire::talk(owner, admitted, npc, &[
-        (next, "hi"), (next + 1, "tell me about the mission"),
-        (next + 2, "mission"), (next + 2, "mission"),
-    ]).await?;
+    super::grizzly_npc_fixtures::wire::talk(
+        owner,
+        admitted,
+        npc,
+        &[
+            (next, "hi"),
+            (next + 1, "tell me about the mission"),
+            (next + 2, "mission"),
+            (next + 2, "mission"),
+        ],
+    )
+    .await?;
     for (track, value) in [
         ("questline", 25),
         ("mission08", 1),

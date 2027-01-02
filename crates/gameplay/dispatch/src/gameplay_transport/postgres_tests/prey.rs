@@ -240,7 +240,23 @@ fn scenario(refusals: Option<bool>) -> TestResult {
             index: (index + 1) as u8,
         })
         .map_err(debug)?;
-        let values = exchange(&owner, &mut admitted, &[(2, &locked), (3, &select)]).await?;
+        let commands = [(2, locked.as_slice()), (3, select.as_slice())];
+        let values =
+            oteryn_gameplay_dispatch_progression::gameplay_transport::prey::PREY_HOLD_REFRESH
+                .scope(
+                    std::cell::Cell::new(true),
+                    exchange(&owner, &mut admitted, &commands),
+                )
+                .await?;
+        assert!(
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .prey_is_deferred(admitted.game_session_id),
+            "a committed selection whose refresh was busy must schedule a reload"
+        );
         assert_eq!(values[0].0, CommandStatus::Rejected);
         assert_eq!(values[1].0, CommandStatus::Accepted);
         let active_bytes = values[1].1.clone();
@@ -566,6 +582,45 @@ fn scenario(refusals: Option<bool>) -> TestResult {
         assert_eq!(unfunded.slots[0].option, 0);
         assert_history(&h, &bonus_selection.slots[0], &catalogue, bonus_started, "EXPIRED",
             HistoryCounters { consumed: 7200, wildcards: 1, ..HistoryCounters::default() }).await?;
+        // Equip the death replacement bag and keep the old bag and coins inside it.
+        // Only direct coins fund a fee.
+        let mut bag = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *bag)
+            .await?;
+        let key = "oteryn:item.tibia.i2853";
+        let revision = native
+            .item_index()
+            .and_then(|index| index.revision(key))
+            .ok_or("bag revision")?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(
+            crate::durability::item_fee_burn::test_support::item(72, key, revision, 1),
+        ))
+        .execute(&mut *bag)
+        .await?;
+        sqlx::query("UPDATE game_item_container_slots SET item_instance_id=encode($1,'hex')::uuid WHERE character_id=encode($2,'hex')::uuid")
+            .bind(id(72).as_slice()).bind(id(41).as_slice()).execute(&mut *bag).await?;
+        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,uuidv7())")
+            .bind(id(41).as_slice()).bind(id(72).as_slice()).bind(id(210).as_slice()).bind(id(42).as_slice()).execute(&mut *bag).await?;
+        bag.commit().await?;
+        let funds = 1_000_000_i64;
+        super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), funds, 180).await?;
+        let command = admitted.continuity.next_command_id;
+        let paid = exchange(&owner, &mut admitted, &[(command, &reroll)]).await?;
+        assert_eq!(
+            paid[0].0,
+            CommandStatus::Accepted,
+            "the replacement bag allows bank funding"
+        );
+        let (balance, fee): (i64, i64) = sqlx::query_as(
+            "SELECT balance, (SELECT fee_gold_units FROM game_character_prey_receipts
+                WHERE fee_gold_units>0 ORDER BY committed_character_revision DESC LIMIT 1)
+             FROM game_account_bank_balances",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(fee > 0);
+        assert_eq!(balance, funds - fee);
         // Replay after later writes returns the original frozen result, without another write.
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_prey_receipts")
             .fetch_one(&h.pool)

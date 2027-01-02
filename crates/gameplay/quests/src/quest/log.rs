@@ -349,22 +349,64 @@ fn magic_sword_journal_value(
     value: i64,
     facts: &(impl QuestLogFacts + ?Sized),
 ) -> i64 {
-    let threshold = match track {
-        "oteryn:quest-progress/chosen/magic_sword/entry" => 1,
-        "oteryn:quest-progress/chosen/magic_sword/passage" => 2,
-        "oteryn:quest-progress/authored/magic_sword_quest/s5" => 3,
-        "oteryn:quest-progress/authored/magic_sword_quest/s6" => 4,
-        _ => return value,
+    let Ok(data) = PROJECTIONS.as_ref() else {
+        return value;
     };
-    if facts
-        .track_value("oteryn:quest-progress/chosen/magic_sword/stage")
-        .is_some_and(|stage| stage >= threshold)
-    {
-        1
+    if data.sword_thresholds.iter().any(|(key, threshold)| {
+        key == track
+            && facts
+                .track_value(&data.sword_stage)
+                .is_some_and(|stage| stage >= *threshold)
+    }) {
+        data.sword_credit
     } else {
         value
     }
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Projections {
+    quest_prefix: String,
+    progress_prefix: String,
+    bloody_tusks_source: String,
+    bloody_tusks_prefix: String,
+    grizzly_start: i64,
+    addon_quest: String,
+    addon_mission: String,
+    addon_progress: String,
+    sword_stage: String,
+    sword_credit: i64,
+    sword_thresholds: Vec<(String, i64)>,
+    trader_stage: String,
+    trader_prefix: String,
+    trader_first: i64,
+    trader_last: i64,
+    trader_missions: Vec<travelling_trader::Mission>,
+}
+
+static PROJECTIONS: std::sync::LazyLock<Result<Projections, String>> =
+    std::sync::LazyLock::new(|| {
+        let data: Projections = serde_json::from_str(include_str!(
+            "../../../../../content/quests/journal-projections.json"
+        ))
+        .map_err(|error| error.to_string())?;
+        let mut tracks = std::collections::BTreeSet::new();
+        let mut missions = std::collections::BTreeSet::new();
+        if data
+            .sword_thresholds
+            .iter()
+            .any(|(key, _)| !tracks.insert(key))
+            || data.trader_first > data.trader_last
+            || data
+                .trader_missions
+                .iter()
+                .any(|row| row.minimum > row.maximum || !missions.insert(&row.mission))
+        {
+            return Err("duplicate journal projection or inverted range".into());
+        }
+        Ok(data)
+    });
 
 /// The longest a journal text renders to: its text pieces and each counter at its longest.
 #[must_use]

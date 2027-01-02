@@ -145,6 +145,14 @@ def binding_extension(root):
     return {row['external_id']:row for row in expected}, packet
 
 
+def canonical_presentation(root, item):
+    rows = [row['definition'] for path in sorted((root/'content/items/definitions').glob('items-*.json'))
+            for row in json.loads(path.read_bytes())['records']
+            if row['definition']['identity']['key'] == 'oteryn:item.tibia.i'+str(item)]
+    if len(rows) != 1:raise ValueError('BOSS_REWARD_CANONICAL_PRESENTATION')
+    return copy.deepcopy(rows[0]['semantics']['presentation'])
+
+
 def capture(cache: Path, root: Path = ROOT):
     blobs = corpses.load_source_blobs(cache)
     source = corpses.source
@@ -175,7 +183,8 @@ def capture(cache: Path, root: Path = ROOT):
             row['semantics'].update(copy.deepcopy(preserved_ham))
         if item == 43860:
             # The script comment is not an authoritative item name or use rule.
-            row['semantics']['presentation'] = {'state':'UNKNOWN'}
+            # The Global Cyclopedia capture names the Item on its canonical row.
+            row['semantics']['presentation'] = canonical_presentation(root, item)
         if (not row['admission']['materializable']
                 or row['admission']['legal_destinations'] != ['CharacterInventory','Ground']
                 or not physics[item]['movable'] or not physics[item]['pickupable']):

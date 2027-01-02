@@ -9,7 +9,8 @@
       "max": 2,
       "writable": true,
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/gustavo_the_guard.lua#L74-L99"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/gustavo_the_guard.lua#L74-L99",
+        "https://tibia.fandom.com/wiki/Newhaven_Quest/Spoiler#Protect_the_Village"
       ]
     },
     {
@@ -20,7 +21,8 @@
       "max": 20,
       "writable": true,
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/gustavo_the_guard.lua#L74-L99"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/gustavo_the_guard.lua#L74-L99",
+        "https://tibia.fandom.com/wiki/Newhaven_Quest/Spoiler#Protect_the_Village"
       ]
     }
   ],

@@ -38,7 +38,7 @@ impl SkinningOutcome {
         corpse_key: Option<&str>,
         outputs: &Value,
     ) -> Result<Self, DurabilityError> {
-        let rabbit_feet = if corpse_key == Some("oteryn:item.tibia.i4301") {
+        let rabbit_feet = if corpse_key == Some(GATHERING_RULES.rabbit_corpse) {
             let count = match outputs.as_array().map(Vec::as_slice) {
                 Some([]) => 0,
                 Some([output]) => output["count"]
@@ -138,9 +138,11 @@ impl DurabilityRoot {
                 } else {
                     UseDisposition::Rejected.into()
                 };
-                tx.commit(deadline).await?; return Ok(Some(result));
+                tx.commit_read(deadline).await?; return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            // The probe runs before every item USE with a target. It ends as a read, so a later busy
+            // holder repeats the command instead of leaving its outcome open.
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             let digest = context.1.loop_content_digest();
             let current = if fence.runtime_scope.instance_id().is_some() {
                 crate::durability::db::lock_admission_relations(&mut tx).await?;
@@ -182,7 +184,7 @@ pub(super) async fn prepare(
     let scope = fence.runtime_scope;
     let (kind, channel, instance) = crate::durability::item_mint::ground_scope_columns(scope);
     crate::durability::spell_item_transaction::lock_ground_scope(tx, scope).await?;
-    let row=sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_production_key,g.spatial_position,g.map_revision,p.race_key,p.race_definition_revision FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id,world_id) JOIN game_corpse_source_races p USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND g.scope_kind=$5 AND g.channel_id IS NOT DISTINCT FROM encode($3,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid AND (g.runtime_scope_ownership_generation=$4::text::numeric OR game_skinning_prior_ground(i.item_instance_id,$4::text::numeric)) AND i.lifecycle=1 AND i.quantity=1 AND p.mint_transaction_id=i.minted_transaction_id AND NOT EXISTS(SELECT 1 FROM game_corpse_skinning_records s WHERE s.corpse_item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) FOR UPDATE OF i")
+    let row=sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_production_key,g.spatial_position,g.map_revision,p.race_key,p.race_definition_revision FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id,world_id) JOIN game_corpse_source_races p USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND g.scope_kind=$5 AND g.channel_id IS NOT DISTINCT FROM encode($3,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid AND (g.runtime_scope_ownership_generation=$4::text::numeric OR game_skinning_prior_ground(i.item_instance_id,$4::text::numeric)) AND i.lifecycle=1 AND i.quantity=1 AND p.mint_transaction_id=i.minted_transaction_id AND NOT EXISTS(SELECT 1 FROM game_corpse_skinning_records s WHERE s.corpse_item_instance_id=i.item_instance_id) AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id) FOR UPDATE OF i")
         .bind(request.corpse.as_slice()).bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_ref().map(|id| id.as_slice())).bind(fence.scope_ownership_generation.get().to_string()).bind(kind).bind(instance.as_ref().map(|id| id.as_slice())).fetch_optional(&mut ***tx).await?;
     let Some(row) = row else {
         return Ok(None);
@@ -234,7 +236,7 @@ pub(super) async fn prepare(
             if owner.as_deref().is_some_and(|owner| owner != fence.character_id.as_bytes()) {
                 return Ok(None);
             }
-            9583
+            GATHERING_RULES.spent_fishing_corpse
         }
         _ => return Ok(None),
     };
@@ -269,12 +271,10 @@ pub(super) async fn prepare(
         revision_ref: spent_revision.to_owned(),
     };
     let race: String = row.try_get("race_key")?;
-    let rabbit = corpse_key == "oteryn:item.tibia.i4301";
+    let rabbit = corpse_key == GATHERING_RULES.rabbit_corpse;
     if rabbit
-        && (!matches!(
-            race.as_str(),
-            "oteryn:creature.rabbit" | "oteryn:creature.killer_rabbit"
-        ) || !super::rottin_charm_hunt_active(tx, fence).await?)
+        && (!GATHERING_RULES.rabbits.contains(&race.as_str())
+            || !super::rottin_charm_hunt_active(tx, fence).await?)
     {
         return Ok(None);
     }
@@ -373,13 +373,15 @@ pub(super) async fn record(
     Ok(())
 }
 
+/// Changes the corpse into the spent one that `record` wrote in this transaction.
 pub(super) async fn transform(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
-    prepared: &Prepared,
     transaction: &str,
 ) -> Result<(), DurabilityError> {
-    sqlx::query("UPDATE game_item_instances SET definition_production_key=$2,definition_revision_ref=$3,state_revision=state_revision+1,last_transaction_id=$4::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
-        .bind(prepared.corpse.as_slice()).bind(&prepared.spent.production_key).bind(&prepared.spent.revision_ref).bind(transaction).execute(&mut ***tx).await?;
+    sqlx::query("SELECT game_corpse_skinning_transform($1::uuid)")
+        .bind(transaction)
+        .execute(&mut ***tx)
+        .await?;
     Ok(())
 }
 
@@ -418,4 +420,29 @@ mod tests {
         assert_eq!(replay.rabbit_feet, None);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GatheringRules {
+    rabbit_corpse: &'static str,
+    rabbits: [&'static str; 2],
+    spent_fishing_corpse: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GATHERING_RULES: std::sync::LazyLock<GatheringRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/craft/corpse-gathering.json"
+    ))
+    .expect("invalid craft/corpse-gathering.json")
+});
+
+#[test]
+fn loads_gathering_rules() {
+    assert!(
+        GATHERING_RULES.rabbits[0] != GATHERING_RULES.rabbits[1]
+            && GATHERING_RULES.spent_fishing_corpse != 0
+    );
 }

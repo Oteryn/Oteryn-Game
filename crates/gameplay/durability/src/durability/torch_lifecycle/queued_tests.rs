@@ -39,6 +39,7 @@ fn carried(stage: u16, time: Option<TorchTime>) -> ItemUseInventory {
         keys: Vec::new(),
         fluids: Default::default(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: time.map(|time| (TORCH, time)).into_iter().collect(),
     }
 }

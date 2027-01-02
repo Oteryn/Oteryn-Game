@@ -35,11 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(lease) = CharacterLease::new(character, fence.character_lease_generation) else {
             return false;
         };
-        let require_fence = joining
-            || self
-                .runtime
-                .try_lock()
-                .map_or(true, |runtime| runtime.jail_cell(actor).is_some());
+        let require_fence = joining || self.runtime.lock().await.jail_cell(actor).is_some();
         let sync = || {
             self.root.reconcile_platform_jail(
                 self.character,

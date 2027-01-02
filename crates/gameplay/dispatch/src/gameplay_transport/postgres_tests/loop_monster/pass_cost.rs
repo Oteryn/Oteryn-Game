@@ -538,15 +538,10 @@ fn pass_cost(spread: bool, passive: bool) -> TestResult {
                 .admit_native_creature(&runtime, native, *actor, &creature, 0);
             if passive && *actor != rat {
                 assert_eq!(creature.key, "oteryn:creature.deer");
-                assert_eq!(
-                    admission,
-                    Err(crate::ai_think::behaviour_profile::ProfileRefusal::Invalid)
-                );
-                assert!(states.monster_melee.creature_ai.state(*actor).is_none());
-            } else {
-                admission.map_err(debug)?;
-                assert!(states.monster_melee.creature_ai.state(*actor).is_some());
             }
+            // A passive creature thinks and walks like a hostile one (W25).
+            admission.map_err(debug)?;
+            assert!(states.monster_melee.creature_ai.state(*actor).is_some());
         }
         let mut attack = owner.states.attack.lock().await;
         let revisions = crate::ability::RevisionSet::new(

@@ -37,7 +37,7 @@ async fn raw(
 ) -> TestResult<Vec<u8>> {
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_GUILD_V1, kind, &payload)
+        .settled_reply(wire::CAPABILITY_GUILD_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("guild command status {:?}", reply.status).into());

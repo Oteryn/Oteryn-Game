@@ -1,6 +1,7 @@
 //! M03: evaluate chosen recipe prerequisites under the quest writer's Character lock.
 //! Evidence: content/quests/definitions/quests-00200-00299.json:1, record 67,
 //! requirements. Promotion uses the permanent purchase owner, not a session vocation.
+use crate::durability::quest_world_callback::QUEST_ITEMS;
 use crate::{domain::CharacterId, durability::DurabilityError};
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::world_callbacks::{
@@ -24,21 +25,7 @@ pub(super) async fn satisfied(
     {
         return Ok(false);
     }
-    if requirements.diving_helmet
-        && !wears(
-            tx,
-            character,
-            world,
-            1,
-            &[
-                "oteryn:item.tibia.i5460",
-                "oteryn:item.tibia.i11585",
-                "oteryn:item.tibia.i13995",
-                "oteryn:item.tibia.i14258",
-            ],
-        )
-        .await?
-    {
+    if requirements.diving_helmet && !wears(tx, character, world, 1, &QUEST_ITEMS.helmets).await? {
         return Ok(false);
     }
     let held: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid AND blessing_key=ANY($2::text[])")

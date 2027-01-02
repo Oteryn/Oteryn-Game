@@ -1,0 +1,141 @@
+use super::*;
+use crate::bevy_shell::ui::sheet;
+
+// The retained row is composed under the current battle region and admitted generation.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn(
+    commands: &mut Commands,
+    skins: &Skins,
+    generation: u64,
+    row: &WorldSpatialEntity,
+    disabled: bool,
+    panel: &oteryn_client_ui::battle::BattlePanel,
+    parent: Entity,
+) -> Entity {
+    let entry = commands
+        .spawn((
+            Pickable::default(),
+            bevy::picking::hover::Hovered::default(),
+            Chord::default(),
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            crate::bevy_shell::primary_button::KeyActivated,
+            HudAction {
+                generation,
+                command: Command::Attack(row.entity),
+            },
+            sheet::styled(
+                "battle.row",
+                Node {
+                    height: px(ROW_HEIGHT),
+                    ..default()
+                },
+            ),
+        ))
+        .observe(click)
+        .observe(press)
+        .observe(release)
+        .observe(drag_end)
+        .id();
+    if disabled {
+        commands.entity(entry).try_insert(InteractionDisabled);
+    }
+    let target = panel.combat.and_then(|combat| combat.target);
+    let (_, frame) = marks::row_colors(row.entity, target, None, false);
+    let icon = commands
+        .spawn((
+            TargetFrame(row.entity),
+            portrait::Shown::default(),
+            sheet::styled(
+                "battle.row.frame",
+                Node {
+                    // The 1 px target outline surrounds the full 18 px outfit.
+                    width: px(CREATURE_ICON + 2.),
+                    height: px(CREATURE_ICON + 2.),
+                    ..default()
+                },
+            ),
+            BorderColor::all(frame),
+            Pickable::IGNORE,
+        ))
+        .id();
+    let caption_row = commands
+        .spawn((
+            Pickable::IGNORE,
+            sheet::styled(
+                "battle.row.head",
+                Node {
+                    left: px(BAR_LEFT),
+                    ..default()
+                },
+            ),
+        ))
+        .id();
+    let shield = glyphs::spawn(commands, row.entity, glyphs::Kind::Shield);
+    let skull = glyphs::spawn(commands, row.entity, glyphs::Kind::Skull);
+    let mut font = source::font(skins.font.clone(), false);
+    font.font_size = bevy::text::FontSize::Px(11.);
+    font.font_smoothing = bevy::text::FontSmoothing::AntiAliased;
+    let caption = commands
+        .spawn((RowCaption(row.entity), source::text(name(row), font)))
+        .try_insert((
+            // Let party marks consume their own space, then measure the remaining width.
+            sheet::named("battle.row.caption"),
+            TextLayout::linebreak(bevy::text::LineBreak::NoWrap),
+            TextColor(marks::row_colors(row.entity, target, None, false).0),
+        ))
+        .id();
+    let emblem = glyphs::emblem(commands, row.entity);
+    commands
+        .entity(caption_row)
+        .add_children(&[shield, skull, emblem, caption]);
+    commands.entity(entry).add_children(&[icon, caption_row]);
+    if row.kind == oteryn_session::EntityKind::Creature {
+        for slot in 0..glyphs::ICON_SLOTS {
+            let icon = glyphs::icon_slot(commands, row.entity, slot);
+            commands.entity(entry).add_child(icon);
+        }
+    }
+    if !oteryn_client_ui::creature_health_hidden::hidden(row) {
+        let track = health_track(commands, row);
+        commands.entity(entry).add_child(track);
+    }
+    commands.entity(parent).add_child(entry);
+    entry
+}
+
+fn health_track(commands: &mut Commands, row: &WorldSpatialEntity) -> Entity {
+    let track = commands
+        .spawn((
+            sheet::styled(
+                "battle.row.health",
+                Node {
+                    left: px(BAR_LEFT),
+                    ..default()
+                },
+            ),
+            sheet::border_color("battle.row.health"),
+            sheet::background("battle.row.health"),
+            Pickable::IGNORE,
+        ))
+        .id();
+    let health = crate::play::battle_row_health(row);
+    let fill = commands
+        .spawn((
+            HealthFill(row.entity),
+            sheet::styled(
+                "battle.row.health.fill",
+                Node {
+                    width: percent(f32::from(health.min(100))),
+                    ..default()
+                },
+            ),
+            BackgroundColor(crate::bevy_shell::health_circle::health_colour(
+                u32::from(health),
+                100,
+            )),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(track).add_child(fill);
+    track
+}

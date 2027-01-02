@@ -47,7 +47,7 @@ async fn exercise(admin: &str) -> TestResult {
 
     let character = CharacterId::from_bytes(CHARACTER)?;
     let mut request = super::super::tests::request(None);
-    request.item.definition.production_key = ITEM.into();
+    request.item.definition.production_key = QUEST_ITEMS.moss.into();
     request.claim.revision_ref = "reward-claim-r1".into();
     request.claim.production_key = format!("{REPLACEMENT}2");
     request.quantity = 1;
@@ -56,9 +56,9 @@ async fn exercise(admin: &str) -> TestResult {
            (encode($1,'hex')::uuid,$2,$3,1),(encode($1,'hex')::uuid,$2,$4,2)",
     )
     .bind(CHARACTER.as_slice())
-    .bind(QUEST)
-    .bind(MISSION)
-    .bind(RECOVERY)
+    .bind(QUEST_ITEMS.ape_city)
+    .bind(QUEST_ITEMS.moss_mission)
+    .bind(QUEST_ITEMS.moss_recovery)
     .execute(&mut *tx)
     .await?;
     sqlx::query(

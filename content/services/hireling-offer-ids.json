@@ -1,0 +1,15 @@
+{
+  "hire": 25440,
+  "rename": 25438,
+  "sex_change": 25437,
+  "skills": [
+    1001,
+    1004
+  ],
+  "outfits": [
+    2001,
+    2009
+  ],
+  "sex_change_order": 733,
+  "rename_order": 740
+}

@@ -2,8 +2,8 @@
 #![allow(clippy::expect_used)]
 use super::*;
 use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
-use crate::gameplay_transport::actor_spell::tests::runtime_with_capacity;
-use crate::gameplay_transport::vocation_choice::DAWNPORT_CHOICE_NPC;
+use oteryn_gameplay_content::content::npc_catalogue::DAWNPORT_CHOICE_NPC;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_capacity;
 use std::sync::Arc;
 
 fn native_fixture(
@@ -210,7 +210,7 @@ fn asking_about_monk_cannot_confirm_an_older_four_vocation_quote() {
 fn every_refusal_before_retention_releases_the_confirmed_choice() {
     let source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/gameplay_transport/vocation_choice.rs"
+        "/../dispatch-progression/src/gameplay_transport/vocation_choice.rs"
     ));
     let start = source
         .find("pub async fn finish_npc_vocation_choice")
@@ -228,4 +228,64 @@ fn every_refusal_before_retention_releases_the_confirmed_choice() {
         kept,
         ["return reject(\"The choice is still being checked. Please try again.\");"]
     );
+}
+
+/// A database that could not answer keeps the quote: the next `yes` confirms the same vocation
+/// under a new occurrence, any other line commits nothing, and the talk snapshot carries it.
+#[test]
+fn a_busy_database_keeps_the_quoted_vocation_for_the_next_yes() {
+    let f = native_fixture(DAWNPORT_CHOICE_NPC, 2);
+    say(&f, "hi", 1);
+    say(&f, "knight", 300_000);
+    say(&f, "yes", 600_000);
+    let first = f.5.dawnport_choice(f.2).expect("confirmed");
+    f.5.ask_dawnport_choice_again(f.2, first.occurrence);
+    assert!(f.5.dawnport_choice(f.2).is_none());
+
+    let before = f.5.dialogue_snapshot(f.2);
+    say(&f, "what is that", 900_000);
+    assert!(f.5.dawnport_choice(f.2).is_none());
+    f.5.return_to_dialogue(f.2, before);
+
+    say(&f, "yes", 1_200_000);
+    let second = f.5.dawnport_choice(f.2).expect("confirmed again");
+    assert_eq!(second.selected, "knight");
+    assert!(second.occurrence != first.occurrence);
+    // An answer that belongs to the first confirmation cannot take back the second one.
+    f.5.ask_dawnport_choice_again(f.2, first.occurrence);
+    assert!(f.5.dawnport_choice(f.2).is_some());
+    // A real refusal still releases the quote as well.
+    f.5.cancel_dawnport_choice(f.2, second.occurrence);
+    assert_eq!(
+        say(&f, "yes", 1_500_000).disposition,
+        NpcIntentDisposition::Rejected
+    );
+}
+
+/// The read errors of the choice are no session verdict: each of them asks again.
+#[test]
+fn an_unavailable_read_never_reports_a_stale_session() {
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../dispatch-progression/src/gameplay_transport/vocation_choice.rs"
+    ));
+    let start = source
+        .find("pub async fn npc_vocation_fence(")
+        .expect("fence read");
+    let retain = start
+        + source[start..]
+            .find(".retain_dawnport_choice(")
+            .expect("retention");
+    let checked = &source[start..retain];
+    assert!(!checked.contains(".await.ok()"));
+    assert!(!checked.contains("let Ok(before)"));
+    for line in checked
+        .lines()
+        .filter(|line| line.contains("Err(_) => return "))
+    {
+        assert!(
+            line.contains("busy(") || line.contains("Ok(None)"),
+            "{line}"
+        );
+    }
 }

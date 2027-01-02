@@ -1,1 +1,6 @@
-pub fn open_key() {}
+use oteryn_input_actions::NormalizedInputEvent;
+
+#[must_use]
+pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
+    crate::registered_key::pressed("0043-vip-open", events)
+}

@@ -19,6 +19,14 @@
       }
     },
     {
+      "name": "Forge Time (Crystal 201189f8 data/json/eventscheduler/events.json:4–9)",
+      "startdate": "11/12/2024",
+      "enddate": "11/17/2024",
+      "ingame": {
+        "forgechance": 120
+      }
+    },
+    {
       "name": "Rapid Respawn",
       "startdate": "02/06/2026",
       "starthour": "09:00:00",

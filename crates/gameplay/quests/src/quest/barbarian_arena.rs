@@ -6,9 +6,47 @@
 //! These are proposals, not write authority. The production owner must separately
 //! retain the current exclusive pit lease and native most-damage attribution.
 
-pub const KICK_AFTER_SECONDS: u64 = 600;
-pub const KICK_POSITION: [i32; 3] = [32251, 31098, -6];
-pub const REWARD_POSITION: [i32; 3] = [32222, 31080, -6];
+crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/barbarian-arena.json"),
+    source: Key,
+    kick_position: [i32;3],
+    reward_position: [i32;3],
+    greenhorn: [Key;10],
+    scrapper: [Key;10],
+    warlord: [Key;10],
+    protected_items: [u16;5],
+    remove_item: u16,
+    portal_item: u16,
+    portal_action: u16,
+    pits: [[[i32;3];5];10],
+);
+const _: &str = DATA.source;
+
+pub const KICK_POSITION: [i32; 3] = DATA.kick_position;
+pub const REWARD_POSITION: [i32; 3] = DATA.reward_position;
+
+mod settings {
+    use crate::quest::native_facts::facts;
+    facts! {
+        "../../../../../content/quests/native-facts/arena-victory.json",
+        pub KICK_AFTER_SECONDS: u64,
+        pub(super) RADIUS: u32,
+        pub(super) VICTORY: text,
+    }
+}
+pub use settings::KICK_AFTER_SECONDS;
+use settings::{RADIUS, VICTORY};
+
+#[test]
+fn loads_arena_victory() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/arena-victory.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"KICK_AFTER_SECONDS":KICK_AFTER_SECONDS,"RADIUS":RADIUS,"VICTORY":VICTORY})
+    );
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -29,9 +67,9 @@ impl Tier {
 
     pub fn creatures(self) -> &'static [&'static str; 10] {
         match self {
-            Self::Greenhorn => &GREENHORN,
-            Self::Scrapper => &SCRAPPER,
-            Self::Warlord => &WARLORD,
+            Self::Greenhorn => &DATA.greenhorn,
+            Self::Scrapper => &DATA.scrapper,
+            Self::Warlord => &DATA.warlord,
         }
     }
 
@@ -55,24 +93,13 @@ impl Pit {
     pub fn layout(self) -> PitLayout {
         // The last pit deliberately differs by one Y tile between its reset
         // rectangle and its center/pillar/summon (donor lib:108-114).
-        let (dx, reset_dy, object_dy) = [
-            (0, 0, 0),
-            (-14, 0, 0),
-            (-28, 0, 0),
-            (-42, 0, 0),
-            (-35, -14, -14),
-            (-21, -14, -14),
-            (-7, -14, -14),
-            (-14, -28, -28),
-            (-28, -28, -28),
-            (-21, -42, -41),
-        ][usize::from(self.0 - 1)];
+        let [reset_from, reset_to, center, pillar, summon] = DATA.pits[usize::from(self.0 - 1)];
         PitLayout {
-            reset_from: [32205 + dx, 31094 + reset_dy, -7],
-            reset_to: [32214 + dx, 31103 + reset_dy, -7],
-            center: [32210 + dx, 31098 + object_dy, -7],
-            pillar: [32204 + dx, 31098 + object_dy, -7],
-            summon: [32210 + dx, 31100 + object_dy, -7],
+            reset_from,
+            reset_to,
+            center,
+            pillar,
+            summon,
         }
     }
 }
@@ -113,7 +140,7 @@ impl PitLayout {
                 identity,
                 appearance,
                 movable: true,
-            } if ![21464, 1841, 2181, 2182, 2183].contains(&appearance) => Some(identity),
+            } if !DATA.protected_items.contains(&appearance) => Some(identity),
             _ => None,
         }
     }
@@ -170,8 +197,8 @@ impl PitLayout {
     /// Occupancy uses the source's 5-tile spectator radius, not its smaller reset box.
     pub fn contains_occupant(self, at: [i32; 3]) -> bool {
         at[2] == self.center[2]
-            && at[0].abs_diff(self.center[0]) <= 5
-            && at[1].abs_diff(self.center[1]) <= 5
+            && at[0].abs_diff(self.center[0]) <= RADIUS
+            && at[1].abs_diff(self.center[1]) <= RADIUS
     }
 }
 
@@ -207,52 +234,24 @@ pub fn death_plan(
         next_pit: pit.0 + 1,
         opening: pillar_present.then_some(PitOpening {
             position: pit.layout().pillar,
-            remove_item: 1841,
-            portal_item: 5022,
-            portal_action: 25200,
+            remove_item: DATA.remove_item,
+            portal_item: DATA.portal_item,
+            portal_action: DATA.portal_action,
         }),
-        speech: "Victory! Head through the new teleporter into the next room.",
+        speech: VICTORY,
     })
 }
 
-// Crystal data-global/lib/quests/svargrond_arena.lua:124-135.
-const GREENHORN: [&str; 10] = [
-    "oteryn:creature.frostfur",
-    "oteryn:creature.bloodpaw",
-    "oteryn:creature.bovinus",
-    "oteryn:creature.achad",
-    "oteryn:creature.colerian_the_barbarian",
-    "oteryn:creature.the_hairy_one",
-    "oteryn:creature.axeitus_headbanger",
-    "oteryn:creature.rocky",
-    "oteryn:creature.cursed_gladiator",
-    "oteryn:creature.orcus_the_cruel",
-];
+#[cfg(test)]
+#[test]
+fn arena_catalogue_invariants() {
+    fn distinct<T: Ord>(rows: &[T]) -> usize {
+        rows.iter().collect::<std::collections::BTreeSet<_>>().len()
+    }
 
-// Crystal data-global/lib/quests/svargrond_arena.lua:142-153.
-const SCRAPPER: [&str; 10] = [
-    "oteryn:creature.avalanche",
-    "oteryn:creature.kreebosh_the_exile",
-    "oteryn:creature.the_dark_dancer",
-    "oteryn:creature.the_hag",
-    "oteryn:creature.slim",
-    "oteryn:creature.grimgor_guteater",
-    "oteryn:creature.drasilla",
-    "oteryn:creature.spirit_of_earth",
-    "oteryn:creature.spirit_of_water",
-    "oteryn:creature.spirit_of_fire",
-];
-
-// Crystal data-global/lib/quests/svargrond_arena.lua:160-171.
-const WARLORD: [&str; 10] = [
-    "oteryn:creature.webster",
-    "oteryn:creature.darakan_the_executioner",
-    "oteryn:creature.norgle_glacierbeard",
-    "oteryn:creature.the_pit_lord",
-    "oteryn:creature.svoren_the_mad",
-    "oteryn:creature.the_masked_marauder",
-    "oteryn:creature.gnorre_chyllson",
-    "oteryn:creature.fallen_mooh_tah_master_ghar",
-    "oteryn:creature.deathbringer",
-    "oteryn:creature.the_obliverator",
-];
+    assert_eq!(distinct(&DATA.greenhorn), 10);
+    assert_eq!(distinct(&DATA.scrapper), 10);
+    assert_eq!(distinct(&DATA.warlord), 10);
+    assert_eq!(distinct(&DATA.protected_items), 5);
+    assert_eq!(distinct(&DATA.pits), 10);
+}

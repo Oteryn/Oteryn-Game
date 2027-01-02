@@ -16,7 +16,6 @@ pub(super) fn projected(app: &mut App) {
         })
         .add_systems(Update, project);
     super::super::offers::install(app);
-    super::super::purchase::install(app);
     app.world_mut().resource_mut::<State>().seen = None;
     app.update();
 }
@@ -28,18 +27,6 @@ pub(super) fn link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
         .as_ref()
         .map(|play| &play.link)
         .ok_or("play")
-}
-
-pub(super) fn click(app: &mut App, matches: impl Fn(Kind) -> bool) -> TestResult {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches(action.kind).then_some(entity))
-        .ok_or("market action")?;
-    app.world_mut().trigger(Activate { entity });
-    app.update();
-    Ok(())
 }
 
 pub(super) fn query(command: &FeatureCommand) -> Result<MarketQuery, Box<dyn std::error::Error>> {
@@ -64,19 +51,10 @@ pub(super) fn book(rows: Vec<oteryn_client_runtime::market::market::MarketRow>) 
 fn market_off_page_ware_keeps_details_and_book_navigation() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     projected(&mut app);
-    click(&mut app, |kind| matches!(kind, Kind::Item(0)))?;
+    act(&mut app, Kind::Item(0))?;
     outbox.bevy_market_reply(&feature(&mut commands)?, &result(&book(vec![]))?);
     app.update();
-    let search = app
-        .world_mut()
-        .query_filtered::<Entity, With<Search>>()
-        .iter(app.world())
-        .next()
-        .ok_or("search field")?;
-    app.world_mut()
-        .entity_mut(search)
-        .insert(EditableText::new("43"));
-    click(&mut app, |kind| matches!(kind, Kind::Search))?;
+    search_for(&mut app, "43")?;
     let wire::Reply::Catalogue {
         mut items,
         categories,
@@ -98,7 +76,7 @@ fn market_off_page_ware_keeps_details_and_book_navigation() -> TestResult {
     );
     app.update();
 
-    click(&mut app, |kind| matches!(kind, Kind::Statistics))?;
+    click_control(&mut app, "market.tab.details")?;
     let stats = feature(&mut commands);
     assert!(
         stats.is_ok(),
@@ -160,7 +138,7 @@ fn shortcut_navigation(task_board: bool) -> TestResult {
         assert!(link(&app)?.market_finish_open_book(true));
     }
     app.update();
-    click(&mut app, |kind| matches!(kind, Kind::Statistics))?;
+    click_control(&mut app, "market.tab.details")?;
     let statistics = feature(&mut commands);
     assert!(
         statistics.is_ok(),
@@ -191,11 +169,8 @@ fn personal_navigation(
 ) -> TestResult {
     use oteryn_client_runtime::market::{MarketResponse, market::MarketReply};
 
-    for (intent, action, current) in [(Intent::OwnOffers, 3, true), (Intent::History, 4, false)] {
-        click(
-            app,
-            |kind| matches!(kind, Kind::Intent(value) if value == intent),
-        )?;
+    for (tab, action) in [("market.tab.own", 3), ("market.tab.history", 4)] {
+        click_control(app, tab)?;
         assert!(
             matches!(commands.try_recv()?, PlayCommand::Market(command) if command.0.action == action)
         );
@@ -209,13 +184,7 @@ fn personal_navigation(
             }),
         });
         app.update();
-        click(app, |kind| {
-            if current {
-                matches!(kind, Kind::Book(0))
-            } else {
-                matches!(kind, Kind::Browse)
-            }
-        })?;
+        click_control(app, "market.tab.browse")?;
         let command = feature(commands)?;
         assert_eq!(
             query(&command)?,

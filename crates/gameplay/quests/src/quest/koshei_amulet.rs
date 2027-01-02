@@ -3,27 +3,50 @@ use super::mechanic_tables;
 use super::world_callbacks::{Callback, Position};
 use serde::Deserialize;
 
-pub const KEY: &str = "oteryn:quest-callback/koshei-amulet";
-pub const SUNDIAL: &str = "oteryn:quest-callback/koshei-sundial";
-pub const TOMB_ENTRY: &str = "oteryn:quest-callback/koshei/tomb-entry";
-pub const TOMB_ENTERED: &str = "oteryn:quest-progress/koshei/tomb-entered";
-pub const TOMB_SEAL: &str = "oteryn:quest-reward/koshei/tomb-seal";
-pub const TRACK: &str = "oteryn:quest-progress/quest/u8_1/koshei_the_deathless/reward_door";
+crate::quest::native_facts::objects::facts!("koshei-amulet.json",
+    key: &'static str => text,
+    sundial: &'static str => text,
+    tomb_entry: &'static str => text,
+    tomb_entered: &'static str => text,
+    tomb_seal: &'static str => text,
+    track: &'static str => text,
+    quest: &'static str => text,
+    donor: &'static str => text,
+    failure: &'static str => text,
+    success: &'static str => text,
+    statue_prefix: &'static str => text,
+    coffin: Position => position,
+    sundial_position: Position => position,
+    ordinal: u8 => u8,
+    statue: u16 => u16,
+    turned: u16 => u16,
+    closed: u16 => u16,
+    opened: u16 => u16,
+    dial: u16 => u16,
+    reset_ms: u32 => u32,
+);
+
+pub const KEY: &str = FACTS.key;
+pub const SUNDIAL: &str = FACTS.sundial;
+pub const TOMB_ENTRY: &str = FACTS.tomb_entry;
+pub const TOMB_ENTERED: &str = FACTS.tomb_entered;
+pub const TOMB_SEAL: &str = FACTS.tomb_seal;
+pub const TRACK: &str = FACTS.track;
 
 pub fn callback() -> Result<Callback, String> {
-    super::world_callbacks::parse(&serde_json::json!({"schema":1,"callbacks":[{
-        "key":KEY,"quest":"oteryn:quest.koshei_the_deathless_quest","trigger":"use",
-        "selector":{"target_definition":"oteryn:item.tibia.i7535"},
-        "lever":null,"reversible":false,"requires_world_admission":true,
-        "passages":[],"teleport":null,
-        "storage":[{"track":TRACK,"minimum":-1,"maximum":0,"set":1}],
-        "effects":{"target_magic":14},
-        "offerings":[],"item_on_target":{"selected_instance":true,"item":"oteryn:item.tibia.i7532","count":1},
-        "return_on_failure":false,"failure_message":null,
-        "success_message":"At last... I have it back, my precious amulet. I am glad you didn't use it! I allow you to ...ahh... enter door ...ahh",
-        "sources":["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/koshei_the_deathless_quest/action_boss.lua:4-8",
-                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:934"]
-    }]}).to_string())?.pop().ok_or_else(|| "missing Koshei callback".into())
+    let rows = super::world_callbacks::parse(include_str!(
+        "../../../../../content/quests/world-callbacks/koshei-amulet.json"
+    ))?;
+    let [row]: [Callback; 1] = rows
+        .try_into()
+        .map_err(|_| "expected one Koshei callback")?;
+    if row.key != KEY
+        || row.quest != FACTS.quest
+        || !matches!(row.storage.as_slice(), [step] if step.track == TRACK)
+    {
+        return Err("invalid Koshei callback".into());
+    }
+    Ok(row)
 }
 
 /// A catacomb statue and the appearance that the sundial needs it to have.
@@ -36,46 +59,46 @@ pub(super) struct Statue {
 
 /// The retained catacombs have the closed coffin and five unturned statues.
 pub(super) fn catacomb_access() -> Result<Vec<Callback>, String> {
-    let donor = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua:1-40";
+    let donor = FACTS.donor;
     let statues = &mechanic_tables::get().koshei_statues;
     let mut callbacks = Vec::new();
     for Statue { position, .. } in statues {
         let Position { x, y, .. } = position;
         callbacks.push(serde_json::json!({
-            "key": format!("oteryn:quest-callback/koshei-statue-{x}-{y}"),
-            "quest": "oteryn:quest.koshei_the_deathless_quest",
+            "key": format!("{}{x}-{y}", FACTS.statue_prefix),
+            "quest": FACTS.quest,
             "trigger": "use",
             "selector": {"native": {
-                "position": position, "ordinal": 1, "appearance": 2063
+                "position": position, "ordinal": FACTS.ordinal, "appearance": FACTS.statue
             }},
-            "lever": [2063, 2062],
+            "lever": [FACTS.statue, FACTS.turned],
             "reversible": true,
             "passages": [], "teleport": null, "storage": [], "offerings": [],
             "return_on_failure": false, "failure_message": null, "success_message": null,
             "sources": [donor]
         }));
     }
-    let coffin = serde_json::json!({"x": 33273, "y": 32458, "floor": -8});
+    let coffin = FACTS.coffin;
     let mut world_requirements: Vec<_> = statues
         .iter()
         .map(|statue| {
             serde_json::json!({"position": statue.position, "appearance": statue.appearance})
         })
         .collect();
-    world_requirements.push(serde_json::json!({"position": coffin, "appearance": 162}));
+    world_requirements.push(serde_json::json!({"position": coffin, "appearance": FACTS.closed}));
     callbacks.push(serde_json::json!({
         "key": SUNDIAL,
-        "quest": "oteryn:quest.koshei_the_deathless_quest",
+        "quest": FACTS.quest,
         "trigger": "use",
         "selector": {"native": {
-            "position": {"x": 33281, "y": 32447, "floor": -8}, "ordinal": 1, "appearance": 7534
+            "position": FACTS.sundial_position, "ordinal": FACTS.ordinal, "appearance": FACTS.dial
         }},
         "lever": null, "reversible": false,
-        "passages": [{"position": coffin, "appearance": 162, "replacement": 167}],
-        "effects": {"passages_reset_after_ms": 120000},
+        "passages": [{"position": coffin, "appearance": FACTS.closed, "replacement": FACTS.opened}],
+        "effects": {"passages_reset_after_ms": FACTS.reset_ms},
         "world_requirements": world_requirements,
         "teleport": null, "storage": [], "offerings": [],
-        "return_on_failure": false, "failure_message": "Nothing happens", "success_message": "CLICK",
+        "return_on_failure": false, "failure_message": FACTS.failure, "success_message": FACTS.success,
         "sources": [donor]
     }));
     super::world_callbacks::parse(

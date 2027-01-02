@@ -10,8 +10,9 @@ import uuid
 
 PROFILES = (
     "c05-exiva", "c10-soul", "c12-monk-augment", "c16c-sorcerer", "c20a", "death-sorcerer", "druid", "explorer", "g23", "gem-use", "i12", "knight",
-    "knight-level8", "knight-underlevel", "levitate", "magic-rope", "monk", "p01-sorcerer", "p04-master-399", "p04-master-400", "p04-task-board",
-    "p11-corridor-knight", "p22d-sorcerer", "paladin", "premium", "q_w13", "rune-druid", "rune-sorcerer", "sorcerer", "w09-aid-audit", "w10-primal",
+    "knight-level8", "knight-near-level8", "knight-underlevel", "levitate", "magic-rope", "monk", "p01-sorcerer", "p04-master-399", "p04-master-400", "p04-task-board",
+    "p11-corridor-knight", "p22d-sorcerer", "paladin", "premium", "q_w13", "rune-druid", "rune-sorcerer", "sorcerer",
+    "sweep-druid", "sweep-knight", "sweep-monk", "sweep-paladin", "sweep-sorcerer", "w09-aid-audit", "w10-primal",
     "w11-boss-chains", "w19a-shop", "w20b-sorcerer",
 )
 MAX_ITEM_ENTRIES = 8
@@ -20,7 +21,7 @@ CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
 FORGE_SPAWN = re.compile(
     r"[A-Za-z0-9:._/-]{1,128} -?[0-9]{1,10} -?[0-9]{1,10} -?[0-9]{1,5}"
-    r" (?:influenced [1-5]|fiendish)"
+    r" (?:influenced [1-5]|fiendish|ordinary)"
 )
 
 
@@ -100,7 +101,7 @@ def spawn(socket_path, session, creature_key):
 
 
 def spawn_forge(socket_path, session, arguments):
-    """Place a classified creature at the requested local x, y, floor."""
+    """Place a creature at the requested local x, y, floor; `ordinary` gives it no Forge class."""
     if not FORGE_SPAWN.fullmatch(arguments):
         raise ValueError("invalid qualification Forge spawn request")
     _, x, y, floor, *_ = arguments.split(" ")
@@ -173,7 +174,7 @@ if __name__ == "__main__":
     group.add_argument("--profile", type=profile_value)
     group.add_argument("--items", metavar="ID:COUNT[,ID:COUNT...]")
     group.add_argument("--spawn", metavar="CREATURE_KEY")
-    group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
+    group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish|ordinary}"')
     group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")

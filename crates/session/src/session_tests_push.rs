@@ -21,7 +21,7 @@ fn silent_peer_ends_even_across_short_idle_windows() -> Result<(), BoxError> {
                 assert!(started.elapsed() >= Duration::from_secs(20));
                 assert!(matches!(
                     session.service_liveness(Duration::ZERO).await,
-                    Err(SessionError::SessionUnusable)
+                    Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut
                 ));
                 drop(session);
                 peer.await??;

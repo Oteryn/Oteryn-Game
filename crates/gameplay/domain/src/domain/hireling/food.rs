@@ -1,11 +1,53 @@
 //! Cook selection and gourmet effects from the pinned Crystal source.
 
+crate::content_profile!(include_str!("../../../../../../content/npcs/hireling-kitchen.json"),
+    surprise_price: u64,
+    specific_price: u64,
+    gourmet_cooldown_seconds: u32,
+    gourmet_buff_seconds: u32,
+    shielding: (u32,u16),
+    distance: (u32,u16),
+    magic: (u32,u16),
+    melee: (u32,u16),
+    speed: (u32,u16),
+    fishing: (u32,u16),
+    restore_health_percent: (u32,u8),
+    restore_mana_percent: (u32,u8),
+    none: u32,
+);
+
+#[test]
+fn loads_hireling_kitchen() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/hireling-kitchen.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "surprise_price": PROFILE.surprise_price,
+            "specific_price": PROFILE.specific_price,
+            "gourmet_cooldown_seconds": PROFILE.gourmet_cooldown_seconds,
+            "gourmet_buff_seconds": PROFILE.gourmet_buff_seconds,
+            "shielding": PROFILE.shielding,
+            "distance": PROFILE.distance,
+            "magic": PROFILE.magic,
+            "melee": PROFILE.melee,
+            "speed": PROFILE.speed,
+            "fishing": PROFILE.fishing,
+            "restore_health_percent": PROFILE.restore_health_percent,
+            "restore_mana_percent": PROFILE.restore_mana_percent,
+            "none": PROFILE.none,
+        })
+    );
+    Ok(())
+}
+
 /// Crystal `data-global/npc/hireling.lua:2102-2103,2231-2273`.
-pub const SURPRISE_PRICE: u64 = 15_000;
-pub const SPECIFIC_PRICE: u64 = 90_000;
+pub const SURPRISE_PRICE: u64 = PROFILE.surprise_price;
+pub const SPECIFIC_PRICE: u64 = PROFILE.specific_price;
 /// Crystal `data/scripts/actions/items/hireling_foods.lua:1-23,60`.
-pub const GOURMET_COOLDOWN_SECONDS: u32 = 600;
-pub const GOURMET_BUFF_SECONDS: u32 = 3_600;
+pub const GOURMET_COOLDOWN_SECONDS: u32 = PROFILE.gourmet_cooldown_seconds;
+pub const GOURMET_BUFF_SECONDS: u32 = PROFILE.gourmet_buff_seconds;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FoodPlan {
@@ -17,7 +59,7 @@ pub struct FoodPlan {
 pub const fn surprise(roll: u8) -> Option<Option<FoodPlan>> {
     match roll {
         0..=4 => Some(Some(FoodPlan {
-            item_id: 29_412 + roll as u32,
+            item_id: PROFILE.speed.0 + roll as u32,
             gold: SURPRISE_PRICE,
         })),
         5 => Some(None),
@@ -33,17 +75,44 @@ pub const fn ordinary(roll: u8) -> Option<FoodPlan> {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dishes<'a> {
+    #[serde(borrow)]
+    skills: Vec<(&'a str, u32)>,
+    #[serde(borrow)]
+    specific: Vec<(&'a str, u32)>,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static DISHES: std::sync::LazyLock<Dishes<'static>> = std::sync::LazyLock::new(|| {
+    let data: Dishes = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/hireling-dishes.json"
+    ))
+    .expect("invalid hireling-dishes content");
+    assert!(
+        !data.skills.is_empty()
+            && !data.specific.is_empty()
+            && data
+                .skills
+                .iter()
+                .chain(&data.specific)
+                .all(|(key, id)| !key.is_empty() && gourmet_effect(*id).is_some())
+    );
+    data
+});
+
+#[test]
+fn loads_dishes() {
+    std::sync::LazyLock::force(&DISHES);
+}
+
 pub fn skill_dish(keyword: &str) -> Option<FoodPlan> {
     // PR2783 ANSWER6548035915 (Q10=B): correct the donor distance typo.
     // hireling.lua:48 says toolbox35173; the registered distance food is29409
     // (hireling_foods.lua:26-27; items.xml:65742 identifies35173 as a toolbox).
-    let item_id = match keyword {
-        "magic" => 29_410,
-        "melee" => 29_411,
-        "shielding" => 29_408,
-        "distance" => 29_409,
-        _ => return None,
-    };
+    let &(_, item_id) = DISHES.skills.iter().find(|row| row.0 == keyword)?;
     Some(FoodPlan {
         item_id,
         gold: SURPRISE_PRICE,
@@ -51,17 +120,7 @@ pub fn skill_dish(keyword: &str) -> Option<FoodPlan> {
 }
 
 pub fn specific(keyword: &str) -> Option<FoodPlan> {
-    let item_id = match keyword {
-        "chilli con carniphila" => 29_412,
-        "svargrond salmon filet" => 29_413,
-        "carrion casserole" => 29_414,
-        "consecrated beef" => 29_415,
-        "roasted wyvern wings" => 29_408,
-        "carrot pie" => 29_409,
-        "tropical marinated tiger" => 29_410,
-        "delicatessen salad" => 29_411,
-        _ => return None,
-    };
+    let &(_, item_id) = DISHES.specific.iter().find(|row| row.0 == keyword)?;
     Some(FoodPlan {
         item_id,
         gold: SPECIFIC_PRICE,
@@ -84,15 +143,19 @@ pub enum GourmetEffect {
 
 pub const fn gourmet_effect(item_id: u32) -> Option<GourmetEffect> {
     Some(match item_id {
-        29_408 => GourmetEffect::Shielding(7),
-        29_409 => GourmetEffect::Distance(7),
-        29_410 => GourmetEffect::Magic(3),
-        29_411 => GourmetEffect::Melee(3),
-        29_412 => GourmetEffect::Speed(80),
-        29_413 => GourmetEffect::Fishing(30),
-        29_414 => GourmetEffect::RestoreHealthPercent(30),
-        29_415 => GourmetEffect::RestoreManaPercent(30),
-        29_416 => GourmetEffect::None,
+        id if id == PROFILE.shielding.0 => GourmetEffect::Shielding(PROFILE.shielding.1),
+        id if id == PROFILE.distance.0 => GourmetEffect::Distance(PROFILE.distance.1),
+        id if id == PROFILE.magic.0 => GourmetEffect::Magic(PROFILE.magic.1),
+        id if id == PROFILE.melee.0 => GourmetEffect::Melee(PROFILE.melee.1),
+        id if id == PROFILE.speed.0 => GourmetEffect::Speed(PROFILE.speed.1),
+        id if id == PROFILE.fishing.0 => GourmetEffect::Fishing(PROFILE.fishing.1),
+        id if id == PROFILE.restore_health_percent.0 => {
+            GourmetEffect::RestoreHealthPercent(PROFILE.restore_health_percent.1)
+        }
+        id if id == PROFILE.restore_mana_percent.0 => {
+            GourmetEffect::RestoreManaPercent(PROFILE.restore_mana_percent.1)
+        }
+        id if id == PROFILE.none => GourmetEffect::None,
         _ => return None,
     })
 }
@@ -108,7 +171,8 @@ impl GourmetBuff {
     pub const fn valid(self) -> bool {
         self.remaining_ms > 0
             && self.remaining_ms <= GOURMET_BUFF_SECONDS * 1000
-            && matches!(self.item_id, 29408..=29413)
+            && self.item_id >= PROFILE.shielding.0
+            && self.item_id <= PROFILE.fishing.0
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -119,8 +183,10 @@ pub struct GourmetConditions {
 impl GourmetConditions {
     pub fn valid(self) -> bool {
         self.attributes
-            .is_none_or(|b| b.valid() && b.item_id != 29412)
-            && self.haste.is_none_or(|b| b.valid() && b.item_id == 29412)
+            .is_none_or(|b| b.valid() && b.item_id != PROFILE.speed.0)
+            && self
+                .haste
+                .is_none_or(|b| b.valid() && b.item_id == PROFILE.speed.0)
     }
 }
 

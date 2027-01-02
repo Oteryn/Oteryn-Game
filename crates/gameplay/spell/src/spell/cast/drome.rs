@@ -47,6 +47,7 @@ impl PlayerSpellState {
         let loss = u32::try_from(u64::from(self.health) * u64::from(percent) / 100).ok()?;
         let mut next = self.clone();
         next.health = next.health.checked_sub(loss)?;
+        next.recent_damage.record_with_latest(loss);
         next.revision = next.revision.checked_add(1)?;
         Some(next)
     }

@@ -1,0 +1,23 @@
+{
+  "elder_bloodjaw_key": "oteryn:creature.elder_bloodjaw",
+  "rotten_blood_bosses": [
+    "oteryn:creature.bakragore",
+    "oteryn:creature.chagorz",
+    "oteryn:creature.ichgahal",
+    "oteryn:creature.murcion",
+    "oteryn:creature.vemiath"
+  ],
+  "boss_presence_range_tiles": 15,
+  "target_search_range_tiles": 10,
+  "low_health_percent": 30,
+  "low_health_bonus": 30,
+  "unknown_vocation_priority": 50,
+  "base_bloodjaws": 2,
+  "max_bloodjaws": 5,
+  "taint_first": 5,
+  "taint_second": 8,
+  "taint_third": 9,
+  "knight_priority": 100,
+  "paladin_priority": 75,
+  "caster_priority": 70
+}

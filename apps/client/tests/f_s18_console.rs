@@ -144,6 +144,14 @@ async fn publish_chat(mut server: DuplexStream) -> TestResult {
     Ok(())
 }
 
+/// The line after its `HH:MM ` arrival time, or `None` without one.
+fn after_time(line: &str) -> Option<&str> {
+    let (time, rest) = line.split_once(' ')?;
+    let (hours, minutes) = time.split_once(':')?;
+    let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
+    (two_digits(hours) && two_digits(minutes)).then_some(rest)
+}
+
 async fn panel_when(link: &PlayLink, ready: impl Fn(&ChatPanel) -> bool) -> TestResult<ChatPanel> {
     Ok(tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -186,13 +194,15 @@ fn native_console_labels_recipient_speech_and_allows_retry_after_yell_refusal() 
                 let lines: Vec<_> = rendered
                     .lines()
                     .filter(|line| line.contains("Fixture Hero:"))
-                    .collect();
+                    .map(after_time)
+                    .collect::<Option<_>>()
+                    .ok_or_else(|| format!("a line without its time: {rendered}"))?;
                 assert_eq!(
                     lines,
                     [
-                        "[Say] Fixture Hero: Meet here",
-                        "[Whisper] Fixture Hero: pspsps",
-                        "[Yell] Fixture Hero: MEET HERE",
+                        "Fixture Hero: Meet here",
+                        "Fixture Hero: pspsps",
+                        "Fixture Hero: MEET HERE",
                     ]
                 );
 

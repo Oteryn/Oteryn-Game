@@ -15,6 +15,7 @@
 //! again. The unit leaves `S` and any flask is returned to the main backpack. The receipt,
 //! item and custody changes, and audit event (type 2, `item_use`) commit together.
 
+use super::db::pass_locks::PassKeys;
 use super::account_achievement::add_progress;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
@@ -54,6 +55,7 @@ pub mod fluid;
 pub mod gourmet;
 pub mod mining;
 pub mod mount_taming;
+pub mod premium_scroll;
 pub mod proficiency_catalyst;
 pub mod proficiency_orb;
 pub mod promotion_scroll;
@@ -63,7 +65,7 @@ pub mod soul_war_source;
 pub mod temple_scroll;
 mod tibiadrome;
 
-pub use carried_inventory::{CarriedItemText, ItemUseInventory};
+pub use carried_inventory::{CarriedItemText, ItemUseInventory, UseAdmission, UseQuestion};
 mod hireling_lamp;
 pub(super) use carried_inventory::{read_carried_inventory, read_use_inventory};
 use carried_source::lock_use_path;
@@ -106,6 +108,8 @@ pub enum ItemUseKind {
     },
     /// A one-unit burn whose receipt grants permanent Wheel points.
     PromotionScroll,
+    /// One Premium scroll composed with its `game_premium_scroll_grants` row.
+    PremiumScroll,
     /// WU26-06: one Temple Teleport Scroll composed with its `game_temple_scroll_uses` row.
     TempleScroll,
     /// One charge of a rune in a carried bag, used by a cast from the memory of the Channel.
@@ -128,6 +132,7 @@ impl ItemUseKind {
             Self::HirelingFood { .. } => gourmet::GOURMET_CAUSE,
             Self::PickRefine { .. } => mining::PICK_REFINE_CAUSE,
             Self::PromotionScroll => promotion_scroll::PROMOTION_SCROLL_CAUSE,
+            Self::PremiumScroll => premium_scroll::PREMIUM_SCROLL_CAUSE,
             Self::TempleScroll => temple_scroll::TEMPLE_SCROLL_CAUSE,
             Self::RuneCharge => queued::RUNE_CHARGE_CAUSE,
         }
@@ -273,6 +278,14 @@ impl ItemUseRequest {
         {
             return Err(ItemUseError::InvalidInput);
         }
+        if self.kind == ItemUseKind::PremiumScroll
+            && !premium_scroll::is_premium_scroll(
+                &self.source_definition.family,
+                &self.source_definition.production_key,
+            )
+        {
+            return Err(ItemUseError::InvalidInput);
+        }
         let flask_valid = match (&self.flask, self.kind) {
             (
                 ItemUseFlaskPlan::None,
@@ -288,6 +301,7 @@ impl ItemUseRequest {
                 | ItemUseKind::HirelingLamp { .. }
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge,
             ) => true,
@@ -304,6 +318,7 @@ impl ItemUseRequest {
                 | ItemUseKind::HirelingLamp { .. }
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge,
             ) => false,
@@ -555,6 +570,7 @@ impl DurabilityRoot {
                 | ItemUseKind::ProficiencyCatalyst
                 | ItemUseKind::ProficiencyOrb
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge
                 | ItemUseKind::RottenEssence
@@ -829,6 +845,7 @@ async fn write_use_in_transaction(
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::DromeCube { .. }
                 | ItemUseKind::PromotionScroll
+                | ItemUseKind::PremiumScroll
                 | ItemUseKind::TempleScroll
                 | ItemUseKind::RuneCharge => None,
             };
@@ -867,12 +884,12 @@ async fn read_fenced_use<T: Send>(
         .record_for(root)
         .map_err(|_| ItemUseError::AuthorityRejected)?;
     let node = node.cloned();
-    root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
+    root.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| {
         Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
             if let Some(node) = node {
-                lock_admission_relations(&mut tx).await?;
                 match assert_item_only_fence(&mut tx, &fence, &node).await? {
                     Ok(_) => {}
                     Err(CharacterProgressionError::Unavailable(error)) => return Err(error),

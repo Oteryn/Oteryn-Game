@@ -107,7 +107,11 @@ impl MushroomThinkSource {
             0,
         )
         .map_err(|_| AttackError::InvalidPlan)?;
-        oteryn_gameplay_domain::domain::source_normal_draw::source_normal_draw(draw, 2500, 3000)
+        let [low, high] = MUSHROOM_FUSE
+            .as_ref()
+            .map_err(|_| AttackError::InvalidPlan)?
+            .damage;
+        oteryn_gameplay_domain::domain::source_normal_draw::source_normal_draw(draw, low, high)
             .ok_or(AttackError::NumericOverflow)
     }
     pub fn prepare_player(
@@ -418,4 +422,24 @@ pub fn prepare_native_creature_damage(
         )?,
     )
     .ok()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MushroomFuse {
+    damage: [u32; 2],
+}
+
+static MUSHROOM_FUSE: std::sync::LazyLock<Result<MushroomFuse, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/abilities/source-imports/mushroom-fuse.json"
+        ))
+    });
+
+#[test]
+fn mushroom_fuse_loads() -> Result<(), &'static serde_json::Error> {
+    let data = MUSHROOM_FUSE.as_ref()?;
+    assert!(data.damage[0] <= data.damage[1]);
+    Ok(())
 }

@@ -208,9 +208,13 @@ async fn play(h: &Harness) -> TestResult {
         .map_err(debug)?;
     owner.admit_progression_session(&mut member).await;
     assert_eq!(member.first_entry, FirstEntryOutcome::Positioned);
-    let (facts, build) =
-        super::party_xp_fixtures::initialize_build(&owner, member.game_session_id, "knight", 79)
-            .await?;
+    let (facts, build) = super::character_build_fixtures::initialize_build(
+        &owner,
+        member.game_session_id,
+        "knight",
+        79,
+    )
+    .await?;
     prepare_supplies(&owner, &member, &build, false).await?;
     {
         let runtime = owner.runtime.lock().await;

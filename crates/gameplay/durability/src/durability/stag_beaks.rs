@@ -1,18 +1,23 @@
 //! M41: bounded self-skinning provenance; an inventory beak is never a quest credit.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::db::begin_semantic_transaction;
+use super::character_authority::ReconciledCharacterAuthority;
 use super::item_mint_audit::Type2Transaction;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
-use crate::durability::db::commit_semantic_read;
 use std::collections::BTreeMap;
 
-pub const HARTFORD: &str = "oteryn:npc.guard_captain_hartford";
-pub const STAGE: &str =
-    "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline";
-pub const BEAKS: &str =
-    "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/harpy_beaks";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/npcs/stag-beaks.json"),
+    hartford: Key,
+    stage: Key,
+    beaks: Key,
+    harpies: [Key; 2],
+    tool: Key,
+    beak: Key,
+);
+
+pub const HARTFORD: &str = PROFILE.hartford;
+pub const STAGE: &str = PROFILE.stage;
+pub const BEAKS: &str = PROFILE.beaks;
 type Result<T> = std::result::Result<T, DurabilityError>;
 
 /// Advisory snapshot with a sealed subject. The NPC writer independently reloads it under its fence.
@@ -81,12 +86,13 @@ pub(super) async fn record(
          JOIN game_character_quest_tracks q ON q.character_id=c.character_id \
          WHERE c.transaction_id=$1::uuid AND c.character_id=encode($2,'hex')::uuid \
           AND q.track_key=$3 AND q.value=6 \
-          AND r.race_key IN ('oteryn:creature.night_harpy','oteryn:creature.day_night_harpy') \
-          AND s.spent_key='oteryn:item.tibia.i52677' \
-          AND jsonb_array_length(c.outputs)=1 AND c.outputs->0->>'key'='oteryn:item.tibia.i52632' \
+          AND r.race_key IN ($4,$5) \
+          AND s.spent_key=$6 \
+          AND jsonb_array_length(c.outputs)=1 AND c.outputs->0->>'key'=$7 \
           AND (SELECT count(*) FROM game_stag_beak_proofs p WHERE p.character_id=c.character_id \
                AND p.mission_revision=q.committed_character_revision)<20"
     ).bind(transaction).bind(fence.character_id.as_bytes().as_slice()).bind(STAGE)
+        .bind(PROFILE.harpies[0]).bind(PROFILE.harpies[1]).bind(PROFILE.tool).bind(PROFILE.beak)
         .execute(&mut ***tx).await?;
     Ok(())
 }
@@ -100,18 +106,13 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let count = count(&mut tx, character).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(StagBeakPreview { character, count })
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let count = count(tx, character).await?;
+                Ok(StagBeakPreview { character, count })
             })
-            .await
+        })
+        .await
     }
 }
 

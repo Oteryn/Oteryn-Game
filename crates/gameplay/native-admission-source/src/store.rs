@@ -443,12 +443,14 @@ pub struct StoreClient {
     coins: Option<crate::coins::CoinClient>,
     transport: Box<dyn StoreTransport>,
     source_authority: String,
+    rate_limit: Option<Duration>,
 }
 impl StoreClient {
     pub fn new(transport: Box<dyn StoreTransport>, source_authority: String) -> Self {
         Self {
             transport,
             source_authority,
+            rate_limit: None,
             prey_v2: None,
             coins: None,
         }
@@ -477,17 +479,25 @@ impl StoreClient {
     pub fn source_authority(&self) -> &str {
         &self.source_authority
     }
+    /// The delay of a rate limit answered since the last [`Self::take_rate_limit`].
+    pub fn rate_limit(&self) -> Option<Duration> {
+        self.rate_limit
+    }
+    pub fn take_rate_limit(&mut self) -> Option<Duration> {
+        self.rate_limit.take()
+    }
     async fn request(&mut self, op: Operation, body: String) -> Result<Vec<u8>, ProtocolError> {
-        self.transport
-            .exchange(op, &body)
-            .await
-            .map_err(|e| match e {
-                TransportFailure::NotFound => ProtocolError::NotFound,
-                TransportFailure::Conflict => ProtocolError::Conflict,
-                TransportFailure::Unavailable => ProtocolError::Transport,
-                TransportFailure::RateLimited(delay) => ProtocolError::RateLimited(delay),
-                TransportFailure::InvalidResponse => ProtocolError::Malformed,
-            })
+        let answer = self.transport.exchange(op, &body).await;
+        if let Err(TransportFailure::RateLimited(delay)) = answer {
+            self.rate_limit = Some(delay);
+        }
+        answer.map_err(|e| match e {
+            TransportFailure::NotFound => ProtocolError::NotFound,
+            TransportFailure::Conflict => ProtocolError::Conflict,
+            TransportFailure::Unavailable => ProtocolError::Transport,
+            TransportFailure::RateLimited(delay) => ProtocolError::RateLimited(delay),
+            TransportFailure::InvalidResponse => ProtocolError::Malformed,
+        })
     }
     fn body(
         &self,
@@ -710,7 +720,7 @@ impl StoreClient {
         Ok(body.into_bytes())
     }
 
-    /// Publish the claim of the single unit evidenced by an atomic Game delivery.
+    /// Publish the claim of the one stack evidenced by an atomic Game delivery.
     pub fn claim_receipt(
         &self,
         intent: &DeliveryIntent,
@@ -720,18 +730,19 @@ impl StoreClient {
         generation: &str,
         decided_at: &str,
     ) -> Result<Vec<u8>, ProtocolError> {
-        if intent.operation_kind != OperationKind::Claim
-            || intent.unit_kind != "ITEM"
-            || intent.quantity != Some(1)
-        {
+        if intent.operation_kind != OperationKind::Claim || intent.unit_kind != "ITEM" {
             return Err(ProtocolError::InvalidInput);
         }
+        let minted = intent
+            .quantity
+            .filter(|n| *n > 0)
+            .ok_or(ProtocolError::InvalidInput)?;
         let body = self.body("receipt", serde_json::json!({
             "issuer_authority":wire::ISSUER,"operation_kind":intent.operation_kind,"operation_id":intent.operation_id,
             "binding_digest":intent.binding_digest,"outcome":"COMMITTED","result_code":"STORE_OK",
             "account_id":intent.account_id,"entitlement_id":intent.entitlement_id,"product_id":intent.product_id,
             "product_version":intent.product_version,"character_id":character_id,"world_id":world_id,
-            "minted_quantity":1,"minted_units_digest":digest(minted_unit),
+            "minted_quantity":minted,"minted_units_digest":digest(minted_unit),
             "recovery_generation":generation,"decided_at":decided_at,
         }), RECEIPT_REQUEST_BYTES)?;
         Ok(body.into_bytes())
@@ -743,6 +754,19 @@ impl StoreClient {
         request: &PurchaseStoreOffer,
         expected_unit_kind: &str,
     ) -> Result<PurchaseResult, ProtocolError> {
+        self.purchase_units(request, expected_unit_kind, 1).await
+    }
+
+    /// The same for an offer that lists `units_per_offer` units in the caller's own catalogue.
+    pub async fn purchase_units(
+        &mut self,
+        request: &PurchaseStoreOffer,
+        expected_unit_kind: &str,
+        units_per_offer: usize,
+    ) -> Result<PurchaseResult, ProtocolError> {
+        if !(1..=8).contains(&units_per_offer) {
+            return Err(ProtocolError::InvalidInput);
+        }
         if !matches!(expected_unit_kind, "PREMIUM_TIME" | "COSMETIC" | "ITEM")
             && (expected_unit_kind != "SERVICE" || request.quantity != 1)
         {
@@ -773,7 +797,7 @@ impl StoreClient {
                 .and_then(|v| v.checked_mul(u64::from(request.quantity)))
                 .ok_or(ProtocolError::Malformed)?;
             if answer["currency"] != request.currency
-                || units.len() != usize::from(request.quantity)
+                || units.len() != usize::from(request.quantity) * units_per_offer
                 || units
                     .iter()
                     .any(|unit| unit["unit_kind"] != expected_unit_kind)

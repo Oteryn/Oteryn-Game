@@ -467,6 +467,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             vocation: "knight",
             level: 2,
             exact_level: false,
+            near_next_level: false,
             context: served.context.clone(),
             xp_occurrence: id(83),
             build_occurrence: id(84),

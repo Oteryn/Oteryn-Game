@@ -90,7 +90,7 @@ pub async fn send<S: SessionStream>(
             && collection.moved > 0
             && collection.remaining > 0
             && let Some(death) = refresh_death
-            && let Some(page) = refresh_page(session, death).await?
+            && let Some(page) = refresh_page(session, death).await
         {
             BossRewardsReply::CollectWithPage { collection, page }
         } else {
@@ -108,7 +108,7 @@ pub async fn send<S: SessionStream>(
     let item_names = if let Some(page) = page
         && session.is_selected(inspection::CAPABILITY_INSPECTION_V1)
     {
-        resolve_item_names(session, page).await?
+        resolve_item_names(session, page).await
     } else {
         BTreeMap::new()
     };
@@ -122,43 +122,37 @@ pub async fn send<S: SessionStream>(
 async fn refresh_page<S: SessionStream>(
     session: &mut Session<S>,
     death: [u8; 16],
-) -> Result<Option<boss_rewards::BrowseReply>, SessionError> {
-    // Preserve the receipt when browsing is refused or stopped by a logout, and propagate
-    // session failures.
+) -> Option<boss_rewards::BrowseReply> {
+    // The confirmed collection outlives a browse that is refused, stopped or cut off. The next
+    // play-loop exchange observes an unusable session.
     let Ok(payload) = boss_rewards::encode_browse_request(&boss_rewards::BrowseRequest {
         death,
         after_ordinal: 0,
     }) else {
-        return Ok(None);
+        return None;
     };
-    let result = match session
+    let result = session
         .gated_command(
             boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
             &payload,
         )
         .await
-    {
-        Ok(result) => result,
-        Err(SessionError::LogoutInterrupted { .. }) => return Ok(None),
-        Err(error) => return Err(error),
-    };
+        .ok()?;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        return Ok(None);
+        return None;
     }
-    let Ok(page) = boss_rewards::decode_browse_reply(&result.payload) else {
-        return Ok(None);
-    };
-    Ok((page.death == death && page.status == boss_rewards::BossRewardStatus::Ok).then_some(page))
+    let page = boss_rewards::decode_browse_reply(&result.payload).ok()?;
+    (page.death == death && page.status == boss_rewards::BossRewardStatus::Ok).then_some(page)
 }
 
 async fn resolve_item_names<S: SessionStream>(
     session: &mut Session<S>,
     page: &boss_rewards::BrowseReply,
-) -> Result<BTreeMap<u32, String>, SessionError> {
+) -> BTreeMap<u32, String> {
     let references: BTreeSet<_> = page
         .rows
         .iter()
@@ -166,22 +160,21 @@ async fn resolve_item_names<S: SessionStream>(
         .collect();
     let mut names = BTreeMap::new();
     for reference in references {
-        let request = inspection::encode_request(inspection::Request::Catalogue(reference))
-            .map_err(|_| SessionError::SessionUnusable)?;
-        let result = match session
+        let Ok(request) = inspection::encode_request(inspection::Request::Catalogue(reference))
+        else {
+            break;
+        };
+        // Publish the confirmed result with any names already resolved. The
+        // next play-loop exchange will observe the unusable session.
+        let Ok(result) = session
             .gated_command(
                 inspection::CAPABILITY_INSPECTION_V1,
                 inspection::COMMAND_TYPE_INSPECTION,
                 &request,
             )
             .await
-        {
-            Ok(result) => result,
-            // Publish the confirmed result with any names already resolved. The
-            // next play-loop exchange will observe the unusable session.
-            Err(_) if !session.is_usable() => break,
-            Err(SessionError::LogoutInterrupted { .. }) => break,
-            Err(error) => return Err(error),
+        else {
+            break;
         };
         if matches!(
             result.status,
@@ -196,5 +189,5 @@ async fn resolve_item_names<S: SessionStream>(
             names.insert(reference, item.name);
         }
     }
-    Ok(names)
+    names
 }

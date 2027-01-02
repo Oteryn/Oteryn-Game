@@ -1,3 +1,31 @@
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MovementAppearances {
+    items: Vec<u16>,
+    additional_items: Vec<u16>,
+    static_surfaces: Vec<u16>,
+    seal_action: u16,
+    seal_text_limit: usize,
+}
+
+static MOVEMENT_APPEARANCES: std::sync::LazyLock<Result<MovementAppearances, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/world-callbacks/movement-appearances.json"
+        ))
+    });
+
+#[test]
+fn movement_appearances_load() -> Result<(), &'static str> {
+    let rows = MOVEMENT_APPEARANCES
+        .as_ref()
+        .map_err(|_| "invalid movement appearances")?;
+    for group in [&rows.items, &rows.additional_items, &rows.static_surfaces] {
+        assert!(!group.is_empty() && !group.contains(&0));
+    }
+    Ok(())
+}
+
 impl BundleFacts {
     /// The facts of `manifest`'s palette. `item` serves the definition of an Item key.
     pub fn palette(
@@ -35,71 +63,42 @@ impl BundleFacts {
                 _ => unique.push((id, index)),
             }
         }
-        // 188: spent Botany spider web (Crystal actions_fire_bug.lua:125-129).
-        // 234, 2066 and the furniture: Tibia Tales destruction and construction outputs.
-        // 430: occupied Lighthouse pressure plate (Crystal movement-stair.lua:6-16).
-        // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
-        // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
-        // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
-        // 6389: the Lions Rock ritual fountain need not be placed in the loaded bundle.
-        // 5658, 5687: the two Griffinclaw states can be absent from a selected region palette.
-        // 6473, 6474: the timed Rottin wall repairs.
-        // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
-        // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
-        // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
-        // 7845: the lava created by Crystal Brotherhood lever 3047.
-        // 10840: Forgotten Knowledge portal after both Replica death counters fill.
-        // 7872: the temporary Thieves Guild Cathedral wall note.
-        // 9043: the seasonal Lightbringer's Basin.
-        // 7872: the temporary Thieves Guild Cathedral wall note.
-        // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
-        // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
-        // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
-        // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
-        // 25783: Raven Herb Bush, created at night and removed on sunrise.
-        // 25797: the free fairy appears until the source's thirty-second reset.
         let light_period_items =
             oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()
                 .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
-        // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
+        let appearances = MOVEMENT_APPEARANCES
+            .as_ref()
+            .map_err(|_| FactsRefusal::ItemReference)?;
         let mut movement_solidities = BTreeMap::new();
-        let mut movement_definitions: BTreeMap<_, _> = [
-            167, 188, 189, 216, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 2184, 3145,
-            3146, 3514, 3682, 4851, 4996, 5022, 5658, 5687, 5858, 6389, 6473, 6474, 6966, 7175,
-            7177, 7181, 7252, 7845, 7872, 8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935, 9936,
-            9937, 9938, 9939, 10186, 10187, 10840, 12187, 12189, 12369, 12506, 12511, 12935, 13842,
-            13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164,
-            14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059,
-            22074, 25051, 25783, 25797, 26077, 26087, 26100, 39949, 42075, 49362, 50244,
-        ]
-        .into_iter()
-        .chain(6594..=6608)
-        .chain(light_period_items.iter().map(|item| item.appearance))
-        .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
-        .filter_map(|id| {
-            let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
-            movement_solidities.insert(id, definition.solid.unwrap_or(true));
-            Some((
-                id,
-                EntryFacts {
-                    definition: MapDefinition::Item(definition.reference),
-                    terrain_kind: None,
-                    appearance_id: id,
-                    blocks_projectile: definition.blocks_projectile,
-                    pickupable: definition.pickupable,
-                    bound: false,
-                    count: 1,
-                    sub_type: 0,
-                },
-            ))
-        })
-        .collect();
+        let mut movement_definitions: BTreeMap<_, _> = appearances
+            .items
+            .iter()
+            .copied()
+            .chain(light_period_items.iter().map(|item| item.appearance))
+            .chain(oteryn_gameplay_quests::quest::world_callbacks::TARGETS)
+            .chain(oteryn_gameplay_quests::quest::world_callbacks::FUSE_ITEMS)
+            .chain(appearances.additional_items.iter().copied())
+            .filter_map(|id| {
+                let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
+                movement_solidities.insert(id, definition.solid.unwrap_or(true));
+                Some((
+                    id,
+                    EntryFacts {
+                        definition: MapDefinition::Item(definition.reference),
+                        terrain_kind: None,
+                        appearance_id: id,
+                        blocks_projectile: definition.blocks_projectile,
+                        pickupable: definition.pickupable,
+                        bound: false,
+                        count: 1,
+                        sub_type: 0,
+                    },
+                ))
+            })
+            .collect();
         // These fixed projections appear only after their World callbacks.
         // Use the same source record as the native bundle palette.
-        for appearance in [
-            1722, 1723, 38644, 38648, 38850, 39140, 39146, 39390, 39570, 44598, 53682, 54572,
-            54573, 54574, 54575, 54636,
-        ] {
+        for &appearance in &appearances.static_surfaces {
             let key = format!("oteryn:world-object.tibia.i{appearance}");
             let surface = crate::content::qualified_static_surface(&key)
                 .ok_or(FactsRefusal::ItemReference)?;
@@ -121,6 +120,47 @@ impl BundleFacts {
             )?;
             movement_definitions.insert(appearance, projected.facts);
             movement_solidities.insert(appearance, projected.solid);
+        }
+        // Quest rows put these on the map later. An appearance that the base palette has keeps
+        // the palette's own facts.
+        // A timed tool transform can light an object whose lit form is never placed
+        // on the base map (authored-world-callbacks.json, Ferumbras basins).
+        let callbacks = oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()
+            .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
+        let mut shown_later = oteryn_gameplay_quests::quest::creature_steps::shown_later();
+        shown_later.extend(callbacks.iter().filter_map(|row| {
+            row.effects.reset_after_ms?;
+            let tool = row
+                .item_on_target
+                .as_ref()
+                .filter(|tool| tool.selected_instance)?;
+            tool.target_replacement.or(row.effects.transform)
+        }));
+        for appearance in shown_later {
+            if movement_definitions.contains_key(&appearance)
+                || palette
+                    .iter()
+                    .any(|entry| entry.facts.appearance_id == appearance)
+            {
+                continue;
+            }
+            let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                continue;
+            };
+            movement_solidities.insert(appearance, definition.solid.unwrap_or(true));
+            movement_definitions.insert(
+                appearance,
+                EntryFacts {
+                    definition: MapDefinition::Item(definition.reference),
+                    terrain_kind: None,
+                    appearance_id: appearance,
+                    blocks_projectile: definition.blocks_projectile,
+                    pickupable: definition.pickupable,
+                    bound: false,
+                    count: 1,
+                    sub_type: 0,
+                },
+            );
         }
         let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
@@ -155,17 +195,17 @@ impl BundleFacts {
             }
         }
         Ok(Self {
-            palette,
+            palette: Arc::new(palette),
             movement_definitions,
             movement_solidities,
             movement_blocks,
             ids: unique,
-            placements: Vec::new(),
+            placements: Arc::default(),
             depot_towns: BTreeSet::new(),
-            map_source_items: BTreeMap::new(),
-            map_source_children: BTreeMap::new(),
+            map_source_items: Arc::default(),
+            map_source_children: Arc::default(),
             unsupported_source_containers: BTreeSet::new(),
-            houses: Vec::new(),
+            houses: Arc::default(),
             daily_variant_passages: BTreeSet::new(),
             house_doors: Vec::new(),
             doors: DoorBook::default(),
@@ -264,14 +304,11 @@ impl BundleFacts {
         }
         let (walkable, stored) = authored;
         let stored = match callbacks.changed.get(&key) {
-            Some((_, after)) if Some(*after) != phase_ground => {
-                if after.terrain_kind != Some(TerrainKind::Ground) {
-                    return 0;
-                }
-                self.override_palette(*after)
-                    .and_then(|entry| entry.ground_speed)
-                    .unwrap_or(0)
-            }
+            // The palette gives a speed only to a ground, also to one under an Item key.
+            Some((_, after)) if Some(*after) != phase_ground => self
+                .override_palette(*after)
+                .and_then(|entry| entry.ground_speed)
+                .unwrap_or(0),
             _ => stored,
         };
         view::effective_ground_speed(walkable, stored)
@@ -288,7 +325,7 @@ impl BundleFacts {
                 floor: sector.floor,
             };
             if tile.house != 0 {
-                self.houses.push((pos, tile.house));
+                Arc::make_mut(&mut self.houses).push((pos, tile.house));
             }
             self.capture_nested_sources(pos, tile);
             let top = tile.items.iter().filter(|item| item.depth == 0);
@@ -395,6 +432,30 @@ impl BundleFacts {
                                 requirement,
                             });
                     }
+                }
+                let quest_bound = |appearance| {
+                    item.attrs.unique.is_some_and(|unique| unique > 0)
+                        || (tile.house == 0
+                            && u8::try_from(ordinal).is_ok_and(|ordinal| {
+                                let cell = BoundCell {
+                                    x: pos.x,
+                                    y: pos.y,
+                                    floor: pos.floor,
+                                };
+                                is_fixed_native_reward_fixture(cell, ordinal, appearance)
+                            }))
+                };
+                if let Some(appearance) = palette.map(|entry| entry.facts.appearance_id)
+                    && door::walks_back(appearance, action, || quest_bound(appearance))
+                {
+                    self.door_entry
+                        .entry(pos)
+                        .or_default()
+                        .push(PlacedDoorEntry {
+                            key,
+                            tracked: false,
+                            requirement: door::DoorEntryRequirement::WalkBack,
+                        });
                 }
                 match door {
                     PaletteDoor::Pair {
@@ -514,7 +575,7 @@ impl BundleFacts {
                     if let Some(town) = placement.attrs.depot {
                         self.depot_towns.insert(town);
                     }
-                    self.placements.push((key, placement));
+                    Arc::make_mut(&mut self.placements).push((key, placement));
                 }
             }
             if blocks {
@@ -525,14 +586,24 @@ impl BundleFacts {
 
     /// Orders the recorded placements and house tiles for lookup.
     pub fn finish(&mut self) {
-        self.placements.sort_unstable_by_key(|(key, _)| *key);
-        self.placements.shrink_to_fit();
-        self.houses.sort_unstable();
-        self.houses.dedup();
-        self.houses.shrink_to_fit();
+        let placements = Arc::make_mut(&mut self.placements);
+        placements.sort_unstable_by_key(|(key, _)| *key);
+        placements.shrink_to_fit();
+        let houses = Arc::make_mut(&mut self.houses);
+        houses.sort_unstable();
+        houses.dedup();
+        houses.shrink_to_fit();
         self.house_doors.sort_unstable();
         self.house_doors.shrink_to_fit();
         self.doors.finish();
+    }
+
+    /// Whether quest furniture sends a player back from `pos`, whatever doors stand there.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_walks_back(&self, pos: TilePos) -> bool {
+        self.blocks_player_entry(pos, |requirement| {
+            !matches!(requirement, door::DoorEntryRequirement::WalkBack)
+        })
     }
 
     pub(super) fn blocks_player_entry(
@@ -557,8 +628,13 @@ impl BundleFacts {
 }
 
 fn parchment_seal_attributes(attrs: &Attrs) -> bool {
+    let Ok(facts) = MOVEMENT_APPEARANCES.as_ref() else {
+        return false;
+    };
     attrs.count.is_none_or(|count| count == 1)
-        && attrs.action.is_none_or(|action| action == 104)
+        && attrs
+            .action
+            .is_none_or(|action| action == facts.seal_action)
         && attrs.unique.is_none()
         && attrs.door.is_none()
         && attrs.depot.is_none()
@@ -568,5 +644,5 @@ fn parchment_seal_attributes(attrs: &Attrs) -> bool {
         && attrs
             .text
             .as_ref()
-            .is_some_and(|text| !text.is_empty() && text.len() <= 7996)
+            .is_some_and(|text| !text.is_empty() && text.len() <= facts.seal_text_limit)
 }

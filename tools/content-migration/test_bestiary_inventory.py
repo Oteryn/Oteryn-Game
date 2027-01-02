@@ -17,7 +17,7 @@ spec.loader.exec_module(module)
 TARGET = 'crates/gameplay/content/src/content/project/bestiary.rs'
 VALIDATOR = 'tools/content-migration/validate_world_project_v2_to_tree.py'
 GOLDEN = 'tools/content-migration/test_world_project_v2_to_tree.py'
-CHARM = 'crates/gameplay/dispatch/src/gameplay_transport/charm_progression_tests.rs'
+CHARM = 'crates/gameplay/dispatch-progression/src/gameplay_transport/charm_progression_tests.rs'
 SHARD = 'content/creatures/definitions/creatures-00000-00002.json'
 
 class InventoryTests(unittest.TestCase):
@@ -83,7 +83,7 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'LEGACY_CREATURE_COUNT'):
                 namespace['creature_family_counts'](reference)
             golden_text = (root / GOLDEN).read_text()
-            self.assertIn("assert family_counts['Creature'] == 3", golden_text)
+            self.assertIn('assert family_counts["Creature"] == 3', golden_text)
             assertions = [node for node in ast.walk(ast.parse(golden_text))
                           if isinstance(node, ast.Assert) and isinstance(node.test, ast.Compare)
                           and isinstance(node.test.left, ast.Subscript)

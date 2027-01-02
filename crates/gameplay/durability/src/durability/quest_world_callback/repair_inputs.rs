@@ -53,7 +53,7 @@ pub(super) async fn collect(
         lock_location(tx, &input).await?;
         let plain: bool = sqlx::query_scalar(
             "SELECT NOT (EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=$1::uuid) \
-             OR EXISTS(SELECT 1 FROM game_item_timed_states WHERE item_instance_id=$1::uuid) \
+             OR EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=$1::uuid) \
              OR EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=$1::uuid) \
              OR EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=$1::uuid) \
              OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=$1::uuid) \

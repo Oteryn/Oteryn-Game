@@ -1,5 +1,6 @@
 //! Read-only source pad eligibility. Native effects still require the current
 //! physical owner, exact source policy and original command for every pad.
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use crate::durability::db::{
     bound_periodic_lock_wait, commit_semantic_read, try_lock_admission_relations,
 };
@@ -17,10 +18,10 @@ fn source_kind(definition: &BossRoomDefinition) -> Option<SourceBossLeverExtra> 
         definition.boss_key.as_str(),
         definition.boss_creature_key.as_str(),
     ) {
-        ("oteryn:boss.goshnar_s_hatred", "oteryn:creature.goshnar_s_hatred") => {
+        pair if pair == (ROOM_RULES.hatred_boss, ROOM_RULES.hatred_creature) => {
             Some(SourceBossLeverExtra::Hatred)
         }
-        ("oteryn:boss.outburst", "oteryn:creature.outburst") => {
+        pair if pair == (ROOM_RULES.outburst_boss, ROOM_RULES.outburst_creature) => {
             Some(SourceBossLeverExtra::Outburst)
         }
         _ => None,

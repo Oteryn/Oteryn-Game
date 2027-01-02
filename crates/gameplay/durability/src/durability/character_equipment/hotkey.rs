@@ -198,6 +198,10 @@ async fn candidate_tiers(
     Ok(tiers)
 }
 
+/// The copies of one definition, and tier if given, in the character's loot pouch. The pouch
+/// is unlimited, so the bound counts only copies that the hotkey can take.
+const POUCH_COPIES: &str = "SELECT n.placement_ordinal::text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND p.definition_production_key=$3 AND i.lifecycle=1 AND i.definition_family=$4 AND i.definition_production_key=$5 AND i.definition_revision_ref=$6 AND ($7::smallint IS NULL OR COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)=$7) ORDER BY n.placement_ordinal DESC LIMIT 500 FOR UPDATE OF i";
+
 pub(super) async fn resolve(
     tx: &mut Transaction<'_, Postgres>,
     authority: &EquipmentAuthority,
@@ -240,8 +244,10 @@ pub(super) async fn resolve(
     {
         Vec::new()
     } else {
-        sqlx::query("SELECT n.placement_ordinal::text,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id JOIN game_item_instances i ON i.item_instance_id=n.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i23721' AND i.lifecycle=1 ORDER BY n.placement_ordinal DESC LIMIT 500 FOR UPDATE OF i")
-        .bind(snapshot.character.as_slice()).bind(authority.world.as_slice()).fetch_all(&mut **tx).await?
+        sqlx::query(POUCH_COPIES)
+        .bind(snapshot.character.as_slice()).bind(authority.world.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch)
+        .bind(&definition.family).bind(&definition.production_key).bind(&definition.revision_ref)
+        .bind(upgrade_tier.map(i16::from)).fetch_all(&mut **tx).await?
     };
     let pouch_entries: Vec<_> = pouch_rows
         .into_iter()
@@ -357,8 +363,8 @@ pub(super) async fn lock_nested_source(
             })
             .and_then(|id| uuid(id).ok());
         if let Some(root) = root {
-            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND l.item_instance_id=encode($3,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i23721')")
-                .bind(authority.fence.character_id.as_bytes().as_slice()).bind(authority.world.as_slice()).bind(root.as_slice()).fetch_one(&mut **tx).await?
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE l.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid AND l.item_instance_id=encode($3,'hex')::uuid AND p.definition_production_key=$4)")
+                .bind(authority.fence.character_id.as_bytes().as_slice()).bind(authority.world.as_slice()).bind(root.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_one(&mut **tx).await?
         } else {
             false
         }
@@ -368,8 +374,8 @@ pub(super) async fn lock_nested_source(
     if !backpack_path && !pouch_path {
         return Err(rejected("equipment carried ancestry"));
     }
-    let source=sqlx::query("SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e CROSS JOIN LATERAL game_item_loop_owner(e.parent_item_instance_id) o WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND o.owner_character=encode($3,'hex')::uuid AND o.depth BETWEEN 1 AND 7 UNION ALL SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e JOIN game_item_character_inbox_locations l ON l.item_instance_id=e.parent_item_instance_id JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND l.character_id=encode($3,'hex')::uuid AND p.definition_production_key='oteryn:item.tibia.i23721' LIMIT 1")
-        .bind(item.as_slice()).bind(authority.world.as_slice()).bind(authority.fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment carried ancestry"))?;
+    let source=sqlx::query("SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e CROSS JOIN LATERAL game_item_loop_owner(e.parent_item_instance_id) o WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND o.owner_character=encode($3,'hex')::uuid AND o.depth BETWEEN 1 AND 7 UNION ALL SELECT e.parent_item_instance_id::text,e.placement_ordinal::text FROM game_item_nested_entries e JOIN game_item_character_inbox_locations l ON l.item_instance_id=e.parent_item_instance_id JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND l.character_id=encode($3,'hex')::uuid AND p.definition_production_key=$4 LIMIT 1")
+        .bind(item.as_slice()).bind(authority.world.as_slice()).bind(authority.fence.character_id.as_bytes().as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment carried ancestry"))?;
     Ok((
         uuid(source.try_get("parent_item_instance_id")?)?,
         number(source.try_get("placement_ordinal")?)?,
@@ -532,6 +538,39 @@ pub(super) async fn main_room(
     Ok(())
 }
 
+/// What enters the main backpack counts with its contents, less what leaves the carried tree in
+/// the same move.
+pub(super) async fn tree_room(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &EquipmentAuthority,
+    entering: &[[u8; 16]],
+    leaving: Option<[u8; 16]>,
+) -> Result<()> {
+    let mut added = 0_i64;
+    for item in entering {
+        added += sqlx::query_scalar::<_, i64>(
+            "SELECT size FROM game_item_loop_subtree(encode($1,'hex')::uuid)",
+        )
+        .bind(item.as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+    }
+    if added == 0 {
+        return Ok(());
+    }
+    let (tree, removed): (i64, i64) = sqlx::query_as("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid),COALESCE((SELECT t.size FROM game_item_loop_owner(encode($2,'hex')::uuid) o CROSS JOIN LATERAL game_item_loop_subtree(encode($2,'hex')::uuid) t WHERE o.owner_character=encode($1,'hex')::uuid AND o.depth>0),0)")
+        .bind(authority.fence.character_id.as_bytes().as_slice()).bind(leaving.map(|id| id.to_vec())).fetch_one(&mut **tx).await?;
+    if tree_overflows(tree, removed, added) {
+        return Err(rejected("equipment backpack capacity"));
+    }
+    Ok(())
+}
+
+/// A move that does not grow the tree always fits.
+fn tree_overflows(tree: i64, removed: i64, added: i64) -> bool {
+    added > removed && tree - removed + added > ITEM_LOOP_TREE_ITEMS_MAX
+}
+
 pub(super) fn room_for(entries: usize, removed: usize, added: usize, capacity: usize) -> bool {
     entries
         .checked_sub(removed)
@@ -543,6 +582,17 @@ pub(super) fn room_for(entries: usize, removed: usize, added: usize, capacity: u
 mod tests {
     use super::super::super::item_transfer::{CharacterBackpack, InventoryItem};
     use super::*;
+    #[test]
+    fn an_unequipped_quiver_counts_with_its_contents() {
+        // A quiver with 20 stacks into a tree of 479 and of 480 items.
+        assert!(!tree_overflows(479, 0, 21));
+        assert!(tree_overflows(480, 0, 21));
+        // A sword takes its place on the hand.
+        assert!(!tree_overflows(480, 1, 21));
+        assert!(tree_overflows(481, 1, 21));
+        assert!(!tree_overflows(500, 1, 1));
+    }
+
     fn definition() -> super::super::super::item_mint::TypedDefinitionRef {
         super::super::super::item_mint::TypedDefinitionRef {
             family: "Item".into(),
@@ -588,6 +638,7 @@ mod tests {
             equipment: vec![],
             fluids: Default::default(),
             bound: Default::default(),
+            timed: Default::default(),
             torches: Default::default(),
             backpack: Some(CharacterBackpack {
                 backpack: InventoryItem {
@@ -649,6 +700,19 @@ mod tests {
             Some([2; 16])
         );
     }
+    #[test]
+    fn the_pouch_bound_counts_only_copies_the_hotkey_can_take() {
+        let limit = POUCH_COPIES.find("LIMIT 500").unwrap_or(0);
+        for filter in [
+            "i.definition_family=$4",
+            "i.definition_production_key=$5",
+            "i.definition_revision_ref=$6",
+            "game_item_tiers",
+        ] {
+            assert!(POUCH_COPIES.find(filter).is_some_and(|at| at < limit));
+        }
+    }
+
     #[test]
     fn started_copy_precedes_unused_and_first_started_wins() {
         let entries = [entry(1, 3), entry(2, 2), entry(3, 1)];

@@ -149,6 +149,7 @@ fn activity_refusals(
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
+    tab(&mut app, BossTab::Encounter)?;
     result.status = oteryn_session::CommandStatus::Rejected;
     for (reason, expected) in refusals {
         let world = app.world_mut();

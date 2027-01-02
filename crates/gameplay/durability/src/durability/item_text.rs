@@ -10,9 +10,12 @@
 //! under that lane and exclusion (WRITE-0 §5.1).
 //! No player text, writer name or text-derived diagnostic enters value audit.
 
-use crate::durability::db::commit_semantic_read;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{assert_session_fence, numeric_u64};
+use super::db::pass_locks::PassKeys;
+use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
+use super::character_progression::{observe_session_fence, numeric_u64};
 use super::db::{
     begin_semantic_transaction, begin_type2_transaction,
     lock_admission_relations,
@@ -254,12 +257,10 @@ fn qualified_text<'a>(
     policy: &MailTextPolicy,
     request: &'a ItemTextWriteRequest,
 ) -> Result<&'a str> {
-    let mail_limit_matches = match policy.definition.production_key.as_str() {
-        "oteryn:item.tibia.i3505" => policy.max_text_length == 1_999,
-        "oteryn:item.tibia.i3507" => policy.max_text_length == 79,
-        "oteryn:item.tibia.i3506" => false,
-        _ => true,
-    };
+    let mail_limit_matches = super::mail_text_policy::mail_limit_matches(
+        &policy.definition.production_key,
+        policy.max_text_length,
+    );
     if policy.definition != request.definition
         || !mail_limit_matches
         || !(1..=4_000).contains(&policy.max_text_length)
@@ -306,12 +307,11 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let mut context = (node, definition);
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, (node, definition)| {
+        self.run_pooled_read_in_turn(&mut context, move |holder, deadline, (node, definition)| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if assert_session_fence(&mut tx, &fence, node).await?.is_err() {
+                let mut tx = begin_observation_transaction(holder, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                if observe_session_fence(&mut tx, &fence, node).await?.is_err() {
                     return Err(DurabilityError::Unavailable);
                 }
                 let text = sqlx::query_scalar("SELECT t.text FROM game_item_texts t
@@ -345,7 +345,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemTextWriteError::AuthorityRejected)?;
         let binding = binding.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(binding.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

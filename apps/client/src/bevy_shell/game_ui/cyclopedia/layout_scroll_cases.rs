@@ -1,6 +1,6 @@
 //! Footer fit, scroll memory and short history pages.
-use super::*;
-use crate::bevy_shell::game_ui::install::{RememberScroll, install_scroll_memory};
+use super::{cyclopedia::Group, *};
+use crate::bevy_shell::game_ui::dialog::{RememberScroll, install_scroll_memory};
 
 fn scroll_fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     fixture_with(install_scroll_memory)
@@ -30,35 +30,76 @@ fn switch(app: &mut App, outbox: &Outbox, tab: Tab) -> TestResult {
 #[test]
 fn footer_buttons_wrap_inside_the_window() -> TestResult {
     let (mut app, _commands, _outbox) = fixture()?;
-    let close = app
+    let refresh = app
         .world_mut()
         .query::<(Entity, &Control)>()
         .iter(app.world())
-        .find_map(|(entity, control)| (control.kind == Kind::Close).then_some(entity))
-        .ok_or("close")?;
-    let footer = app.world().get::<ChildOf>(close).ok_or("footer")?.parent();
+        .find_map(|(entity, control)| (control.kind == Kind::Refresh).then_some(entity))
+        .ok_or("refresh")?;
+    let footer = app
+        .world()
+        .get::<ChildOf>(refresh)
+        .ok_or("footer")?
+        .parent();
     let node = app.world().get::<Node>(footer).ok_or("footer node")?;
     assert_eq!(node.flex_wrap, FlexWrap::Wrap);
     Ok(())
 }
 
 #[test]
+fn character_tabs_fit_three_rows_without_a_wider_active_button() -> TestResult {
+    let (mut app, _, outbox) = scroll_fixture()?;
+    switch(&mut app, &outbox, Tab::Badges)?;
+    let tabs = viewport(&mut app, true)?;
+    let world = app.world_mut();
+    let mut widths = Vec::new();
+    let mut choices = Vec::new();
+    let mut controls = world.query::<(Entity, &Control, &Node)>();
+    for (entity, control, node) in controls.iter(world) {
+        let mut ancestors = std::iter::successors(Some(entity), |entity| {
+            world.get::<ChildOf>(*entity).map(ChildOf::parent)
+        });
+        if let Kind::Tab(tab) = control.kind
+            && ancestors.any(|entity| entity == tabs)
+        {
+            choices.push(tab);
+            // The header opens the profile; it is no line of the categories.
+            if tab != Tab::Character(CharacterTab::Inspection) {
+                widths.push((world.get::<bevy::ui::Checked>(entity).is_some(), node.width));
+            }
+        }
+    }
+    assert!(Tab::ALL.iter().all(|tab| choices.contains(tab)));
+    // Categories and subcategories are 150 px wide, the open one too.
+    assert!(
+        widths.iter().all(|(_, width)| *width == px(150.)),
+        "{widths:?}"
+    );
+    assert!(widths.contains(&(true, px(150.))), "{widths:?}");
+    Ok(())
+}
+
+#[test]
 fn tab_strip_keeps_its_offset_across_a_rebuild() -> TestResult {
     let (mut app, _commands, outbox) = scroll_fixture()?;
-    let strip = viewport(&mut app, true)?;
-    app.world_mut()
-        .get_mut::<ScrollPosition>(strip)
-        .ok_or("strip position")?
-        .x = 120.;
-    switch(&mut app, &outbox, Tab::Badges)?;
-    let strip = viewport(&mut app, true)?;
-    assert_eq!(
-        app.world()
-            .get::<ScrollPosition>(strip)
-            .ok_or("strip position")?
-            .x,
-        120.
-    );
+    click(&mut app, Kind::Group(Group::Battle))?;
+    let line = |app: &mut App| {
+        app.world_mut()
+            .query::<(&Control, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(control, parent)| {
+                (control.kind == Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)))
+                    .then_some(parent.parent())
+            })
+            .and_then(|frame| app.world().get::<ChildOf>(frame))
+            .and_then(|list| app.world().get::<Node>(list.parent()))
+            .map(|list| list.display)
+    };
+    assert_eq!(line(&mut app), Some(Display::Flex));
+    // A reply draws the column again; the opened group stays open.
+    response(&outbox, vec![]);
+    app.update();
+    assert_eq!(line(&mut app), Some(Display::Flex));
     Ok(())
 }
 
@@ -203,12 +244,76 @@ fn a_holdings_search_over_the_byte_limit_explains_itself() -> TestResult {
         .single_mut(world)?
         .editor_mut()
         .set_text(&"é".repeat(60));
-    click(&mut app, Kind::HoldingsFilter)?;
+    app.update();
     app.update();
     assert!(
         texts(&mut app)
             .iter()
             .any(|text| text == "Search text is too long")
     );
+    Ok(())
+}
+
+#[test]
+fn a_wheel_scrolled_tab_is_restored_when_the_player_returns() -> TestResult {
+    use bevy::{
+        input::{
+            mouse::{MouseScrollPixelsPerLine, MouseScrollUnit},
+            touch::TouchPhase,
+        },
+        picking::{
+            backend::HitData,
+            events::{Pointer, PointerScroll},
+            pointer::{Location, PointerId},
+        },
+    };
+    fn offset(app: &mut App) -> Result<f32, Box<dyn std::error::Error>> {
+        let rows = viewport(app, false)?;
+        Ok(app
+            .world()
+            .get::<ScrollPosition>(rows)
+            .ok_or("rows position")?
+            .y)
+    }
+    let (mut app, _commands, outbox) = fixture_with(|app| {
+        install_scroll_memory(app);
+        app.init_resource::<MouseScrollPixelsPerLine>()
+            .add_plugins(bevy::ui_widgets::ScrollAreaPlugin);
+    })?;
+    let rows = viewport(&mut app, false)?;
+    {
+        // No layout runs here: a 100 px window over 400 px of rows.
+        let mut node = app
+            .world_mut()
+            .get_mut::<ComputedNode>(rows)
+            .ok_or("rows layout")?;
+        node.size = Vec2::new(300., 100.);
+        node.content_size = Vec2::new(300., 400.);
+        node.inverse_scale_factor = 1.;
+    }
+    app.world_mut().trigger(PointerScroll {
+        entity: rows,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        unit: MouseScrollUnit::Pixel,
+        x: 0.,
+        y: -90.,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        phase: TouchPhase::Moved,
+    });
+    app.world_mut().flush();
+    assert_eq!(offset(&mut app)?, 90.);
+    switch(&mut app, &outbox, Tab::Badges)?;
+    assert_eq!(offset(&mut app)?, 0.);
+    switch(&mut app, &outbox, Tab::General)?;
+    assert_eq!(offset(&mut app)?, 90.);
     Ok(())
 }

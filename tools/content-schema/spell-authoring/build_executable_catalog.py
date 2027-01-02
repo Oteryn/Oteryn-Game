@@ -32,6 +32,11 @@ CRYSTAL_201189F8 = {
     "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
 }
 GRENADE_COOLDOWNS_MS = (26000, 20000, 14000)
+# Fandom promotion=yes, confirmed by both pinned donors under data/scripts/spells/.
+PROMOTED_ONLY = {
+    "challenge": "elite_knight",  # Fandom 1182632, support/challenge.lua:20
+    "enchant_staff": "master_sorcerer",  # Fandom 1175628, conjuring/enchant_staff.lua:10
+}
 C18B_HEADERS = {
     "divine_barrage": (
         (
@@ -115,7 +120,8 @@ def apply_grenade_parameters(parameters):
     # Fandom Divine Grenade (2026-06-20) gives the cooldowns and cast-time raw damage.
     if parameters["value_timing"] == "at_expiry":
         parameters["expiry_inputs"] = [
-            value for value in parameters["expiry_inputs"]
+            value
+            for value in parameters["expiry_inputs"]
             if value not in {"level", "magic_level", "wheel_stage"}
         ]
     parameters.update(
@@ -130,6 +136,8 @@ def apply_grenade_parameters(parameters):
 def apply_c18b_spell_policy(spell):
     key = spell["identity"]["key"]
     slug = key.removeprefix("candidate:spell/")
+    if slug in PROMOTED_ONLY:
+        spell["requirements"]["vocations"] = [PROMOTED_ONLY[slug]]
     for (section, field), value, *_ in C18B_HEADERS.get(slug, ()):
         spell[section][field] = value
     if slug == "death_echo":
@@ -139,9 +147,7 @@ def apply_c18b_spell_policy(spell):
         )
     elif slug == "divine_grenade":
         # Keep the S22 Wheel unlock and the Global four-tile range.
-        apply_grenade_parameters(
-            spell["execution"]["native_behavior"]["parameters"]
-        )
+        apply_grenade_parameters(spell["execution"]["native_behavior"]["parameters"])
 
 
 def apply_c18b_death_echo_formula(parameters):
@@ -154,6 +160,16 @@ def apply_c18b_death_echo_formula(parameters):
 def _apply_c18b_entry(entry):
     spell = entry["bundle"]["spell"]
     slug = spell["identity"]["key"].removeprefix("candidate:spell/")
+    if slug in PROMOTED_ONLY:
+        apply_c18b_spell_policy(spell)
+        for row in entry["manifest"]["entries"]:
+            if row.get("destination") == "/spell/spell/requirements/vocations":
+                row["resolution"] = (
+                    "S8: Fandom promotion=yes and both donor registrations restrict "
+                    f"this spell to {PROMOTED_ONLY[slug]}."
+                )
+        _bind_manifest(entry)
+        return
     if slug not in C18B_HEADERS and slug not in {"death_echo", "divine_grenade"}:
         return
     apply_c18b_spell_policy(spell)

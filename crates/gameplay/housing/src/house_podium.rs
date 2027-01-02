@@ -7,9 +7,26 @@
 //! (`game.cpp:4603-4636`); vigour shows a boss and tenacity a bestiary creature
 //! (`game.cpp:11149`, `getMonsterTypeByRaceId(race, itemId == ITEM_PODIUM_OF_VIGOUR)`).
 
-pub const RENOWN_ITEMS: [&str; 2] = ["oteryn:item.tibia.i35973", "oteryn:item.tibia.i35974"];
-pub const VIGOUR_ITEM: &str = "oteryn:item.tibia.i38707";
-pub const TENACITY_ITEMS: [&str; 2] = ["oteryn:item.tibia.i42367", "oteryn:item.tibia.i42368"];
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/houses/podium-items.json"),
+    renown_items: [Key; 2],
+    vigour_item: Key,
+    tenacity_items: [Key; 2],
+);
+
+#[test]
+fn loads_podium_items() {
+    assert!(
+        PROFILE
+            .renown_items
+            .iter()
+            .chain(&PROFILE.tenacity_items)
+            .all(|item| *item != PROFILE.vigour_item)
+    );
+}
+
+pub const RENOWN_ITEMS: [&str; 2] = PROFILE.renown_items;
+pub const VIGOUR_ITEM: &str = PROFILE.vigour_item;
+pub const TENACITY_ITEMS: [&str; 2] = PROFILE.tenacity_items;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PodiumKind {

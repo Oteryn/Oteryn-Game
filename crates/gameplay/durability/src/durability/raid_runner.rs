@@ -212,7 +212,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let active_world = effects::world_current(&mut tx, firing_id).await?;
             if !effects::current(&mut tx, &node, firing_id, channel, generation).await? {
@@ -255,11 +255,10 @@ impl DurabilityRoot {
         &self,
         channel: ChannelId,
     ) -> Result<oteryn_protocol_oteryn::raid_schedule::RaidScheduleState, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
             let row = sqlx::query("SELECT f.raid_key,r.state=1 AND NOT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations w WHERE w.firing_id=r.firing_id),r.committed_steps,(SELECT count(*) FROM game_world_raid_creatures c JOIN game_world_raid_creature_placements p USING(firing_id,channel_id,wave,entry,creature_index) WHERE c.firing_id=r.firing_id AND c.channel_id=r.channel_id AND c.state=1 AND p.placed)::text FROM game_world_raid_channel_runs r JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=r.channel_id AND a.scope_kind=1 AND a.state=1 WHERE r.channel_id=encode($1,'hex')::uuid ORDER BY f.fired_at_ms DESC,f.firing_id DESC LIMIT 1")
-                .bind(channel.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let state = if let Some(row) = row {
+                .bind(channel.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+            Ok(if let Some(row) = row {
                 oteryn_protocol_oteryn::raid_schedule::RaidScheduleState {
                     raid_key: row.try_get(0)?, running: row.try_get(1)?,
                     committed_steps: u32::try_from(row.try_get::<i32, _>(2)?)
@@ -271,9 +270,7 @@ impl DurabilityRoot {
                 oteryn_protocol_oteryn::raid_schedule::RaidScheduleState {
                     raid_key: String::new(), running: false, committed_steps: 0, active_creatures: 0,
                 }
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(state)
+            })
         })).await
     }
 
@@ -313,7 +310,7 @@ impl DurabilityRoot {
             .validate()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run_with_context(&mut clock, move |holder, deadline, clock| Box::pin(async move {
+        self.issue_due_step_pass().await?.run_with_context(&mut clock, move |holder, deadline, clock| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let world_current = effects::world_current(&mut tx, firing_id).await?;
             if !effects::current(&mut tx, &node, firing_id, channel, generation).await? {
@@ -430,7 +427,8 @@ impl DurabilityRoot {
         now_ms: i64,
     ) -> Result<RaidWrite, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_due_step_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -455,7 +453,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if !effects::world_current(&mut tx, identity.firing_id).await?
                 || !effects::current(&mut tx, &node, identity.firing_id, identity.channel, identity.generation).await? {
@@ -513,7 +511,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_due_step_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if !effects::world_current(&mut tx, identity.firing_id).await?
                 || !effects::current(&mut tx, &node, identity.firing_id, identity.channel, identity.generation).await? {

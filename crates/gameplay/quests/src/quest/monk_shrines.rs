@@ -2,14 +2,38 @@
 
 use std::collections::BTreeMap;
 
-pub const QUEST: &str = "oteryn:quest.the_way_of_the_monk_quest";
-pub const START_TRACK: &str = "oteryn:quest-progress/quest/u14_15/the_way_of_the_monk/quest_line";
-pub const PILGRIMAGE_TRACK: &str =
-    "oteryn:quest-progress/quest/u15_00/the_way_of_the_monk/questline";
-pub const FINAL_TRACK: &str = "oteryn:quest-progress/monk-pilgrimage/final-report";
-pub const INVITE: &str = "oteryn:quest-transition/monk-pilgrimage/invitation";
-pub const START: &str = "oteryn:quest-transition/monk-pilgrimage/start";
-pub const FINISH: &str = "oteryn:quest-transition/monk-pilgrimage/finish";
+crate::quest::native_facts::objects::facts!("monk-shrines.json",
+    quest: &'static str => text,
+    start_track: &'static str => text,
+    pilgrimage_track: &'static str => text,
+    final_track: &'static str => text,
+    invite: &'static str => text,
+    start: &'static str => text,
+    finish: &'static str => text,
+    count_track: &'static str => text,
+    flag_prefix: &'static str => text,
+    names: [&'static str; 10] => texts,
+    offensive_start: usize => usize,
+    offensive_end: usize => usize,
+    final_shrine: &'static str => text,
+    invitation: [i64; 3] => stages,
+    acceptance: [i64; 3] => stages,
+    pilgrimage: [i64; 3] => stages,
+    completion: [i64; 3] => stages,
+    required_flag: [i64; 3] => stages,
+    report: [i64; 3] => stages,
+);
+
+const _: () =
+    assert!(FACTS.offensive_start <= FACTS.offensive_end && FACTS.offensive_end <= NAMES.len());
+
+pub const QUEST: &str = FACTS.quest;
+pub const START_TRACK: &str = FACTS.start_track;
+pub const PILGRIMAGE_TRACK: &str = FACTS.pilgrimage_track;
+pub const FINAL_TRACK: &str = FACTS.final_track;
+pub const INVITE: &str = FACTS.invite;
+pub const START: &str = FACTS.start;
+pub const FINISH: &str = FACTS.finish;
 
 fn parse_final_points(text: &str) -> Option<u32> {
     #[derive(serde::Deserialize)]
@@ -38,32 +62,35 @@ pub(super) fn extend(
     tracks.push(QuestTrack {
         key: FINAL_TRACK.into(),
         quest: QUEST.into(),
-        initial: 0,
-        min: 0,
-        max: 1,
+        initial: FACTS.report[0],
+        min: FACTS.report[0],
+        max: FACTS.report[2],
     });
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
-    let effect = |key: &str, low, high, set| QuestEffect {
+    let effect = |key: &str, [low, high, set]: [i64; 3]| QuestEffect {
         track: key.into(),
         from: QuestComparison::Between(low, high),
         effect: QuestEffectKind::Set(set),
     };
     for (key, effects, completes) in [
-        (INVITE, vec![effect(START_TRACK, 0, 0, 1)], false),
+        (INVITE, vec![effect(START_TRACK, FACTS.invitation)], false),
         (
             START,
             vec![
-                effect(START_TRACK, 0, 1, 1),
-                effect(PILGRIMAGE_TRACK, 0, 2, 3),
+                effect(START_TRACK, FACTS.acceptance),
+                effect(PILGRIMAGE_TRACK, FACTS.pilgrimage),
             ],
             false,
         ),
         (
             FINISH,
             vec![
-                effect(PILGRIMAGE_TRACK, 3, 3, 4),
-                effect(FINAL_TRACK, 0, 0, 1),
-                effect(&format!("{FLAG_PREFIX}eternity"), 1, 1, 1),
+                effect(PILGRIMAGE_TRACK, FACTS.completion),
+                effect(FINAL_TRACK, FACTS.report),
+                effect(
+                    &format!("{FLAG_PREFIX}{}", FACTS.final_shrine),
+                    FACTS.required_flag,
+                ),
             ],
             true,
         ),
@@ -81,38 +108,32 @@ pub(super) fn extend(
         .map_err(|e| format!("{e:?}"))
 }
 
-pub const COUNT_TRACK: &str =
-    "oteryn:quest-progress/quest/u14_15/the_way_of_the_monk/shrines_count";
-pub const FLAG_PREFIX: &str =
-    "oteryn:quest-progress/quest/u15_00/the_way_of_the_monk/main_shrines/";
-pub const NAMES: [&str; 10] = [
-    "guidance",
-    "tranquility",
-    "respect",
-    "legacy",
-    "empathy",
-    "harmony",
-    "power",
-    "knowledge",
-    "serenity",
-    "eternity",
-];
+pub const COUNT_TRACK: &str = FACTS.count_track;
+pub const FLAG_PREFIX: &str = FACTS.flag_prefix;
+pub const NAMES: [&str; 10] = FACTS.names;
 
 /// Only exact completed flags count. The legacy counter is never evidence of completion.
 #[must_use]
 pub fn completed_count(tracks: &BTreeMap<String, i64>) -> i64 {
     NAMES
         .iter()
-        .map(|name| i64::from(tracks.get(&format!("{FLAG_PREFIX}{name}")) == Some(&1)))
+        .map(|name| {
+            i64::from(tracks.get(&format!("{FLAG_PREFIX}{name}")) == Some(&FACTS.required_flag[0]))
+        })
         .sum()
 }
 
 /// Only Respect through Power grant the offensive bonus.
 #[must_use]
 pub fn offensive_count(tracks: &BTreeMap<String, i64>) -> u8 {
-    NAMES[2..7].iter().fold(0, |count, name| {
-        count + u8::from(tracks.get(&format!("{FLAG_PREFIX}{name}")) == Some(&1))
-    })
+    NAMES[FACTS.offensive_start..FACTS.offensive_end]
+        .iter()
+        .fold(0, |count, name| {
+            count
+                + u8::from(
+                    tracks.get(&format!("{FLAG_PREFIX}{name}")) == Some(&FACTS.required_flag[0]),
+                )
+        })
 }
 
 /// Overlay the compatibility counter on a coherent owner read or committed session copy.
@@ -123,187 +144,5 @@ pub fn derive_count(tracks: &mut BTreeMap<String, i64>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::quest::{QuestRefusal, loader, world_callbacks};
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn a_malformed_reward_document_is_refused() {
-        assert!(super::final_points().is_some());
-        assert!(super::parse_final_points("{").is_none());
-        assert!(super::parse_final_points("{}").is_none());
-    }
-
-    #[test]
-    fn monk_shrine_rewards_declare_xp_items_and_explicit_spell_learning() -> Result<(), String> {
-        let data: serde_json::Value =
-            serde_json::from_str(world_callbacks::EMBEDDED).map_err(|e| e.to_string())?;
-        let callbacks = data["callbacks"].as_array().ok_or("callbacks")?;
-        let experience = [
-            300, 2500, 5000, 10000, 15000, 30000, 60000, 75000, 150000, 500000,
-        ];
-        let items = [
-            Some(50267),
-            Some(50271),
-            None,
-            Some(50269),
-            Some(50273),
-            Some(50274),
-            Some(50272),
-            None,
-            Some(50268),
-            None,
-        ];
-        for (index, name) in super::NAMES.iter().enumerate() {
-            let key = format!("oteryn:quest-callback/monk-{name}");
-            let callback = callbacks
-                .iter()
-                .find(|c| c["key"].as_str() == Some(&key))
-                .ok_or(name.to_string())?;
-            assert_eq!(
-                callback["experience"].as_i64(),
-                Some(experience[index]),
-                "{name} XP"
-            );
-            assert_eq!(
-                callback["monk_reward"]["item_source_id"].as_u64(),
-                items[index]
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn monk_shrine_offence_uses_only_the_five_exact_completed_flags() {
-        let mut tracks = BTreeMap::from([(super::COUNT_TRACK.into(), 999)]);
-        for (index, name) in super::NAMES.iter().enumerate() {
-            let key = format!("{}{name}", super::FLAG_PREFIX);
-            tracks.insert(key.clone(), 2);
-            assert_eq!(
-                super::offensive_count(&tracks),
-                index.saturating_sub(2).min(5) as u8
-            );
-            tracks.insert(key, 1);
-            assert_eq!(
-                super::offensive_count(&tracks),
-                (index + 1).saturating_sub(2).min(5) as u8
-            );
-        }
-        assert_eq!(super::completed_count(&tracks), 10);
-        assert_eq!(super::offensive_count(&tracks), 5);
-    }
-
-    #[test]
-    fn monk_shrine_count_never_trusts_the_old_counter_or_other_tracks() {
-        let mut tracks = BTreeMap::from([
-            (super::COUNT_TRACK.into(), 11),
-            (format!("{}respect", super::FLAG_PREFIX), 1),
-            (format!("{}legacy", super::FLAG_PREFIX), 2),
-            (format!("{}unknown", super::FLAG_PREFIX), 1),
-        ]);
-        super::derive_count(&mut tracks);
-        assert_eq!(tracks.get(super::COUNT_TRACK), Some(&1));
-        tracks.remove(&format!("{}respect", super::FLAG_PREFIX));
-        super::derive_count(&mut tracks);
-        assert_eq!(tracks.get(super::COUNT_TRACK), Some(&0));
-    }
-
-    #[test]
-    fn monk_shrines_real_callbacks_are_ordered_and_repeat_safe() -> Result<(), String> {
-        let callbacks = world_callbacks::load()?;
-        let shrines: Vec<_> = callbacks
-            .iter()
-            .filter(|c| {
-                c.quest == "oteryn:quest.the_way_of_the_monk_quest" && c.monk_reward.is_some()
-            })
-            .collect();
-        assert_eq!(shrines.len(), 10);
-        let lowered =
-            loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
-        let catalogue = lowered.catalogue();
-        let old_action = catalogue
-            .transition(
-                "oteryn:quest-transition/quest/u14_15/the_way_of_the_monk/shrines_count/action_1",
-            )
-            .ok_or("legacy binding")?;
-        assert_eq!(
-            catalogue.evaluate(old_action, &BTreeMap::new(), 0),
-            Err(QuestRefusal::NotSupported)
-        );
-        let mut progress = BTreeMap::new();
-        let start = catalogue
-            .transition(super::START)
-            .ok_or("pilgrimage start")?;
-        for change in catalogue
-            .evaluate(start, &progress, 0)
-            .map_err(|e| format!("{e:?}"))?
-        {
-            progress.insert(change.track, change.after);
-        }
-        for name in [
-            "guidance",
-            "tranquility",
-            "respect",
-            "legacy",
-            "empathy",
-            "harmony",
-            "power",
-            "knowledge",
-            "serenity",
-            "eternity",
-        ] {
-            let callback = shrines.iter().find(|c| c.key.ends_with(name)).ok_or(name)?;
-            let transition = catalogue.transition(&callback.key).ok_or(name)?;
-            if name != "guidance" {
-                assert_eq!(
-                    catalogue.evaluate(transition, &BTreeMap::new(), 0),
-                    Err(QuestRefusal::StageMismatch),
-                    "{name} cannot skip the preceding shrine"
-                );
-            }
-            let changes = catalogue
-                .evaluate(transition, &progress, 0)
-                .map_err(|e| format!("{name}: {e:?}"))?;
-            for change in changes {
-                progress.insert(change.track, change.after);
-            }
-            assert_eq!(
-                catalogue.evaluate(transition, &progress, 0),
-                Err(QuestRefusal::StageMismatch),
-                "{name} cannot complete twice"
-            );
-        }
-        assert_eq!(super::completed_count(&progress), 10);
-        progress.insert(super::COUNT_TRACK.into(), 999);
-        super::derive_count(&mut progress);
-        assert_eq!(progress.get(super::COUNT_TRACK), Some(&10));
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn monk_shrine_remove_item_uses_the_current_appearance_only_after_relocation() -> Result<(), String>
-{
-    use super::world_callbacks::{self, Position};
-
-    let from = Position {
-        x: 1,
-        y: 2,
-        floor: -7,
-    };
-    let to = Position { x: 2, ..from };
-    assert_eq!(
-        world_callbacks::remove_item_transform(from, to, 50244)?,
-        Some(50242)
-    );
-    assert_eq!(
-        world_callbacks::remove_item_transform(from, from, 50244)?,
-        None
-    );
-    assert_eq!(
-        world_callbacks::remove_item_transform(from, to, 50242)?,
-        None
-    );
-    Ok(())
-}
+#[path = "monk_shrines_tests.rs"]
+mod tests;

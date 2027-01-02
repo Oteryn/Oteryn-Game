@@ -106,7 +106,7 @@ async fn party(
 async fn icons(client: &mut DevClientSession) -> TestResult<Vec<party_skull::PartyIcon>> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             party_skull::CAPABILITY_PARTY_SKULL_V1,
             party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
             &[],
@@ -201,7 +201,7 @@ async fn set_open_attack(client: &mut DevClientSession) -> TestResult {
     };
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             pvp::CAPABILITY_PVP_EXPERT_V1,
             pvp::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
             &pvp::encode_expert_fight_modes(&expected),
@@ -310,7 +310,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let world = &loaded.bundle;
+    character_prep::declare_seeded(
+        "S02",
+        "knight-near-level8",
+        "a rat gives 15 of the 4200 experience points; the kill that reaches level 8 is played",
+    );
     for index in 0..2 {
+        character_prep::prepare_build(clients, index, 7, "knight-near-level8").await?;
         let mut fighter = connect_character(clients, 0xb4, index).await?;
         let earned = full_row_s16b::earn_level_eight(&mut fighter, world, &spawns).await;
         let released = logout(&mut fighter, Duration::from_secs(70)).await;

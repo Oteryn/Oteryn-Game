@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 
+mod drome_soul_tests;
+
 fn at(millis: u64) -> SemanticTimeMicros {
     SemanticTimeMicros::from_micros(millis * 1000)
 }

@@ -47,7 +47,7 @@ async fn probe(
     .encode();
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             house_wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
             house_wrap::COMMAND_WRAP,
             &request,
@@ -151,7 +151,7 @@ async fn transfer(client: &mut DevClientSession, key: &str, exit: bool) -> TestR
         .map_err(|error| format!("I10 House transfer encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
             house_transfer::COMMAND_TYPE_HOUSE_TRANSFER,
             &payload,

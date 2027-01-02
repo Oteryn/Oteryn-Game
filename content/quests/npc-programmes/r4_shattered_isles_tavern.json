@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.shattered-isles-tavern"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "heals": [
+    {
+      "caster": "oteryn:creature.tyrn",
+      "ability": "oteryn:ability.creature.tyrn.field-fill-tyrn_heal",
+      "encounter": "oteryn:encounter.field_fill_tyrn",
+      "threshold_ppm": 200000,
+      "minimum": 5000,
+      "maximum": 7500,
+      "delay_ms": 0,
+      "cooldown_ms": 900000
+    },
+    {
+      "caster": "oteryn:creature.lisa",
+      "ability": "oteryn:ability.creature.lisa.field-fill-lisa_heal",
+      "encounter": "oteryn:encounter.field_fill_lisa",
+      "threshold_ppm": 70000,
+      "minimum": 18000,
+      "maximum": 23000,
+      "delay_ms": 6000,
+      "cooldown_ms": 6000
+    },
+    {
+      "caster": "oteryn:creature.professor_maxxen",
+      "ability": "oteryn:ability.spell.glooth_fairy_healing",
+      "encounter": "oteryn:encounter.professor_maxxen",
+      "threshold_ppm": 100000,
+      "minimum": 7500,
+      "maximum": 8000,
+      "delay_ms": 10000,
+      "cooldown_ms": 30000
+    }
+  ],
+  "interval_ms": 1000,
+  "chance_ppm": 1000000
+}

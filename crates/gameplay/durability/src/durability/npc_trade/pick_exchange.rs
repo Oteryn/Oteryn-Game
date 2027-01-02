@@ -1,11 +1,12 @@
 //! Al Dee's item-only exchange, on the existing NPC trade writer (CRAFT-1 C8).
+use super::EXCHANGES;
 use super::*;
 
 pub(super) fn input() -> &'static TypedDefinitionRef {
     static INPUT: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
     INPUT.get_or_init(|| TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i3462".into(),
+        production_key: EXCHANGES.pick_input.into(),
         revision_ref: "definition-r1".into(),
     })
 }
@@ -14,21 +15,21 @@ pub(super) fn output() -> &'static TypedDefinitionRef {
     static OUTPUT: std::sync::OnceLock<TypedDefinitionRef> = std::sync::OnceLock::new();
     OUTPUT.get_or_init(|| TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i3456".into(),
+        production_key: EXCHANGES.pick_output.into(),
         revision_ref: "definition-r1".into(),
     })
 }
 
 pub(super) fn validate(request: &NpcTradeRequest, sell_all: bool) -> Result<()> {
     if sell_all
-        || request.cause.npc_key != "oteryn:npc.al_dee"
+        || request.cause.npc_key != EXCHANGES.al_dee
         || request.cause.catalogue_revision == 0
         || request.cause.offer_index != 0
         || request.quantity != 1
         || request.unit_price != 0
         || request.offer_count != 1
         || request.item.definition.family != "Item"
-        || request.item.definition.production_key != "oteryn:item.tibia.i3456"
+        || request.item.definition.production_key != EXCHANGES.pick_output
         || request.item.definition.revision_ref != "definition-r1"
         || request.item.container_capacity.is_some()
     {

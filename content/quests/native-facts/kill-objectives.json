@@ -1,0 +1,5 @@
+{
+  "quest": "oteryn:quest.authored.elvenbane_quest",
+  "phase": "oteryn:quest-progress/elvenbane/phase",
+  "phase_maximum": 4
+}

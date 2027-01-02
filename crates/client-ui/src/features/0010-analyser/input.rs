@@ -1,7 +1,7 @@
 // oteryn-choice: CTRL+SHIFT+Y opens this local panel; text focus is handled by the shell.
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false } if code.get() == 28 && modifiers.contains(Modifier::Control) && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Super)))
+    crate::registered_key::pressed("0010-analyser-open", events)
 }
 
 /// Select a tool without resetting confirmed session measurements.
@@ -69,7 +69,16 @@ pub fn set_item_price(panel: &mut super::Panel, item: &str, price: &str) -> bool
     }
     prices.insert(item, price);
     if panel.tool != super::Tool::Supply {
-        panel.loot_sources.insert(item, super::PriceSource::Own);
+        // The own value covers the source, which counts again once the value is gone.
+        match panel.loot_sources.insert(item, super::PriceSource::Own) {
+            Some(super::PriceSource::Market) => {
+                panel.loot_market.insert(item);
+            }
+            Some(super::PriceSource::Merchant) => {
+                panel.loot_market.remove(&item);
+            }
+            _ => {}
+        }
     }
     if !panel.capabilities.party_interval {
         panel.party.clear();

@@ -32,6 +32,12 @@ thread. Preferences do not alter server movement speed, channel allocation,
 admission deadlines or claims. Interface scale does not change the map projection.
 The local settings JSON contains no account identifiers, passwords or tokens.
 
+Gameplay / Ask Before Stowing Container Content (default on) shows the client's
+confirmation of the server's quote for a whole-container stow. Off, the client
+confirms the quote of the preview it requested itself; the server exchange is
+unchanged. In Lens Help the pointer over an element with a help text shows that
+text, and any mouse button or Escape ends the mode without activating anything.
+
 ## Remaining intended sections
 
 These categories are visible with their availability explained. No decorative

@@ -95,7 +95,7 @@ async fn send(
         .map_err(|error| format!("quest-query-encode:{error:?}"))?;
     Ok(client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             runtime::CAPABILITY_QUEST_LOG_V1,
             runtime::COMMAND_TYPE_QUEST_LOG_QUERY,
             &payload,
@@ -172,7 +172,7 @@ async fn talk(
     let reply = loop {
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 npc::CAPABILITY_NPC_SERVICE_V1,
                 npc::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -248,20 +248,7 @@ async fn journey(
     })
     .ok_or_else(|| format!("npc-command-not-sent:no-player-walking-route-to:{NPC}"))?;
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entry.position.x == i32::from(place.x)
-                            && entry.position.y == i32::from(place.y)
-                            && entry.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("npc-command-not-sent:actor-not-visible:{NPC}"))?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     talk(&mut client, actor, "hi").await?;
     talk(&mut client, actor, "amulet").await?;
     let accepted = talk(&mut client, actor, "yes").await?;

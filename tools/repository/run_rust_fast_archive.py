@@ -14,6 +14,9 @@ import subprocess
 # then checked out from the immutable workflow SHA in a separate control tree.
 ROOT = Path(os.environ.get("GITHUB_WORKSPACE", Path(__file__).resolve().parents[2])).resolve()
 ROLES = {"all", "bins", "lib", *(f"lib-{n}" for n in range(1, 8)), *(f"dispatch-{n}" for n in range(1, 7))}
+DISPATCH = "oteryn-gameplay-dispatch"
+# The dispatch-N archives hold the tests of DISPATCH, linked in this package.
+SCENARIOS = "oteryn-gameplay-dispatch-scenarios"
 PRIORITIES = '''[profile.rust-fast.junit]
 path = "junit.xml"
 
@@ -104,8 +107,11 @@ def run(directory, artifact, extract):
     if not nextest.is_file() or not (artifact / "unit-tests.tar.zst").is_file():
         raise ValueError("fast-test archive executable or test bundle is missing")
     nextest.chmod(0o755)
-    expression = "|".join(f"package(={name})" for name in result["pending_packages"])
-    role = result["role"]
+    role, tested = result["role"], set(result["pending_packages"])
+    if (role.startswith("dispatch-") and DISPATCH in tested
+            and (ROOT / "crates/gameplay/dispatch-scenarios/Cargo.toml").is_file()):
+        tested.add(SCENARIOS)
+    expression = "|".join(f"package(={name})" for name in sorted(tested))
     if role.startswith(("lib-", "dispatch-")) and not role.endswith("-1"):
         expression = f"({expression}) & test(gameplay_transport::monk_save::postgres_tests::)"
     extract.mkdir(parents=True, exist_ok=True)

@@ -276,8 +276,37 @@ fn preadm_bootstrap_value_debug_redacts_grant() -> Result<(), FoundationProtocol
 }
 
 #[test]
+fn bootstrap_language_is_optional_bounded_and_singular() -> Result<(), FoundationProtocolError> {
+    let value = ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&test_uuid_v7(4))?,
+        admission_material: b"test",
+        client_build_id: "fixture",
+        supported_capabilities: &[],
+    };
+    let legacy = encode_client_bootstrap(&value)?;
+    assert_eq!(
+        decode_wire_envelope(&legacy)?.client_bootstrap()?.language,
+        None
+    );
+    for code in ["en", "de", "es", "pl", "pt", "sv"] {
+        let wire = encode_client_bootstrap_with_language(&value, Some(code))?;
+        let envelope = decode_wire_envelope(&wire)?;
+        assert_eq!(envelope.client_bootstrap()?.language, Some(code));
+        let mut duplicate = envelope.payload().to_vec();
+        push_bytes(&mut duplicate, 18, code.as_bytes());
+        assert!(decode_wire_envelope(&test_envelope(1, &duplicate)).is_err());
+    }
+    for invalid in ["", "p", "POL", "PL", "p1"] {
+        assert!(encode_client_bootstrap_with_language(&value, Some(invalid)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn preadm_bootstrap_view_debug_redacts_grant() -> Result<(), FoundationProtocolError> {
     let view = ClientBootstrapView {
+        language: None,
         protocol_major: 1,
         transport_profile: 1,
         schema_revision: 1,
@@ -411,7 +440,8 @@ fn reconnect_frames_redact_material_from_debug_output() -> Result<(), Foundation
 }
 
 #[test]
-fn fast_reconnect_prepared_is_a_bounded_bootstrap_response() -> Result<(), FoundationProtocolError> {
+fn fast_reconnect_prepared_is_a_bounded_bootstrap_response() -> Result<(), FoundationProtocolError>
+{
     let mut payload = Vec::new();
     push_bytes(&mut payload, 1, &test_uuid_v7(1));
     push_scalar(&mut payload, 2, 79);
@@ -425,7 +455,10 @@ fn fast_reconnect_prepared_is_a_bounded_bootstrap_response() -> Result<(), Found
     assert_eq!(frame.message_type().direction(), Direction::ServerToClient);
     assert_eq!(frame.message_type().phase(), Phase::Bootstrap);
     let prepared = recovery::decode_resume_prepared(frame.payload())?;
-    assert_eq!(prepared.game_session_id, GameSessionId::decode(&test_uuid_v7(1))?);
+    assert_eq!(
+        prepared.game_session_id,
+        GameSessionId::decode(&test_uuid_v7(1))?
+    );
     assert_eq!(prepared.reconnect_attempt_ref, 79);
     assert_eq!(prepared.candidate_generation, 2);
     assert_eq!(prepared.reconnect_material, b"inactive successor");

@@ -308,6 +308,27 @@ fn scarlett_takes_full_damage_and_the_burst_only_while_locked() -> Result<(), Ca
 }
 
 #[test]
+fn scarlett_lock_and_chestplate_expire_at_their_deadlines() -> Result<(), CarrierError> {
+    let mut fight = start(scarlett(), 30_000, &[at(112, 113)], at(112, 112))?;
+    solve(&mut fight, SECOND, 0);
+    assert!(fight.tick(SECOND)?);
+    assert!(fight.tick(5 * SECOND - 1)?);
+    assert_eq!(fight.runtime.encounter_damage_rule(fight.boss), Some(FREE));
+    assert!(fight.tick(5 * SECOND)?);
+    assert_eq!(
+        fight.runtime.encounter_damage_rule(fight.boss),
+        Some(EncounterDamageRule::Reduction { percent: 99 })
+    );
+    solve(&mut fight, 21 * SECOND - 1, 0);
+    assert!(fight.tick(21 * SECOND - 1)?);
+    assert!(fight.grave.scarlett.locked_until.is_none());
+    solve(&mut fight, 21 * SECOND, 0);
+    assert!(fight.tick(21 * SECOND)?);
+    assert_eq!(fight.grave.scarlett.locked_until, Some(25 * SECOND));
+    Ok(())
+}
+
+#[test]
 fn scarlett_relics_answer_only_participants_and_a_wipe_clears_the_room() -> Result<(), CarrierError>
 {
     let mut fight = start(scarlett(), 30_000, &[at(112, 113)], at(112, 112))?;

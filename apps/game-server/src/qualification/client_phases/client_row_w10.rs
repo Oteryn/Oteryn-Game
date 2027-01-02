@@ -17,7 +17,7 @@ async fn probe(
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             hazard::CAPABILITY_HAZARD_V1,
             hazard::COMMAND_TYPE_HAZARD,
             request,
@@ -121,7 +121,7 @@ async fn defeat_primal(
             .any(|slot| slot.item.item_definition_ref == axe)
     });
     evidence(&format!(
-        "W10_FIXTURE level=1000 axe_skill=120 weapon=royal_axe_7434 equipped={equipped} damage_type=physical primal_starting_hp=1000"
+        "W10_FIXTURE level=1000 axe_skill=220 weapon=royal_axe_7434 equipped={equipped} damage_type=physical primal_starting_hp=1000"
     ));
     let reply = client.session_mut().attack_target(Some(&target)).await?;
     if !equipped {
@@ -239,7 +239,7 @@ async fn defeat_primal(
     .map_err(|error| format!("Primal loot request: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             loot::CAPABILITY_QUICK_LOOT_V1,
             loot::COMMAND_TYPE_QUICK_LOOT,
             &request,

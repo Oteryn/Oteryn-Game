@@ -33,7 +33,12 @@ pub use wrapped::{
     DECORATION_KIT_ITEM_ID, WRAPPED_TRADE_ITEM_IDS, wrapped_buy, wrapped_trade_item,
 };
 
-pub const PRESENT_ITEM_ID: u32 = 2856;
+crate::content_profile!(include_str!("../../../../../../content/items/hireling-packaging.json"),
+    present_item_id: u32,
+    decoration_kit: u32,
+);
+
+pub const PRESENT_ITEM_ID: u32 = PROFILE.present_item_id;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {

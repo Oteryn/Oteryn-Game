@@ -202,7 +202,7 @@ async fn replay_on_replacement_connection() -> Result<(), Error> {
     };
     assert_eq!(link.quick_loot_panel().result, Some(expected));
     let first_notice = notices(&link);
-    assert_eq!(first_notice.matches("[Loot]").count(), 1);
+    assert_eq!(first_notice.matches("Looted").count(), 1);
     assert!(first_notice.contains("Looted 2 of 3 items"));
 
     let destination = Action::Destination {

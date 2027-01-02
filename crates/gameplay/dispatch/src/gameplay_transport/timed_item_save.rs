@@ -2,76 +2,9 @@
 //! 8.4). The clock of the wear is right in memory at any moment. Each round of the saver takes what
 //! ran since the last mark, so a crash gives back no more than one round. Without a list, and for
 //! what the list does not take, the clock saves by itself once a minute.
-use super::ComposedFreshAdmission;
-use super::channel_journal::ChannelJournal;
+#[cfg(test)]
+#[allow(unused_imports)]
 use super::timed_item::ItemClock;
-use super::timed_item_clock::clock_ms;
-use crate::durability::channel_batch::SaveSession;
-use crate::durability::item_timed_runtime::WornTime;
-
-/// A mark each save, but not when two rounds follow each other at once. With the 5 seconds of a
-/// round this stays below the 10 seconds that a crash may cost.
-const MARK_AFTER_MS: u64 = 4_000;
-
-impl ItemClock {
-    /// The time that the list takes now. The end of an item belongs to the clock, which changes
-    /// or burns it, and a request of the clock that waits settles its own time.
-    fn unsaved_ms(&self, now: u64) -> Option<u64> {
-        let elapsed = now.saturating_sub(self.at_ms);
-        (!self.retired
-            && self.pending.is_none()
-            && elapsed >= MARK_AFTER_MS
-            && self.deadline_ms.is_some_and(|deadline| now < deadline))
-        .then_some(elapsed)
-    }
-
-    /// What an item that is taken off now was worn since the last mark, and what it has left.
-    /// `None` when that is for the clock, as in [`Self::unsaved_ms`].
-    pub(super) fn last_wear(&self, now: u64) -> Option<(u64, u64)> {
-        let left = self
-            .deadline_ms?
-            .checked_sub(now)
-            .filter(|left| *left > 0)?;
-        (!self.retired && self.pending.is_none()).then(|| (now.saturating_sub(self.at_ms), left))
-    }
-}
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The wear of every player here, for one round of the saver.
-    pub(super) async fn record_everybody_s_wear(&self, journal: &ChannelJournal) {
-        let mut clocks = self.states.timed_items.sessions.lock().await;
-        let now = clock_ms(self);
-        for (session, clock) in clocks.iter_mut() {
-            let known = self.states.last_positions.listed(*session);
-            let known = known.or_else(|| journal.session_of(*session));
-            let Some(fence) = clock
-                .listed
-                .filter(|fence| known == Some(SaveSession::of(fence)))
-            else {
-                continue;
-            };
-            for (item, lane) in &mut clock.items {
-                let (Some(elapsed_ms), Some(definition), Some(transaction)) = (
-                    lane.unsaved_ms(now),
-                    lane.runs_out.clone(),
-                    super::channel_journal::new_id(),
-                ) else {
-                    continue;
-                };
-                let time = WornTime {
-                    transaction,
-                    item: *item,
-                    definition,
-                    elapsed_ms,
-                };
-                // What the list does not take now goes with the next round.
-                if journal.record_beside(time.into_queued(&fence)).is_ok() {
-                    lane.at_ms = now;
-                }
-            }
-        }
-    }
-}
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
@@ -101,6 +34,21 @@ mod tests {
         assert_eq!(lane(1_000, 90_000).last_wear(89_999), Some((88_999, 1)));
         assert_eq!(lane(1_000, 90_000).last_wear(90_000), None);
         assert_eq!(ItemClock::default().last_wear(1_000), None);
+    }
+
+    /// A save of everything says so when it goes past wear: an item that the clock has not ended
+    /// yet, or one that a request of the clock holds.
+    #[test]
+    fn wear_that_no_mark_takes_is_still_owed() {
+        assert!(!lane(1_000, 90_000).owes(1_000));
+        assert!(lane(1_000, 90_000).owes(1_001));
+        assert!(lane(1_000, 90_000).owes(90_000));
+        assert!(!ItemClock::default().owes(20_000));
+        let ended = ItemClock {
+            retired: true,
+            ..lane(0, 90_000)
+        };
+        assert!(!ended.owes(20_000));
     }
 
     #[test]

@@ -23,7 +23,7 @@ pub(super) async fn retain(
         return Err(DurabilityError::InvalidStoredState);
     };
     let proof = serde_json::to_vec(&serde_json::json!({
-        "recipe":callback.key,"source":[32849,32233,9,1],
+        "recipe":callback.key,"source":QUEST_ITEMS.fire_bug_source,
         "input":input.before,"location":input.location,"context":context,
     }))
     .map_err(|_| DurabilityError::InvalidStoredState)?;

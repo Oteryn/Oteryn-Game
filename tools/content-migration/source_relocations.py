@@ -43,6 +43,11 @@ FROZEN_COMPRESSED_SOURCES = {
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "6a6d5b59f5757a5ff73b2587c8968f7fb559ccb23a4e8e4a60d081b85b8fa020",
     ): "tools/content-migration/historical-item-stats-promotion-v2-successor8-v28.json.gz",
+    # The v32 receipt's packet, before eight soul cores with corrected names joined it.
+    (
+        "docs/agents/evidence/OTV2-20261003-item-market-true-promotion-v2.json",
+        "9a964ab1f168b88d31dc4f2cb6de09f3b5b70dffdee6c7d560b6e67ce6507fd3",
+    ): "tools/content-migration/historical-item-market-true-promotion-v2-successor8-v32.json.gz",
 }
 
 # The reviewed spawn map revisions preserve the bound quest placements.
@@ -66,7 +71,7 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
         "2a259538a67532773231f989e72cca0bd84424524c39679e56b8c181e91216d9",
     ): (
         "content/world/placements/region-z09-x130-y125.b3",
-        "b30ac2211f8d1e3ec679d513be4e67acb35f3e5160a204be612cacdcc7f31433",
+        "f5826bfe8cf7570742f2cf5f163fe9c4d1d1b98eaccb6bde820b8df63cbaa892",
     ),
     (
         "content/world/placements/region-z11-x129-y126.b3",
@@ -80,6 +85,14 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
 # (pinned path, pinned sha256) -> (current path, current sha256)
 RELOCATIONS = {
     **QUEST_PLAN_PLACEMENT_RELOCATIONS,
+    # The name corrections qualify eight more soul cores; only the closed count changes.
+    (
+        "tools/content-schema/item-authoring/lower_client_market_packet.py",
+        "f00fa5306f1bcf7c84d0f316a325410dee7b8340f26563e8c789c6255564a9b2",
+    ): (
+        "tools/content-schema/item-authoring/lower_client_market_packet.py",
+        "97e2654cb91dec8752db112d9d9d4649eab54a310d010085dc9288e08df97cef",
+    ),
     # S2 port D: the Crystal placed ground changes only world-owner fingerprints.
     ("docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json", "1998d7e3fc88697182a9f813de4152ebb3271da486b8066de9790b4c0787e09f"): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
@@ -110,7 +123,7 @@ RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "9632be7f47ca7ce20bcb00efa79a21c6edaf97fe93be1a320f1f7eb7bed0a9e1",
+        "dcff89a9d766f33139dae986005ff5254750b8e92145a65669cfbe0aede4394f",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
@@ -205,20 +218,20 @@ RELOCATIONS = {
         "tools/content-schema/item-authoring/lower_wiki_stack_default_packet.py",
         "ebfe6d0f0f1a141f5b3cf3a3606edba091845c0913acc570953fa29d46f55fde",
     ),
-    # q115 train 2 adds only the four WIKI_REKEYS Item IDs to the frozen re-key list.
+    # Frozen stack replay and its test cover the Global client re-key.
     (
         "tools/content-schema/item-authoring/check_stack_default_historical_context.py",
         "d0b52da99de9ffff5ab0804ac13f293cc77f9d654b9291a59f56119f47d21575",
     ): (
         "tools/content-schema/item-authoring/check_stack_default_historical_context.py",
-        "315c1c65c1115ab9f2353a10c4e75dfef1a5a0c36aea072c2abad90a414da518",
+        "6d31de03aa82eb49dc93f037e4b172cdd350d6a663bc8eedabe0bb556bcd818d",
     ),
     (
         "tools/content-schema/item-authoring/test_stack_default_historical_context.py",
         "bf74e7cb74521fa6ed7e506dba9d32a1c552c09a670de62cbe152df79d18d14b",
     ): (
         "tools/content-schema/item-authoring/test_stack_default_historical_context.py",
-        "b7dc47b1f179fd919950be1cb0beadece76db594e0968f41bb53356172325210",
+        "f9348a6316688031ba2f84593c2049ced382af723296c1be62964f9f18d4376c",
     ),
     # ITEMGLOB3 supersedes only the Wiki modifier rows for i47376 and i49872.
     # Neither Item belongs to the closed stack or elemental-magic cohorts.
@@ -228,14 +241,14 @@ RELOCATIONS = {
         "82cd7cc71421911cfb85f0fac5375bf9a225706793dd5debca91b147b91215ba",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "1ac9e905907e5a9a60f9de7d7bbf25486435473568e310bad465b20a9e21cef9",
+        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
     ),
     (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "f7e73f663dcafae8d757300cd324d7b1f3f1691b0dbc2b11b068f7f861b92684",
     ): (
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
-        "1ac9e905907e5a9a60f9de7d7bbf25486435473568e310bad465b20a9e21cef9",
+        "f1acb4a7e5cca952cbe8c3ec8c453da8f3f310c2d6b7cedb3b89df54607a6b62",
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
@@ -412,7 +425,7 @@ RELOCATIONS = {
         "24e3e57fddc6c14f00aa5c4976e91117d31bc2102bd3835b3d7891d9e41fbeae",
     ): (
         "imports/tibiawiki/facts/items-stats.json",
-        "4dd7557ba437421396835dafe7dde3eabfa64ae4d3d797fa3f0f05155f797705",
+        "04588211ffe26bff874479cdc51463d45afbdbe02f42b6068a3c6d8b038ea134",
     ),
     # q115 train 2 (Crystal 201189f8): the WorldObject index gains the COOK, Marapur
     # quest and Kusuma owner notes; the helper gains the exact quest-ground Terrain
@@ -447,13 +460,14 @@ RELOCATIONS = {
     # code and the cohort are byte-identical. #3250 then made the key rule apply to a
     # candidate draft and added the promotion-time unique Item key check; both are
     # additions only, and the cohort is unchanged. The promotion tests now live
-    # in item_identity_promotion_tests.rs.
+    # in item_identity_promotion_tests.rs. The unchanged cohort is now the
+    # `appearance_only` list of the Item identity catalogue, which the module embeds.
     (
         "apps/game-server/src/content/item_identity.rs",
         "0df52c391a1d56e5d82be269ddcd480233f923007cfdf35b9a79226bf2868dde",
     ): (
-        "crates/gameplay/content-promotion/src/content/item_identity.rs",
-        "21ad89460c333ee7f61bc16f70e7a81cd33f65bb8d18be513db937e11007d41e",
+        "content/items/identity-cohorts.json",
+        "7dcba74228d483fe66caa2f752fd88af9b4ed5a72d393a79c24a7b64c76b732e",
     ),
     # The same carve: the A12 helper reads the native admission through this ledger.
     (
@@ -461,7 +475,7 @@ RELOCATIONS = {
         "e39d051c146e2ef0e9eca03f624438d87af303abe383f8f9c08879e0083c9dd1",
     ): (
         "tools/content-migration/item_official_navigation.py",
-        "ab3cb5adc65b9afabeb15cef77f26a68febef3a31da40c57a98d734ada48aae3",
+        "c5a55b76f7cff3e7c6e4237dbd88d6ea470bfbacba2241fc9117cc3aa78cebcc",
     ),
 }
 # pinned path -> current path, for sources a structural change moved byte-identically,
@@ -502,6 +516,8 @@ WIKI_REKEYS = (
     # q115 train 2 admitted four authored Items; all 13,826 observations are
     # byte-equivalent by item_id.
     (44525, 44527, 44528, 54610),
+    # Global client Item admissions.
+    (53192, 53287, 53288, 53423),
 )
 
 

@@ -1,0 +1,19 @@
+{
+  "dawnport_choice_npc": "oteryn:npc.oressa",
+  "base_vocations": [
+    "knight",
+    "paladin",
+    "druid",
+    "sorcerer"
+  ],
+  "postman_tour_track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01",
+  "targuna_cash_fare": 5000,
+  "phoenix_preparation": "oteryn:service.blessing.phoenix_prerequisite",
+  "phoenix_service": "oteryn:service.blessing.the_spark_of_the_phoenix",
+  "phoenix_storage": "oteryn:blessing.the_spark_of_the_phoenix",
+  "npc": "oteryn:npc.rotem_valos",
+  "promotion_service": "oteryn:service.promotion.rotem_valos",
+  "transfer_service": "oteryn:service.travel.sharon",
+  "transfer_route": "departure_platform",
+  "substring_service": "oteryn:service.travel.harlow"
+}

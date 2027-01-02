@@ -7,6 +7,7 @@ use super::super::db::{
     begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
     lock_admission_relations,
 };
+use super::super::house_hireling::fence::active_house_session_account;
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{MAX_ANSWER_BYTES, PurchaseRequest, StoreValidationError, uuid_string, uuid_v7};
@@ -46,11 +47,7 @@ impl PendingItems {
                      WHERE r.purchase_request_id=p.purchase_request_id AND r.character_id=p.character_id
                  ))))
                  OR (p.state=2 AND p.binding_digest=ANY($4::bytea[])
-                     AND convert_from(p.answer,'UTF8')::jsonb ->> 'result' = 'ACCEPTED'
-                     AND NOT EXISTS (SELECT 1 FROM store_delivery_receipts r
-                         WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
-                     AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                   WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid))
+                     AND game_store_open_operations(p.answer)>0)
                )
                AND NOT EXISTS(SELECT 1 FROM game_store_purchase_retries r WHERE r.retry_id=p.purchase_request_id)
              ORDER BY (p.binding_digest=ANY($4::bytea[])) DESC,p.created_at,p.purchase_request_id LIMIT 20",
@@ -82,7 +79,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// Find an accepted ordinary purchase that has no Game delivery receipt.
+    /// Find an accepted ordinary purchase with a unit that has no Game delivery receipt.
     pub async fn pending_paid_store_item(
         &self,
         account: [u8; 16],
@@ -96,10 +93,7 @@ impl DurabilityRoot {
                  FROM game_store_purchase_history h JOIN store_purchase_requests p USING(purchase_request_id)
                  JOIN game_character_roots c ON c.character_id=p.character_id
                  WHERE c.world_id=encode($3,'hex')::uuid AND h.account_id=encode($1,'hex')::uuid AND h.offer_key=$2 AND h.currency='TIBIA_COIN' AND p.state=2
-                   AND NOT EXISTS(SELECT 1 FROM store_delivery_receipts r
-                       WHERE r.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
-                   AND NOT EXISTS(SELECT 1 FROM game_store_restore_conflicts conflict
-                       WHERE conflict.operation_id=(convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids' ->> 0)::uuid)
+                   AND game_store_open_operations(p.answer)>0
                  ORDER BY h.purchased_at_ms,h.purchase_request_id LIMIT 1",
             ).bind(account.as_slice()).bind(offer).bind(world.as_slice()).fetch_optional(&mut *tx).await?;
             commit_semantic_read(tx, deadline).await?;
@@ -227,7 +221,6 @@ impl DurabilityRoot {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
                 // Store purchases take the request lock before the character row; keep that order.
                 lock_request(&mut tx, &retry).await?;
                 if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
@@ -331,23 +324,51 @@ impl DurabilityRoot {
         &self,
         request: PurchaseRequest,
     ) -> Result<PurchaseRequestState, StoreDurabilityError> {
-        self.record_purchase_checkout(request, None).await
-    }
-
-    /// As [`Self::record_purchase_request`]; a new row keeps the World that the
-    /// request names to Platform.
-    pub async fn record_purchase_checkout(
-        &self,
-        request: PurchaseRequest,
-        world: Option<[u8; 16]>,
-    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
         request.validate()?;
-        let world = world.map(sqlx::types::Uuid::from_bytes);
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let state = match record_request(&mut tx, &request).await {
+                        Ok(state) => state,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(state))
+                })
+            })
+            .await?
+    }
+
+    /// As [`Self::record_purchase_request`] for the buyer's own session: a replaced
+    /// session creates no checkout. A new row keeps the World that the request names
+    /// to Platform.
+    pub async fn record_purchase_checkout(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: PurchaseRequest,
+        world: [u8; 16],
+    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+        request.validate()?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
+        let world = Some(sqlx::types::Uuid::from_bytes(world));
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_request(&mut tx, &request).await?;
+                    if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                        return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                    }
                     let state = match record_request_at(&mut tx, &request, world).await {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),
@@ -536,9 +557,16 @@ pub(super) async fn assert_character_purchase_fence(
     fence: &CurrentCharacterGameplayFence,
     request: &PurchaseRequest,
 ) -> Result<bool, DurabilityError> {
-    Ok(request.character_id == *fence.character_id.as_bytes()
-        && assert_item_only_fence(tx, &fence.item_fence(), node).await?.is_ok()
-        && account_matches(tx, fence, &request.account_id).await?)
+    if request.character_id != *fence.character_id.as_bytes() {
+        return Ok(false);
+    }
+    let item_fence = fence.item_fence();
+    // A Hireling is also bought inside a House, whose session has its own proof.
+    let current = assert_item_only_fence(tx, &item_fence, node).await?.is_ok()
+        || active_house_session_account(tx, node, &item_fence)
+            .await?
+            .is_some();
+    Ok(current && account_matches(tx, fence, &request.account_id).await?)
 }
 
 /// Answer a sent request once, with its optional immutable display row.

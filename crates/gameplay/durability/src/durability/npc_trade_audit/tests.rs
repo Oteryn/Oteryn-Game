@@ -118,6 +118,7 @@ fn trade(side: u32, quantity: u32, unit_price: u64) -> OneItemNpcTradeV1 {
         sell_all: false,
         hireling_package: None,
         house_furniture_kit: None,
+        shop_kit_target: None,
         house_key: None,
     }
 }
@@ -709,6 +710,60 @@ fn hireling_package_resource_and_byte_worst_cases_are_bounded_by_existing_rows()
     }
     // Exact numbers are checked independently of the looser existing SELL_ALL byte ceiling.
     assert_eq!(largest, (28_386, 28_700));
+}
+
+/// Each shop kit adds one written row, and the largest purchases still fit their bounds: one kit,
+/// twenty kits in the backpack and forty in two shopping bags, each paid with twenty stacks.
+#[test]
+fn shop_kits_count_one_more_row_each_and_fit_the_buy_bounds() {
+    for (kits, bag, work) in [(1_u8, false, 67), (20, false, 124), (40, true, 188)] {
+        let mut value = trade(SIDE_BUY, u32::from(kits), 20);
+        if bag {
+            value.shopping_bag = Some(uuid(250));
+            value.total_gold_units += 40;
+        }
+        value.lines = (0..19_u8)
+            .map(|n| {
+                let ordinal = 100 - u64::from(n);
+                burn(LINE_COIN_BURN, 100 + n, coin(Coin::Gold, "r"), ordinal, 1, 0)
+            })
+            .collect();
+        value
+            .lines
+            .push(burn(LINE_COIN_BURN, 119, coin(Coin::Crystal, "r"), 50, 1, 0));
+        value.burned_gold_units = 10_019;
+        value.minted_gold_units = 10_019 - value.total_gold_units;
+        for (item, kind, ordinal, quantity) in [
+            (200, Coin::Platinum, 101, value.minted_gold_units / 100),
+            (201, Coin::Gold, 102, value.minted_gold_units % 100),
+        ] {
+            let quantity = u32::try_from(quantity).unwrap();
+            value.lines.push(mint_line(
+                LINE_COIN_MINT,
+                item,
+                coin(kind, "r"),
+                ordinal,
+                quantity,
+            ));
+        }
+        value.lines.extend((0..kits).map(|n| {
+            mint_line(
+                LINE_ITEM_MINT,
+                202 + n,
+                definition("Item", "oteryn:item.tibia.i23398", "definition-r1"),
+                103 + u64::from(n),
+                1,
+            )
+        }));
+        value.shop_kit_target = Some(definition(
+            "Item",
+            "oteryn:item.tibia.i36951",
+            "definition-r1",
+        ));
+        assert_eq!(npc_trade_usage(&value).effect_work_units, work);
+        let wire = encode_npc_trade_event(identity(), value.clone(), Type2EventTuple::V2).unwrap();
+        assert_eq!(decode_npc_trade_envelope(&wire).unwrap().1, value);
+    }
 }
 
 #[test]

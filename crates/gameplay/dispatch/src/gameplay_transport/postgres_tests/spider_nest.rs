@@ -1,7 +1,6 @@
 //! Spider Nest uses the real reset, Character fence and native death drain.
 use super::spider_nest_fixtures::recipe;
 use super::*;
-use oteryn_gameplay_world_change::owner::is_active;
 
 #[test]
 fn spider_nest_postgres_open_kills_claim_and_entry_limit() -> TestResult {
@@ -25,13 +24,16 @@ fn scenario(active: bool) -> TestResult {
                 let recipe = recipe()?;
                 let epoch = (1..=32)
                     .find(|epoch| {
-                        let day = oteryn_gameplay_world_change::daily::roll_calendar(
+                        // The reset takes the nest's state from the daily recipe draw.
+                        oteryn_gameplay_world_change::recipes::Selected::roll(
                             world.as_bytes(),
                             *epoch,
-                            1,
-                            1,
-                        );
-                        is_active(&day, &recipe.key) == active
+                        )
+                        .is_ok_and(|recipes| {
+                            recipes.active().any(|(family, variant)| {
+                                family.key == recipe.key && variant.key == "open"
+                            }) == active
+                        })
                     })
                     .ok_or("selected reset")?;
                 super::world_event_fixtures::scenario_with_native_deaths(

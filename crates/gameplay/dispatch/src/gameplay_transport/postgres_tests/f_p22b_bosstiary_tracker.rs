@@ -67,6 +67,8 @@ async fn tracker(
     owner
         .cyclopedia_tracker(admitted, COMMAND_TYPE_BOSSTIARY_TRACKER, request)
         .await
+        .ok()
+        .flatten()
 }
 
 fn change(action: TrackerAction, key: &str) -> TrackerRequest {

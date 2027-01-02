@@ -10,6 +10,9 @@ pub const CAPABILITY_TASK_BOARD_MARKERS_V1: u32 = 732;
 pub const CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1: u32 = 741;
 pub const COMMAND_CLAIM_DAILY_BOUNTY_TOKEN: u32 = 6319;
 pub const ACTION_CLAIM_DAILY_BOUNTY_TOKEN: u8 = 20;
+pub const ACTION_REPLACE_OLDEST_BOUNTY_TOKEN: u8 = 23;
+#[path = "task_board_catalogue.rs"]
+pub mod catalogue;
 
 pub const MAX_REQUEST_BYTES: usize = 192;
 pub const MAX_REPLY_BYTES: usize = 16_384;
@@ -39,13 +42,21 @@ impl Request {
     fn valid(&self) -> bool {
         let selection = usize::from(self.selection);
         let selected = match self.action {
-            4 | 7 | 9 | 11 | 15 | 17 | ACTION_CLAIM_DAILY_BOUNTY_TOKEN => selection == 0,
+            4
+            | 7
+            | 9
+            | 11
+            | 15
+            | 17
+            | ACTION_CLAIM_DAILY_BOUNTY_TOKEN
+            | ACTION_REPLACE_OLDEST_BOUNTY_TOKEN => selection == 0,
             5 | 10 | 18 => selection < 4,
             19 => selection < 2,
             6 => selection < MAX_DELIVERY_TASKS,
             8 => selection < MAX_BOUNTY_OFFERS,
             13 | 14 => selection < MAX_LIST_SLOTS,
             16 => selection < MAX_SHOP_OFFERS,
+            catalogue::ACTION => return catalogue::valid_search(&self.race),
             _ => false,
         };
         selected
@@ -177,10 +188,27 @@ pub struct ShopOffer {
     pub index: u16,
     pub kind: u8,
     pub price: u32,
+    /// Reward ID for kinds 0..=3. Promotion has no item, so this is its purchased count.
     pub primary: u32,
     pub secondary: u32,
     pub addon: u8,
     pub bought: bool,
+}
+
+impl ShopOffer {
+    /// Old servers always sent zero in the unused promotion ID. Suppress a
+    /// misleading zero when their next price is already above the first price.
+    pub fn promotions_bought(&self) -> Option<u32> {
+        if self.kind != 4 || self.secondary != 0 || self.addon != 0 {
+            return None;
+        }
+        match (self.primary, self.bought, self.price) {
+            (0 | 50, true, 0) => Some(50),
+            (0, false, 100) => Some(0),
+            (1..=49, false, _) => Some(self.primary),
+            _ => None,
+        }
+    }
 }
 
 /// Rewards already paid by the Monday reset, retained until the next board starts.

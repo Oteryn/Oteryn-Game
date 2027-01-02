@@ -116,7 +116,7 @@ pub(super) async fn create_other_house_owner(
             .await?;
     let operation = id(80);
     let source = serde_json::json!({
-        "contract_version": bootstrap::CONTRACT_VERSION,
+        "contract_version": bootstrap::BootstrapVersion::WithVocation.number(),
         "variant": bootstrap::VARIANT,
         "issuer_authority": bootstrap::ISSUER_AUTHORITY,
         "issuer_decision_id": canonical_uuid(&id(90)),

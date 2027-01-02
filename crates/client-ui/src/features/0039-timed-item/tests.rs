@@ -2,7 +2,7 @@ use crate::timed_item::*;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 #[test]
 fn pc06_timed_item_shortcut_and_request_gate() -> Result<(), Box<dyn std::error::Error>> {
-    let code = KeyCode::new(18)?;
+    let code = KeyCode::new(28)?;
     let modifiers = Modifiers::one(Modifier::Control).with(Modifier::Alt);
     let event = |state, modifiers, repeat| NormalizedInputEvent::Key {
         code,

@@ -1,0 +1,15 @@
+{
+  "source": "Crystal muck_remover.lua:1-11,1-42; string_of_mending.lua:3-22; moonlight_crystals.lua:4-8",
+  "muck": [
+    [1644, 16100, 1],
+    [3189, 3041, 1],
+    [4725, 16097, 1],
+    [6225, 16120, 5],
+    [7672, 16124, 10],
+    [9083, 16119, 10],
+    [9577, 3333, 1],
+    [9873, 8050, 1],
+    [9999, 16160, 1]
+  ],
+  "tools": ["oteryn:item.tibia.i16101", "oteryn:item.tibia.i20208", "oteryn:item.tibia.i22083"]
+}

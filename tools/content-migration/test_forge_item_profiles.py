@@ -29,10 +29,20 @@ class NativeForgeProfilesTests(unittest.TestCase):
         self.assertEqual(keys, [row['production_definition']['production_key'] for row in document['records']])
         for row in document['records']:
             key = row['production_definition']['production_key']
-            if key in self.owners:
+            if key in self.owners and 'equipment' in row['semantics']:
                 self.assertEqual(row['authoring']['forge'], self.owners[key]['authoring']['forge'])
             else:
                 self.assertNotIn('forge', row['authoring'])
+
+    def test_a_record_without_an_equipment_fact_stays_out_of_the_forge(self):
+        row = copy.deepcopy(next(
+            row for row in self.native['records']
+            if row['production_definition']['production_key'] == 'oteryn:item.tibia.i3264'))
+        del row['authoring']['forge']
+        del row['semantics']['equipment']
+        forge.project({'records': [row]}, self.owners)
+        self.assertNotIn('forge', row['authoring'])
+        self.assertNotIn('equipment', row['semantics'])
 
     def test_conflicting_or_unowned_profile_cannot_be_admitted(self):
         document = copy.deepcopy(self.native)

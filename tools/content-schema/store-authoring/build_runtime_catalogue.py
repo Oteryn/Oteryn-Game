@@ -23,7 +23,14 @@ ROOT = Path(__file__).resolve().parents[3]
 STORE = ROOT / "rulesets/economy/store"
 OUT = STORE / "catalogue.json"
 PLATFORM_OUT = OUT.with_name("platform-catalogue.json")
-PROFILES = ROOT / "content/items/definitions/spell-native-profiles.json"
+# Item profile files. An item belongs to exactly one of them.
+PROFILES = (
+    ROOT / "content/items/definitions/spell-native-profiles.json",
+    ROOT / "tools/content-schema/native-gameplay/srx1-potion-profiles.json",
+)
+COSMETICS = STORE / "cosmetics.json"
+COSMETIC_COHORT = STORE / "s06-global-offers.json"
+NATIVE_COSMETICS = ROOT / "content/cosmetics/outfits/authoring.json"
 CANARY_COMMIT = "52550d5e"
 SOURCE = "data/modules/scripts/gamestore/catalog/consumables_exercise_weapons.lua"
 CATEGORY = "consumables.exercise-weapons"
@@ -33,6 +40,16 @@ PREY_PRODUCTS = {
 }
 BLESSINGS = ROOT / "rulesets/character/blessings/catalogue.json"
 CRYSTAL_CHARGED = Path(__file__).with_name("crystal-charged-offers.json")
+CRYSTAL_STACKS = Path(__file__).with_name("crystal-stack-offers.json")
+CRYSTAL_HOUSE = Path(__file__).with_name("crystal-house-offers.json")
+WIKI_MOUNTS = Path(__file__).with_name("wiki-mount-offers.json")
+# The prefix tells the Game to deliver each piece inside a decoration kit.
+HOUSE_OFFER_PREFIX = "store:house:"
+GOLD_POUCH = "oteryn:item.tibia.i23721"
+# One fulfilment unit is one stack of the Store Inbox.
+LARGEST_STACK = 100
+# Platform admits this many grant units in one offer.
+MOST_UNITS = 100
 CONVERTER_VARIANTS = {"25719", "28526"}
 
 
@@ -90,8 +107,8 @@ CHARACTER_SERVICES = (
 )
 
 
-# Crystal 201189f8, gamestore.lua:6536.
-PREY_WILDCARD_PACKS = ((5, 25), (20, 100))
+# Pack sizes: Crystal 201189f8, gamestore.lua:6536. Prices: the global Store (owner, 2026-12-25).
+PREY_WILDCARD_PACKS = ((5, 50), (20, 200))
 
 # Crystal gamestore/init.lua ExpBoostValues, with the offer from gamestore.lua:6485.
 XP_BOOST_PRICES = (30, 45, 90, 180, 360)
@@ -202,15 +219,14 @@ def with_crystal_charged(catalogue: dict, items: dict[str, tuple[str, int]]) -> 
     keys = {row["key"] for row in offers}
     crystal_keys = []
     for row in extract["offers"]:
-        # Crystal dispatch reads only charges. A donor row that supplies count
-        # instead has no deliverable purchase and must stay off the active list.
-        if "charges" not in row:
-            continue
+        # Crystal's dispatch reads only charges, so its Ultimate Health Keg row with a
+        # count cannot be delivered there. The global Store sells that keg.
+        charges = row.get("charges", row.get("count"))
         key = "store:" + row["title"].lower().replace(" ", "-")
         item_key = row["item_key"]
         admitted = items.get(item_key)
-        if admitted is None or admitted[1] != row["charges"]:
-            raise ValueError(f"{key}: no admitted item with {row['charges']} charges")
+        if admitted is None or admitted[1] != charges:
+            raise ValueError(f"{key}: no admitted item with {charges} charges")
         if key in keys:
             raise ValueError(f"{key}: duplicate Store offer")
         keys.add(key)
@@ -225,7 +241,7 @@ def with_crystal_charged(catalogue: dict, items: dict[str, tuple[str, int]]) -> 
                 "item": {
                     "key": item_key,
                     "revision": admitted[0],
-                    "charges": row["charges"],
+                    "charges": charges,
                 },
                 "source_line": row["source_line"],
             }
@@ -237,11 +253,22 @@ def with_crystal_charged(catalogue: dict, items: dict[str, tuple[str, int]]) -> 
     return catalogue | {"source": source, "offers": offers}
 
 
+def profile_records() -> list[dict]:
+    """The native item profiles of every profile file."""
+    records = {}
+    for path in PROFILES:
+        for record in json.loads(path.read_text(encoding="utf-8"))["records"]:
+            key = record["production_definition"]["production_key"]
+            if key in records:
+                raise ValueError(f"{key}: two native item profiles")
+            records[key] = record
+    return list(records.values())
+
+
 def admitted_items() -> dict[str, tuple[str, int]]:
     """Item key -> (revision, default charges) for admitted non-stackable inventory items."""
-    records = json.loads(PROFILES.read_text(encoding="utf-8"))["records"]
     items = {}
-    for record in records:
+    for record in profile_records():
         admission = record.get("admission") or {}
         charges = record["semantics"].get("charges", {})
         if (
@@ -257,6 +284,183 @@ def admitted_items() -> dict[str, tuple[str, int]]:
                 charges["value"]["count"]["value"],
             )
     return items
+
+
+def stackable_items() -> dict[str, str]:
+    """Item key -> revision for admitted stackable inventory items."""
+    items = {}
+    for record in profile_records():
+        admission = record.get("admission") or {}
+        if (
+            admission.get("materializable")
+            and admission.get("stack_class") == "StackCapable"
+            and "CharacterInventory" in admission.get("legal_destinations", [])
+        ):
+            item = record["production_definition"]
+            items[item["production_key"]] = item["revision_ref"]
+    return items
+
+
+def stack_sizes(count: int) -> list[int]:
+    """A pack as full stacks and one rest: 250 is 100, 100 and 50."""
+    full, rest = divmod(count, LARGEST_STACK)
+    return [LARGEST_STACK] * full + ([rest] if rest else [])
+
+
+def with_stack_offers(catalogue: dict, items: dict[str, str]) -> dict:
+    extract = json.loads(CRYSTAL_STACKS.read_text(encoding="utf-8"))
+    previous = set(catalogue["source"].get("stack_items", {}).get("offer_keys", []))
+    offers = [row for row in catalogue["offers"] if row["key"] not in previous]
+    keys = {row["key"] for row in offers}
+    stack_keys = []
+    for row in extract["offers"]:
+        name = row["title"].lower().replace(" ", "-")
+        key = f"store:{name}-{row['count']}"
+        if row["item_key"] not in items:
+            raise ValueError(f"{key}: no admitted stackable item")
+        if key in keys:
+            raise ValueError(f"{key}: duplicate Store offer")
+        keys.add(key)
+        stack_keys.append(key)
+        first, *more = (
+            {
+                "key": row["item_key"],
+                "revision": items[row["item_key"]],
+                "charges": 0,
+                "count": count,
+            }
+            for count in stack_sizes(row["count"])
+        )
+        offers.append(
+            {
+                "key": key,
+                "category": row["category"],
+                "title": f"{row['count']}x {row['title']}",
+                "price": row["price"],
+                "currency": "TIBIA_COIN",
+                "item": first,
+                **({"more_items": more} if more else {}),
+                "source_line": row["source_line"],
+            }
+        )
+    source = catalogue["source"] | {
+        "stack_items": {
+            "crystal": extract["source"],
+            "wiki": extract["wiki_source"],
+            "offer_keys": sorted(stack_keys),
+        }
+    }
+    offers.sort(key=lambda row: row["key"])
+    return catalogue | {"source": source, "offers": offers}
+
+
+def placeable_items() -> dict[str, str]:
+    """Item key -> revision for admitted items that can stand on a House floor."""
+    items = {}
+    for record in profile_records():
+        admission = record.get("admission") or {}
+        item = record["production_definition"]
+        if admission.get("materializable") and (
+            "Ground" in admission.get("legal_destinations", [])
+            or item["production_key"] == GOLD_POUCH
+        ):
+            items[item["production_key"]] = item["revision_ref"]
+    return items
+
+
+def with_house_offers(catalogue: dict, items: dict[str, str]) -> dict:
+    """House furniture, casks and beds, and the Gold Pouch, which arrives as itself."""
+    extract = json.loads(CRYSTAL_HOUSE.read_text(encoding="utf-8"))
+    previous = set(catalogue["source"].get("house_items", {}).get("offer_keys", []))
+    offers = [row for row in catalogue["offers"] if row["key"] not in previous]
+    keys = {row["key"] for row in offers}
+    house_keys = []
+    for row in extract["offers"]:
+        name = row["title"].lower().replace("'", "")
+        name = re.sub(r"[^a-z0-9]+", "-", name).strip("-")
+        pouch = row["item_keys"] == [GOLD_POUCH]
+        key = ("store:" if pouch else HOUSE_OFFER_PREFIX) + name
+        if missing := [item for item in row["item_keys"] if item not in items]:
+            raise ValueError(f"{key}: no admitted placeable item {missing}")
+        if key in keys:
+            raise ValueError(f"{key}: duplicate Store offer")
+        if not 0 < row["price"] <= 100_000:
+            raise ValueError(f"{key}: price")
+        keys.add(key)
+        house_keys.append(key)
+        first, *more = (
+            {"key": item, "revision": items[item], "charges": 0}
+            for item in row["item_keys"]
+        )
+        offers.append(
+            {
+                "key": key,
+                "category": row["category"],
+                "title": row["title"],
+                "price": row["price"],
+                "currency": "TIBIA_COIN",
+                "item": first,
+                **({"more_items": more} if more else {}),
+                "source_line": row["source_line"],
+            }
+        )
+    source = catalogue["source"] | {
+        "house_items": {
+            "crystal": extract["source"],
+            "wiki": extract["wiki_source"],
+            "offer_keys": sorted(house_keys),
+        }
+    }
+    offers.sort(key=lambda row: row["key"])
+    return catalogue | {"source": source, "offers": offers}
+
+
+def native_mounts() -> dict[str, int]:
+    """Mount key -> look type of every mount a character can own."""
+    document = json.loads(NATIVE_COSMETICS.read_text(encoding="utf-8"))["document"]
+    return {row["key"]: row["look"]["id"] for row in document["mounts"]}
+
+
+def with_mount_offers(
+    cosmetics: dict, cohort: list[dict], mounts: dict[str, int]
+) -> tuple[dict, list[dict], list[str]]:
+    """Add the mounts of the wiki list, and name those without a native mount."""
+    offers = {row["key"]: row for row in cosmetics["offers"]}
+    retained = {row["offer_key"]: row for row in cohort}
+    looks = dict(cosmetics["source"]["mount_looks"])
+    missing = []
+    for row in json.loads(WIKI_MOUNTS.read_text(encoding="utf-8")):
+        key, mount, look = row["offer_key"], row["cosmetic_key"], row["looks"][0]
+        if mounts.get(mount) != look:
+            missing.append(key)
+            continue
+        looks[mount] = look
+        retained[key] = {k: v for k, v in row.items() if k != "title"}
+        offers[key] = {
+            "key": key,
+            "category": "cosmetics.mounts",
+            "title": row["title"],
+            "price": row["price"],
+            "currency": "TIBIA_COIN",
+            "unlock_key": mount,
+            "preview": {"kind": 3, "key": mount},
+            "source_line": 0,
+        }
+    source = cosmetics["source"] | {"mount_looks": dict(sorted(looks.items()))}
+    return (
+        cosmetics
+        | {"source": source, "offers": [offers[key] for key in sorted(offers)]},
+        list(retained.values()),
+        missing,
+    )
+
+
+def refreshed_mounts() -> tuple[dict, list[dict], list[str]]:
+    return with_mount_offers(
+        json.loads(COSMETICS.read_bytes()),
+        json.loads(COSMETIC_COHORT.read_bytes()),
+        native_mounts(),
+    )
 
 
 def parse_offers(lua: str) -> list[dict]:
@@ -316,7 +520,10 @@ def build(lua: str) -> dict:
                 "source_line": offer["line"],
             }
         )
-    return with_character_services(with_prey_offers(catalogue))
+    catalogue = with_stack_offers(
+        with_character_services(with_prey_offers(catalogue)), stackable_items()
+    )
+    return with_house_offers(catalogue, placeable_items())
 
 
 def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> bytes:
@@ -338,8 +545,8 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
     catalogues = [
         catalogue,
         *(
-            json.loads((STORE / f"{name}.json").read_bytes())
-            for name in ("cosmetics", "hirelings")
+            json.loads(path.read_bytes())
+            for path in (COSMETICS, STORE / "hirelings.json")
         ),
         {"offers": blessing_offers},
     ]
@@ -356,17 +563,26 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
     for row in current_offers:
         kind = "SERVICE"
         product = "character_service"
-        revision = "1"
+        stacks = None
         grant = row.get("unlock_key", row["key"])
         if item := row.get("item"):
             kind = "ITEM"
             product = "item_grant"
-            grant = item["key"]
-            revision = item["revision"].removeprefix("definition-r")
+            stacks = [item, *row.get("more_items", [])]
         elif preview := row.get("preview"):
             if preview["kind"] in (2, 3):
                 kind = "COSMETIC"
                 product = "outfit_unlock" if preview["kind"] == 2 else "mount_unlock"
+        units = [(grant, "1", 1)]
+        if stacks:
+            units = [
+                (
+                    stack["key"],
+                    stack["revision"].removeprefix("definition-r"),
+                    stack.get("count", 1),
+                )
+                for stack in stacks
+            ]
         offers.append(
             {
                 "offer_key": row["key"],
@@ -379,10 +595,11 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
                         "product_id": f"oteryn.store.{product}",
                         "product_version": "1",
                         "unit_kind": kind,
-                        "grant_key": grant,
-                        "grant_revision": revision,
-                        "quantity": 1,
+                        "grant_key": unit_grant,
+                        "grant_revision": unit_revision,
+                        "quantity": quantity,
                     }
+                    for unit_grant, unit_revision, quantity in units
                 ],
             }
         )
@@ -397,10 +614,17 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
         )
     if len({offer["offer_key"] for offer in offers}) != len(offers):
         raise ValueError("duplicate offer across Store catalogues")
+    if any(len(offer["units"]) > MOST_UNITS for offer in offers):
+        raise ValueError("an offer has more units than Platform admits")
     offers.sort(key=lambda offer: offer["offer_key"])
     return json.dumps(
         {"contract_version": 1, "offers": offers}, separators=(",", ":")
     ).encode()
+
+
+def active_platform_base() -> dict | None:
+    """Without --platform-base the Premium Time offers of the active document stay."""
+    return json.loads(PLATFORM_OUT.read_bytes()) if PLATFORM_OUT.is_file() else None
 
 
 def write_platform_catalogue(document: bytes) -> None:
@@ -418,6 +642,7 @@ def write_platform_catalogue(document: bytes) -> None:
 
 
 def check(platform_base: dict | None = None) -> list[str]:
+    platform_base = platform_base or active_platform_base()
     catalogue = json.loads(OUT.read_text(encoding="utf-8"))
     items = admitted_items()
     errors = []
@@ -431,11 +656,20 @@ def check(platform_base: dict | None = None) -> list[str]:
         errors.append("Character service offers need regeneration")
     if catalogue != with_crystal_charged(catalogue, items):
         errors.append("Crystal charged offers need regeneration")
+    stackable = stackable_items()
+    if catalogue != with_stack_offers(catalogue, stackable):
+        errors.append("Stack offers need regeneration")
+    if catalogue != with_house_offers(catalogue, placeable_items()):
+        errors.append("House offers need regeneration")
+    cosmetics, cohort, _ = refreshed_mounts()
+    if cosmetics != json.loads(COSMETICS.read_bytes()) or cohort != json.loads(
+        COSMETIC_COHORT.read_bytes()
+    ):
+        errors.append("Mount offers need regeneration")
     extract = json.loads(CRYSTAL_CHARGED.read_bytes())
     weights = extract["converter_weights"]
     profiles = {
-        row["production_definition"]["production_key"]: row
-        for row in json.loads(PROFILES.read_bytes())["records"]
+        row["production_definition"]["production_key"]: row for row in profile_records()
     }
     for item_id in sorted(crystal_converter_ids(extract)):
         profile = profiles[f"oteryn:item.tibia.i{item_id}"]
@@ -449,6 +683,11 @@ def check(platform_base: dict | None = None) -> list[str]:
         row["key"] for row in with_character_services({"offers": []})["offers"]
     }
     for offer in catalogue["offers"]:
+        if any(
+            offer["key"] in catalogue["source"][source]["offer_keys"]
+            for source in ("stack_items", "house_items")
+        ):
+            continue  # Compared with the extract and the item profiles above.
         if offer["key"] in service_keys:
             continue  # Exact positive prices and coin class were checked against source above.
         if offer.get("unlock_key") in PREY_PRODUCTS:
@@ -479,7 +718,8 @@ def main() -> int:
     parser.add_argument(
         "--platform-base",
         type=Path,
-        help="active Platform S-5 import to retain Premium Time offers from",
+        help="Platform S-5 import to take Premium Time offers from"
+        " (default: the committed Platform catalogue)",
     )
     parser.add_argument("--crystal-extract", nargs=2, type=Path, metavar=("LUA", "XML"))
     args = parser.parse_args()
@@ -494,9 +734,18 @@ def main() -> int:
         catalogue = with_crystal_charged(
             with_character_services(with_prey_offers(catalogue)), admitted_items()
         )
+        catalogue = with_stack_offers(catalogue, stackable_items())
+        catalogue = with_house_offers(catalogue, placeable_items())
         OUT.write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
+        cosmetics, cohort, missing = refreshed_mounts()
+        for path, document in ((COSMETICS, cosmetics), (COSMETIC_COHORT, cohort)):
+            path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        for key in missing:
+            print(f"{key}: not offered, no native mount has this look")
     platform_base = (
-        json.loads(args.platform_base.read_bytes()) if args.platform_base else None
+        json.loads(args.platform_base.read_bytes())
+        if args.platform_base
+        else active_platform_base()
     )
     if (
         args.canary

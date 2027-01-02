@@ -25,7 +25,7 @@ async fn send(
         .map_err(|error| format!("request encoder: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(CAPABILITY_TASK_BOARD_V1, COMMAND_TYPE_TASK_BOARD, &payload)
+        .settled_reply(CAPABILITY_TASK_BOARD_V1, COMMAND_TYPE_TASK_BOARD, &payload)
         .await?;
     if result.status != CommandStatus::Accepted {
         return Err(format!("task-board action={action} status={:?}", result.status).into());

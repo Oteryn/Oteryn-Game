@@ -21,7 +21,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let query = wire::query_taints("").ok_or("taint query encoder")?;
     let taints = client
         .session_mut()
-        .gated_command(query.capability, query.kind, &query.payload)
+        .settled_reply(query.capability, query.kind, &query.payload)
         .await?;
     if taints.status != CommandStatus::Accepted {
         return Err(format!("taint query status={:?}", taints.status).into());
@@ -30,7 +30,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let taint = snapshot.taints.ok_or("taint projection absent")?;
     let lever = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BOSS_ENCOUNTER_V1,
             wire::COMMAND_TYPE_BOSS_LEVER,
             &wire::encode_boss_key(BOSS).map_err(|error| format!("boss key: {error:?}"))?,
@@ -46,7 +46,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
     let malformed = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BOSS_ENCOUNTER_V1,
             wire::COMMAND_TYPE_BOSS_LEVER,
             &[10, 3, b'b'],

@@ -33,11 +33,11 @@ fn server_info_quest_reply_reaches_bevy_rows_and_search() -> Result {
     outbox.bevy_server_info_result(&query, &result(reply.encode().ok_or("encode")?));
     assert!(link.quest_select_mission(73, 1));
     let panel = link.quest_panel();
-    let projection = model::quests(&panel, 0, false);
+    let projection = model::quests(&panel, false);
     assert_eq!(projection.rows[0].label, "Rat Investigation");
     let mut panel = panel;
     panel.set_list_options("Investigation", Default::default());
-    assert_eq!(model::quests(&panel, 0, false).rows.len(), 1);
+    assert_eq!(model::quests(&panel, false).rows.len(), 1);
     assert!(projection.detail.contains("Return to the island guide."));
     Ok(())
 }
@@ -82,22 +82,20 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
         &result(Reply::Spells(vec![info]).encode().ok_or("spell encode")?),
     );
     let panel = link.spell_catalog_panel();
-    let detail = model::project(
-        Tab::Spells,
-        &link.quest_panel(),
-        &Default::default(),
-        &panel,
-        Some(7),
-        0,
-    )
-    .detail;
+    let (_, detail) = archive::read(&Default::default(), &panel, 7);
     assert!(detail.contains("Heals the caster."));
-    assert!(detail.contains("Base spell cooldown: 1000 ms"));
-    assert!(detail.contains("Base group 2 cooldown: 1000 ms"));
+    assert!(detail.contains("Cooldown: 1s / 1s"));
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        let (_, detail) = archive::read(&Default::default(), &panel, 7);
+        assert!(detail.contains("Heals the caster."));
+        assert!(detail.contains("Odnowienie: 1s / 1s"));
+        assert!(detail.contains("Poznane: tak"));
+    });
     assert!(
         link.cooldown_bar_icons()
             .iter()
-            .any(|i| i.group && i.id == 2 && i.tooltip.contains("1000"))
+            .any(|icon| icon.group && icon.id == 2 && icon.label == "Healing")
     );
     Ok(())
 }
@@ -155,7 +153,7 @@ fn server_info_unsolicited_quest_revision_refreshes_titles_once() -> Result {
             .ok_or("encode")?,
         ),
     );
-    let projection = model::quests(&link.quest_panel(), 0, false);
+    let projection = model::quests(&link.quest_panel(), false);
     assert!(
         projection
             .rows
@@ -278,7 +276,7 @@ async fn quest_title_refresh() -> WireResult {
 
     let link = &host.play.as_ref().ok_or("play")?.link;
     assert_eq!(
-        model::quests(&link.quest_panel(), 0, false).rows[0].label,
+        model::quests(&link.quest_panel(), false).rows[0].label,
         title
     );
     link.quest_set_open(true);

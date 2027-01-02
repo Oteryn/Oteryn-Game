@@ -1,10 +1,20 @@
 //! Shared connection form. Only the existing native-login owner validates and saves settings.
+use crate::bevy_shell::ui::sheet;
+use bevy::{picking::hover::Hovered, ui::Pressed, window::PrimaryWindow};
+use front_page::{full as layer, png};
+#[path = "../launcher/window_chrome.rs"]
+mod chrome;
 use super::{
-    game_ui::{GameModal, modal::ModalGuard},
+    game_ui::{
+        GameModal, LoginDialog,
+        modal::ModalGuard,
+        options::theme::{Drawn, Paint, Role, Theme},
+    },
+    login_state,
     owner::HostOwner,
     ui::Skins,
 };
-use crate::native_login::{LoginForm, LoginSettings};
+use crate::native_login::LoginSettings;
 use bevy::{
     input_focus::{
         FocusCause, InputFocus,
@@ -16,77 +26,15 @@ use bevy::{
     ui_widgets::{Activate, TextInput},
 };
 use oteryn_client_ui_bevy as source;
-use std::path::PathBuf;
 mod bulletin;
-mod persistence;
+mod front_page;
+pub(super) mod help;
+mod hero;
+mod launcher_wait;
+pub(in crate::bevy_shell) use hero::EntryArt;
+pub(in crate::bevy_shell) mod masthead;
 mod submission;
 
-pub(super) struct LoginState {
-    pub form: LoginForm,
-    pub bulletin: bulletin::State,
-    pub visible: bool,
-    /// Shows the developer connection fields; off by default.
-    pub advanced: bool,
-    pub revision: u64,
-    path: Option<PathBuf>,
-    shown_settings: LoginSettings,
-    edited_fields: [bool; 6],
-    env_fallback: [bool; 6],
-    pending_submit: Option<submission::Pending>,
-    saving: Option<persistence::PendingSave>,
-}
-impl Default for LoginState {
-    fn default() -> Self {
-        Self {
-            form: LoginForm::new(LoginSettings::default()),
-            bulletin: Default::default(),
-            visible: false,
-            advanced: false,
-            revision: 0,
-            path: None,
-            shown_settings: LoginSettings::default(),
-            edited_fields: [false; 6],
-            env_fallback: [false; 6],
-            pending_submit: None,
-            saving: None,
-        }
-    }
-}
-impl LoginState {
-    pub fn load(&mut self, path: Option<PathBuf>, lookup: impl Fn(&str) -> Option<String>) {
-        let loaded = path
-            .as_ref()
-            .map_or_else(|| Ok(LoginSettings::default()), |p| LoginSettings::load(p));
-        let error = loaded.as_ref().err().cloned();
-        (self.shown_settings, self.env_fallback) =
-            loaded.unwrap_or_default().with_env_fields(lookup);
-        self.form = LoginForm::new(self.shown_settings.clone());
-        self.edited_fields.fill(false);
-        if let Some(error) = error {
-            self.form.feedback(error);
-        }
-        self.path = path;
-        self.revision = self.revision.saturating_add(1);
-    }
-    fn record_edits(&mut self) {
-        // Once edited, a field belongs to this form until reload, even after a revert or failed save.
-        for ((edited, shown), current) in self
-            .edited_fields
-            .iter_mut()
-            .zip(self.shown_settings.values())
-            .zip(self.form.settings.values())
-        {
-            *edited |= shown != current;
-        }
-    }
-
-    pub fn show(&mut self) {
-        self.visible = true;
-        self.revision = self.revision.saturating_add(1);
-    }
-}
-#[derive(Component)]
-pub(super) struct LoginDialog;
 #[derive(Component)]
 pub(super) struct LoginProgress;
 /// The developer connection fields, shown only while Advanced is on.
@@ -119,11 +67,15 @@ impl LoginField {
 #[derive(Component, Clone, Copy)]
 pub(super) enum LoginControl {
     Submit,
+    Register,
+    PreviewSelection,
     Cancel,
+    CloseHelp,
     Advanced,
     DismissAlert,
     News,
     ForgetDevice,
+    ConfirmForget,
     About,
     Survey,
     Support,
@@ -132,6 +84,9 @@ pub(super) enum LoginControl {
 impl LoginControl {
     pub fn id(self) -> &'static str {
         match self {
+            Self::Register => "login.register",
+            Self::PreviewSelection => "login.preview_selection",
+            Self::ConfirmForget => "login.confirm_forget",
             Self::News => "login.news",
             Self::ForgetDevice => "login.forget_device",
             Self::About => "login.about",
@@ -140,6 +95,7 @@ impl LoginControl {
             Self::Cookies => "login.cookies",
             Self::Submit => "login.submit",
             Self::Cancel => "login.cancel",
+            Self::CloseHelp => "login.help.close",
             Self::Advanced => "login.advanced",
             Self::DismissAlert => "login.alert.ok",
         }
@@ -148,6 +104,11 @@ impl LoginControl {
 
 pub(super) fn install(app: &mut App) {
     bulletin::install(app);
+    front_page::install(app);
+    hero::install(app);
+    app.add_systems(Update, help::hover)
+        .add_observer(help::outside);
+    launcher_wait::install(app);
     super::ui::window_layout::install(app);
     app.add_systems(Update, super::ui::project_art).add_systems(
         PostUpdate,
@@ -155,170 +116,94 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-fn control_button(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    control: LoginControl,
-    caption: &str,
-    width: f32,
-) -> Entity {
-    let button = commands
-        .spawn((source::button(skins.buttons.clone(), width), control))
-        .observe(activate)
-        .id();
-    let text = commands
-        .spawn(source::button_caption(caption, skins.font.clone()))
-        .id();
-    commands.entity(button).add_child(text);
-    commands.entity(parent).add_child(button);
-    button
-}
-
-pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
-    bulletin::setup(&mut commands, &skins);
+pub(super) fn setup(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    mut images: ResMut<Assets<Image>>,
+    mut fonts: ResMut<Assets<Font>>,
+    launcher: Option<Res<super::LauncherLogin>>,
+    owner: Option<NonSend<HostOwner>>,
+) -> Result {
     let modal = commands
         .spawn((
             LoginDialog,
             GameModal,
             GlobalZIndex(150),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0., 0., 0., 0.65)),
-        ))
-        .id();
-    // Entry-screen art fills the screen behind the login window; the scrim stays without it.
-    let background = commands
-        .spawn((
-            super::ui::ArtSlot::LoginBackground,
-            Name::new("login.background"),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
-            bevy::picking::Pickable::IGNORE,
-        ))
-        .id();
-    // Tibia Global's entry top bar (1028x33) carries the secondary account actions.
-    let top_bar = commands
-        .spawn((
-            Name::new("login.top_bar"),
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(0.),
-                width: px(1028.),
-                max_width: percent(100.),
-                height: px(33.),
-                column_gap: px(5.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
-    for (control, caption, width) in [
-        (LoginControl::News, "News", 60.),
-        (LoginControl::About, "About", 60.),
-        (LoginControl::Survey, "Survey", 60.),
-        (LoginControl::Support, "Support", 70.),
-        (LoginControl::Cookies, "Cookie policy", 108.),
-        (LoginControl::ForgetDevice, "Sign out device", 108.),
-    ] {
-        control_button(&mut commands, &skins, top_bar, control, caption, width);
-    }
-    let menu_handle = commands
-        .spawn((
-            source::button(skins.buttons.clone(), 52.),
-            Name::new("login.toggle_top_bar"),
-        ))
-        .observe(
-            move |event: On<Activate>, mut commands: Commands, guard: ModalGuard| {
-                if guard.allows(event.entity) {
-                    commands
-                        .entity(top_bar)
-                        .entry::<Node>()
-                        .and_modify(|mut node| {
-                            node.display = if node.display == Display::None {
-                                Display::Flex
-                            } else {
-                                Display::None
-                            };
-                        });
-                }
-            },
-        )
-        .id();
-    commands
-        .entity(menu_handle)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.position_type = PositionType::Absolute;
-            node.left = px(2.);
-            node.top = px(2.);
-        });
-    let caption = commands
-        .spawn(source::button_caption("Menu", skins.font.clone()))
-        .id();
-    commands.entity(menu_handle).add_child(caption);
-    let panel = commands
-        .spawn((
-            super::window_drag::DraggableDialog,
-            bevy::ui_widgets::ScrollArea,
-            Name::new("login.window"),
+            sheet::styled(
+                "login.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            Paint(Role::LoginBackdrop),
             TabGroup {
                 order: 2,
                 modal: true,
             },
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            // Tibia Global login mask: 280 wide.
-            Node {
-                width: px(280.),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    left: px(10.),
-                    right: px(10.),
-                    top: px(27.),
-                    bottom: px(10.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
         ))
         .id();
-    let hint = bulletin::featured_hint(&mut commands, &skins);
-    commands
-        .entity(modal)
-        .add_children(&[background, hint, top_bar, menu_handle, panel]);
-    source::dialog_caption(&mut commands, panel, "Login", skins.font.clone());
+    let entry = if launcher.is_some() {
+        // The shared fonts and artwork also belong to the subsequent realm and character screens.
+        commands
+            .spawn((
+                sheet::styled(
+                    "login.hidden",
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
+                ChildOf(modal),
+            ))
+            .id()
+    } else {
+        modal
+    };
+    let page = front_page::spawn(&mut commands, entry, &mut images, &mut fonts)?;
+
+    let panel = page.panel;
+    bulletin::setup(&mut commands, &page.sans);
+    help::menu(&mut commands, &page);
+    commands.entity(page.menu_button).observe(hero::quick::help);
     let advanced = commands
         .spawn((
             AdvancedFields,
-            Name::new("login.advanced_fields"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.advanced_fields",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
+    let body = if launcher.is_none() {
+        help::connection(&mut commands, modal, advanced, &page.sans)
+    } else {
+        advanced
+    };
     for (index, (label, _)) in crate::native_login::FIELDS.iter().enumerate() {
         let label = commands
-            .spawn(source::text(
-                *label,
-                source::font(skins.font.clone(), false),
+            .spawn(front_page::label(
+                match *label {
+                    "Platform URL" => "Adres platformy",
+                    "Gateway URL" => "Adres bramy gry",
+                    "OAuth client ID" => "Identyfikator klienta OAuth",
+                    "World reference (optional)" => "Świat (opcjonalnie)",
+                    "Character UUIDv7 (optional preselect)" => "UUIDv7 postaci (opcjonalnie)",
+                    "Trust certificate path (PEM / DER)" => "Ścieżka certyfikatu (PEM / DER)",
+                    other => other,
+                },
+                &page.sans,
+                13.,
+                Role::LoginFieldLabel,
             ))
             .id();
         // Bevy's text/image intrinsic-size writers must not own the same node.
@@ -326,12 +211,13 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         let frame = commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    min_height: px(20.),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.field.frame",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let input = commands
@@ -347,120 +233,98 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
                 TabIndex(index as i32),
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    min_height: px(20.),
-                    padding: UiRect::axes(px(4.), px(2.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.field",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(frame).add_child(input);
-        commands.entity(advanced).add_children(&[label, frame]);
+        commands.entity(body).add_children(&[label, frame]);
     }
-    let toggle = commands
-        .spawn(Node {
-            justify_content: JustifyContent::Start,
-            ..default()
-        })
-        .id();
-    control_button(
-        &mut commands,
-        &skins,
-        toggle,
-        LoginControl::Advanced,
-        "Advanced",
-        86.,
-    );
+    if launcher.is_none() {
+        help::button(
+            &mut commands,
+            body,
+            &page.sans,
+            LoginControl::Advanced,
+            "Wróć",
+            false,
+        );
+    }
     let footer = commands
-        .spawn(Node {
-            justify_content: JustifyContent::End,
-            column_gap: px(5.),
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "login.footer",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::FlexStart,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
-    for (control, caption, width) in [
-        (LoginControl::Submit, "Login", 86.),
-        (LoginControl::Cancel, "Cancel", 86.),
-    ] {
-        control_button(&mut commands, &skins, footer, control, caption, width);
+    if launcher.is_none() {
+        hero::actions(&mut commands, &page, footer, &mut images)?;
     }
     let progress = commands
         .spawn((
             LoginProgress,
-            source::text("", source::font(skins.font.clone(), false)),
+            sheet::styled(
+                "login.progress",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            front_page::label("", &page.sans, 13., Role::LoginNote),
         ))
-        .insert(TextLayout::default())
         .id();
-    commands
-        .entity(panel)
-        .add_children(&[advanced, toggle, progress, footer]);
+    commands.entity(panel).add_children(&[footer, progress]);
+    if launcher.is_none() {
+        help::button(
+            &mut commands,
+            panel,
+            &page.sans,
+            LoginControl::Cancel,
+            "Anuluj logowanie",
+            false,
+        );
+    }
+
+    if launcher.is_some() {
+        launcher_wait::setup(
+            &mut commands,
+            modal,
+            advanced,
+            &page.sans,
+            page.mark,
+            owner.is_some_and(|owner| owner.login.launcher_needs_configuration),
+        );
+    }
     let alert = commands
         .spawn((
             LoginAlert,
             GameModal,
             GlobalZIndex(160),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
-        ))
-        .id();
-    let box_panel = commands
-        .spawn((
-            TabGroup {
-                order: 3,
-                modal: true,
-            },
-            Name::new("login.alert"),
-            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
-            Node {
-                width: px(260.),
-                max_width: percent(100.),
-                max_height: percent(100.),
-                padding: UiRect {
-                    left: px(10.),
-                    right: px(10.),
-                    top: px(27.),
-                    bottom: px(10.),
+            sheet::styled(
+                "login.alert.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
                 },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
-                ..default()
-            },
+            ),
         ))
         .id();
-    commands.entity(alert).add_child(box_panel);
-    let header = source::dialog_caption(&mut commands, box_panel, "", skins.font.clone());
-    commands.entity(header).insert(AlertTitle);
-    let text = commands
-        .spawn((
-            AlertText,
-            source::text("", source::font(skins.font.clone(), false)),
-        ))
-        .insert(TextLayout::default())
-        .id();
-    let actions = commands
-        .spawn(Node {
-            justify_content: JustifyContent::End,
-            ..default()
-        })
-        .id();
-    control_button(
-        &mut commands,
-        &skins,
-        actions,
-        LoginControl::DismissAlert,
-        "Ok",
-        43.,
-    );
-    commands.entity(box_panel).add_children(&[text, actions]);
+    help::alert(&mut commands, alert, &page.sans);
+    Ok(())
 }
 mod interaction;
 pub(super) use interaction::keyboard;
@@ -481,13 +345,14 @@ pub(super) fn project(
     mut dialogs: DialogNodes,
     mut fields: Query<(Entity, &LoginField, &mut EditableText)>,
     mut texts: Query<&mut Text, Without<LoginProgress>>,
-    mut progress_text: Query<&mut Text, With<LoginProgress>>,
+    mut progress_text: Query<(Entity, &mut Text), With<LoginProgress>>,
     alert_text: Query<Entity, With<AlertText>>,
     alert_title: Query<&Children, With<AlertTitle>>,
     controls: Query<(Entity, &LoginControl)>,
     mut focus: ResMut<InputFocus>,
     mut revision: Local<Option<u64>>,
     mut shown: Local<bool>,
+    launcher: Option<Res<super::LauncherLogin>>,
 ) {
     let visible = owner.login_dialog_visible()
         && owner.selection.pending().is_none()
@@ -497,14 +362,27 @@ pub(super) fn project(
     }
     *shown = visible;
     let pending = owner.login.form.pending();
+    if launcher.is_some() && (pending || owner.login.save_pending()) {
+        owner.login.launcher_needs_configuration = false;
+        owner.login.advanced = false;
+    }
     let progress = if visible && owner.login.form.show_status() {
         owner.login.form.message()
     } else {
         ""
     };
-    for mut text in &mut progress_text {
+    for (entity, mut text) in &mut progress_text {
         if text.0 != progress {
             text.0 = progress.to_owned();
+            let display = if progress.is_empty() {
+                Display::None
+            } else {
+                Display::Flex
+            };
+            commands
+                .entity(entity)
+                .entry::<Node>()
+                .and_modify(move |mut node| node.display = display);
         }
     }
     let alert = owner.login.form.alert();
@@ -512,7 +390,7 @@ pub(super) fn project(
         let shown = if dialog {
             visible
         } else if alert_box {
-            visible && alert.is_some()
+            visible && alert.is_some() && launcher.is_none()
         } else {
             owner.login.advanced
         };
@@ -549,6 +427,8 @@ pub(super) fn project(
             }
         }
         if !owner.login.advanced
+            && !owner.login.launcher_needs_configuration
+            && (launcher.is_none() || (!pending && !owner.login.save_pending()))
             && let Some((submit, _)) = controls
                 .iter()
                 .find(|(_, control)| matches!(control, LoginControl::Submit))
@@ -565,7 +445,39 @@ pub(super) fn project(
         }
     }
     for (entity, control) in &controls {
-        if matches!(control, LoginControl::Submit) && !owner.login.form.can_submit() {
+        if launcher.is_none() && matches!(control, LoginControl::Cancel) {
+            let display = if pending {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            commands
+                .entity(entity)
+                .entry::<Node>()
+                .and_modify(move |mut n| {
+                    if n.display != display {
+                        n.display = display;
+                    }
+                });
+        }
+        if matches!(control, LoginControl::ConfirmForget) {
+            let display = if alert.is_some_and(|(title, _)| title == help::FORGET) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            commands
+                .entity(entity)
+                .entry::<Node>()
+                .and_modify(move |mut n| {
+                    if n.display != display {
+                        n.display = display;
+                    }
+                });
+        }
+        if (matches!(control, LoginControl::Submit) && !owner.login.form.can_submit())
+            || (matches!(control, LoginControl::PreviewSelection) && pending)
+        {
             commands.entity(entity).insert(InteractionDisabled);
         } else {
             commands.entity(entity).remove::<InteractionDisabled>();
@@ -586,3 +498,53 @@ pub(super) fn project(
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Component)]
+struct EntryChrome;
+
+pub(super) fn install_chrome(app: &mut App) {
+    chrome::install(app);
+    app.add_systems(Startup, setup_chrome)
+        .add_systems(Update, project_chrome);
+}
+
+fn setup_chrome(mut commands: Commands, mut images: ResMut<Assets<Image>>) -> Result {
+    let root = commands
+        .spawn((
+            EntryChrome,
+            sheet::styled("entry.chrome", layer()),
+            Pickable::IGNORE,
+            GlobalZIndex(201),
+        ))
+        .id();
+    let mast = commands
+        .spawn((
+            sheet::styled(
+                "entry.controls",
+                Node {
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
+            ChildOf(root),
+        ))
+        .id();
+    chrome::spawn(&mut commands, root, mast, &mut images)
+}
+
+fn project_chrome(
+    owner: NonSend<HostOwner>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+    mut root: Single<&mut Node, With<EntryChrome>>,
+    launcher: Option<Res<super::LauncherLogin>>,
+) {
+    let entry = owner.selection.pending().is_some() || (owner.login.visible && launcher.is_none());
+    let display = if entry { Display::Flex } else { Display::None };
+    if root.display != display {
+        root.display = display;
+    }
+    if window.decorations == entry {
+        window.decorations = !entry;
+    }
+}

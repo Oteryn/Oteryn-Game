@@ -64,7 +64,7 @@ pub(super) async fn apply(
     // Costume hand-in can contain 275 stacks.
     let special: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=ANY($1::uuid[])
-         UNION ALL SELECT 1 FROM game_item_timed_states WHERE item_instance_id=ANY($1::uuid[])
+         UNION ALL SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=ANY($1::uuid[])
          UNION ALL SELECT 1 FROM game_item_texts WHERE item_instance_id=ANY($1::uuid[])
              AND NOT game_quest_callback_accepts_authored_text($2,item_instance_id)
          UNION ALL SELECT 1 FROM game_item_imbuements WHERE item_instance_id=ANY($1::uuid[])

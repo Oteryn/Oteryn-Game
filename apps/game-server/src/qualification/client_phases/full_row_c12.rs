@@ -27,6 +27,8 @@ const PREPARATION: character_prep::Seeded = character_prep::Seeded {
     reason: "C12 requires a roll large enough that the authored eight percent changes integer damage.",
 };
 const ITEM_ID: u32 = 50_271;
+/// The Monk starter weapon; content gives it the same energy bond as [`ITEM_ID`].
+const STARTER_WEAPON_ID: u32 = 50_166;
 const ADVENTURERS_STONE: u32 = 16_277;
 pub(super) const GREATER_PROFICIENCY_CATALYST: u32 = 51_589;
 const THAIS: u32 = 8;
@@ -61,6 +63,22 @@ const GUILD_WEST_EXIT: TilePos = TilePos {
 // Global reference for both item expectations:
 // https://tibia.fandom.com/wiki/Fists_of_Enlightenment
 pub(super) const AUGMENT_BPS: u64 = 800;
+/// Fists proficiency levels 1 and 3 each add four percent to the same spell, on top of the item.
+pub(super) const PERK_BPS: u64 = 400;
+pub(super) const SELECTED_BPS: u64 = AUGMENT_BPS + 2 * PERK_BPS;
+
+/// The server applies the item augment and then each perk, and truncates every step.
+fn with_augments(before: u64, bps: u64) -> Option<u64> {
+    let item = bps.min(AUGMENT_BPS);
+    let mut value = before.checked_add(before.checked_mul(item)? / 10_000)?;
+    let mut perks = bps - item;
+    while perks > 0 {
+        let perk = perks.min(PERK_BPS);
+        value = value.checked_add(value.checked_mul(perk)? / 10_000)?;
+        perks -= perk;
+    }
+    Some(value)
+}
 const PEMA_PRICE: u64 = 20_000;
 const PREREQUISITES: &str = "level-80-monk,premium,purchase-gold,mana-potions,magma-crystal,adventurers-stone,greater-proficiency-catalyst";
 const FIXTURE_TARGET: &str = "oteryn:creature.magma_crystal";
@@ -242,13 +260,14 @@ fn content_augment() -> TestResult<u64> {
         .ok_or_else(|| format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into())
 }
 
-struct CreatureProfile {
-    health: u64,
+pub(super) struct CreatureProfile {
+    pub(super) health: u64,
     display_name: String,
-    neutral_physical_target: bool,
+    neutral_target: bool,
 }
 
-fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
+pub(super) fn creature_profiles()
+-> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
     let mut profiles = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(root().join("content/creatures/definitions"))? {
         let path = entry?.path();
@@ -272,13 +291,15 @@ fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, Creature
                     CreatureProfile {
                         health,
                         display_name: name.to_owned(),
-                        neutral_physical_target: profile["armor"].as_u64() == Some(0)
+                        neutral_target: profile["armor"].as_u64() == Some(0)
                             && profile["mitigation"]["numerator"].as_i64() == Some(0)
                             && profile["speed"].as_u64() == Some(0)
                             && profile["resistances"].as_array().is_none_or(|resistances| {
                                 !resistances.iter().any(|resistance| {
-                                    resistance["damage_type"].as_str() == Some("physical")
-                                        && resistance["percent"]["numerator"].as_i64() != Some(0)
+                                    matches!(
+                                        resistance["damage_type"].as_str(),
+                                        Some("physical" | "energy")
+                                    ) && resistance["percent"]["numerator"].as_i64() != Some(0)
                                 })
                             }),
                     },
@@ -291,6 +312,29 @@ fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, Creature
 
 fn item_ref() -> TestResult<NonZeroU32> {
     provisioning::item_reference(&provisioning::item_index()?, ITEM_ID)
+}
+
+/// The element of a Monk builder or spender. The server reads the elemental bond of the held fist
+/// weapon (dispatch `monk_weapon_element`), whether or not an augment applies: energy with the
+/// starter weapon and with item 50271, physical only without a weapon.
+pub(super) fn held_element(
+    inventory: Option<&items::CharacterInventory>,
+) -> TestResult<&'static str> {
+    let held = inventory
+        .ok_or("C12 inventory absent for the weapon element")?
+        .equipment
+        .iter()
+        .find(|entry| entry.slot == items::EquipmentSlot::RightHand);
+    let Some(held) = held else {
+        return Ok("physical");
+    };
+    let index = provisioning::item_index()?;
+    for id in [ITEM_ID, STARTER_WEAPON_ID] {
+        if provisioning::item_reference(&index, id)? == held.item.item_definition_ref {
+            return Ok("energy");
+        }
+    }
+    Err("C12 held weapon has no known elemental bond".into())
 }
 
 fn equipped_right(client: &DevClientSession, definition: NonZeroU32) -> bool {
@@ -384,6 +428,7 @@ impl Hunt {
         client.take_events();
         let sequence = client.last_server_sequence();
         let evidence_start = std::fs::metadata(&self.cast_evidence_log)?.len();
+        let sent_at = tokio::time::Instant::now();
         let outcome = verdict::indexed_timeout(
             COMMAND_BUDGET,
             client.cast_spell(spell, SpellTarget::AttackTarget, true),
@@ -400,7 +445,7 @@ impl Hunt {
             .as_ref()
             .ok_or("C12 accepted cast omitted actor-vitals")?;
         let vitals = delta.value;
-        let in_flight = client.take_events();
+        let mut in_flight = client.take_events();
         let mana_before_cast = super::client_row_c12::frame_capture::mana_before_cast(
             in_flight.iter().filter_map(|event| match event {
                 SessionEvent::ActorVitals(update) => {
@@ -431,17 +476,16 @@ impl Hunt {
         }
         // No other Greater Tiger Clash can run during this cooldown. Retain every
         // attributed hit before advancing to the next action, including late batches.
+        let cast_at_us = super::client_row_c12::owner_cast_clock(
+            client.session_mut(),
+            &mut in_flight,
+            spell,
+            8_000,
+            sent_at,
+        )
+        .await?;
         let mut hits = Vec::new();
         super::client_row_c12::collect_hits(&in_flight, own, victim, spell, &mut hits)?;
-        let session = hex_bytes(client.join_snapshot().game_session_id.as_bytes());
-        let cast_at_us = committed_cast_clock(
-            &self.cast_evidence_log,
-            evidence_start,
-            &format!(
-                "SEAM_EVIDENCE c12_cast_clock session={session} command={} cast_at_us=",
-                outcome.command_id
-            ),
-        )?;
         let mut timers = super::client_row_c12::validate_client_cast_timers(
             client.session_mut(),
             &in_flight,
@@ -494,7 +538,13 @@ impl Hunt {
         }
         let session = client.join_snapshot().game_session_id;
         let marker = base_damage_marker(session.as_bytes(), outcome.command_id, victim);
-        let paired = committed_base_damage(&self.cast_evidence_log, evidence_start, &marker, bps)?;
+        let paired = committed_base_damage(
+            &self.cast_evidence_log,
+            evidence_start,
+            &marker,
+            bps,
+            held_element(client.inventory())?,
+        )?;
         verify_harmony_evidence(
             &self.cast_evidence_log,
             evidence_start,
@@ -581,21 +631,6 @@ pub(super) struct CommittedDamage {
     pub(super) committed: u64,
 }
 
-pub(super) fn committed_cast_clock(path: &Path, offset: u64, marker: &str) -> TestResult<u64> {
-    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut clock = None;
-    for line in BufReader::new(file.take(512 * 1024)).lines() {
-        if let Some(value) = line?.strip_prefix(marker)
-            && clock.replace(value.parse()?).is_some()
-        {
-            return Err("duplicate C12 applied cast clock".into());
-        }
-    }
-    clock.ok_or_else(|| format!("missing C12 applied cast clock for {marker}").into())
-}
-
 pub(super) fn authored_cooldown(
     expires_at_ms: u64,
     read_at_ms: u64,
@@ -624,6 +659,7 @@ pub(super) fn committed_base_damage(
     start: u64,
     marker: &str,
     bps: u64,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -633,6 +669,7 @@ pub(super) fn committed_base_damage(
         marker,
         bps,
         true,
+        element,
     )
 }
 
@@ -641,6 +678,7 @@ pub(super) fn committed_authored_damage(
     offset: u64,
     marker: &str,
     bps: u64,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -651,6 +689,7 @@ pub(super) fn committed_authored_damage(
         marker,
         bps,
         false,
+        element,
     )
 }
 
@@ -660,7 +699,7 @@ fn read_base_damage(
     marker: &str,
     bps: u64,
 ) -> TestResult<CommittedDamage> {
-    read_damage_evidence(reader, marker, bps, true)
+    read_damage_evidence(reader, marker, bps, true, "physical")
 }
 
 fn read_damage_evidence(
@@ -668,9 +707,11 @@ fn read_damage_evidence(
     marker: &str,
     bps: u64,
     neutral: bool,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     let mut observed = None;
     let mut armor_blocked = None;
+    let expected_loss = format!(" element={element} committed=");
     for line in reader.lines() {
         let line = line?;
         let fields = line.strip_prefix(marker).or_else(|| {
@@ -693,8 +734,8 @@ fn read_damage_evidence(
             .split_once(" critical=")
             .ok_or("C12 critical observation missing")?;
         let (critical, committed) = modifiers
-            .split_once(" element=physical committed=")
-            .ok_or("C12 physical committed HP loss missing")?;
+            .split_once(&expected_loss)
+            .ok_or_else(|| format!("C12 {element} committed HP loss missing: {line}"))?;
         let (committed, hits) = committed
             .split_once(" committed_hits=")
             .ok_or("C12 committed hit count missing")?;
@@ -738,14 +779,11 @@ fn read_damage_evidence(
         critical,
         committed,
     } = damage;
-    let increase = before
-        .checked_mul(bps)
-        .ok_or("C12 augment arithmetic overflow")?
-        / 10_000;
+    let expected_after = with_augments(before, bps).ok_or("C12 augment arithmetic overflow")?;
     if before == 0
         || committed == 0
-        || (bps != 0 && increase == 0)
-        || before.checked_add(increase) != Some(after)
+        || (bps != 0 && expected_after == before)
+        || expected_after != after
     {
         return Err(format!(
             "C12 exact base damage comparison failed: before={before} after={after} bps={bps}"
@@ -767,15 +805,22 @@ fn read_damage_evidence(
         expected
     } else {
         let blocked = armor_blocked.ok_or("C12 authored armor draw absent")?;
-        if !(10..=19).contains(&blocked) {
-            return Err(format!("C12 Tarantula armor 20 cannot block {blocked}").into());
+        // A Monk spender with an elemental bond skips the armor of its target (dispatch
+        // `ordinary_combat`, `block_armor`), so the Tarantula's armor 20 takes nothing away.
+        if blocked != 0 {
+            return Err(format!("C12 bond spell lost {blocked} damage to Tarantula armor").into());
         }
-        // The authored Tarantula has 4/5 percent mitigation and zero physical resistance.
-        expected
-            .saturating_sub(blocked)
+        // The authored Tarantula has 4/5 percent mitigation, zero physical resistance and 10
+        // percent energy resistance, which the server applies last and rounds.
+        let mitigated = expected
             .checked_mul(124)
             .ok_or("C12 mitigation overflow")?
-            / 125
+            / 125;
+        if element == "energy" {
+            (mitigated * 9 + 5) / 10
+        } else {
+            mitigated
+        }
     };
     if committed != expected {
         return Err(format!("C12 committed HP loss {committed} differs from downstream damage {expected} for {damage:?}").into());
@@ -788,12 +833,12 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     let marker = "SEAM_EVIDENCE c12_base_damage ";
     let sample = |after| {
         format!(
-            "{marker}before=50 after={after} critical=false element=physical committed=40 committed_hits=1 augment_bps=800 armor_blocked=13"
+            "{marker}before=50 after={after} critical=false element=physical committed=53 committed_hits=1 augment_bps=800 armor_blocked=0"
         )
     };
     assert_eq!(
-        read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
-        40
+        read_damage_evidence(sample(54).as_bytes(), marker, 800, false, "physical")?.committed,
+        53
     );
     let structured = sample(54).replacen(
         marker,
@@ -801,12 +846,21 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
         1,
     );
     assert_eq!(
-        read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
-        40
+        read_damage_evidence(structured.as_bytes(), marker, 800, false, "physical")?.committed,
+        53
     );
-    assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
-    let wrong_hp = sample(54).replace("committed=40 ", "committed=39 ");
-    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false).is_err());
+    assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false, "physical").is_err());
+    // 53 after mitigation, 47.7 after the energy resistance.
+    let energy = sample(54).replace("physical committed=53", "energy committed=48");
+    assert_eq!(
+        read_damage_evidence(energy.as_bytes(), marker, 800, false, "energy")?.committed,
+        48
+    );
+    // The element of the held weapon is the only one accepted.
+    assert!(read_damage_evidence(energy.as_bytes(), marker, 800, false, "physical").is_err());
+    assert!(read_damage_evidence(sample(54).as_bytes(), marker, 800, false, "energy").is_err());
+    let wrong_hp = sample(54).replace("committed=53 ", "committed=52 ");
+    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false, "physical").is_err());
     Ok(())
 }
 
@@ -884,20 +938,33 @@ async fn build_harmony(
     client: &mut DevClientSession,
     spell: NonZeroU32,
 ) -> TestResult {
-    let target = hunt.target(client).await?;
-    let own = own_entity(client)?;
-    let position = client.world_spatial().actor_position;
-    super::client_row_c12::build_harmony(
-        client.session_mut(),
-        own,
-        target,
-        position,
-        spell,
-        0,
-        false,
-    )
-    .await?;
-    Ok(())
+    // The previous cast can still hold the attack group; a player presses again after it.
+    let ready_by = tokio::time::Instant::now() + COMMAND_BUDGET;
+    loop {
+        let target = hunt.target(client).await?;
+        let own = own_entity(client)?;
+        let position = client.world_spatial().actor_position;
+        let built = super::client_row_c12::build_harmony(
+            client.session_mut(),
+            own,
+            target,
+            position,
+            spell,
+            0,
+            false,
+        )
+        .await;
+        match built {
+            Ok(_) => return Ok(()),
+            Err(error)
+                if error.to_string().contains("CoolingDown")
+                    && tokio::time::Instant::now() < ready_by =>
+            {
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 async fn restore_cast_mana(client: &mut DevClientSession) -> TestResult {
@@ -1187,7 +1254,14 @@ pub(super) async fn walk_exact_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let start = tile(client.world_spatial().actor_position)?;
+    let goal = path
+        .iter()
+        .try_fold(start, |at, &direction| destination(world, at, direction))
+        .ok_or("C12 planned route has no landing")?;
+    let mut path = std::collections::VecDeque::from(path.to_vec());
+    let mut detours = 3_u8;
+    while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C12 planned STEP has no landing")?;
@@ -1199,7 +1273,45 @@ pub(super) async fn walk_exact_route(
         evidence(&format!(
             "C12_FULL_COMMAND session={session} command={command} operation=STEP direction={direction:?} from={from:?} expected={expected:?}"
         ));
-        let step = client.step(direction).await?;
+        let mut step = client.step(direction).await?;
+        // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
+        // the same step again, as a player does. The one that blocked the step may have left the
+        // tile before its answer arrived, so an empty tile is tried again twice. A tile that
+        // stays blocked, or stays occupied, still fails below.
+        let mut empty_retries = 2_u8;
+        let mut around = None;
+        let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
+            && tile(client.world_spatial().actor_position)? == from
+            && tokio::time::Instant::now() < occupied_until
+        {
+            if return_occupants(client, expected)?.is_empty() {
+                if empty_retries == 0 {
+                    break;
+                }
+                empty_retries -= 1;
+            }
+            evidence(&format!(
+                "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
+            ));
+            let taken = visible_blocking_tiles(client);
+            if detours > 0 && expected != goal && taken.contains(&expected) {
+                around = route_avoiding(world, from, |at| at == goal, |at| !taken.contains(&at));
+                if around.is_some() {
+                    break;
+                }
+            }
+            client
+                .session_mut()
+                .service_liveness_discarding_events(Duration::from_millis(500))
+                .await?;
+            step = client.step(direction).await?;
+        }
+        if let Some(around) = around {
+            detours -= 1;
+            path = around.into();
+            continue;
+        }
         let actual = tile(client.world_spatial().actor_position)?;
         harness_support::route_step_reply(&step, from, expected, actual, || {
             return_occupants(client, expected)
@@ -1329,10 +1441,14 @@ async fn use_blue_valley_portal(
         .ok_or("C12 Blue Valley portal placement key absent")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let reply = client.use_object(&placement, 0).await?;
+    let revision = character_prep::published_revision(client, &placement)?;
+    let reply = client.use_object(&placement, revision).await?;
     require_mechanic_acceptance(reply.status, "C12 Blue Valley portal USE")?;
     if reply.disposition != UseDisposition::Committed {
-        return Err(format!("C12 Blue Valley portal {source:?} USE reply={reply:?}").into());
+        return Err(format!(
+            "C12 Blue Valley portal {source:?} USE revision={revision} reply={reply:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + COMMAND_BUDGET;
     while tile(client.world_spatial().actor_position)? != landing {
@@ -1425,19 +1541,43 @@ async fn enter_guild(
     }
     // The guard covers this USE alone: another writer may wait during the walk to the temple.
     let window = UseWindow::open()?;
-    let used = client.use_item(handle).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    // The first USE proves that nothing holds the durable owner. A later one may meet another
+    // writer, and then only the recognisable busy refusal is sent again.
+    let limit = if remembered.is_none() {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(10)
+    };
+    let (used, disposition, _) =
+        character_prep::use_item_unless_busy(client, handle, limit).await?;
     if remembered.is_none() {
         window.require_no_holder_wait("stone_")?;
     }
-    require_mechanic_acceptance(used.status, "C12 Adventurer's Stone USE")?;
+    if used.status != CommandStatus::Accepted {
+        // Names the writers that the USE waited for, if any.
+        let origin = stone_origin(clients).await?;
+        let in_fight = client
+            .session_mut()
+            .combat_state()
+            .map(|state| state.in_fight);
+        let waits = window
+            .require_no_holder_wait("stone_")
+            .err()
+            .map(|error| error.to_string());
+        return Err(format!(
+            "C12 Adventurer's Stone USE refused: reply={used:?} from={from:?} remembered={remembered:?} origin={origin:?} in_fight={in_fight:?} holder_wait={waits:?}"
+        )
+        .into());
+    }
     let landed = tile(client.world_spatial().actor_position)?;
     let origin = stone_origin(clients).await?;
-    if used.disposition != UseDisposition::Committed
+    if disposition != UseDisposition::Committed
         || landed != STONE_ARRIVAL
         || origin != Some(i64::from(THAIS))
         || carried_count(client, definition) != 1
     {
-        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {used:?} at {landed:?} origin={origin:?}").into());
+        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {disposition:?} {used:?} at {landed:?} origin={origin:?}").into());
     }
     evidence(&format!(
         "C12_STONE temple={temple:?} landing={landed:?} origin={THAIS}"
@@ -1663,7 +1803,7 @@ async fn select_fists_damage_perks(
         };
         let reply = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 perks::CAPABILITY_WEAPON_PROFICIENCY_V1,
                 perks::COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
                 &request.encode(),
@@ -1876,7 +2016,7 @@ fn fixture_target_profile() -> TestResult<CreatureProfile> {
         .ok_or("C12 fixture Magma Crystal absent from authored profiles")?;
     if profile.health != 22_000
         || profile.display_name != "Magma Crystal"
-        || !profile.neutral_physical_target
+        || !profile.neutral_target
     {
         return Err("C12 fixture Magma Crystal authored profile differs".into());
     }
@@ -1884,9 +2024,9 @@ fn fixture_target_profile() -> TestResult<CreatureProfile> {
 }
 
 #[test]
-fn c12_fixture_target_has_no_physical_reduction_or_movement() -> TestResult {
+fn c12_fixture_target_has_no_physical_or_energy_reduction_or_movement() -> TestResult {
     let profile = fixture_target_profile()?;
-    assert!(profile.neutral_physical_target);
+    assert!(profile.neutral_target);
     assert_eq!(profile.health, 22_000);
     Ok(())
 }
@@ -2150,7 +2290,7 @@ pub(super) async fn require_current_premium<S: oteryn_dev_client::native_session
 ) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = session
-        .gated_command(
+        .settled_reply(
             character_info::CAPABILITY_CHARACTER_INFO_V1,
             character_info::COMMAND_TYPE_CHARACTER_INFO,
             &[premium_overview::OPERATION],
@@ -2514,7 +2654,7 @@ pub(super) async fn prepare_client_capture(
     select_fists_damage_perks(&mut client, dedicated_clients, definition).await?;
     equip_right(&mut client, definition).await?;
 
-    prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;
+    prove_authored_hunt(&mut client, world, &metadata.spawns, SELECTED_BPS, false).await?;
     eat_logout_food(&mut client).await?;
     let purchased_instance = durable_purchase(dedicated_clients, purchase_balance).await?;
     let previous = client.join_snapshot().game_session_id;
@@ -2652,17 +2792,22 @@ pub(super) fn verify_harmony_evidence(
     let mut file = std::fs::File::open(path)?;
     file.seek(std::io::SeekFrom::Start(offset))?;
     let marker = format!(
-        "session={session} command={command} target=actor:{} generation={} ",
-        hex_bytes(&target.identity),
+        "session={session} command={command} target={} generation={} ",
+        uuid_text(&target.identity),
         target.generation,
     );
     let mut seen = false;
     for line in BufReader::new(file.take(512 * 1024)).lines() {
         let line = line?;
-        if !line.starts_with("SEAM_EVIDENCE c12_harmony_damage ") {
+        let Some((prefix, fields)) =
+            line.split_once(" module=gameplay_transport event=c12_harmony_damage ")
+        else {
+            continue;
+        };
+        if !prefix.starts_with("oteryn-game-server ts=") {
             continue;
         }
-        let Some((_, rest)) = line.split_once(&marker) else {
+        let Some(rest) = fields.strip_prefix(marker.as_str()) else {
             continue;
         };
         if seen {
@@ -2679,54 +2824,45 @@ pub(super) fn verify_harmony_evidence(
                 .ok_or_else(|| format!("missing Harmony evidence {key}"))?
                 .parse()?)
         };
-        let pre = number("pre_harmony_roll")?;
         let low = number("pre_harmony_low")?;
         let high = number("pre_harmony_high")?;
-        let decision = number("decision_draw")?;
         let rolled = number("rolled_damage")?;
         let expected = global_harmony_numerator(charges).ok_or("invalid Harmony charges")?;
         let denominator = number("multiplier_denominator")?;
-        if number("harmony_charges")? != u64::from(charges)
-            || denominator == 0
+        if denominator == 0
             || u128::from(number("multiplier_numerator")?) * 1_000
                 != u128::from(expected) * u128::from(denominator)
             || number("committed_damage")? != damage.committed
             || rolled != damage.before
-            || !exact_harmony_draw(low, high, decision, expected, pre, rolled)
+            || !harmony_roll_in_range(low, high, expected, rolled)
         {
             return Err(
                 format!("C12 exact Harmony damage mismatch: {line}; committed={damage:?}").into(),
             );
         }
     }
-    if !seen {
+    // The server writes the line only for a multiplied roll. Without a charge the hit has none, and
+    // a line that is there failed the exact multiplier above.
+    if !seen && charges > 0 {
         return Err(format!("C12 missing Harmony evidence: {marker}").into());
     }
     Ok(())
 }
 
-fn exact_harmony_draw(
-    low: u64,
-    high: u64,
-    decision: u64,
-    expected: u64,
-    pre: u64,
-    rolled: u64,
-) -> bool {
-    let draw =
-        |min: u128, max: u128| (max >= min).then(|| min + u128::from(decision) % (max - min + 1));
-    let low = u128::from(low);
-    let high = u128::from(high);
-    let scale = |bound| bound * u128::from(expected) / 1_000;
-    draw(low, high) == Some(u128::from(pre))
-        && draw(scale(low), scale(high)) == Some(u128::from(rolled))
+/// The server rolls once between the formula's bounds, each multiplied by Harmony.
+fn harmony_roll_in_range(low: u64, high: u64, expected: u64, rolled: u64) -> bool {
+    let scale = |bound| u128::from(bound) * u128::from(expected) / 1_000;
+    low <= high && (scale(low)..=scale(high)).contains(&u128::from(rolled))
 }
 
 #[test]
-fn c12_harmony_rejects_an_overlapping_wrong_roll() {
-    assert!(exact_harmony_draw(23, 29, 3, 2184, 26, 53));
-    assert!(!exact_harmony_draw(23, 29, 3, 2184, 26, 51));
-    assert!(!exact_harmony_draw(23, 29, 3, 2120, 26, 53));
+fn c12_harmony_rejects_a_roll_outside_the_multiplied_bounds() {
+    assert!(harmony_roll_in_range(23, 29, 2184, 50));
+    assert!(harmony_roll_in_range(23, 29, 2184, 63));
+    assert!(!harmony_roll_in_range(23, 29, 2184, 49));
+    assert!(!harmony_roll_in_range(23, 29, 2184, 64));
+    assert!(!harmony_roll_in_range(23, 29, 1592, 50));
+    assert!(!harmony_roll_in_range(29, 23, 2184, 53));
 }
 
 async fn unequip_fists(client: &mut DevClientSession, definition: NonZeroU32) -> TestResult {
@@ -2815,7 +2951,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("need=augment-off-baseline;item-50271-already-equipped".into());
     }
     equip_right(&mut client, definition).await?;
-    prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, true).await?;
+    prove_authored_hunt(&mut client, world, &metadata.spawns, SELECTED_BPS, true).await?;
     unequip_fists(&mut client, definition).await?;
     if let Some(baseline_weapon) = baseline_weapon {
         equip_right(&mut client, baseline_weapon).await?;
@@ -2824,7 +2960,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     require_current_premium(client.session_mut()).await?;
     let spell_index = spell(&mut client)?;
-    let augment = content_augment()?;
+    let augment = content_augment()? + 2 * PERK_BPS;
     let hunt = prepare_fixture_hunt(&mut client, world).await?;
 
     let baseline =
@@ -2967,7 +3103,7 @@ mod tests {
 
         let marker = base_damage_marker(&session, 12, victim);
         assert_eq!(
-            committed_base_damage(log.path(), 0, &marker, 800)?,
+            committed_base_damage(log.path(), 0, &marker, 800, "physical")?,
             CommittedDamage {
                 before: 50,
                 augmented: 54,
@@ -3048,14 +3184,14 @@ mod tests {
         };
         assert_eq!(
             read(
-                "before=37 after=40 critical=true element=physical committed=44 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=true element=physical committed=45 committed_hits=1",
+                SELECTED_BPS
             )?,
             CommittedDamage {
                 before: 37,
-                augmented: 40,
+                augmented: 41,
                 critical: true,
-                committed: 44
+                committed: 45
             },
         );
         assert_eq!(
@@ -3070,61 +3206,61 @@ mod tests {
                 committed: 37
             },
         );
-        assert!(read("before=37 after=40", 1_000).is_err());
+        assert!(read("before=37 after=41", SELECTED_BPS).is_err());
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=0 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=physical committed=0 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=41 critical=false element=physical committed=41 committed_hits=1",
-                1_000
+                "before=37 after=42 critical=false element=physical committed=42 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
                 "before=37 after=37 critical=false element=physical committed=37 committed_hits=1",
-                1_000
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=40 committed_hits=1",
+                "before=37 after=41 critical=false element=physical committed=41 committed_hits=1",
                 0
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=physical committed=37 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=physical committed=37 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=true element=physical committed=40 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=true element=physical committed=41 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         assert!(
             read(
-                "before=37 after=40 critical=false element=fire committed=40 committed_hits=1",
-                1_000
+                "before=37 after=41 critical=false element=fire committed=41 committed_hits=1",
+                SELECTED_BPS
             )
             .is_err()
         );
         let duplicate = format!(
-            "{MARKER}before=37 after=40 critical=false element=physical committed=40 committed_hits=1 augment_bps=1000
-{MARKER}before=37 after=40 critical=false element=physical committed=40 committed_hits=1 augment_bps=1000"
+            "{MARKER}before=37 after=41 critical=false element=physical committed=41 committed_hits=1 augment_bps={SELECTED_BPS}
+{MARKER}before=37 after=41 critical=false element=physical committed=41 committed_hits=1 augment_bps={SELECTED_BPS}"
         );
-        assert!(read_base_damage(duplicate.as_bytes(), MARKER, 1_000).is_err());
+        assert!(read_base_damage(duplicate.as_bytes(), MARKER, SELECTED_BPS).is_err());
         Ok(())
     }
 
@@ -3258,6 +3394,14 @@ mod tests {
             row.pass(step, "ok");
         }
         assert_eq!(row.passed.len(), STEPS.len());
+    }
+
+    #[test]
+    fn c12_item_and_perks_apply_one_after_another() {
+        assert_eq!(with_augments(42, 0), Some(42));
+        assert_eq!(with_augments(42, AUGMENT_BPS), Some(45));
+        assert_eq!(with_augments(42, SELECTED_BPS), Some(47));
+        assert_eq!(with_augments(100, SELECTED_BPS), Some(116));
     }
 
     #[test]

@@ -327,9 +327,8 @@ pub(super) async fn retire_hunted_corpses(
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
     let mut passes = 0;
-    while remaining > 0
-        && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE
-    {
+    // Four attempts for the largest batch of a hunt.
+    while remaining > 0 && passes + remaining <= 64 {
         // A corpse goes only after its last stage, and one item pass is bounded in time.
         owner
             .states
@@ -337,7 +336,10 @@ pub(super) async fn retire_hunted_corpses(
             .lock()
             .await
             .next_item_deadline_pass_us = 0;
+        // A pass whose COMMIT answer was lost opens its connection again on its own.
+        owner.root.await_ready().await?;
         owner.drain_source_item_deadlines().await;
+        owner.root.await_ready().await?;
         owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(
@@ -730,12 +732,13 @@ pub(super) async fn qualify_first_transform(
     // The database clock is independent of Tokio. Move only the fixture's
     // receipt clock, then use a paused executor to elapse the projected wait.
     use std::sync::atomic::Ordering;
+    // The age first: the time this write takes must not count against the second below.
+    set_corpse_age(h, item, schedule.0 - 950).await?;
     let owner_start = owner.owner_now().get() + 2_000_000;
     owner
         .states
         .test_owner_time
         .store(owner_start + 1, Ordering::Relaxed);
-    set_corpse_age(h, item, schedule.0 - 950).await?;
     owner_sweep(owner).await?;
     let next = owner
         .states

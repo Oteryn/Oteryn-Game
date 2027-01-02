@@ -18,27 +18,27 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "9a5d1a46d259b17f90e4dfc7ec832b304078a6dc858b1b0953eb2d8dfb7181c9",
+        "48be3195a5c451ca8ad224b2226e89a16f81187b4b643739989e8d80b358bde4",
     ),
     (
         "definitions/declarations.json",
-        29_107_415,
-        "a400b73ea65d7a28f13d03eaa9eb2a41c5fcfe25b84ce8cd3bbf0d8d1840253c",
+        29_129_667,
+        "39e054c259160f6d755429c970dd1eb20f3d8a1e6206b21f4d7d3f4cb7ce2a30",
     ),
     (
         "definitions/reference.json",
-        27_973_525,
-        "689d656de2c9d203156b3f3e2bd55b7fc88755fd2735d033350ead8b6b6df412",
+        27_977_193,
+        "0f5796d653f9711364babaf7534dca0b377766399fcd92c16fdfa412a92bebb3",
     ),
     (
         "editor/author.json",
-        120_557,
-        "14c6e3163baf17096545daa897a866df0b5ee23721c26312867ffa73447bbfdb",
+        120_554,
+        "4e859aa6ce4e1e60aaadc78d101a2fe1a5e8ea8c59a4678a1cd6111cf45b5c40",
     ),
     (
         "manifest.json",
         1962,
-        "2053cd5353d22a944026ccce10e10be99410db9de88c32ee52000c6e1335c6ec",
+        "492a1df3ae5b7b2c3ecfea7f45668481d6b209f772f492d920792990c972d606",
     ),
     (
         "presentations/bindings.json",
@@ -48,12 +48,12 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "ba0ac5e1e776312e196e5b7264259bca20edb98ea180da9160bb62f9217b6774",
+        "3c768332d40a7f61fc079d192b6391fca3eeaf351a05c14479a30003a932d9b1",
     ),
     (
         "provenance/imports.json",
         6_777_747,
-        "d67b6fb1b6e455a09d6c7845be106adfd3446f89af6b82e9e1c82052c2567f4d",
+        "65984acb59cc5737b7d8a8ecc3c0fbe180b05c1829a7b891139f6c34e90676aa",
     ),
     (
         "provenance/sources.json",
@@ -146,7 +146,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "9ff16e7b4f3fea4586018fd2fa74d45530255cb5d091833f4a6c904f639b7137";
+const TREE_SHA256: &str = "858597e21d112d2b949e95a6947fac81919156499b1eedfb731195ee5c331072";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -170,7 +170,9 @@ const NPC_RECORDS: usize = 2_589;
 // N3 adds Buddel’s travel Service.
 // q115 train 2 adds the Battlemart, Cael and The Lootmonger trade Services (2559 before).
 // The Cyclopedia trade capture adds thirteen trade Services (2562 before).
-const NPC_DECLARATIONS: usize = 2575;
+// Three further trade Services complete the shop set (2575 before).
+// Cillia sells the exhibition weapon replicas: oteryn:service.trade.cillia (2578 before).
+const NPC_DECLARATIONS: usize = 2579;
 const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).

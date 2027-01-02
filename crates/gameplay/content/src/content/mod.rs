@@ -63,6 +63,7 @@ pub mod item_spell_augments;
 mod model;
 pub mod native_cell_lookup;
 pub mod native_creature_death_events;
+mod native_creature_keys;
 pub mod native_gameplay;
 pub mod native_items;
 mod native_w01_death_events;

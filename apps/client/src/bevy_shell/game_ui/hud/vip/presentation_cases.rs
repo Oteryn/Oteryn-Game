@@ -96,7 +96,11 @@ fn vip_close_hides_a_saved_visible_sidebar_and_preserves_a_pending_canonical_que
         .link
         .vip_request(Intent::Query(0));
     assert_eq!(request(&mut commands)?.operation, wire::Operation::Query);
-    click(&mut app, |action| matches!(action, Action::Close))?;
+    crate::bevy_shell::ui::toolbar::open_toolbar(
+        &mut app.world_mut().non_send_mut::<HostOwner>(),
+        crate::bevy_shell::ui::Control::Panel("vip"),
+    );
+    app.update();
     assert!(
         !app.world()
             .non_send::<HostOwner>()
@@ -298,19 +302,14 @@ fn vip_presentation_controls_are_reachable_and_icons_are_visible() -> TestResult
     let (mut app, _commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Offline);
     app.update();
-    for id in ["vip.sort", "vip.hide_offline"] {
+    for id in ["vip.sort.type", "vip.hide_offline"] {
+        open_list_menu(&mut app)?;
         let entity = app
             .world_mut()
             .query::<(Entity, &Name)>()
             .iter(app.world())
             .find_map(|(entity, name)| (name.as_str() == id).then_some(entity))
             .ok_or("VIP presentation control missing")?;
-        let list = app
-            .world_mut()
-            .query_filtered::<Entity, With<List>>()
-            .single(app.world())?;
-        app.world_mut().trigger(secondary_click(list));
-        app.update();
         app.world_mut().trigger(Activate { entity });
         app.update();
     }
@@ -370,9 +369,9 @@ fn vip_sorting_and_hide_offline_follow_live_presence_without_hiding_unknown() ->
         vec![91, 73],
         "unknown precedes confirmed offline"
     );
-    click(&mut app, |action| matches!(action, Action::Sort))?;
+    click(&mut app, |action| matches!(action, Action::Sort(crate::play::VipSort::Icon)))?;
     assert_eq!(row_order(&mut app)?, vec![73, 91], "icon 2 precedes icon 0");
-    click(&mut app, |action| matches!(action, Action::Sort))?;
+    click(&mut app, |action| matches!(action, Action::Sort(crate::play::VipSort::Name)))?;
     assert_eq!(row_order(&mut app)?, vec![91, 73], "alphabetical names");
     click(&mut app, |action| matches!(action, Action::HideOffline))?;
     let visible = |app: &mut App, entry| {
@@ -542,5 +541,44 @@ fn s6fu1_first_vip_hud_projection_queues_an_admission_read() -> TestResult {
         }
     }
     assert_eq!(ops, [wire::Operation::Query]);
+    Ok(())
+}
+
+/// OTClient keeps the order, the hidden offline contacts and the groups in its settings.
+#[test]
+fn the_list_settings_are_kept_for_the_next_start() -> TestResult {
+    use crate::play::{SettingsState, VipSort};
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    app.world_mut().non_send_mut::<HostOwner>().settings = SettingsState::new(Some(path.clone()));
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Offline);
+    app.update();
+    click(&mut app, |action| matches!(action, Action::Sort(VipSort::Icon)))?;
+    click(&mut app, |action| matches!(action, Action::HideOffline))?;
+    click(&mut app, |action| matches!(action, Action::Grouped))?;
+
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    let settings = SettingsState::new(Some(path));
+    assert_eq!(settings.preferences.vip_list.sort, VipSort::Icon);
+    app.world_mut().non_send_mut::<HostOwner>().settings = settings;
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Offline);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let hidden: Vec<_> = world
+        .query::<(&Row, &Node)>()
+        .iter(world)
+        .filter(|(_, node)| node.display == Display::None)
+        .map(|(row, _)| (row.entry, row.group))
+        .collect();
+    assert_eq!(hidden, [(73, Some(1))]);
+    // The group of the only offline contact has nobody to show, so it has no heading.
+    let headings: Vec<_> = world
+        .query_filtered::<&Text, With<presentation::GroupHeading>>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect();
+    assert_eq!(headings, ["No Group"]);
     Ok(())
 }

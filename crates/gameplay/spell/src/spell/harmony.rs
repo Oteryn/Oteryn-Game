@@ -212,6 +212,13 @@ impl MonkState {
         self.serene
     }
 
+    /// The forced Serene time stood still for `by_us`.
+    pub(super) fn shift_forced(&mut self, by_us: u64) {
+        self.serene_forced_until = self
+            .serene_forced_until
+            .map(|until| SemanticTimeMicros::from_micros(until.get().saturating_add(by_us)));
+    }
+
     pub fn serene_forced_until(&self) -> Option<SemanticTimeMicros> {
         self.serene_forced_until
     }

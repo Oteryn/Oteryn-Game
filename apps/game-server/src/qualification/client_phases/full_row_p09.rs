@@ -33,7 +33,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<Wall> {
     };
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
             &[],
@@ -70,7 +70,7 @@ async fn claim(client: &mut DevClientSession, disposition: u8) -> TestResult {
     Ok(())
 }
 
-async fn prey_state(
+pub(super) async fn prey_state(
     client: &mut DevClientSession,
 ) -> TestResult<oteryn_protocol_oteryn::prey::Reply> {
     use oteryn_dev_client::client_runtime::prey;
@@ -138,11 +138,11 @@ async fn rat_has_xp_prey(client: &mut DevClientSession) -> TestResult<bool> {
         .any(|slot| slot.state == 2 && slot.bonus == 3 && slot.selected == "oteryn:creature.rat"))
 }
 
-async fn xp_stats(client: &mut DevClientSession) -> TestResult<(u32, i32)> {
+pub(super) async fn xp_stats(client: &mut DevClientSession) -> TestResult<(u32, i32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as character;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
             &[character::CharacterTab::GeneralStats as u8, 0, 0, 50],
@@ -171,7 +171,7 @@ async fn xp_stats(client: &mut DevClientSession) -> TestResult<(u32, i32)> {
 async fn daily_details(client: &mut DevClientSession) -> TestResult<wire::details::Details> {
     let result = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_DAILY_REWARD_V2,
             wire::details::COMMAND_TYPE,
             &[],

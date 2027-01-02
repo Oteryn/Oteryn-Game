@@ -18,12 +18,12 @@ class ComposedItemProviderBoundary(unittest.TestCase):
         def record(key):
             return {'production_definition': {'production_key': f'test:item.{key}'}}
 
-        base = {'records': [record(key) for key in range(12_637)]}
-        updates = {'records': [record(0), record(12_637)]}
-        starter = {'records': [record(12_638)]}
+        base = {'records': [record(key) for key in range(12_698)]}
+        updates = {'records': [record(0), record(12_698)]}
+        starter = {'records': [record(12_699)]}
         require_item_record_bound(base, updates, starter)
-        starter['records'].append(record(12_639))
-        with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12640 > 12639'):
+        starter['records'].append(record(12_700))
+        with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12701 > 12700'):
             require_item_record_bound(base, updates, starter)
 
 

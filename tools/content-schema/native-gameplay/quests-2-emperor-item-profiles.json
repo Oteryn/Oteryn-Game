@@ -55,15 +55,15 @@
     },
     {
       "path": "content/items/definitions/items-18000-18499.json",
-      "sha256": "0e07354322d05bab3ca52d49bba6f223da1a05321d26656bf3800951adfe9e75"
+      "sha256": "95a9f6b6580690defb5143420c0d353cd5c28b3769b4b677e65a88fbfc5ab366"
     },
     {
       "path": "content/items/definitions/items-18500-18999.json",
-      "sha256": "640a46956f3f1302612f4a88b1a42b0af4c7b2b104ed07790afea01ffd56ed48"
+      "sha256": "de0304df92fe5cc97a81df5e3ca922065d0021320dbd9f32bfe77d029213d6ea"
     },
     {
       "path": "content/items/definitions/items-19000-19499.json",
-      "sha256": "aaa426abd85bbfbbab86a294173a0f75501df4d2640430daa7a6752b0d4abdfe"
+      "sha256": "ba0a761f0b3757779914d027a2e5b914810d64049ddc0870d265a5c7df1703ce"
     }
   ],
   "donor_rules": [

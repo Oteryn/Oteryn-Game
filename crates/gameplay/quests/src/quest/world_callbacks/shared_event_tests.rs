@@ -77,7 +77,7 @@ fn a_counterpart_cannot_move_a_listed_row_onto_a_binding_row() -> Result<(), Str
     let counterpart = serde_json::json!({
         "schema": 1,
         "counterparts": [{
-            "callback": "oteryn:quest-callback/ancient-tombs-mahrdis-room",
+            "callback": "oteryn:quest-callback/banshees-first-seal-return",
             "native": {
                 "position": {"x": 32642, "y": 32733, "floor": -7},
                 "ordinal": 0, "appearance": 417

@@ -267,6 +267,27 @@ fn cast_checks_follow_the_engine_order() {
 }
 
 #[test]
+fn only_a_current_promotion_opens_the_promoted_vocations_spells() {
+    use crate::spell::CasterPremium;
+    let book = book();
+    let mut spell = book.spoken("exura").expect("exura").spell.clone();
+    spell.vocations = [Vocation::EliteKnight].into();
+    let cast = |vocation, current, promoted| {
+        let state = CasterState {
+            premium: CasterPremium::from_projection(current, promoted),
+            ..caster(vocation, 8, 0, 20)
+        };
+        let none = Cooldowns::default();
+        resolve_cast(&spell, &state, &none, at(0), false, &mut lowest).err()
+    };
+    let refused = Some(CastRejection::VocationCannotUse);
+    assert_eq!(cast(Vocation::Knight, true, true), None);
+    assert_eq!(cast(Vocation::Knight, true, false), refused);
+    assert_eq!(cast(Vocation::Knight, false, true), refused);
+    assert_eq!(cast(Vocation::Paladin, true, true), refused);
+}
+
+#[test]
 fn ice_strike_damage_uses_the_level_curve_and_needs_nothing_else() {
     let book = book();
     let spell = book.spoken("exori frigo").expect("exori frigo").spell;

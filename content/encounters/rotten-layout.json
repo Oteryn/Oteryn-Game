@@ -1,0 +1,46 @@
+{
+  "zero_level": [
+    "murcion",
+    "chagorz"
+  ],
+  "ichgahal": {
+    "raw": [
+      33004,
+      32343,
+      15
+    ],
+    "destination": [
+      34065,
+      31717,
+      15
+    ],
+    "stack": [
+      36344,
+      292
+    ],
+    "teleport": 34111
+  },
+  "vemiath": {
+    "raw": [
+      33043,
+      32344,
+      15
+    ],
+    "destination": [
+      34001,
+      31820,
+      15
+    ],
+    "stack": [
+      36344,
+      42671
+    ],
+    "teleport": 34111
+  },
+  "bakragore_boss": "oteryn:boss.bakragore",
+  "movement": {
+    "vemiath": "oteryn:creature.vemiath",
+    "chagorz": "oteryn:creature.chagorz",
+    "bakragore": "oteryn:creature.bakragore"
+  }
+}

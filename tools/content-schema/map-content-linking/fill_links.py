@@ -18,7 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/content-schema/item-authoring"))
+sys.path.insert(0, str(ROOT / "tools/client-assets"))
 import engine_items
+import item_appearances
 
 OUT = ROOT / "imports/crystalserver/summer-update/map-content-linking"
 PIN = "00ce02a57ca5a12e48f32a3476e37471167e4c3f"
@@ -183,6 +185,30 @@ def spawn_core(xml, known):
     return records, held, {"raw_groups": len(groups), "raw_points": raw_points}
 
 
+def verify_asset_inventory(manifest):
+    existing = {
+        p.name for p in (ROOT / "content/assets/files").iterdir() if p.is_file()
+    }
+    expected = {row["name"] for row in manifest["files"]}
+    # Verify later client inputs separately. The historical map packet still
+    # consumes only the original 15.30 files and retains its original digests.
+    later = item_appearances.generate(check=True)
+    staticdata = json.loads(
+        (ROOT / "imports/cipsoft-staticdata/creatures/manifest.json").read_bytes()
+    )["inputs"]["staticdata"]
+    path = ROOT / staticdata["file"]
+    if (
+        path.parent != ROOT / "content/assets/files"
+        or sha(path.read_bytes()) != staticdata["sha256"]
+    ):
+        raise ValueError("unexpected client staticdata")
+    later.add(path.name)
+    if expected - existing != {MISSING} or existing - expected != later:
+        raise ValueError(
+            "asset inventory differs from 15.30 and verified client additions"
+        )
+
+
 def generate():
     inputs = {}
 
@@ -203,12 +229,7 @@ def generate():
             "febaff9f4bd7e0f8a029736e446a81f1626805e895e7c2268018e0a9a8493fe4",
         )
     )
-    existing = {
-        p.name for p in (ROOT / "content/assets/files").iterdir() if p.is_file()
-    }
-    expected = {row["name"] for row in manifest["files"]}
-    if expected - existing != {MISSING} or existing - expected:
-        raise ValueError("asset inventory differs from owner-confirmed6248-file set")
+    verify_asset_inventory(manifest)
     files, assets = {}, {}
     for row in manifest["files"]:
         if row["name"] == MISSING:

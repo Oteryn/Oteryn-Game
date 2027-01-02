@@ -28,3 +28,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(authority: &A, a
         }
     }
 }
+
+pub(in super::super) fn changes_inventory(command_type: u32, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::mail::{COMMAND_TYPE_MAIL, MailOutcome};
+    command_type == u32::from(COMMAND_TYPE_MAIL)
+        && matches!(payload, [outcome] if *outcome == MailOutcome::TextWritten as u8
+            || *outcome == MailOutcome::Posted as u8)
+}

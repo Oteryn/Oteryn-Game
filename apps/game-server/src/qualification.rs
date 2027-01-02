@@ -9,7 +9,7 @@
 //! This is Server Seam integration evidence, not ADR-0007 QA Tier 1/Tier 2.
 
 use crate::admission_evidence::{self, Facts, Request, Response, decode_response, encode_request};
-use crate::character_bootstrap_intent::read_authenticated_intent;
+use crate::character_bootstrap_intent::{BootstrapVersion, read_authenticated_intent};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::GuardPublicationDisposition;
@@ -118,9 +118,33 @@ fn provision_python() -> std::process::Command {
 }
 
 fn evidence(line: &str) {
-    if let Some(line) = client_world::verdict::indexed_evidence(e2e_result_line(line)) {
+    let mut line = e2e_result_line(line);
+    if line.starts_with("e2e_all ") || line.starts_with("e2e_capture ") {
+        line = with_busy_answers(line, client_world::take_busy_answers());
+    }
+    if let Some(line) = client_world::verdict::indexed_evidence(line) {
         println!("SEAM_EVIDENCE {line}");
     }
+}
+
+/// A row that had to repeat commands because the server was busy says so in its own verdict,
+/// so a pass that waited for the server is not read as a clean one.
+fn with_busy_answers(line: String, (resends, longest): (u64, std::time::Duration)) -> String {
+    if resends == 0 {
+        return line;
+    }
+    let (head, cause) = line
+        .rsplit_once(" cause=")
+        .map_or((line.as_str(), String::new()), |(head, cause)| {
+            (head, format!(" cause={cause}"))
+        });
+    let joint = if head.contains(" evidence=") {
+        ";"
+    } else {
+        " evidence="
+    };
+    let longest = longest.as_millis();
+    format!("{head}{joint}busy_resends={resends};busy_max_ms={longest}{cause}")
 }
 
 /// Domain 14 under the schema the session negotiated, as `oteryn_session::container_tree`
@@ -266,7 +290,28 @@ fn e2e_result_line(line: &str) -> String {
 
 #[cfg(test)]
 mod e2e_result_line_tests {
-    use super::e2e_result_line;
+    use super::{e2e_result_line, with_busy_answers};
+
+    #[test]
+    fn busy_answers_stand_in_the_row_verdict_before_its_cause() {
+        let busy = (3, std::time::Duration::from_millis(2_100));
+        for (line, expected) in [
+            (
+                "e2e_all scenario=C06.full status=PASS seconds=3.982",
+                "e2e_all scenario=C06.full status=PASS seconds=3.982 \
+                 evidence=busy_resends=3;busy_max_ms=2100",
+            ),
+            (
+                "e2e_all scenario=C06.full status=FAIL seconds=1 evidence=x cause=timeout root=C06/a",
+                "e2e_all scenario=C06.full status=FAIL seconds=1 \
+                 evidence=x;busy_resends=3;busy_max_ms=2100 cause=timeout root=C06/a",
+            ),
+        ] {
+            assert_eq!(with_busy_answers(line.into(), busy), expected);
+            let quiet = (0, std::time::Duration::ZERO);
+            assert_eq!(with_busy_answers(line.into(), quiet), line);
+        }
+    }
 
     #[test]
     fn row_results_preserve_typed_failure_suffix_after_evidence() {
@@ -405,14 +450,25 @@ async fn fetch_real(
     // observed, so ask again; every other answer is final.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let raw = native_admission_source::http1_mtls::exchange(
+        let raw = match native_admission_source::http1_mtls::exchange(
             descriptor,
             operation,
             &encoded,
             &mut permit,
         )
         .await
-        .map_err(|error| format!("S1 exchange: {error:?}"))?;
+        {
+            Ok(raw) => raw,
+            // Both operations only read, so an exchange that did not complete is asked again too.
+            Err(native_admission_source::SourceError::Unavailable)
+                if tokio::time::Instant::now() < deadline =>
+            {
+                evidence("PLATFORM_OBSERVATION exchange repeated");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            Err(error) => return Err(format!("S1 exchange: {error:?}").into()),
+        };
         match decode_response(&request, &source_authority(), &raw) {
             Ok(Response::Observed(observation)) => return Ok((observation, raw)),
             Ok(Response::Failure(admission_evidence::Failure::Unavailable))
@@ -2105,11 +2161,16 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         ingest(&root, &holder, &descriptor, account, key_id).await?;
         let mut permit = capacity.try_queue()?;
         permit.try_activate()?;
-        let intent = read_authenticated_intent(&intents, v7(tag, 0x04), &mut permit)
-            .await
-            .map_err(|e| format!("intent read {tag}: {e:?}"))?;
+        let intent = read_authenticated_intent(
+            &intents,
+            v7(tag, 0x04),
+            BootstrapVersion::WithVocation,
+            &mut permit,
+        )
+        .await
+        .map_err(|e| format!("intent read {tag}: {e:?}"))?;
         drop(permit);
-        assert_eq!(intent.requested_vocation(), "Sorcerer");
+        assert_eq!(intent.requested_vocation(), Some("Sorcerer"));
         let record = root
             .bootstrap_character(&authority, &holder, &intent)
             .await
@@ -3124,6 +3185,7 @@ pub(crate) fn decode_use_reply(
 /// The #823 `SEAM_PASS` client stages against one serving node.
 #[path = "qualification/client_phases/world.rs"]
 pub(crate) mod client_world;
+use client_world::SettledReply as _;
 
 #[path = "qualification/client_phases/negatives.rs"]
 mod client_negatives;

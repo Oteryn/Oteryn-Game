@@ -2,7 +2,35 @@
 //! by the active artifact loader; client names only resolve those already qualified records.
 use super::*;
 pub use oteryn_gameplay_content::content::creature_policy::*;
+use oteryn_gameplay_content::content::native_soul_war_callbacks::realm;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulWarForms {
+    greater: &'static str,
+    splinter_health: i64,
+    burning_health: i64,
+    burning_speed: i32,
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static SOUL_WAR_FORMS: std::sync::LazyLock<SoulWarForms> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/soul-war-transformations.json"
+    ))
+    .expect("invalid encounters/bosses/soul-war-transformations")
+});
+
+#[test]
+fn soul_war_forms_loads() {
+    assert!(
+        realm::LESSER != SOUL_WAR_FORMS.greater
+            && SOUL_WAR_FORMS.splinter_health > 0
+            && SOUL_WAR_FORMS.burning_health > 0
+    );
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompanionMaster {
@@ -223,14 +251,7 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         new_definition_key: &str,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        let megalomania = |key: &str| {
-            matches!(
-                key,
-                "oteryn:creature.goshnar_s_megalomania_purple"
-                    | "oteryn:creature.goshnar_s_megalomania_green"
-                    | "oteryn:creature.goshnar_s_megalomania_blue"
-            )
-        };
+        let megalomania = |key: &str| realm::MEGALOMANIA_FORMS.contains(&key);
         if !matches!(
             self.binding.runtime_scope,
             RuntimeScopeRefV1::Instance { .. }
@@ -273,8 +294,8 @@ impl ChannelRuntimeV1 {
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
         let mut prepared =
             self.prepare_creature_profile_transformation(expected, new_definition_key)?;
-        if prepared.resulting.maximum_health != 15_000
-            || prepared.resulting.state.policy.base_speed != 0
+        if prepared.resulting.maximum_health != SOUL_WAR_FORMS.burning_health
+            || prepared.resulting.state.policy.base_speed != SOUL_WAR_FORMS.burning_speed
         {
             return Err(CarrierError::CreatureTargetMismatch);
         }
@@ -290,9 +311,9 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         due_us: u64,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        if expected.state.policy.definition_key != "oteryn:creature.lesser_splinter_of_madness"
+        if expected.state.policy.definition_key != realm::LESSER
             || expected.state.master.is_some()
-            || expected.maximum_health != 4000
+            || expected.maximum_health != SOUL_WAR_FORMS.splinter_health
             || self.soul_war_splinter_due_us(expected.actor)? != Some(due_us)
         {
             return Err(CarrierError::PlanConflict);
@@ -300,14 +321,14 @@ impl ChannelRuntimeV1 {
         let restored = self.prepare_restored_splinter_death(expected, due_us)?;
         let mut prepared = self.prepare_creature_profile_transformation_inner(
             expected,
-            "oteryn:creature.greater_splinter_of_madness",
+            SOUL_WAR_FORMS.greater,
             true,
             None,
         )?;
-        if prepared.resulting.maximum_health != 4000 {
+        if prepared.resulting.maximum_health != SOUL_WAR_FORMS.splinter_health {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        prepared.resulting.health = 4000;
+        prepared.resulting.health = SOUL_WAR_FORMS.splinter_health;
         prepared.resulting.state.creation_speed_delta = 0;
         prepared.replacement.creation_speed_delta = 0;
         prepared.splinter_due_us = Some(due_us);
@@ -1171,6 +1192,35 @@ impl ChannelRuntimeV1 {
         }
         Ok(out)
     }
+    /// Every living creature a player owns, with its master and whether it is a familiar. Reads
+    /// the creatures that have a master and no others.
+    pub fn player_companions(&self) -> Vec<(ExactActorRef, CompanionMaster, bool)> {
+        self.carrier
+            .slots
+            .mastered_slots()
+            .filter_map(|(index, slot)| {
+                let Slot::CreatureOccupied {
+                    generation,
+                    companion: Some(state),
+                    health,
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                let master = state.master.filter(|_| *health > 0)?;
+                let actor = ExactActorRef(
+                    oteryn_gameplay_foundation::foundation::ActorRef::from_scoped_owner_parts(
+                        self.binding.runtime_scope,
+                        self.binding.scope_generation,
+                        ActorLocalId(u32::try_from(index + 1).ok()?),
+                        ActorLocalGeneration(*generation),
+                    ),
+                );
+                Some((actor, master, state.policy.is_familiar))
+            })
+            .collect()
+    }
     /// Exact current familiar deaths, read from the same physical slots. No client
     /// death notification or prototype/name match can manufacture this source census.
     pub fn dead_owned_familiars(
@@ -1846,9 +1896,95 @@ mod tests {
             )
             .unwrap();
         runtime.compare_companion_state(&before, after).unwrap();
-        assert!(
+        // Two different speed conditions of one instant: the creature keeps a speed, the one of
+        // its own slot, instead of none at all.
+        assert_eq!(
             runtime
                 .actor_active_speed_delta(creature, None, now)
+                .unwrap(),
+            50 + delta
+        );
+    }
+
+    #[test]
+    fn a_creature_hasting_itself_ends_its_paralysis_once() {
+        use super::super::runtime_actor_conditions::*;
+        use oteryn_simulation_determinism::{
+            DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros,
+        };
+        let (mut runtime, _, _, creature) = paralyzed_creature();
+        let slow = ConditionDefinition::new(
+            "test.long.paralysis",
+            1,
+            ConditionValues::Speed {
+                paralysis: true,
+                range: SpeedRange {
+                    a_min: 0,
+                    a_max: 0,
+                    b_min: 40,
+                    b_max: 40,
+                },
+                duration_ms: 60_000,
+            },
+        )
+        .unwrap();
+        let haste = ConditionDefinition::new(
+            "test.self.haste",
+            1,
+            ConditionValues::Speed {
+                paralysis: false,
+                range: SpeedRange {
+                    a_min: 1300,
+                    a_max: 1300,
+                    b_min: 40,
+                    b_max: 40,
+                },
+                duration_ms: 5000,
+            },
+        )
+        .unwrap();
+        let root = GameplayDecisionRoot::from_bytes([9; 32]);
+        let at = 100;
+        let facts = ApplicationFacts {
+            now: at,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: false,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes([7; 16]),
+        };
+        // A rune paralyses it in the companion store.
+        let before = runtime.companion_snapshot(creature).unwrap();
+        let mut after = before.state.clone();
+        after
+            .conditions
+            .apply(
+                &slow,
+                Some(creature),
+                ConditionSourceKind::SelfUse,
+                &[],
+                &facts,
+            )
+            .unwrap();
+        runtime.compare_companion_state(&before, after).unwrap();
+        let delta = |runtime: &ChannelRuntimeV1, now| {
+            runtime
+                .actor_active_speed_delta(creature, None, SemanticTimeMicros::from_micros(now))
+                .unwrap()
+        };
+        assert!(delta(&runtime, at) < 0);
+        runtime
+            .commit_creature_self_condition(creature, &haste, facts)
+            .unwrap();
+        assert!(delta(&runtime, at) > 0);
+        // No paralysis is left behind the haste.
+        assert_eq!(delta(&runtime, at + 5_000_000), 0);
+        // The same think again changes nothing.
+        assert!(
+            runtime
+                .commit_creature_self_condition(creature, &haste, facts)
                 .is_err()
         );
     }

@@ -10,18 +10,26 @@ pub enum BossSlotRequest {
     Remove { slot: u8 },
 }
 impl BossSlotRequest {
+    /// Request progress on reads only. Mutations retain the existing receipt format.
+    pub fn encode_for_panel(&self) -> Option<Vec<u8>> {
+        if matches!(self, Self::Detailed(inner) if matches!(inner.as_ref(),Self::Query)) {
+            return Some(vec![4, 0]);
+        }
+        self.encode()
+    }
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > MAX_REQUEST_BYTES {
             return None;
         }
         if let Some(inner) = bytes.strip_prefix(&[3]) {
-            if inner.first() == Some(&3) {
+            if matches!(inner.first(), Some(3 | 4)) {
                 return None;
             }
             return Self::decode(inner).map(|r| Self::Detailed(Box::new(r)));
         }
         match bytes {
             [0] => Some(Self::Query),
+            [4, 0] => Some(Self::Detailed(Box::new(Self::Query))),
             [2, slot @ 1..=2] => Some(Self::Remove { slot: *slot }),
             [1, slot @ 1..=2, key @ ..] if !key.is_empty() && key.len() <= 128 => {
                 let boss = std::str::from_utf8(key).ok()?;
@@ -61,9 +69,16 @@ impl BossSlotRequest {
         Self::decode(&bytes).map(|_| bytes)
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotProgress {
+    pub next: Option<(u32, u16)>,
+    pub boosted_loot: u16,
+    pub kill_multiplier: u8,
+}
 /// Optional read-only explanation requested by prefix 3. Old receipts stay byte-identical.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotDetails {
+    pub progress: Option<SlotProgress>,
     pub base_bonus: u16,
     pub bonuses: [u16; 2],
     pub boosted: String,
@@ -109,7 +124,7 @@ impl BossSlotReply {
             {
                 return None;
             }
-            v.extend(b"BD1");
+            v.extend(if d.progress.is_some() { b"BD2" } else { b"BD1" });
             v.extend(d.base_bonus.to_be_bytes());
             for bonus in d.bonuses {
                 v.extend(bonus.to_be_bytes());
@@ -117,6 +132,21 @@ impl BossSlotReply {
             v.extend(d.now.to_be_bytes());
             v.push(d.boosted.len() as u8);
             v.extend(d.boosted.as_bytes());
+            if let Some(progress) = d.progress {
+                if progress
+                    .next
+                    .is_some_and(|(points, bonus)| points == 0 || bonus <= d.base_bonus)
+                    || progress.boosted_loot == 0
+                    || progress.kill_multiplier == 0
+                {
+                    return None;
+                }
+                let (points, bonus) = progress.next.unwrap_or_default();
+                v.extend(points.to_be_bytes());
+                v.extend(bonus.to_be_bytes());
+                v.extend(progress.boosted_loot.to_be_bytes());
+                v.push(progress.kill_multiplier);
+            }
         }
         Some(v)
     }
@@ -135,7 +165,8 @@ impl BossSlotReply {
         let details = if offset == v.len() {
             None
         } else {
-            if v.get(offset..offset + 3)? != b"BD1" {
+            let tag = v.get(offset..offset + 3)?;
+            if tag != b"BD1" && tag != b"BD2" {
                 return None;
             }
             offset += 3;
@@ -152,7 +183,21 @@ impl BossSlotReply {
             offset += 1;
             let boosted = std::str::from_utf8(v.get(offset..offset + n)?).ok()?.into();
             offset += n;
+            let progress = if tag == b"BD2" {
+                let extra = v.get(offset..offset + 9)?;
+                offset += 9;
+                let points = u32::from_be_bytes(extra[..4].try_into().ok()?);
+                let bonus = u16::from_be_bytes(extra[4..6].try_into().ok()?);
+                Some(SlotProgress {
+                    next: ((points, bonus) != (0, 0)).then_some((points, bonus)),
+                    boosted_loot: u16::from_be_bytes(extra[6..8].try_into().ok()?),
+                    kill_multiplier: extra[8],
+                })
+            } else {
+                None
+            };
             Some(SlotDetails {
+                progress,
                 base_bonus,
                 bonuses,
                 boosted,

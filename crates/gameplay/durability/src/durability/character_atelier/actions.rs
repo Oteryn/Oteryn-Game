@@ -1,3 +1,4 @@
+use crate::durability::item_imbuement::CRAFT_ITEMS;
 use super::super::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnOutcome, FeeBurnRequest, burn_fee_in_transaction,
 };
@@ -33,8 +34,8 @@ fn quality_key(quality: GemQuality) -> &'static str {
 }
 fn fragment_key(kind: FragmentKind) -> &'static str {
     match kind {
-        FragmentKind::Basic => "oteryn:item.tibia.i46625",
-        FragmentKind::Supreme => "oteryn:item.tibia.i46626",
+        FragmentKind::Basic => CRAFT_ITEMS.basic_fragment,
+        FragmentKind::Supreme => CRAFT_ITEMS.supreme_fragment,
     }
 }
 fn number(value: &serde_json::Value) -> std::result::Result<u64, DurabilityError> {

@@ -123,6 +123,7 @@
     },
     {
       "key": "oteryn:quest-reward/marid-umar-passage",
+      "completes": true,
       "quest": "oteryn:quest.factions",
       "npc": "oteryn:npc.umar",
       "keywords": [

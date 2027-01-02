@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.krailos_quest",
+      "title": "Krailos Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/krailos/started",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Hungry New World",
+          "track": "oteryn:quest-progress/krailos/hungry",
+          "start_value": 1,
+          "end_value": 9,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Use the empty botanist’s container on a skull orchid."
+            },
+            {
+              "value": 2,
+              "text": "Take the orchid sample to Larek."
+            },
+            {
+              "value": 3,
+              "text": "Ask Larek about his next expedition."
+            },
+            {
+              "value": 4,
+              "text": "Dive northwest of the village and search the sarcophagus in the ruins."
+            },
+            {
+              "value": 5,
+              "text": "Take the ancient map to Larek."
+            },
+            {
+              "value": 6,
+              "text": "Ask Larek about his lost find."
+            },
+            {
+              "value": 7,
+              "text": "Search the bird nest south of the village."
+            },
+            {
+              "value": 8,
+              "text": "Return the ancient amulet to Larek."
+            },
+            {
+              "value": 9,
+              "text": "Larek has given you access to the depot in his tent."
+            }
+          ]
+        },
+        {
+          "name": "Revolt of the Goblins",
+          "track": "oteryn:quest-progress/krailos/revolt",
+          "start_value": 1,
+          "end_value": 7,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Take twenty dead holy bog frogs to An Imprisoned Goblin."
+            },
+            {
+              "value": 2,
+              "text": "Ask An Imprisoned Goblin about a weapon."
+            },
+            {
+              "value": 3,
+              "text": "Give the password to A Goblin Exile."
+            },
+            {
+              "value": 4,
+              "text": "Deliver the sacred weapon to A Runaway Goblin."
+            },
+            {
+              "value": 5,
+              "text": "Report to An Imprisoned Goblin."
+            },
+            {
+              "value": 6,
+              "text": "Fix ten water wheels with large pliers."
+            },
+            {
+              "value": 7,
+              "text": "The imprisoned goblins have water again."
+            }
+          ]
+        },
+        {
+          "name": "Survival of the Strongest",
+          "track": "oteryn:quest-progress/krailos/survival",
+          "start_value": 1,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find the goblin bone key in the well and sabotage ten water wheels with a heavy stone hammer."
+            },
+            {
+              "value": 2,
+              "text": "Poison the two mountain wells with poison salt crystals."
+            },
+            {
+              "value": 3,
+              "text": "Sabotage the three treadmills and escape the flood."
+            },
+            {
+              "value": 4,
+              "text": "Report the flood to Grubokk."
+            },
+            {
+              "value": 5,
+              "text": "Grubokk rewarded you for flooding the tunnels."
+            }
+          ]
+        },
+        {
+          "name": "The Chieftain's Menu",
+          "track": "oteryn:quest-progress/krailos/menu",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Bring Vuzrog 10 roasted meats, an ogre beer, 5 vials of fruit juice, 12 cookies and a decorated cake."
+            },
+            {
+              "value": 2,
+              "text": "You brought Vuzrog his meal."
+            }
+          ]
+        },
+        {
+          "name": "The Great Hunger",
+          "track": "oteryn:quest-progress/krailos/hunger",
+          "start_value": 1,
+          "end_value": 12,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Fill the gourd with shark teeth and five onyx chips."
+            },
+            {
+              "value": 2,
+              "text": "Show the rattling gourd to Ghorza."
+            },
+            {
+              "value": 3,
+              "text": "Make red paint from pollen, dragon egg shells and red oil."
+            },
+            {
+              "value": 4,
+              "text": "Mix the powder with the red oil."
+            },
+            {
+              "value": 5,
+              "text": "Paint the rattling gourd."
+            },
+            {
+              "value": 6,
+              "text": "Show the painted gourd to Ghorza."
+            },
+            {
+              "value": 7,
+              "text": "Bless the skulls, the totem and the dragon ribcage."
+            },
+            {
+              "value": 8,
+              "text": "Report the blessings to Ghorza."
+            },
+            {
+              "value": 9,
+              "text": "Catch the sleeping hyaena with the trap."
+            },
+            {
+              "value": 10,
+              "text": "Return the trapped hyaena to Ghorza."
+            },
+            {
+              "value": 11,
+              "text": "Repair the protection runes around the village."
+            },
+            {
+              "value": 12,
+              "text": "Ghorza gave you an onyx pendant."
+            }
+          ]
+        },
+        {
+          "name": "The Thunder Tusk Clan",
+          "track": "oteryn:quest-progress/krailos/thunder",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Kill 200 Ogre Brutes and Ogre Savages in total for Vuzrog."
+            },
+            {
+              "value": 2,
+              "text": "You have defeated the Thunder Tusk invaders."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

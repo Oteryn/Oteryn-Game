@@ -2,6 +2,23 @@
 use oteryn_gameplay_durability::durability::DurabilityError;
 use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTransition};
 type StoredResult<T> = Result<T, DurabilityError>;
+
+/// The requirement that the included admission source reads from its parent module.
+#[derive(serde::Deserialize)]
+struct QuestItems<'a> {
+    #[serde(borrow)]
+    premium_routes: [&'a str; 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static QUEST_ITEMS: std::sync::LazyLock<QuestItems<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/quest-item-requirements.json"
+    ))
+    .expect("quest item requirements")
+});
+
 #[allow(dead_code)]
 #[path = "../../src/durability/quest_state/authored_admission.rs"]
 mod authored_admission;

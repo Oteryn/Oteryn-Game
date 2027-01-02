@@ -373,6 +373,9 @@ fn scenario(case: equipment::Case) -> TestResult {
                 CREATURE
             );
         }
+        if case == equipment::Case::Debt {
+            return equipment::return_pays_the_debt(&h, &owner, &mut destination, admitted, handoff).await;
+        }
         if case != equipment::Case::Neither {
             equipment::activity_equipment_clocks_charge_worn_items(&h, &mut destination, admitted, case).await?;
             if case == equipment::Case::LostExpiry {

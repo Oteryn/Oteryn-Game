@@ -24,6 +24,7 @@ use super::{
     storage,
     types::{PreyCheckpointBatch, PreyCommandError, PreyMutation, PreyRefusal, PreyStoreDelivery},
 };
+use crate::durability::db::pass_locks::PassKeys;
 use oteryn_gameplay_progression::prey::{
     BonusType, HUNTING_SECONDS, ListReroll, PreyBonus, RerollQuote,
 };
@@ -50,7 +51,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

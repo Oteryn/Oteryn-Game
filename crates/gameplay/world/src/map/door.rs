@@ -13,6 +13,17 @@
 //! Level and quest doors retain their own predicates. Registered open counterparts retain
 //! their authored pose; house doors stay outside this book.
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/walkback.json",
+    containers: [u16; 11],
+    actions: [u16; 8],
+    furniture: (u16,u16),
+    lock_actions: [u16; 2],
+}
+
+const LOCK_ACTION: u16 = FACTS.lock_actions[0];
+const ALT_LOCK_ACTION: u16 = FACTS.lock_actions[1];
+
 #[path = "door/key_use_observation.rs"]
 mod key_use_observation;
 
@@ -52,12 +63,29 @@ pub enum PaletteDoor {
     },
 }
 
-/// A per-player prerequisite supplied by an open source door.
+/// A per-player prerequisite supplied by an open source door or by quest furniture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DoorEntryRequirement {
     MissingAction,
     Level(u32),
     Storage(u16),
+    /// Quest furniture that a player may touch but never stand on.
+    WalkBack,
+}
+
+/// Whether furniture `appearance` sends a player back who steps on it (Crystal
+/// data-global/scripts/movements/others/walkback.lua). A plain container is walkable; one that the
+/// map binds to a quest by a unique id or by one of the special actions is not.
+pub(super) fn walks_back(
+    appearance: u16,
+    action: Option<u16>,
+    quest_bound: impl FnOnce() -> bool,
+) -> bool {
+    if FACTS.containers.contains(&appearance) {
+        action.is_some_and(|id| FACTS.actions.contains(&id)) || quest_bound()
+    } else {
+        (FACTS.furniture.0..=FACTS.furniture.1).contains(&appearance)
+    }
 }
 
 #[derive(Debug)]
@@ -132,8 +160,8 @@ pub struct DoorBook {
 }
 
 impl DoorBook {
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn fresh_for_test(&self) -> Self {
+    /// Every door in its authored state, for another Channel of the same map.
+    pub(super) fn for_channel(&self) -> Self {
         let mut copy = self.activity_region(|_| true);
         copy.sealed = self.sealed;
         copy
@@ -367,7 +395,7 @@ impl DoorBook {
         }
     }
 
-    pub(super) fn open_at(&self, key: u64) -> bool {
+    pub fn open_at(&self, key: u64) -> bool {
         self.state(key, None)
             .is_some_and(|(_, state)| state & 3 == 1)
     }
@@ -409,7 +437,9 @@ impl DoorBook {
         }
         match (door.initial_state, door.key_forms.is_some(), door.action) {
             (0, false, None) => Some(AuthoredClosedDoor::Plain),
-            (0, true, Some(101 | 1001)) | (2, true, _) => Some(AuthoredClosedDoor::KeyLocked),
+            (0, true, Some(LOCK_ACTION | ALT_LOCK_ACTION)) | (2, true, _) => {
+                Some(AuthoredClosedDoor::KeyLocked)
+            }
             (0, true, _) => Some(AuthoredClosedDoor::KeyUnlocked),
             _ => None,
         }
@@ -452,7 +482,7 @@ impl DoorBook {
             || (current & 3 == 0
                 && door.required_level.is_none()
                 && door.required_storage.is_none()
-                && matches!(door.action, Some(101 | 1001)))
+                && matches!(door.action, Some(LOCK_ACTION | ALT_LOCK_ACTION)))
         {
             return Some(DoorUse::Locked);
         }
@@ -1048,10 +1078,84 @@ mod tests {
 mod key_use_observation_tests;
 
 #[cfg(test)]
+mod walk_back_tests {
+    use super::walks_back;
+
+    #[test]
+    fn quest_furniture_sends_a_player_back_and_plain_furniture_does_not() {
+        for chest in [2431, 2433, 2469, 2472, 2480] {
+            assert!(walks_back(chest, None, || true), "{chest} with a unique id");
+            assert!(
+                walks_back(chest, Some(11557), || false),
+                "{chest} by action"
+            );
+            assert!(!walks_back(chest, None, || false), "plain {chest}");
+            assert!(
+                !walks_back(chest, Some(2001), || false),
+                "{chest} of a reward"
+            );
+        }
+        assert!(walks_back(21427, None, || false));
+        // A crate is not in the donor's list.
+        assert!(!walks_back(2471, None, || true));
+    }
+}
+
+#[cfg(test)]
 mod authored_open_tests {
     use super::*;
     use crate::map::facts::{BundleFacts, ItemDefinition};
     use crate::map::view::MapFacts;
+
+    #[test]
+    fn a_player_cannot_enter_the_tile_of_a_quest_chest() -> Result<(), Box<dyn std::error::Error>> {
+        let world = crate::foundation::WorldId::decode(&[
+            1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1,
+        ])
+        .map_err(|e| format!("{e:?}"))?;
+        let (controller, _) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        let native = controller
+            .active()
+            .and_then(|a| a.native_gameplay())
+            .ok_or("native")?;
+        let (chest, coin) = ("oteryn:item.tibia.i2472", "oteryn:item.tibia.i1000");
+        let palette_id = |key: &str| {
+            crate::map::boot::native_item_definition(Some(native), key)
+                .map(|definition| definition.reference.get() - 1)
+                .ok_or_else(|| format!("Item identity {key}"))
+        };
+        let at = TilePos {
+            x: 6,
+            y: 0,
+            floor: -7,
+        };
+        for (unique, enters) in [(None, true), (Some(6138), false)] {
+            let (bytes, _) = crate::map::boot::tests::bundle_with_item_ids(
+                (chest, palette_id(chest)?),
+                (coin, palette_id(coin)?),
+            );
+            let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
+            for tile in data.sectors.iter_mut().flat_map(|sector| &mut sector.tiles) {
+                if tile.x == 6 {
+                    tile.items.last_mut().ok_or("chest")?.attrs.unique = unique;
+                }
+            }
+            let mut facts = BundleFacts::palette(&data.manifest, |key| {
+                crate::map::boot::native_item_definition(Some(native), key)
+            })
+            .map_err(|e| format!("{e:?}"))?;
+            let mut blocked = Default::default();
+            for sector in &data.sectors {
+                facts.push(&data.manifest, sector, &mut blocked);
+            }
+            facts.finish();
+            // The tile itself stays open: a monster may still stand there.
+            assert!(!blocked.contains(&at));
+            assert_eq!(!facts.blocks_player_entry(at, |_| false), enters);
+        }
+        Ok(())
+    }
 
     #[test]
     fn crystal_door_poses_load_with_collision_and_toggle_through_the_door_book()

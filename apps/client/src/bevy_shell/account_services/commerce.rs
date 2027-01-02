@@ -1,8 +1,9 @@
 //! Account commerce sends explicit choices to the authenticated controller.
 use super::{
-    bridge::{Reply, Request},
+    super::account_bridge::{Reply, Request},
     *,
 };
+use crate::bevy_shell::ui::sheet;
 use crate::{account_services::Action as Account, coin_shop::Action as Coin};
 use bevy::ui::InteractionDisabled;
 use bevy::{input_focus::tab_navigation::TabIndex, text::EditableText, ui_widgets::TextInput};
@@ -264,10 +265,7 @@ impl Builder<'_, '_, '_> {
                 text,
                 source::font(self.skin.font.clone(), false),
                 bevy::text::TextCursorStyle::default(),
-                Node {
-                    min_height: px(24.),
-                    ..default()
-                },
+                sheet::styled("account_services.field", Node::default()),
                 BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
             ))
             .id();
@@ -303,13 +301,15 @@ impl Builder<'_, '_, '_> {
     }
 }
 
-fn column() -> Node {
-    Node {
-        flex_direction: FlexDirection::Column,
-        flex_shrink: 0.,
-        row_gap: px(4.),
-        ..default()
-    }
+fn column() -> impl Bundle {
+    sheet::styled(
+        "account_services.form",
+        Node {
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
+            ..default()
+        },
+    )
 }
 
 fn queue(event: On<Activate>, guard: ModalGuard, mut pending: ResMut<Pending>) {

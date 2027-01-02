@@ -1,0 +1,13 @@
+{
+  "pot": "oteryn:item.tibia.i306",
+  "preserve": "oteryn:item.tibia.i14029",
+  "seed": "oteryn:item.tibia.i647",
+  "ice_seed": "oteryn:item.tibia.i13844",
+  "decay_target": "oteryn:item.tibia.i14032",
+  "ordinary": 324,
+  "ice": 14031,
+  "pot_id": 306,
+  "grown": 330,
+  "ice_grown": 14032,
+  "decay_ms": 72000000
+}

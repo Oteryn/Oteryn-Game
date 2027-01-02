@@ -12,11 +12,20 @@ mod custody;
 pub use custody::consumes_paint;
 pub mod targets;
 
-pub const PAINT: &str = "oteryn:item.tibia.i7253";
-pub const QUEST: &str = "oteryn:quest.the_ice_islands_quest";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline";
-pub const TARGETS: &str = "oteryn:quest-progress/quest/u8_0/the_ice_islands/painted_seal_targets";
-pub const MISSION04: &str = "oteryn:quest-progress/quest/u8_0/the_ice_islands/mission04";
+use crate::quest::native_facts::facts;
+
+facts! {
+    "../../../../../content/quests/native-facts/ice-islands-seals.json",
+    pub PAINT: text,
+    pub QUEST: text,
+    pub QUESTLINE: text,
+    pub TARGETS: text,
+    pub MISSION04: text,
+    PAINT_STAGE: i64,
+    NEXT_STAGE: i64,
+    MISSION_COMPLETE: i64,
+}
+
 pub const TRACKS: [&str; 3] = [QUESTLINE, TARGETS, MISSION04];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,15 +36,15 @@ pub struct Snapshot {
 }
 
 pub fn paint(seal: u16, mut snapshot: Snapshot) -> Result<Snapshot, QuestRefusal> {
-    if snapshot.questline != 8 {
+    if snapshot.questline != PAINT_STAGE {
         return Err(QuestRefusal::StageMismatch);
     }
     let (targets, complete) =
         distinct_targets::record_three(snapshot.targets, seal, targets::TARGET_COUNT)?;
     snapshot.targets = targets;
     if complete {
-        snapshot.questline = 9;
-        snapshot.mission04 = 2;
+        snapshot.questline = NEXT_STAGE;
+        snapshot.mission04 = MISSION_COMPLETE;
     }
     Ok(snapshot)
 }

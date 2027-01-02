@@ -84,7 +84,7 @@ class PreyDifficultyTests(unittest.TestCase):
                 "content/world/provenance/sources.json": prey.encoded({"sources": [], "source_identity_bindings": []}),
                 "content/creatures/official-balance.json": prey.encoded({"overrides": [{"creature": "rat", "field": "experience"}]}),
                 prey.LOOT: prey.encoded({"tables": [], "creature_loot": [{"creature": {"key": key}, "loot": None}]}),
-                "crates/gameplay/domain/src/domain/currency.rs": b'Self::Gold => "gold", Self::Platinum => "platinum", Self::Crystal => "crystal",\nSelf::Gold => 1, Self::Platinum => 100, Self::Crystal => 10_000,',
+                prey.COINS: prey.encoded({"coin_stack_maximum": 100, "gold": ["gold", 1], "platinum": ["platinum", 100], "crystal": ["crystal", 10000]}),
             })
             # The previous artifact has no binding for the fresh candidate.
             prey.write_files(root, {prey.LOOT: prey.encoded({"tables": [], "creature_loot": []})})
@@ -153,10 +153,10 @@ class PreyDifficultyTests(unittest.TestCase):
                 {"direction": "BuyFromPlayer", "item": {"key": "item"}, "unit_price": 8},
                 {"direction": "BuyFromPlayer", "item": {"key": "item"}, "unit_price": 15},
                 {"direction": "SellToPlayer", "item": {"key": "item"}, "unit_price": 1000}]}}]}))
-            owner = root / "crates/gameplay/domain/src/domain/currency.rs"
+            owner = root / prey.COINS
             owner.parent.mkdir(parents=True)
-            owner.write_text('Self::Gold => "gold", Self::Platinum => "platinum", Self::Crystal => "crystal",\n'
-                             'Self::Gold => 1, Self::Platinum => 100, Self::Crystal => 10_000,')
+            owner.write_bytes(prey.encoded(
+                {"coin_stack_maximum": 100, "gold": ["gold", 1], "platinum": ["platinum", 100], "crystal": ["crystal", 10000]}))
             self.assertEqual(prey.npc_prices(root, "maximum_catalogue_offer"), {"crystal": 10000, "gold": 1, "item": 15, "platinum": 100})
             self.assertEqual(prey.npc_prices(root, "minimum_catalogue_offer")["item"], 8)
 

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.chondur",
+      "keywords": [
+        "stampor",
+        "mount"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 7,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/stampor/received",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "You already have stampor mount."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.chondur",
+      "keywords": [
+        "no"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/stampor/received",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Maybe next time."
+      ]
+    }
+  ]
+}

@@ -25,6 +25,32 @@ pub(super) const STAG_READY: &str = "oteryn:quest-transition/m41-fixture/stag-fi
 pub(super) const KILMARESH_READY: &str =
     "oteryn:quest-transition/m41-fixture/kilmaresh-final-ready";
 
+const BOUNDARY: &str = "oteryn:quest-progress/m41-fixture/boundary";
+const BOUNDARY_QUEST: &str = "oteryn:quest.m41_fixture_boundary";
+
+fn saved_stages(key: &str) -> TestResult<(&'static str, &'static [(&'static str, i64)])> {
+    Ok(match key {
+        STAG_START => (STAG, &[(crate::durability::stag_beaks::STAGE, 5)]),
+        STAG_READY => (STAG, &[(crate::durability::stag_beaks::STAGE, 12)]),
+        // Global spoiler 88780/1199254 requires the three hand-ins.
+        KILMARESH_READY => (
+            KILMARESH,
+            &[
+                (FAFNAR, 301),
+                (
+                    "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
+                    4,
+                ),
+                (
+                    "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
+                    3,
+                ),
+            ],
+        ),
+        _ => return Err("M41 fixture boundary".into()),
+    })
+}
+
 pub(super) fn catalogue() -> TestResult<Arc<QuestStateCatalogue>> {
     let source = NpcRuleCatalog::runtime().map_err(debug)?;
     let mut tracks = Vec::new();
@@ -61,42 +87,24 @@ pub(super) fn catalogue() -> TestResult<Arc<QuestStateCatalogue>> {
             world_change: None,
         });
     }
-    let kilmaresh_hand_ins = [
-        // Global spoiler 88780/1199254 requires the three hand-ins.
-        (FAFNAR, 301),
-        (
-            "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/lyre",
-            4,
-        ),
-        (
-            "oteryn:quest-progress/crystalserver/kilmaresh/thirteen/presente",
-            3,
-        ),
-    ];
-    for (key, quest, stages) in [
-        (
-            STAG_START,
-            STAG,
-            &[(crate::durability::stag_beaks::STAGE, 5)][..],
-        ),
-        (
-            STAG_READY,
-            STAG,
-            &[(crate::durability::stag_beaks::STAGE, 12)][..],
-        ),
-        (KILMARESH_READY, KILMARESH, &kilmaresh_hand_ins[..]),
-    ] {
+    // World callbacks own the real stages, so a generic writer cannot seed them. Each
+    // boundary commits on this fixture track; `ready` then restores the saved stages.
+    tracks.push(QuestTrack {
+        key: BOUNDARY.into(),
+        quest: BOUNDARY_QUEST.into(),
+        initial: 0,
+        min: 0,
+        max: 3,
+    });
+    for (stage, key) in [(1, STAG_START), (2, STAG_READY), (3, KILMARESH_READY)] {
         transitions.push(QuestTransition {
             key: key.into(),
-            quest: quest.into(),
-            effects: stages
-                .iter()
-                .map(|&(track, value)| QuestEffect {
-                    track: track.into(),
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(value),
-                })
-                .collect(),
+            quest: BOUNDARY_QUEST.into(),
+            effects: vec![QuestEffect {
+                track: BOUNDARY.into(),
+                from: QuestComparison::Any,
+                effect: QuestEffectKind::Set(stage),
+            }],
             completes: false,
             experience: None,
             world_change: None,
@@ -122,7 +130,10 @@ pub(super) async fn npc(
     topic: i32,
     key: &str,
 ) -> TestResult<crate::durability::quest_state::npc_program::NpcProgramCommit> {
-    let permit = owner.optional_spell_lane_permit().await.ok_or("M41 NPC item lane")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("M41 NPC item lane")?;
     // This transport fixture publishes session 50 and lease generation 2.
     // Resolve live authority independently; only the semantic cursor may be retained for replay.
     let session = crate::foundation::GameSessionId::decode(&id(50)).map_err(debug)?;
@@ -160,6 +171,7 @@ pub(super) async fn npc(
 }
 
 pub(super) async fn ready(
+    h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     catalogue: Arc<QuestStateCatalogue>,
     revision: u64,
@@ -197,5 +209,21 @@ pub(super) async fn ready(
         matches!(outcome, QuestTransitionOutcome::Committed(_)),
         "{outcome:?}"
     );
+    let (quest, stages) = saved_stages(key)?;
+    let mut save = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *save)
+        .await?;
+    for (track, value) in stages {
+        let saved = sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision WHERE game_character_quest_tracks.quest_key=EXCLUDED.quest_key")
+            .bind(id(41).as_slice())
+            .bind(track)
+            .bind(quest)
+            .bind(value)
+            .execute(&mut *save)
+            .await?;
+        assert_eq!(saved.rows_affected(), 1);
+    }
+    save.commit().await?;
     Ok(())
 }

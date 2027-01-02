@@ -1,91 +1,25 @@
 use super::*;
 use crate::domain::timed_item::TimedValues;
 use crate::durability::character_build::BuildOccurrence;
-use crate::durability::exercise_training::{
-    ExerciseCheckpoint, ExerciseCommitted, ExerciseDummyKey, TrainingWeapon,
-};
+use crate::durability::exercise_training::ExerciseCheckpoint;
 use crate::durability::item_timed_state::TimedDefinitionFacts;
 use oteryn_gameplay_foundation::scheduled_events::{
     NEUTRAL_RATE, current_unix_micros, rates_at, scale_gain,
 };
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
-pub(super) struct Run {
-    trace: Option<[u8; 16]>,
-    start_command_id: u64,
-    actor: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-    weapon: [u8; 16],
-    definition: TimedDefinitionFacts,
-    family: usize,
-    base_gain: u64,
-    earned_rate: u32,
-    rate_at_unix_seconds: i64,
-    rate_boundary: bool,
-    dummy: ItemKey,
-    house_dummy: Option<ExerciseDummyKey>,
-    durable: TrainingWeapon,
-    spent: u32,
-    next_tick: u64,
-    checkpoint_due: u64,
-    pending: Option<Checkpoint>,
-}
-
-/// One retained occurrence: a known receipt replaces its write request, so a
-/// later readback never replays the checkpoint or accrues the same ticks again.
-enum Checkpoint {
-    Pending(CurrentCharacterGameplayFence, ExerciseCheckpoint),
-    Committed {
-        result: ExerciseCommitted,
-        checkpoint_due: u64,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Advance {
-    Running,
-    Stopped,
-    StopDeferred,
-}
-
-impl Advance {
-    fn from_running(running: bool) -> Self {
-        if running {
-            Self::Running
-        } else {
-            Self::Stopped
-        }
-    }
-
-    fn after_commit_failure(
-        error: &crate::durability::DurabilityError,
-        stop: bool,
-    ) -> Option<Self> {
-        let progress = if stop {
-            Self::StopDeferred
-        } else {
-            Self::Running
-        };
-        defer_exercise_commit(error).then_some(progress)
-    }
-}
-
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Checkpoint;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Run;
 #[cfg(test)]
-pub(in crate::gameplay_transport) struct ExerciseCommitBarrier {
-    pub reached: tokio::sync::Notify,
-    pub resume: tokio::sync::Notify,
-    pub release_before_reply: bool,
-}
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::remaining_charges;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::Advance;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::defer_exercise_commit;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::flag_exercise_read;
 #[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static EXERCISE_COMMIT_BARRIER:
-        (std::cell::Cell<u32>, Arc<ExerciseCommitBarrier>);
-    pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub(in crate::gameplay_transport) static EXERCISE_SESSION_READ_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
+#[allow(unused_imports)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_training::exercise::{EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER, ExerciseCommitBarrier};
 
 const EXERCISE_INTERVAL_US: u64 = 2_000_000;
 const MAX_EXERCISE_CATCHUP_TICKS: u32 = 30;
@@ -125,29 +59,6 @@ mod exercise_cadence_tests;
 
 // Crystal 201189f exercise_training_weapons.lua:1,200-203,211.
 const EXERCISE_START_EXHAUST_US: u64 = 10_000_000;
-impl Run {
-    pub(super) fn matches_session(&self, admitted: AdmittedSession) -> Option<bool> {
-        (admitted.runtime_actor == Some(self.actor) && admitted.item_fence == Some(self.fence))
-            .then_some(true)
-    }
-
-    fn remaining_charges(&self) -> u32 {
-        match self.pending.as_ref() {
-            Some(Checkpoint::Committed { result, .. }) => result.weapon.charges,
-            _ => remaining_charges(self.durable.charges, self.spent),
-        }
-    }
-
-    fn latest_weapon(&self) -> &TrainingWeapon {
-        match self.pending.as_ref() {
-            Some(Checkpoint::Committed { result, .. }) => &result.weapon,
-            _ => &self.durable,
-        }
-    }
-}
-fn remaining_charges(durable: u32, pending: u32) -> u32 {
-    durable.saturating_sub(pending)
-}
 
 fn log_exercise_timing(
     trace: Option<[u8; 16]>,
@@ -186,22 +97,6 @@ fn occurrence() -> Option<BuildOccurrence> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn has_exercise_run(
-        &self,
-        session: GameSessionId,
-        actor: ExactActorRef,
-    ) -> bool {
-        let Some(exercise) = self.states.training.exercise_session(session).await else {
-            return false;
-        };
-        exercise
-            .lock()
-            .await
-            .run
-            .as_ref()
-            .is_some_and(|run| run.actor == actor)
-    }
-
     /// Cadence and every actor-end save share the same pending checkpoint/reconciliation owner.
     pub(in crate::gameplay_transport) async fn training_before_save(
         &self,
@@ -287,30 +182,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.release_house_dummy(run).await;
         }
         if matches!(result, Some(Advance::Running | Advance::Stopped)) {
+            let saved_revision = run.latest_revision();
             state.last_weapon = Some(run.latest_weapon().clone());
+            state.saved_revision = saved_revision.or(state.saved_revision);
         }
         if result == Some(Advance::Stopped) {
             state.run = None;
         }
         result
-    }
-    async fn release_house_dummy(&self, run: &Run) {
-        let Some(key) = run.house_dummy else { return };
-        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
-        let Ok(Some(fence)) = budget
-            .retry_durability("exercise_dummy_release", || {
-                self.training_fence_durable(run.fence)
-            })
-            .await
-        else {
-            return;
-        };
-        let _ = budget
-            .retry_durability("exercise_dummy_release", || {
-                self.root
-                    .release_exercise_dummy(self.character, self.holder, fence, key)
-            })
-            .await;
     }
     async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<Advance> {
         let unix_now = current_unix_micros();
@@ -336,7 +215,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ticks_left: &mut u32,
     ) -> Option<Advance> {
         let context = self.training_context()?;
-        let permit = self.optional_spell_lane_permit().await?;
+        // Another writer holds the lane: nothing was read, so the run stays as it is.
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return Some(Advance::deferred(stop));
+        };
         let mut slot = self
             .revision_sequencer
             .acquire(run.fence.character_id)
@@ -365,13 +247,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let stop = stop && !run.rate_boundary && run.next_tick > now;
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
-        let current = self.training_fence_durable(run.fence).await.ok()?;
+        let current = match self.training_fence_durable(run.fence).await {
+            Ok(current) => current,
+            Err(error) => return Advance::after_commit_failure(&error, stop),
+        };
         if current.is_none() && run.pending.is_none() {
             return Some(Advance::Stopped);
         }
         if qualified && run.pending.is_none() {
             let fence = current?;
-            let live = self
+            let live = match self
                 .root
                 .read_training_weapon(
                     self.character,
@@ -381,15 +266,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     run.definition.clone(),
                 )
                 .await
-                .ok()?;
+            {
+                Ok(live) => live,
+                Err(error) => return Advance::after_commit_failure(&error, stop),
+            };
             if live != run.durable {
                 return Some(Advance::Stopped);
             }
-            let build = self
+            let build = match self
                 .root
                 .read_character_build_state(self.character, run.fence.character_id)
                 .await
-                .ok()?;
+            {
+                Ok(build) => build,
+                Err(
+                    crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                        error,
+                    ),
+                ) => return Advance::after_commit_failure(&error, stop),
+                Err(_) => return None,
+            };
             let old = if run.family == 0 {
                 build.magic().0
             } else {
@@ -562,92 +458,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         finished
     }
 
-    /// Complete only the retained receipt. Failed reads keep it in the same
-    /// session owner; there is no retry wait or checkpoint write in this path.
-    async fn finish_exercise_checkpoint(
-        &self,
-        run: &mut Run,
-        stop: bool,
-        qualified: bool,
-    ) -> Option<Advance> {
-        let Checkpoint::Committed {
-            result,
-            checkpoint_due,
-        } = run.pending.as_ref()?
-        else {
-            return None;
-        };
-        let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
-            return Some(Advance::Stopped);
-        };
-        if current.expected_character_revision != result.revision {
-            // A receipt can outlive an unrelated Character write. It may still
-            // install only if its build is current under an unchanged fence.
-            let build = self
-                .root
-                .read_character_build_state(self.character, run.fence.character_id)
-                .await
-                .ok()?;
-            if build != result.build {
-                return Some(Advance::Stopped);
-            }
-            if self.training_fence_durable(run.fence).await.ok()? != Some(current) {
-                return None;
-            }
-        }
-        #[cfg(test)]
-        if let Ok(barrier) = EXERCISE_SESSION_READ_BARRIER.try_with(std::sync::Arc::clone) {
-            barrier.0.notify_one();
-            barrier.1.notified().await;
-        }
-        // The revision and build reads are historical evidence. Read the
-        // current session before renewing the reservation or publishing.
-        let fresh = FreshAdmissionStore::from_root(self.root.clone())
-            .try_current_session(run.fence.game_session_id)
-            .await
-            .ok()?;
-        if fresh.session_state() == crate::foundation::GameSessionState::Terminal
-            || super::super::item_fence_of(fresh) != Some(run.fence)
-        {
-            return Some(Advance::Stopped);
-        }
-        if let Some(key) = run.house_dummy
-            && !self
-                .root
-                .reserve_exercise_dummy(self.character, self.holder, current, key)
-                .await
-                .ok()?
-        {
-            return Some(Advance::Stopped);
-        }
-
-        // The training owner, spell lane and Character revision slot still
-        // serialize this receipt. Requalify the live actor after durable I/O.
-        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
-        let session = run.fence.game_session_id;
-        if runtime.owner_fence().is_err()
-            || runtime.player_control_facts(run.actor, session).is_err()
-            || runtime.binding().runtime_scope() != run.fence.runtime_scope
-            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
-            || !states.current_cooldown_transport(
-                run.actor,
-                session,
-                run.fence.connection_generation.get(),
-            )
-        {
-            return Some(Advance::Stopped);
-        }
-        let state = states.get_mut(&runtime, run.actor, session)?;
-        state.rebase_after_death(&result.build);
-        run.durable = result.weapon.clone();
-        run.spent = 0;
-        run.checkpoint_due = *checkpoint_due;
-        run.pending = None;
-        Some(Advance::from_running(
-            !stop && qualified && run.durable.charges > 0,
-        ))
-    }
-
     pub(in crate::gameplay_transport) async fn exercise_training(
         &self,
         admitted: AdmittedSession,
@@ -662,9 +472,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(item)) = (admitted.runtime_actor, admitted.item_fence) else {
             return Some(TrainingResult::REFUSED);
         };
-        if command.item_fence != Some(item) || self.training_fence(item).await.is_none() {
+        if command.item_fence != Some(item) {
             return Some(TrainingResult::REFUSED);
         }
+        let admitted_fence = match self.training_fence_durable(item).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return Some(TrainingResult::REFUSED),
+            Err(error) => {
+                // A busy holder says nothing about the training: the command is repeated.
+                flag_exercise_read(error);
+                return Some(TrainingResult::REFUSED);
+            }
+        };
         let mut exercise = self
             .states
             .training
@@ -727,11 +546,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = self.training_fence(item).await else {
                 return Some(TrainingResult::REFUSED);
             };
-            let inventory = self
+            let inventory = match self
                 .root
                 .read_item_use_inventory(self.character, self.holder, item)
                 .await
-                .ok()?;
+            {
+                Ok(inventory) => inventory,
+                Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                    if defer_exercise_commit(&error) =>
+                {
+                    flag_exercise_read(error);
+                    return Some(TrainingResult::REFUSED);
+                }
+                Err(_) => return None,
+            };
             let Some(entry) = inventory
                 .backpack
                 .iter()
@@ -785,7 +613,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 full: TimedValues::new(Some(charges), None).ok()?,
                 lit_continuous: false,
             };
-            let durable = self
+            let durable = match self
                 .root
                 .read_training_weapon(
                     self.character,
@@ -795,7 +623,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     definition.clone(),
                 )
                 .await
-                .ok()?;
+            {
+                Ok(durable) => durable,
+                Err(error) if defer_exercise_commit(&error) => {
+                    flag_exercise_read(error);
+                    return Some(TrainingResult::REFUSED);
+                }
+                Err(_) => return None,
+            };
             if let Some(key) = target.house_dummy {
                 match self
                     .root
@@ -834,6 +669,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 start_command_id: command.command_id,
                 checkpoint_due: now.checked_add(EXERCISE_CHECKPOINT_US)?,
                 pending: None,
+                saved_revision: None,
             });
             log_exercise_timing(
                 trace,
@@ -858,19 +694,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // Only the revision is reported, so a busy holder must not end the session.
-        let root = self
+        let read = match self
             .root
             .observe_current_character(self.character, item.character_id)
             .await
-            .ok()?;
+        {
+            Ok(root) => Some(root.revision.get()),
+            Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                error,
+            )) if defer_exercise_commit(&error) => None,
+            Err(_) => return None,
+        };
         let state = match exercise {
             Some(exercise) => Some(exercise.lock_owned().await),
             None => None,
         };
+        // Without that read the answer carries the newest revision known here: a checkpoint of
+        // this command moved the Character past the revision the command was admitted at.
+        let revision = read.unwrap_or_else(|| {
+            state
+                .as_ref()
+                .and_then(|state| state.saved_revision)
+                .map_or(0, |saved| saved.get())
+                .max(admitted_fence.expected_character_revision.get())
+        });
         let run = state.as_ref().and_then(|state| state.run.as_ref());
         Some(TrainingResult {
             disposition: if run.is_some() { 1 } else { 2 },
-            revision: root.revision.get(),
+            revision,
             pool_seconds: 0,
             charges: run.map_or_else(
                 || {
@@ -900,14 +751,6 @@ mod tests {
     }
 }
 
-fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
-    error.is_holder_unavailable()
-        || matches!(
-            error,
-            crate::durability::DurabilityError::RootPassDeadlineExceeded
-        )
-}
-
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod nbrel2_tests {
     use super::{Advance, defer_exercise_commit};
@@ -919,6 +762,9 @@ mod nbrel2_tests {
         assert!(defer_exercise_commit(
             &DurabilityError::RootPassDeadlineExceeded
         ));
+        assert!(defer_exercise_commit(&DurabilityError::Database(
+            crate::durability::SqlxFailureClass::RetryableStatement
+        )));
     }
 
     #[test]

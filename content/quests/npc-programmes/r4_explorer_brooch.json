@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.explorer_brooch_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.explorer_brooch_quest"
+    }
+  ]
+}

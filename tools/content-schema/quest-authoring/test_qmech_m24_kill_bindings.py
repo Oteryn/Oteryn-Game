@@ -58,6 +58,14 @@ class M24BindingsTest(unittest.TestCase):
                       for e in rule['effects']]
             self.assertEqual(expected, actual)
 
+    def test_targuna_adds_the_commander_and_pirate_counter(self):
+        document = bindings.targuna_binding(bindings.ROOT)
+        commander, pirates = document['rules'][3:]
+        self.assertEqual('oteryn:creature.lizard_commander', commander['creature'])
+        self.assertEqual(5, 1 + len(pirates['creature_aliases']))
+        self.assertEqual({'kind': 'lt', 'value': 20}, pirates['effects'][1]['from'])
+        self.assertEqual(6, len(document['tracks']))
+
     def test_herald_rejects_source_witness_drift_before_binding(self):
         original = json.loads((bindings.ROOT / bindings.HERALD_INPUT).read_text())
         for field in ('blob_sha256', 'line_sha256', 'revision', 'target', 'write'):

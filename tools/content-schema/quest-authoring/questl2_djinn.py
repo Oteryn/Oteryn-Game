@@ -22,6 +22,39 @@ def append(add, state, callbacks, offers, inputs, pin):
                     return value, f'crystal:{pin}:{path(npc)}:{number}:sha256:{hashlib.sha256(inputs[path(npc)]).hexdigest()}'
         raise ValueError('Djinn source speech changed: ' + npc + ':' + needle)
 
+    def marid_reply(npc, needle):
+        # Keep the whole speech. The matching line alone can omit the next contact.
+        raw = inputs[path(npc)]
+        rows = raw.decode().splitlines()
+        for index, line in enumerate(rows):
+            if needle not in line or not line.strip().startswith('"'):
+                continue
+            first = last = index
+            while first and rows[first - 1].strip().startswith('"'):
+                first -= 1
+            while last + 1 < len(rows) and rows[last + 1].strip().startswith('"'):
+                last += 1
+            reply = [json.loads(row.strip().removesuffix(',')) for row in rows[first:last + 1]]
+            source = f'crystal:{pin}:{path(npc)}:{first + 1}-{last + 1}:sha256:{hashlib.sha256(raw).hexdigest()}'
+            return reply, source
+        raise ValueError('Missing Marid speech: ' + npc + ':' + needle)
+
+    def speech(faction, npc, needle):
+        line, witness = text(npc, needle)
+        if faction == 'efreet':
+            # Preserve the entire say block: subsequent lines give destinations
+            # and the next contact. Fandom corrects Malor's report question.
+            if npc == 'malor' and needle == 'Have you found':
+                return [line.replace("Malor's personal", "Gabel's personal")], witness
+            raw = inputs[path(npc)].decode()
+            for block in re.finditer(r'npcHandler:say\(\{(.*?)\}, npc, creature\)', raw, re.S):
+                lines = re.findall(r'"([^"\n]*)"', block[1])
+                if line in lines:
+                    first = raw.count('\n', 0, block.start()) + 1
+                    last = first + block[0].count('\n')
+                    return lines, re.sub(r':\d+:sha256:', f':{first}-{last}:sha256:', witness)
+        return [line], witness
+
     def s(faction, suffix, before, after=None):
         return state(ROOT + faction + '_faction/' + suffix, before,
                      before if after is None else after, preserve=after is None)
@@ -31,27 +64,32 @@ def append(add, state, callbacks, offers, inputs, pin):
                 'minimum': value, 'maximum': value}
 
     def grant(key, faction, npc, words, states, needle, topic=0, requires=(), **values):
-        reply, witness = text(npc, needle)
+        if faction == 'marid' and key not in ('lamp-issue', 'spy-report-issue'):
+            replies, witness = marid_reply(npc, needle)
+        else:
+            replies, witness = speech(faction, npc, needle)
         add('l2-' + faction + '-' + key, 'the_djinn_war_' + faction + '_faction',
             npc, words, states, topic=topic, requires=requires, **values)
-        callbacks[-1].update(reply=[reply], sources=[witness])
+        callbacks[-1].update(reply=replies, sources=[witness])
+        if faction == 'efreet':
+            callbacks[-1]['sources'].append(
+                'tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26')
 
     def offer(faction, npc, words, topic, states, needle, requires=(), before=0):
-        reply, _ = text(npc, needle)
+        reply, _ = speech(faction, npc, needle)
         offers.append({'npc': 'oteryn:npc.' + npc, 'keywords': words,
                        'topic': before, 'next_topic': topic, 'storage': states,
-                       'requires': list(requires), 'reply': [reply]})
+                       'requires': list(requires), 'reply': reply})
 
     # The two start flags are checked atomically by the existing fenced writer.
     for faction, npc, needle in [('efreet', 'baa_leal', 'Are you interested, human?'),
                                  ('marid', 'bo_ques', 'Are you interested?')]:
         other = 'marid' if faction == 'efreet' else 'efreet'
         exclusive = [requirement(other, 'start', 0)]
-        if faction == 'marid':
-            exclusive += [
-                {'track': ROOT + 'faction/marid_door', 'minimum': 1, 'maximum': 1},
-                {'track': ROOT + 'faction/efreet_door', 'minimum': 0, 'maximum': 0},
-            ]
+        exclusive += [
+            {'track': ROOT + f'faction/{faction}_door', 'minimum': 1, 'maximum': 1},
+            {'track': ROOT + f'faction/{other}_door', 'minimum': 0, 'maximum': 0},
+        ]
         pending = [s(faction, 'start', 0), s(faction, 'mission01', 0)]
         offer(faction, npc, ['mission'], 1, pending, needle, exclusive)
         grant('enlist', faction, npc, ['yes'],
@@ -123,6 +161,8 @@ def append(add, state, callbacks, offers, inputs, pin):
         callbacks[-1].update(msg_contains=True, exclude_keywords=["mission"])
         _, achievement_witness = text(npc, faction.capitalize() + ' Ally')
         callbacks[-1]['sources'].append(achievement_witness)
+        if faction == 'efreet':
+            callbacks[-1].update(completes=True)
 
 
 def world_callbacks(inputs, pin):
@@ -146,6 +186,29 @@ def world_callbacks(inputs, pin):
             'effects': {},
             'sources': [f'crystalserver:{pin}:{path}:2-484:sha256:{hashlib.sha256(inputs[path]).hexdigest()}'],
         })
+        if faction == 'marid':
+            root = Path(__file__).resolve().parents[3]
+            bindings = json.loads((root / 'tools/content-schema/world-authoring/samples/'
+                                   'quest-chest-bindings/classic-quests.json').read_bytes())
+            lamp = bindings['marid_lamp']
+            if lamp['unique'] != unique:
+                raise ValueError('Marid lamp UID changed')
+            x, y, z = lamp['position']
+            cues = json.loads((root / 'content/presentations/bindings/client-ids.json').read_bytes())
+            red = next(c['client_id'] for c in cues['records']
+                       if c.get('source_member') == 'CONST_ME_MAGIC_RED')
+            rows[-1]['effects']['magic'] = {'position': {'x': x, 'y': y, 'floor': -z}, 'effect': red}
+            rows[-1]['sources'].append(
+                f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:"
+                f"{lamp['source_line']}-4218:sha256:{bindings['lamp_source_sha256']}")
+        if faction == 'efreet':
+            startup = Path(__file__).resolve().parents[1] / 'world-authoring/samples/classic-quest-startup.json'
+            [lamp] = [b for b in json.loads(startup.read_bytes())['bindings']
+                      if b['attribute'] == 'unique' and b['value'] == unique]
+            x, y, z = lamp['position']
+            # quest_system2.lua sends CONST_ME_MAGIC_BLUE at the exchanged lamp.
+            rows[-1]['effects']['magic'] = {'position': {'x': x, 'y': y, 'floor': -z}, 'effect': 13}
+            rows[-1]['sources'].append(lamp['source'])
     rows.append({
         'key': 'oteryn:quest-callback/l2-djinn-tear-fountain',
         'quest': 'oteryn:quest.the_djinn_war_efreet_faction', 'trigger': 'use',

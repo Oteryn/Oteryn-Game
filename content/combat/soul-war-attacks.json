@@ -1,0 +1,32 @@
+{
+  "attacks": {
+    "oteryn:creature.goshnar_s_cruelty": {
+      "file": "goshnars_cruelty",
+      "index": 5,
+      "interval_ms": 7000,
+      "chance_ppm": 500000,
+      "kind": "CrueltyElemental"
+    },
+    "oteryn:creature.goshnar_s_megalomania_green": {
+      "file": "goshnar's_megalomania_green",
+      "index": 7,
+      "interval_ms": 7000,
+      "chance_ppm": 500000,
+      "kind": "MegalomaniaElemental"
+    },
+    "oteryn:creature.goshnar_s_megalomania_purple": {
+      "file": "goshnar's_megalomania_purple",
+      "index": 7,
+      "interval_ms": 7000,
+      "chance_ppm": 500000,
+      "kind": "MegalomaniaElemental"
+    },
+    "oteryn:creature.goshnar_s_megalomania_blue": {
+      "file": "goshnar's_megalomania_blue",
+      "index": 1,
+      "interval_ms": 6000,
+      "chance_ppm": 1000000,
+      "kind": "MegalomaniaBlue"
+    }
+  }
+}

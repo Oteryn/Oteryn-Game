@@ -1,0 +1,374 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flute-bear",
+      "on": {
+        "reward": "oteryn:quest-reward/ferumbras-flute/bear"
+      },
+      "require": [
+        {
+          "check": {
+            "target_inside": {
+              "from": {
+                "x": 33477,
+                "y": 32775,
+                "floor": -11
+              },
+              "to": {
+                "x": 33493,
+                "y": 32781,
+                "floor": -11
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 50,
+              "of": 100
+            }
+          },
+          "say": "This one's still unwilling reveal whether it's your spirit animal."
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 5,
+              "of": 100
+            }
+          },
+          "say": "This one has shaken its head. This probably means it's not your spirit animal."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flute-lion",
+      "on": {
+        "reward": "oteryn:quest-reward/ferumbras-flute/lion"
+      },
+      "require": [
+        {
+          "check": {
+            "target_inside": {
+              "from": {
+                "x": 33477,
+                "y": 32775,
+                "floor": -11
+              },
+              "to": {
+                "x": 33493,
+                "y": 32781,
+                "floor": -11
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 50,
+              "of": 100
+            }
+          },
+          "say": "This one's still unwilling reveal whether it's your spirit animal."
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 5,
+              "of": 100
+            }
+          },
+          "say": "This one has shaken its head. This probably means it's not your spirit animal."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flute-pig",
+      "on": {
+        "reward": "oteryn:quest-reward/ferumbras-flute/pig"
+      },
+      "require": [
+        {
+          "check": {
+            "target_inside": {
+              "from": {
+                "x": 33477,
+                "y": 32775,
+                "floor": -11
+              },
+              "to": {
+                "x": 33493,
+                "y": 32781,
+                "floor": -11
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 50,
+              "of": 100
+            }
+          },
+          "say": "This one's still unwilling reveal whether it's your spirit animal."
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 5,
+              "of": 100
+            }
+          },
+          "say": "This one has shaken its head. This probably means it's not your spirit animal."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flute-seagull",
+      "on": {
+        "reward": "oteryn:quest-reward/ferumbras-flute/seagull"
+      },
+      "require": [
+        {
+          "check": {
+            "target_inside": {
+              "from": {
+                "x": 33477,
+                "y": 32775,
+                "floor": -11
+              },
+              "to": {
+                "x": 33493,
+                "y": 32781,
+                "floor": -11
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 50,
+              "of": 100
+            }
+          },
+          "say": "This one's still unwilling reveal whether it's your spirit animal."
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 5,
+              "of": 100
+            }
+          },
+          "say": "This one has shaken its head. This probably means it's not your spirit animal."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flute-snake",
+      "on": {
+        "reward": "oteryn:quest-reward/ferumbras-flute/snake"
+      },
+      "require": [
+        {
+          "check": {
+            "target_inside": {
+              "from": {
+                "x": 33477,
+                "y": 32775,
+                "floor": -11
+              },
+              "to": {
+                "x": 33493,
+                "y": 32781,
+                "floor": -11
+              }
+            }
+          }
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 50,
+              "of": 100
+            }
+          },
+          "say": "This one's still unwilling reveal whether it's your spirit animal."
+        },
+        {
+          "check": {
+            "roll": {
+              "from": 1,
+              "to": 5,
+              "of": 100
+            }
+          },
+          "say": "This one has shaken its head. This probably means it's not your spirit animal."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:2-31"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/boots-22773",
+      "on": {
+        "use": {
+          "items": [
+            "oteryn:item.tibia.i22773"
+          ]
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "wears": {
+              "items": [
+                "oteryn:item.tibia.i22773"
+              ]
+            }
+          },
+          "message": "You need to equip the boot to try use it."
+        },
+        {
+          "check": {
+            "protection_zone": {}
+          },
+          "message": "If you want to wear this boots you need to stay in a protection zone."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "exchange_worn": {
+                "from": "oteryn:item.tibia.i22773",
+                "to": "oteryn:item.tibia.i22774"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_boots_of_homecoming.lua:1-27"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/boots-22774",
+      "on": {
+        "use": {
+          "items": [
+            "oteryn:item.tibia.i22774"
+          ]
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "wears": {
+              "items": [
+                "oteryn:item.tibia.i22774"
+              ]
+            }
+          },
+          "message": "You need to equip the boot to try use it."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "message": {
+                "text": "You are tired of the last use of the boots, you must wait for one hour to use it again."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_boots_of_homecoming.lua:1-27"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/homecoming",
+      "on": {
+        "exchanged": {
+          "from": "oteryn:item.tibia.i22773",
+          "to": "oteryn:item.tibia.i22774"
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "on_player": true
+              }
+            },
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 32121,
+                    "y": 32708,
+                    "floor": -7
+                  }
+                },
+                "effect": 11
+              }
+            },
+            {
+              "message": {
+                "text": "Magical sparks whirl around the boots and suddenly you are somewhere else."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_boots_of_homecoming.lua:1-27"
+      ]
+    }
+  ]
+}

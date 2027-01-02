@@ -7,6 +7,33 @@ use oteryn_gameplay_content::content::native_gameplay::{
 };
 use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 use std::sync::OnceLock;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventRules {
+    whole_stack: Vec<String>,
+    created_items: std::collections::HashMap<u32, u32>,
+    weighted_source: u32,
+}
+
+// Invalid embedded data is a build defect. Never serve a partial catalogue.
+#[allow(clippy::expect_used)]
+static EVENT_RULES: std::sync::LazyLock<EventRules> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/event-container-rules.json"
+    ))
+    .expect("invalid embedded EventRules")
+});
+
+#[test]
+fn loads_event_rules() {
+    assert!(
+        !EVENT_RULES.whole_stack.is_empty()
+            && EVENT_RULES
+                .whole_stack
+                .iter()
+                .all(|key| key.starts_with("oteryn:event-container."))
+    );
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,7 +114,7 @@ pub fn event_container_rule(key: &str) -> Option<&'static EventContainerRule> {
     event_container_rules()?.iter().find(|rule| {
         rule.item_id == id
             && (rule.selection != Selection::Weighted
-                || rule.item_id == 12045
+                || rule.item_id == EVENT_RULES.weighted_source
                 || super::playable_bag(super::reward_bags().unwrap_or_default(), key).is_some())
     })
 }
@@ -222,10 +249,7 @@ fn selected_rewards_with(
 /// player:addItem calls that factory (player_functions.cpp:2843), so the literal
 /// music-box prize 3549 actually grants 6529 with the existing full I05 budget.
 pub fn created_reward_item_id(id: u32) -> u32 {
-    match id {
-        3549 => 6529,
-        _ => id,
-    }
+    EVENT_RULES.created_items.get(&id).copied().unwrap_or(id)
 }
 
 pub(super) fn conversion(
@@ -261,13 +285,7 @@ pub(super) fn conversion(
 /// ItemFunctions::luaItemRemove:274-279 defaults to -1; Game::internalRemoveItem:
 /// 2605-2607 resolves -1 to the entire stack. Other admitted bags call remove(1).
 pub fn consumes_whole_stack(recipe: &str) -> bool {
-    matches!(
-        recipe,
-        "oteryn:event-container.39704"
-            | "oteryn:event-container.39705"
-            | "oteryn:event-container.39706"
-            | "oteryn:event-container.39710"
-    )
+    EVENT_RULES.whole_stack.iter().any(|key| key == recipe)
 }
 
 /// A source-listed container reward is minted empty by the existing craft writer.

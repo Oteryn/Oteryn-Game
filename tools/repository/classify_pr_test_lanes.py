@@ -931,7 +931,7 @@ def classify(
             # the server PG suite. Fixtures, manifests and mixed diffs stay full.
             pg_owners = {SERVER, "oteryn-gameplay-dispatch", "oteryn-gameplay-durability"}
             if (surface == "client" and pg_owners <= roots.keys() and affected.isdisjoint(pg_owners)
-                    and all(re.fullmatch(r"(?:apps/client|crates/client-(?:ui|ui-bevy|runtime))/src/.+\.rs", path)
+                    and all(re.fullmatch(r"(?:apps/client|crates/client-(?:ui|ui-bevy|runtime|play|kit|character|cyclopedia|hud|items|options|trade))/src/.+\.rs", path)
                             and "migrations" not in PurePosixPath(path).parts for path in paths)):
                 result["postgres"] = False
             return result

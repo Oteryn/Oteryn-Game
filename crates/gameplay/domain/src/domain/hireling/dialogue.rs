@@ -4,6 +4,43 @@ use super::{
     food::{self, FoodPlan},
 };
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    missing_skill: &'a str,
+    food_choices: &'a str,
+    skill_choices: &'a str,
+    choose_package: &'a str,
+    confirm_package: &'a str,
+    unavailable_package: &'a str,
+    cancelled_package: &'a str,
+    banking: &'a str,
+    meals: &'a str,
+    goods: &'a str,
+    limited_goods: &'a str,
+    lamp: &'a str,
+    not_owner: &'a str,
+    stay: &'a str,
+    surprise: &'a str,
+    invalid_meal: &'a str,
+    category: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../../content/npcs/hireling-dialogue.json");
+    assert!(source.trim_start().starts_with('{'));
+    serde_json::from_str(source).expect("invalid hireling-dialogue text")
+});
+
+#[test]
+fn embedded_hireling_dialogue_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Topic {
     #[default]
@@ -40,11 +77,6 @@ pub enum Action {
     Close,
 }
 
-const MISSING_SKILL: &str = "Sorry, but I do not have mastery in this skill yet.";
-const FOOD_CHOICES: &str = "Choose chilli con carniphila, svargrond salmon filet, carrion casserole, consecrated beef, roasted wyvern wings, carrot pie, tropical marinated tiger, or delicatessen salad.";
-const SKILL_CHOICES: &str =
-    "Would you like to boost your magic, melee, shielding, or distance skill?";
-
 impl Dialogue {
     /// `roll` is sampled by the server only for the applicable random-dish branch.
     /// Source: Crystal data-global/npc/hireling.lua:2224-2429.
@@ -61,16 +93,14 @@ impl Dialogue {
         // Crystal's package selector is outside the skill branch. Q3= A retains it.
         if text == "imbuement packages" {
             self.topic = Topic::Packages;
-            return Action::Reply("Choose an imbuement package by name.");
+            return Action::Reply(LINES.choose_package);
         }
         if self.topic == Topic::Packages {
             if let Some(index) = catalogue::PACKAGES.iter().position(|p| p.name == text) {
                 self.topic = Topic::PackageConfirmation(index);
-                return Action::Reply(
-                    "Confirm this imbuement package with yes, or cancel with no.",
-                );
+                return Action::Reply(LINES.confirm_package);
             }
-            return Action::Reply("Please choose an available imbuement package.");
+            return Action::Reply(LINES.unavailable_package);
         }
         if let Topic::PackageConfirmation(index) = self.topic {
             if text == "yes" {
@@ -80,40 +110,34 @@ impl Dialogue {
             if text == "no" {
                 self.topic = Topic::Packages;
             }
-            return Action::Reply("The imbuement package has not been purchased.");
+            return Action::Reply(LINES.cancelled_package);
         }
         if self.topic == Topic::Services {
             return match text.as_str() {
                 "bank" if Skill::Banker.owned(skills) => {
                     self.topic = Topic::Bank;
-                    Action::Reply("What can I do for you and your bank business?")
+                    Action::Reply(LINES.banking)
                 }
                 "food" if Skill::Cook.owned(skills) => {
                     self.topic = Topic::Food;
-                    Action::Reply(
-                        "A surprise costs 15000 gold; a specific meal costs 90000 gold. Which would you like?",
-                    )
+                    Action::Reply(LINES.meals)
                 }
                 "stash" if Skill::Steward.owned(skills) => Action::OpenStash,
-                "bank" | "food" | "stash" => Action::Reply(MISSING_SKILL),
+                "bank" | "food" | "stash" => Action::Reply(LINES.missing_skill),
                 "goods" | "trade" => {
                     self.topic = Topic::Goods;
                     if Skill::Trader.owned(skills) {
-                        Action::Reply(
-                            "Choose various, exercise weapons, equipment, distance, wands, rods, potions, runes, supplies, tools, postal, buy loot, or imbuement packages.",
-                        )
+                        Action::Reply(LINES.goods)
                     } else {
-                        Action::Reply(
-                            "While I'm not a trader, I still have a collection of various items to sell.",
-                        )
+                        Action::Reply(LINES.limited_goods)
                     }
                 }
                 "lamp" if owner => {
                     self.topic = Topic::Lamp;
-                    Action::Reply("Are you sure you want me to go back to my lamp?")
+                    Action::Reply(LINES.lamp)
                 }
                 "outfit" if owner => Action::Outfit,
-                "lamp" | "outfit" => Action::Reply("You are not the master of this hireling."),
+                "lamp" | "outfit" => Action::Reply(LINES.not_owner),
                 _ => Action::Services,
             };
         }
@@ -122,7 +146,7 @@ impl Dialogue {
                 if Skill::Banker.owned(skills) {
                     Action::Bank
                 } else {
-                    Action::Reply(MISSING_SKILL)
+                    Action::Reply(LINES.missing_skill)
                 }
             }
             Topic::Lamp => {
@@ -130,9 +154,9 @@ impl Dialogue {
                 if text == "yes" && owner {
                     Action::ReturnLamp
                 } else if !owner {
-                    Action::Reply("You are not the master of this hireling.")
+                    Action::Reply(LINES.not_owner)
                 } else {
-                    Action::Reply("Alright then, I will be here.")
+                    Action::Reply(LINES.stay)
                 }
             }
             Topic::Food
@@ -140,7 +164,7 @@ impl Dialogue {
             | Topic::SpecificFood
             | Topic::SkillFood => {
                 if !Skill::Cook.owned(skills) {
-                    return Action::Reply(MISSING_SKILL);
+                    return Action::Reply(LINES.missing_skill);
                 }
                 self.food(&text, roll)
             }
@@ -158,11 +182,11 @@ impl Dialogue {
             Topic::Food => match text {
                 "specific" => {
                     self.topic = Topic::SpecificFood;
-                    return Action::Reply(FOOD_CHOICES);
+                    return Action::Reply(LINES.food_choices);
                 }
                 "surprise" => {
                     self.topic = Topic::SurpriseFoodConfirmation;
-                    return Action::Reply("Shall I prepare a surprise meal? Say yes or no.");
+                    return Action::Reply(LINES.surprise);
                 }
                 "yes" => food::ordinary(roll),
                 _ => None,
@@ -171,7 +195,7 @@ impl Dialogue {
                 Some(Some(plan)) => Some(plan),
                 Some(None) => {
                     self.topic = Topic::SkillFood;
-                    return Action::Reply(SKILL_CHOICES);
+                    return Action::Reply(LINES.skill_choices);
                 }
                 None => None,
             },
@@ -183,7 +207,7 @@ impl Dialogue {
             self.topic = Topic::Services;
             Action::Cook(plan)
         } else {
-            Action::Reply("Please choose a valid meal or skill for this order.")
+            Action::Reply(LINES.invalid_meal)
         }
     }
 
@@ -203,16 +227,19 @@ impl Dialogue {
             })
         };
         let Some((category, page)) = selection else {
-            return Action::Reply("Choose a category and page, or use next and previous.");
+            return Action::Reply(LINES.category);
         };
         if !catalogue::allowed(category, skills) {
-            return Action::Reply(MISSING_SKILL);
+            return Action::Reply(LINES.missing_skill);
         }
         self.category = Some(category);
         self.page = page;
         Action::Trade { category, page }
     }
 }
+
+#[cfg(test)]
+const MISSING_SKILL: &str = "Sorry, but I do not have mastery in this skill yet.";
 
 #[cfg(test)]
 mod tests {

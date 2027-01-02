@@ -19,6 +19,22 @@ use std::{future::Future, pin::Pin};
 pub type SourceBossCommit<'a> =
     Pin<Box<dyn Future<Output = Result<(), DurabilityError>> + Send + 'a>>;
 
+/// A lever whose boss, price and gate come from its content row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceRoom {
+    pub boss: &'static str,
+    pub creature: &'static str,
+    /// 0 checks an open cooldown but starts none.
+    pub cooldown_s: u32,
+    /// The new cooldown takes the place of an open one, which then refuses nothing.
+    pub replaces: bool,
+    /// The cooldown is for a boss that died. It binds a player who died in the same fight too.
+    pub at_kill: bool,
+    pub max_party: u8,
+    /// Quest, track and the lowest stage that every member needs.
+    pub gate: Option<(&'static str, &'static str, i64)>,
+}
+
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
@@ -35,6 +51,7 @@ pub enum SourceBossLever {
     EarlOsam,
     LordAzaram,
     ScarlettEtzel,
+    Room(SourceRoom),
 }
 
 #[derive(Clone)]
@@ -50,72 +67,146 @@ pub enum SourceBossAdmission {
     Reconcile,
 }
 
-impl SourceBossLever {
-    pub fn boss(self) -> &'static str {
-        match self {
-            Self::CourtWarlock => source::BOSS,
-            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
-            Self::Drume => "oteryn:boss.drume",
-            Self::Arbaziloth => "oteryn:boss.arbaziloth",
-            Self::FacelessBane => "oteryn:boss.faceless_bane",
-            Self::NightmareBeast => "oteryn:boss.the_nightmare_beast",
-            Self::DreadMaiden => "oteryn:boss.the_dread_maiden",
-            Self::FearFeaster => "oteryn:boss.the_fear_feaster",
-            Self::PaleWorm => "oteryn:boss.the_pale_worm",
-            Self::Unwelcome => "oteryn:boss.the_unwelcome",
-            Self::DukeKrule => "oteryn:boss.duke_krule",
-            Self::EarlOsam => "oteryn:boss.earl_osam",
-            Self::LordAzaram => "oteryn:boss.lord_azaram",
-            Self::ScarlettEtzel => "oteryn:boss.scarlett_etzel",
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Admission {
+    creature_key: String,
+    cooldown_seconds: u32,
+    max_party: u8,
+}
+
+struct Lever {
+    boss: String,
+    admission: Admission,
+}
+
+impl Admission {
+    fn resolve(self) -> Option<Lever> {
+        let suffix = self.creature_key.strip_prefix("oteryn:creature.")?;
+        if suffix.is_empty() || self.max_party == 0 || self.cooldown_seconds == 0 {
+            return None;
         }
+        Some(Lever {
+            boss: format!("oteryn:boss.{suffix}"),
+            admission: self,
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Levers<C, A> {
+    court_warlock: A,
+    cradle: A,
+    drume: A,
+    arbaziloth: C,
+    faceless_bane: C,
+    nightmare_beast: C,
+    dread_maiden: C,
+    fear_feaster: C,
+    pale_worm: C,
+    unwelcome: C,
+    duke_krule: C,
+    earl_osam: C,
+    lord_azaram: C,
+    scarlett_etzel: C,
+    court_warlock_stage: i64,
+    drume_stage: i64,
+}
+
+fn load_levers() -> Option<Levers<Lever, Lever>> {
+    let paths: Levers<String, Admission> = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/bosses/source-levers.json"
+    ))
+    .ok()?;
+    let rows =
+        oteryn_gameplay_content::content::bosses::activity_template::captured_boss_levers().ok()?;
+    let capture = |path: String| {
+        let row = rows.iter().find(|row| row.path == path)?;
+        Admission {
+            creature_key: row.creature_key.clone()?,
+            cooldown_seconds: row.cooldown_seconds?,
+            max_party: row.lever_positions.len().try_into().ok()?,
+        }
+        .resolve()
+    };
+    Some(Levers {
+        court_warlock: paths.court_warlock.resolve()?,
+        cradle: paths.cradle.resolve()?,
+        drume: paths.drume.resolve()?,
+        arbaziloth: capture(paths.arbaziloth)?,
+        faceless_bane: capture(paths.faceless_bane)?,
+        nightmare_beast: capture(paths.nightmare_beast)?,
+        dread_maiden: capture(paths.dread_maiden)?,
+        fear_feaster: capture(paths.fear_feaster)?,
+        pale_worm: capture(paths.pale_worm)?,
+        unwelcome: capture(paths.unwelcome)?,
+        duke_krule: capture(paths.duke_krule)?,
+        earl_osam: capture(paths.earl_osam)?,
+        lord_azaram: capture(paths.lord_azaram)?,
+        scarlett_etzel: capture(paths.scarlett_etzel)?,
+        court_warlock_stage: paths.court_warlock_stage,
+        drume_stage: paths.drume_stage,
+    })
+}
+
+// Every named lever must resolve before the first admission transaction.
+#[allow(clippy::expect_used)]
+static LEVERS: std::sync::LazyLock<Levers<Lever, Lever>> =
+    std::sync::LazyLock::new(|| load_levers().expect("invalid source lever catalogue"));
+
+#[test]
+fn source_levers_load() {
+    assert!(load_levers().is_some());
+}
+
+impl SourceBossLever {
+    fn admission(self) -> (&'static str, &'static str, u32, u8) {
+        let lever = match self {
+            Self::CourtWarlock => &LEVERS.court_warlock,
+            Self::Cradle => &LEVERS.cradle,
+            Self::Drume => &LEVERS.drume,
+            Self::Arbaziloth => &LEVERS.arbaziloth,
+            Self::FacelessBane => &LEVERS.faceless_bane,
+            Self::NightmareBeast => &LEVERS.nightmare_beast,
+            Self::DreadMaiden => &LEVERS.dread_maiden,
+            Self::FearFeaster => &LEVERS.fear_feaster,
+            Self::PaleWorm => &LEVERS.pale_worm,
+            Self::Unwelcome => &LEVERS.unwelcome,
+            Self::DukeKrule => &LEVERS.duke_krule,
+            Self::EarlOsam => &LEVERS.earl_osam,
+            Self::LordAzaram => &LEVERS.lord_azaram,
+            Self::ScarlettEtzel => &LEVERS.scarlett_etzel,
+            Self::Room(room) => return (room.boss, room.creature, room.cooldown_s, room.max_party),
+        };
+        let row = &lever.admission;
+        (
+            &lever.boss,
+            &row.creature_key,
+            row.cooldown_seconds,
+            row.max_party,
+        )
+    }
+
+    pub fn boss(self) -> &'static str {
+        self.admission().0
     }
 
     pub fn boss_key(self) -> &'static str {
         self.boss()
     }
 
-    pub(super) fn creature(self) -> &'static str {
-        match self {
-            Self::CourtWarlock => "oteryn:creature.court_warlock",
-            Self::Cradle => "oteryn:creature.the_monster",
-            Self::Drume => "oteryn:creature.drume",
-            Self::Arbaziloth => "oteryn:creature.arbaziloth",
-            Self::FacelessBane => "oteryn:creature.faceless_bane",
-            Self::NightmareBeast => "oteryn:creature.the_nightmare_beast",
-            Self::DreadMaiden => "oteryn:creature.the_dread_maiden",
-            Self::FearFeaster => "oteryn:creature.the_fear_feaster",
-            Self::PaleWorm => "oteryn:creature.the_pale_worm",
-            Self::Unwelcome => "oteryn:creature.the_unwelcome",
-            Self::DukeKrule => "oteryn:creature.duke_krule",
-            Self::EarlOsam => "oteryn:creature.earl_osam",
-            Self::LordAzaram => "oteryn:creature.lord_azaram",
-            Self::ScarlettEtzel => "oteryn:creature.scarlett_etzel",
-        }
+    /// The creature that `BossLever` names to the players.
+    pub fn creature(self) -> &'static str {
+        self.admission().1
     }
 
     fn cooldown_seconds(self) -> u64 {
-        match self {
-            Self::CourtWarlock
-            | Self::Cradle
-            | Self::Drume
-            | Self::FacelessBane
-            | Self::NightmareBeast => 72_000,
-            // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
-            Self::Arbaziloth => 20 * 60 * 60,
-            // The qualified source levers use Crystal's 20-hour default or the
-            // explicit 20-hour cooldown in the encounter definition.
-            Self::DreadMaiden | Self::FearFeaster | Self::PaleWorm | Self::Unwelcome => 72_000,
-            // Crystal actions_*_lever.lua use the BossLever 20-hour default.
-            Self::DukeKrule | Self::EarlOsam | Self::LordAzaram | Self::ScarlettEtzel => 72_000,
-        }
+        u64::from(self.admission().2)
     }
 
     fn max_party(self) -> usize {
-        if matches!(self, Self::PaleWorm | Self::NightmareBeast) {
-            10
-        } else {
-            5
-        }
+        usize::from(self.admission().3)
     }
 
     fn party_receipt(self, keys: &[BossRewardKey]) -> Vec<u8> {
@@ -129,6 +220,12 @@ impl SourceBossLever {
             // Character still receives a cooldown row in the same transaction.
             Sha256::new()
                 .chain_update(b"oteryn:pale-worm-roster:v1")
+                .chain_update(raw)
+                .finalize()
+                .to_vec()
+        } else if matches!(self, Self::Room(_)) && keys.len() > 5 {
+            Sha256::new()
+                .chain_update(b"oteryn:boss-room-roster:v1")
                 .chain_update(raw)
                 .finalize()
                 .to_vec()
@@ -268,10 +365,10 @@ impl DurabilityRoot {
 
             for fence in &party {
                 let quest_gate = match lever {
-                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
+                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, LEVERS.court_warlock_stage)),
                     SourceBossLever::Drume => {
                         use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
-                        Some((lion::QUEST, lion::MISSION, 4))
+                        Some((lion::QUEST, lion::MISSION, LEVERS.drume_stage))
                     }
                     SourceBossLever::Arbaziloth
                     | SourceBossLever::FacelessBane
@@ -285,6 +382,7 @@ impl DurabilityRoot {
                     | SourceBossLever::EarlOsam
                     | SourceBossLever::LordAzaram
                     | SourceBossLever::ScarlettEtzel => None,
+                    SourceBossLever::Room(room) => room.gate,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
@@ -300,7 +398,7 @@ impl DurabilityRoot {
                     "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns
                                     WHERE character_id=encode($1,'hex')::uuid)",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                if pending {
+                if pending && !matches!(lever, SourceBossLever::Room(room) if room.at_kill) {
                     return Ok(None);
                 }
             }
@@ -317,6 +415,16 @@ impl DurabilityRoot {
             };
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
+            if matches!(lever, SourceBossLever::Room(room) if room.replaces) {
+                // The same transaction writes the new row, under the root locks above.
+                for key in &keys {
+                    sqlx::query(
+                        "DELETE FROM game_character_boss_cooldowns
+                          WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2",
+                    ).bind(key.character.as_bytes().as_slice()).bind(key.boss.as_str())
+                        .execute(&mut *tx).await?;
+                }
+            }
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
                 admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted_epoch,
             }).await.map_err(cooldown_error)?;
@@ -341,7 +449,7 @@ impl DurabilityRoot {
     }
 }
 
-fn cooldown_error(error: BossRewardStateError) -> DurabilityError {
+pub(super) fn cooldown_error(error: BossRewardStateError) -> DurabilityError {
     match error {
         BossRewardStateError::Unavailable(error) => error,
         _ => DurabilityError::InvalidStoredState,

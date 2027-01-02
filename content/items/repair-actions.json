@@ -1,0 +1,12 @@
+{
+  "helmet": "oteryn:item.tibia.i22062",
+  "achievement": "oteryn:achievement/goo_goo_dancer",
+  "total": 100,
+  "failure": "50% chance, the item was broken.",
+  "chance": 50,
+  "muck_target": 16102,
+  "mending_target": 12737,
+  "mending_product": 20182,
+  "moonlight_target": 22060,
+  "moonlight_product": 22061
+}

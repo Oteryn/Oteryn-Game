@@ -87,7 +87,7 @@ pub fn apply_result(panel: &mut DailyRewardPanel, response: &DailyRewardResponse
                 2 => tr!("Daily reward already claimed"),
                 3 => tr!("Daily reward request was invalid"),
                 4 if remote => tr!("The daily reward cannot be claimed now"),
-                4 => tr!("Open the daily reward shrine within reach, then refresh"),
+                4 => tr!("Use a reward shrine to collect your daily reward"),
                 5 => tr!("Daily reward content is unavailable"),
                 6 => tr!("Daily reward content changed; refresh before claiming"),
                 _ => tr!("Daily reward claim was refused"),

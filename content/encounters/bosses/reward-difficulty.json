@@ -1,0 +1,12 @@
+{
+  "minimums": [
+    [
+      "oteryn:item.tibia.i54640",
+      5
+    ],
+    [
+      "oteryn:item.tibia.i54651",
+      10
+    ]
+  ]
+}

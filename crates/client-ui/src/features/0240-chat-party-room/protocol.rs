@@ -53,7 +53,8 @@ pub fn push_line(
     if !matches!(
         line,
         oteryn_client_runtime::cl25a_protocol::ChatLine::Party { .. }
-    ) {
+    ) || !panel.communication.visible(&line)
+    {
         return;
     }
     panel.lines.push(line);

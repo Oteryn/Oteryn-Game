@@ -131,7 +131,7 @@ impl Hud {
         };
         let owner = self.app.world().non_send::<HostOwner>();
         let input = NormalizedInputEvent::Key {
-            code: KeyCode::new(69)?,
+            code: KeyCode::new(65)?,
             state: ButtonState::Pressed,
             modifiers: Modifiers::one(Modifier::Control)
                 .with(Modifier::Alt)

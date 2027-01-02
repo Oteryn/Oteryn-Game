@@ -142,6 +142,17 @@ pub(super) async fn exercise(
     let definition = index
         .definition_ref("Item", "oteryn:item.tibia.i22107", "definition-r1")
         .ok_or("survey map definition")?;
+    // The hive outpost landmark opens only after the outpost Mini World Change.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
+        h,
+        owner,
+        admitted,
+        &[(ASSIGNMENT.into(), 1)],
+        &["oteryn:quest.authored.hive_outpost_mini_world_change".into()],
+        152,
+    )
+    .await?;
+    owner.refresh_quest_session(session, false).await;
     let landmarks = landmarks()?;
     let mut surveyed = 0;
     for landmark in landmarks {

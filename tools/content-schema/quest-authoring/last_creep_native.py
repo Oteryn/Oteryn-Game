@@ -80,6 +80,7 @@ def prize_dialogue():
     npc = 'oteryn:npc.casper'
     sources = ['https://www.tibiawiki.com.br/index.php?title=Last_Creep_Standing&oldid=443758',
                'https://tibia.fandom.com/index.php?curid=50863&oldid=1050074',
+               'https://tibia.fandom.com/wiki/Last_Creep_Standing/Spoiler',
                f'crystal:{PIN}:data/items/items.xml']
 
     def reward(item, count=1):
@@ -89,22 +90,22 @@ def prize_dialogue():
         return {'track': f'oteryn:quest-progress/authored/last_creep_standing/s{stage}',
                 'minimum': before, 'maximum': before, 'set': after}
 
-    def callback(key, keyword, storage, give, reply, **extra):
+    def callback(key, keywords, storage, give, reply, **extra):
         return {'key': f'oteryn:quest-reward/last-creep/{key}', 'quest': QUEST, 'npc': npc,
-                'keywords': [keyword], 'topic': 0, 'next_topic': 0, 'storage': storage,
+                'keywords': keywords, 'topic': 0, 'next_topic': 0, 'storage': storage,
                 'give': give, 'outfit': None, 'achievement': None, 'take': [],
                 'reply': [reply], 'sources': sources, **extra}
 
     box = reward(12057)
     callbacks = [
-        callback('intake', 'change', [track(1, 0, 1)], reward(12251),
-                 'Take this Shapechanger and use the challenge marker to enter the trial.'),
-        callback('report', 'reward', [{**track(10, 1, 1), 'preserve': True},
+        callback('intake', ['change', 'shape changer'], [track(1, 0, 1)], reward(12251),
+                 'Since you asked that cute and nice, I offer you this strange device.'),
+        callback('report', ['reward'], [{**track(10, 1, 1), 'preserve': True},
                                       track(11, 0, 1), track(12, 0, 1)],
-                 box, 'Here is your prize box for winning the trial.',
+                 box, 'Thanks little hero for trying so hard. In the name of Lord Kurik here is your reward!',
                  completes=True, achievement='oteryn:achievement/master_shapeshifter',
                  failure_reply=['Claim the ring in the safe room before requesting your prize.']),
-        callback('open-box', 'open trial prize', [{**track(11, 1, 1), 'preserve': True}], reward(3178, 10),
+        callback('open-box', ['open trial prize'], [{**track(11, 1, 1), 'preserve': True}], reward(3178, 10),
                  'You open the trial prize box.',
                  **{'take': [box], 'carried_item': box['item'], 'carried_exchange': True,
                     'repeatable': True, 'per_occurrence_mint': True, 'weighted_rewards': [
@@ -115,7 +116,7 @@ def prize_dialogue():
     return {
         'content/quests/npc-callbacks/last-creep.json': {'schema': 1, 'callbacks': callbacks},
         'content/dialogues/quests/last-creep-greetings.json': {
-            'schema': 1, 'npcs': [{'npc': npc, 'greet': 'Welcome to the trial. Ask me for a change or a reward.',
+            'schema': 1, 'npcs': [{'npc': npc, 'greet': 'Hello and greetings! How I love our meetings!',
                                     'farewell': 'Until next time.', 'walkaway': 'Good luck in the trial.',
                                     'sources': sources}],
         },

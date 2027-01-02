@@ -109,4 +109,5 @@ message NpcQuoteDetailsV1 {
   uint32 maximum_quantity = 2; // 0..10,000 for the ordinary transaction.
   optional uint32 packed_maximum_quantity = 3; // Capability 743, 0..10,000.
   optional uint32 packed_stack_maximum = 4; // Capability 743, 1..100.
+  uint32 nested_sell_units = 5; // Capability 806, sell quotes only, 0..50000.
 }

@@ -19,7 +19,8 @@
       ],
       "reply": [
         "Are you ready to try out our new research equipment?"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.spectulus",
@@ -166,6 +167,26 @@
           "minimum": 3,
           "maximum": 4
         }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "research"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "While I analyse the measurements, I need you to test the spirit cage Sinclair developed. Ask him for the cage and use it on the remains of a common ghost so we can study its essence here at the academy."
       ]
     },
     {

@@ -14,8 +14,13 @@ use crate::domain::{
 use oteryn_gameplay_content::content::ReferenceItemField::Known;
 use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 
-pub const CRUSHER_KEY: &str = "oteryn:item.tibia.i46627";
-pub(super) const RECIPE: &str = "oteryn:gem-atelier.crush";
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/gem-crusher.json"),
+    crusher_key: Key,
+    recipe: Key,
+);
+
+pub const CRUSHER_KEY: &str = PROFILE.crusher_key;
+pub(super) const RECIPE: &str = PROFILE.recipe;
 
 /// An existing plain fragment stack that can hold the entire output in the
 /// main backpack. The craft receipt carries the locked item and custody preimages.
@@ -44,7 +49,7 @@ pub(super) async fn stack_output<C: ItemLoopContent>(
            AND i.definition_family='Item' AND i.definition_production_key=$4
            AND i.definition_revision_ref=$5 AND i.quantity BETWEEN 1 AND $7
            AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
-           AND NOT EXISTS(SELECT 1 FROM game_item_timed_states WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=i.item_instance_id)
            AND NOT EXISTS(SELECT 1 FROM game_item_fluid_states WHERE item_instance_id=i.item_instance_id)

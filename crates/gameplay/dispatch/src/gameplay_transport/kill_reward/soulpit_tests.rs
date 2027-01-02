@@ -57,6 +57,7 @@ fn soulpit_boss_uses_existing_weapon_points_owner_once_without_normal_kill_credi
             damage_shares: vec![crate::foundation::RewardDamageShare {
                 character: crate::foundation::CharacterId::decode(&id(6)).map_err(debug)?,
                 total: 1,
+                summon: 0,
                 lease_generation: Some(1),
                 session: Some(session),
                 last_damage_at_ms: Some(100_000),

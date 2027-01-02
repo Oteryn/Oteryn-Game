@@ -52,6 +52,7 @@ mod wake_exit;
 #[cfg(test)]
 mod wake_exit_matrix;
 use command::CommandOutcome;
+pub(super) use command::busy_attempt;
 pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};
 mod cooldowns;
 mod effects;
@@ -62,6 +63,11 @@ mod result;
 mod route;
 #[cfg(test)]
 pub(super) use route::REGISTERED_ROUTES;
+
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::connection::serve::{
+    CommandFailure, ServeEnd,
+};
+
 mod use_effects;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -156,11 +162,6 @@ impl BufferedStep {
     }
 }
 
-/// Routes a storage refusal through the ordinary sequenced USE result.
-pub(crate) fn reject_unavailable_use() -> UseOutcome {
-    UseOutcome::rejected()
-}
-
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
 async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output = T>) -> T {
@@ -214,6 +215,8 @@ struct ServeState {
     chase_yielded: bool,
     input_after_refresh: bool,
     next_periodic_refresh: u8,
+    /// Visibility refreshes in a row that showed nothing new because their reads were put off.
+    deferred_views: u8,
     chase_due: Option<tokio::time::Instant>,
     held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
     buffered: Option<BufferedStep>,
@@ -363,114 +366,6 @@ impl Drop for ServeState {
                     self.sequence,
                 );
             }
-        }
-    }
-}
-
-pub(crate) enum ServeEnd {
-    Transferred(Box<AdmittedSession>),
-    Disconnected,
-    CommandFailure(CommandFailure),
-    FrameReadFailed(std::io::ErrorKind),
-    CommandRecovery(&'static str),
-    ControlLost(&'static str),
-    LoggedOut,
-    Closed(FoundationProtocolError),
-}
-
-pub(crate) struct CommandFailure {
-    stage: &'static str,
-    kind: String,
-}
-
-impl ServeEnd {
-    fn log_command_close(
-        &self,
-        admitted: AdmittedSession,
-        command: Option<u32>,
-        failure: Option<CommandFailure>,
-    ) {
-        let (stage, kind) = if let Some(failure) = failure {
-            (failure.stage, failure.kind)
-        } else {
-            match self {
-                Self::CommandFailure(failure) => (failure.stage, failure.kind.clone()),
-                Self::CommandRecovery(stage) => (*stage, "OutcomeUnavailable".into()),
-                Self::ControlLost(stage) => (*stage, "ControlLost".into()),
-                Self::Disconnected => ("command", "OutcomeUnavailable".into()),
-                Self::Closed(error) => ("command", format!("{error:?}")),
-                Self::FrameReadFailed(error) => ("command", format!("{error:?}")),
-                Self::LoggedOut | Self::Transferred(_) => return,
-            }
-        };
-        let command = command.map_or_else(|| "unknown".into(), |kind| kind.to_string());
-        operator_event(&format!(
-            "event=serve_command_close stage={stage} kind={kind} command={command} next_command_id={}",
-            admitted.continuity.next_command_id,
-        ));
-    }
-
-    fn command_recovery(woken: bool, reason: &'static str) -> Self {
-        if woken {
-            Self::ControlLost(reason)
-        } else {
-            Self::CommandRecovery(reason)
-        }
-    }
-
-    #[track_caller]
-    fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
-        self.finish_with_phase(admitted, None)
-    }
-
-    #[track_caller]
-    fn finish_with_phase(
-        self,
-        admitted: AdmittedSession,
-        phase: Option<&'static str>,
-    ) -> ConnectionEnd {
-        if let Self::Closed(error) = &self {
-            crate::gameplay_transport::listener::transport_owner(admitted);
-            crate::durability::set_holder_session_generations(
-                admitted.continuity.connection_generation,
-                admitted
-                    .item_fence
-                    .map(|fence| fence.character_lease_generation),
-            );
-
-            crate::gameplay_transport::tcp_tls::record_protocol_failure(error);
-        }
-        let reason = match &self {
-            Self::Transferred(_) => "transferred",
-            Self::Disconnected | Self::CommandFailure(_) => "disconnected",
-            Self::FrameReadFailed(_) => "frame_read_failed",
-            Self::CommandRecovery(_) => "command_recovery",
-            Self::ControlLost(_) => "control_lost",
-            Self::LoggedOut => "logged_out",
-            Self::Closed(_) => "protocol_error",
-        };
-        let path = match &self {
-            Self::CommandRecovery(path) | Self::ControlLost(path) => format!(" path={path}"),
-            _ => String::new(),
-        };
-        let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
-        operator_event(&format!(
-            "event=serve_end reason={reason}{path}{phase} source={} next_command_id={} server_sequence={}",
-            std::panic::Location::caller(),
-            admitted.continuity.next_command_id,
-            admitted.continuity.server_sequence,
-        ));
-        match self {
-            Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected | Self::CommandFailure(_) | Self::CommandRecovery(_) => {
-                ConnectionEnd::AdmittedThenDisconnected(admitted)
-            }
-            Self::FrameReadFailed(kind) => {
-                ConnectionEnd::AdmittedThenFrameReadFailed(admitted, kind)
-            }
-            Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
-            Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
-            Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
         }
     }
 }
@@ -738,6 +633,7 @@ where
             // House services carry their own routing and view futures. Keep that
             // branch off the Channel connection's inline future, as for autowalk.
             let source_generation = admitted.continuity.connection_generation;
+            let mut leftover = None;
             admitted = match house_transfer::start(
                 stream,
                 admitted,
@@ -752,6 +648,7 @@ where
                     repaired_io: repaired_io.take(),
                     liveness: &mut liveness,
                 },
+                &mut leftover,
             )
             .await
             {
@@ -759,6 +656,12 @@ where
                 Err(end) => return *end,
             };
             liveness = liveness.handed_off(source_generation);
+            if let Some(frames) = leftover {
+                // The client did not ask for this exit, so commands for the House can still be
+                // on their way. The session binding drops them.
+                binding.replaced();
+                activity_input = Some((frames, None));
+            }
             // The House exit is a new destination bootstrap on the same socket.
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
@@ -866,7 +769,9 @@ where
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
             if !motd_was_sent {
-                root_authority.server_modal_login_notice(session.admitted);
+                root_authority
+                    .server_modal_login_notice(session.admitted)
+                    .await;
             }
         }
         // Seed capacity after the snapshot and any mandatory activity acknowledgement.
@@ -895,6 +800,10 @@ where
                     ));
                     liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
+                    // The destination snapshot is a join: it gets the recovery window of a join,
+                    // not one command window for each of its reads.
+                    join_deadline =
+                        Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
@@ -965,6 +874,10 @@ where
                     ));
                     liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
+                    // The destination snapshot is a join: it gets the recovery window of a join,
+                    // not one command window for each of its reads.
+                    join_deadline =
+                        Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
@@ -1014,6 +927,11 @@ where
                         ));
                         liveness = session.liveness.handed_off(session.generation);
                         admitted = next;
+                        // The destination snapshot is a join: it gets the recovery window of a join,
+                        // not one command window for each of its reads.
+                        join_deadline = Some(
+                            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                        );
                         integrity = std::mem::take(&mut session.integrity);
                         break;
                     }
@@ -1122,7 +1040,7 @@ pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
         payload: &payload,
     };
     loop {
-        match route::step(authority, &mut session, command, false).await {
+        match route::step(authority, &mut session, command, false, None).await {
             route::StepAction::Dispatch(Dispatch::Step(outcome, wait_ms)) => {
                 return Ok((outcome, wait_ms));
             }

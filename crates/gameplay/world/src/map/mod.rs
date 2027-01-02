@@ -6,12 +6,21 @@
 //! a compact, read-only model of every tile that every Channel of the World shares by `Arc`.
 //! Any failure refuses the whole bundle.
 
+type Key = &'static str;
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/item-ground.json",
+    item_ground: [(Key,u16); 7],
+}
+
 use oteryn_world_bundle::Error;
 use oteryn_world_bundle::bundle::{
     self, BUNDLE_BUDGET, BuildClass, DIGEST, Manifest, READ_CAPS, ReadCaps, Sector, TerrainKind,
 };
 use oteryn_world_bundle::sector::{Budget, SECTOR_SIZE};
 use std::fmt;
+
+#[doc(hidden)]
+pub use oteryn_gameplay_world_change::content_constants;
 
 pub mod boot;
 pub mod daily;
@@ -410,7 +419,8 @@ impl WorldBase {
             uniques,
         })
     }
-    /// Rebuild a pinned base with its admitted immutable epoch composition.
+    /// The base of a decoded bundle, for tests that edit one before they load it.
+    #[cfg(test)]
     pub(super) fn composed(
         bundle: &bundle::Bundle,
         keys: &[&str],
@@ -610,13 +620,14 @@ pub fn load_with_spawns(
     pins: &BundlePins,
     limits: LoadLimits,
 ) -> Result<(WorldBase, oteryn_world_bundle::spawn::Table), LoadError> {
-    load_daily_spawns(data, pins, limits, None)
+    load_daily_spawns(data, pins, limits, None, None)
 }
 
 fn load_daily_spawns(
     data: &[u8],
     pins: &BundlePins,
     limits: LoadLimits,
+    selection: Option<&oteryn_world_bundle::layers::Selection>,
     daily: Option<&daily::Projection>,
 ) -> Result<(WorldBase, oteryn_world_bundle::spawn::Table), LoadError> {
     // The trailer is the digest the reader then verifies; a bundle that does not claim the
@@ -631,7 +642,7 @@ fn load_daily_spawns(
     }
     let mut builder = Builder::default();
     let mut refused = None;
-    let visited = daily::visit(data, limits, daily, |manifest, sector| {
+    let visited = daily::visit(data, limits, selection, daily, |manifest, sector| {
         if builder.palette.is_none() {
             if let Err(error) = check_pins(manifest, pins) {
                 refused = Some(error);
@@ -704,6 +715,17 @@ fn check_pins(manifest: &Manifest, pins: &BundlePins) -> Result<(), LoadError> {
     Ok(())
 }
 
+/// The ground speed of a walkable ground that shipped under an Item key.
+fn item_ground_speed(entry: &bundle::PaletteEntry) -> Option<u16> {
+    if entry.family != bundle::Family::Item {
+        return None;
+    }
+    FACTS
+        .item_ground
+        .iter()
+        .find_map(|&(key, speed)| (entry.key == key).then_some(speed))
+}
+
 /// The compact id and ground semantics of every palette index.
 fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
     manifest
@@ -719,29 +741,8 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                     (terrain.kind == TerrainKind::Ground)
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
-                .or(match (entry.family, entry.key.as_str()) {
-                    // The shovel keeps these covers as Items. Their official
-                    // appearances still carry walkable ground (Crystal
-                    // items.xml:1002–1006 and 1020–1026).
-                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i593") => {
-                        Some((true, 160))
-                    }
-                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i606") => {
-                        Some((true, 170))
-                    }
-                    // The map places these grounds under their Item ids; the
-                    // Terrain records of the same ids are walkable banks.
-                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i470") => {
-                        Some((true, 95))
-                    }
-                    (
-                        oteryn_world_bundle::bundle::Family::Item,
-                        "oteryn:item.tibia.i32688"
-                        | "oteryn:item.tibia.i32690"
-                        | "oteryn:item.tibia.i48227",
-                    ) => Some((true, 150)),
-                    _ => None,
-                }),
+                // Shovel covers and walkable banks shipped under Item keys.
+                .or_else(|| item_ground_speed(entry).map(|speed| (true, speed))),
         })
         .collect()
 }

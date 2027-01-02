@@ -1,5 +1,26 @@
 //! Source-qualified Summer callbacks composed with the shared spell and condition owners.
 //! Entry, party gates, cooldowns and normal/final transitions remain source-unavailable.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../content/encounters/bosses/summer-mechanics.json",
+    cannon_charge_per_crystal: u16,
+    fanatic_count: usize,
+    cannon_quotas: [u16; 2],
+    plate_quotas: [u16; 2],
+    cannon_ms: u32,
+    crystal_ms: u32,
+    plate_ms: u32,
+    rivals_ms: u32,
+    disruptive_ms: u32,
+    curse_interval_ms: u64,
+    curse_tick_ms: u32,
+    curse_chance_ppm: u32,
+    caster: Key,
+    ability: Key,
+    condition: Key,
+    stations: u8,
+}
+
 use super::phase_controller::timed::{ChargeCycle, OrderedCycle, Simultaneous, Window};
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::content::native_gameplay::CreatureProfileRecord;
@@ -13,19 +34,19 @@ use oteryn_gameplay_foundation::foundation::profile_schedule::ScheduleList;
 // Difficulty-one windows from the Make Believe walkthrough. The report of
 // short-lived crystals gives no numeric lifetime. Use the documented room
 // portal cooldown for the provisional lifetime.
-pub const CANNON_CHARGE_PER_CRYSTAL: u16 = 10;
-pub const FANATIC_COUNT: usize = 8;
+pub const CANNON_CHARGE_PER_CRYSTAL: u16 = FACTS.cannon_charge_per_crystal;
+pub const FANATIC_COUNT: usize = FACTS.fanatic_count;
 
 pub fn mimar_cannons() -> Result<ChargeCycle<2>, CarrierError> {
-    ChargeCycle::new([100, 100], 0, 45_000)
+    ChargeCycle::new(FACTS.cannon_quotas, 0, FACTS.cannon_ms)
 }
 
 pub fn mimar_crystal(created_ms: u64) -> Result<Window, CarrierError> {
-    Window::new(created_ms, 30_000)
+    Window::new(created_ms, FACTS.crystal_ms)
 }
 
 pub fn maior_plates() -> Result<ChargeCycle<2>, CarrierError> {
-    ChargeCycle::new([20, 30], 3, 20_000)
+    ChargeCycle::new(FACTS.plate_quotas, FACTS.stations, FACTS.plate_ms)
 }
 
 /// The damage owner selects the top contributor before crediting a guardian.
@@ -50,7 +71,7 @@ pub fn fanatic_formation() -> Simultaneous<FANATIC_COUNT> {
     Simultaneous::default()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum Rival {
     Knight,
     Paladin,
@@ -60,12 +81,11 @@ pub enum Rival {
 }
 
 pub fn phosphorus_rivals() -> Result<OrderedCycle<Rival, 5>, CarrierError> {
-    use Rival::{Druid, Knight, Monk, Paladin, Sorcerer};
-    OrderedCycle::new([Knight, Paladin, Sorcerer, Druid, Monk], 40_000)
+    OrderedCycle::new(DATA.rivals, FACTS.rivals_ms)
 }
 
 pub fn phosphorus_disruptive_energy(created_ms: u64) -> Result<Window, CarrierError> {
-    Window::new(created_ms, 4_000)
+    Window::new(created_ms, FACTS.disruptive_ms)
 }
 
 /// Contact damage scales with current HP and cannot overflow at large values.
@@ -76,18 +96,62 @@ pub fn phosphorus_rift_damage(current_hp: u64) -> u64 {
 
 /// Crystal 201189f, spells_phosphorus_curse.lua:8-13. The Lua accumulator is
 /// multiplied before flooring each emitted tick; flooring the accumulator changes the rule.
-pub const PHOSPHORUS_CURSE_TICKS: [u32; 21] = [
-    300, 345, 396, 456, 524, 603, 693, 798, 917, 1055, 1213, 1395, 1605, 1845, 2122, 2441, 2807,
-    3228, 3712, 4269, 4909,
-];
+pub const PHOSPHORUS_CURSE_TICKS: CurseTicks = CurseTicks;
+
+// Dispatch consumes the schedule by value.
+#[derive(Clone, Copy)]
+pub struct CurseTicks;
+impl std::ops::Deref for CurseTicks {
+    type Target = [u32; 21];
+    fn deref(&self) -> &Self::Target {
+        &DATA.ticks
+    }
+}
+impl IntoIterator for CurseTicks {
+    type Item = u32;
+    type IntoIter = std::array::IntoIter<u32, 21>;
+    fn into_iter(self) -> Self::IntoIter {
+        DATA.ticks.into_iter()
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    ticks: [u32; 21],
+    rivals: [Rival; 5],
+}
+
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/bosses/summer-2026.json"
+    ))
+    .expect("invalid embedded summer-2026")
+});
+
+#[test]
+fn embedded_rows_preserve_source_invariants() {
+    assert_eq!(DATA.rivals.len(), 5);
+    assert!(
+        DATA.rivals
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DATA.rivals[..i].iter().any(|other| other == row))
+    );
+    assert!(DATA.ticks.windows(2).all(|w| w[0] < w[1]));
+}
 
 /// Admit exactly the already-authored source body. Other Summer encounters retain the
 /// typed missing closure and `W16_ADMISSION_AND_PHASE_SOURCE_MISSING` provenance marker.
 pub fn is_phosphorus_curse(record: &CreatureProfileRecord, source: &SpellSource) -> bool {
-    if record.profile.target.key != "oteryn:creature.phosphorus_final"
+    if record.profile.target.key != FACTS.caster
         || record.profile.target.revision != "definition-r1"
         || source.creature_key != record.profile.target.key
-        || source.ability.key != "oteryn:ability.spell.phosphorus_curse"
+        || source.ability.key != FACTS.ability
         || source.ability.revision != "definition-r1"
         || source.entry_index != 1
         || source.list != ScheduleList::Attack
@@ -120,8 +184,8 @@ pub fn is_phosphorus_curse(record: &CreatureProfileRecord, source: &SpellSource)
     // Crystal phosphorus_final.lua:84: native AI scheduling, not a second timer.
     if !behavior.attacks.get(1).is_some_and(|entry| {
         entry.ability == source.ability
-            && entry.interval_ms == 12_000
-            && entry.chance_ppm == 1_000_000
+            && entry.interval_ms == FACTS.curse_interval_ms
+            && entry.chance_ppm == FACTS.curse_chance_ppm
             && entry
                 .magnitude
                 .as_ref()
@@ -132,7 +196,7 @@ pub fn is_phosphorus_curse(record: &CreatureProfileRecord, source: &SpellSource)
     let [condition] = source.conditions.as_slice() else {
         return false;
     };
-    if condition.key() != "oteryn:effect.spell.phosphorus_curse.effect-condition-1"
+    if condition.key() != FACTS.condition
         || condition.revision() != 1
         || condition.values()
             != (ConditionValues::DamageSchedule {
@@ -153,6 +217,8 @@ pub fn is_phosphorus_curse(record: &CreatureProfileRecord, source: &SpellSource)
             .iter()
             .zip(PHOSPHORUS_CURSE_TICKS)
             .all(|(segment, damage)| {
-                segment.count == 1 && segment.interval_ms == 2_000 && segment.amount == damage
+                segment.count == 1
+                    && segment.interval_ms == FACTS.curse_tick_ms
+                    && segment.amount == damage
             })
 }

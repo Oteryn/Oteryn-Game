@@ -9,6 +9,24 @@ pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
     ));
 }
 
+/// One part of a long row. A part that fails is printed and its row fails at the end, but the
+/// parts that do not need it still run, so one round shows every defect and not only the first.
+pub(super) async fn part<T>(
+    row: &str,
+    name: &str,
+    budget_s: u64,
+    action: impl Future<Output = TestResult<T>>,
+) -> Option<T> {
+    let budget = Duration::from_secs(budget_s);
+    let error = match verdict::indexed_timeout(budget, verdict::observe(action)).await {
+        Ok(Ok(value)) => return Some(value),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => format!("deadline exceeded ({budget_s}s)"),
+    };
+    evidence(&format!("{row}_GAP step={name} observed={error:?}"));
+    None
+}
+
 pub(super) struct Seeded {
     pub(super) profile: &'static str,
     pub(super) reason: &'static str,
@@ -133,26 +151,267 @@ pub(super) async fn await_state<T>(
     }
 }
 
-/// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
-/// that fixture logout gives a Busy reply. Any other reply is returned as it came.
+/// Whether a refused command met a busy owner, so that nothing happened and it may be sent again:
+/// the bare busy payload, or `RefusalDetail::Busy` in detail field 15 (capabilities 66 and 744).
+/// The bytes `[8, 10]` are no such answer. They are field 1, the outcome of the command itself:
+/// `SpellCastDisposition::Rejected`, `UseDisposition::NoTarget` or `ItemMoveOutcome::SlotMismatch`.
+pub(super) fn is_busy_refusal(status: CommandStatus, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    let busy = status == CommandStatus::Rejected
+        && (payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || matches!(
+                split_command_refusal_detail(payload),
+                Ok((_, Some(RefusalDetail::Busy)))
+            ));
+    note_busy_answer(busy);
+    busy
+}
+
+/// Busy answers since the last row verdict: how many, the longest time that they went on without
+/// another answer between them, and since when they go on now.
+static BUSY_ANSWERS: std::sync::Mutex<(u64, Duration, Option<tokio::time::Instant>)> =
+    std::sync::Mutex::new((0, Duration::ZERO, None));
+
+/// Records whether one command met a busy server. `is_busy_refusal` calls it for every reply
+/// that it judges; a caller that sees the emptied typed reply calls it itself.
+pub(super) fn note_busy_answer(busy: bool) {
+    let mut answers = BUSY_ANSWERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(since) = answers.2 {
+        answers.1 = answers.1.max(since.elapsed());
+    }
+    if busy {
+        answers.0 += 1;
+        answers.2.get_or_insert_with(tokio::time::Instant::now);
+    } else {
+        answers.2 = None;
+    }
+}
+
+/// The busy answers for the verdict of the row that ends here; the next row starts from zero.
+pub(in crate::qualification) fn take_busy_answers() -> (u64, Duration) {
+    let mut answers = BUSY_ANSWERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (resends, longest, _) = std::mem::replace(&mut *answers, (0, Duration::ZERO, None));
+    (resends, longest)
+}
+
+/// The client session empties the body of a busy reply (session `gated_command.rs`), so a row
+/// that reads only the typed reply takes a busy owner for a plain refusal. Busy changed nothing:
+/// the same command is sent again, within the bound that fixture logout gives a Busy reply. A
+/// server that stays busy is an error, so no row can take it for the refusal that it expects;
+/// any other reply comes back as it came.
+pub(in crate::qualification) trait SettledReply {
+    async fn settled_reply(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<
+        oteryn_dev_client::native_session::GatedCommandResult,
+        oteryn_dev_client::native_session::SessionError,
+    >;
+}
+
+impl<S: oteryn_dev_client::native_session::SessionStream> SettledReply
+    for oteryn_dev_client::native_session::Session<S>
+{
+    async fn settled_reply(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<
+        oteryn_dev_client::native_session::GatedCommandResult,
+        oteryn_dev_client::native_session::SessionError,
+    > {
+        let sent = tokio::time::Instant::now();
+        loop {
+            let (reply, frame) = self
+                .gated_command_with_frame(capability, command_type, payload)
+                .await?;
+            let (_, raw) =
+                oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+            if !is_busy_refusal(raw.status, &raw.payload) {
+                return Ok(reply);
+            }
+            evidence(&format!(
+                "COMMAND busy type={command_type} after_ms={}",
+                sent.elapsed().as_millis()
+            ));
+            if sent.elapsed() >= Duration::from_secs(15) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("command type {command_type} still answered busy after 15 s"),
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+}
+
+/// The id of the command sent last. A busy reply uses up its id, so the reply of
+/// `settled_reply` belongs to this id and not to the one that was free before the call.
+pub(super) fn last_command_id<S: oteryn_dev_client::native_session::SessionStream>(
+    client: &oteryn_dev_client::native_session::Session<S>,
+) -> u64 {
+    client.next_command_id().saturating_sub(1)
+}
+
+/// The same bound for the raw reply of one command; see `SettledReply`.
 pub(super) async fn command_unless_busy(
     client: &mut oteryn_dev_client::DevClientSession,
     capability: u32,
     command_type: u32,
     payload: &[u8],
 ) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    Ok(client
+        .session_mut()
+        .settled_reply(capability, command_type, payload)
+        .await?)
+}
+
+/// One item move with its raw reply payload and the time the answer took. The typed outcome
+/// folds a busy refusal into Rejected (session_commands.rs, `exchange_move`), so the raw reply
+/// tells them apart. Busy moved nothing: the same move is sent again.
+pub(in crate::qualification) async fn move_item_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client.move_item(intent).await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("item move result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if is_busy_refusal(reply.status, &reply.payload) && tokio::time::Instant::now() < until {
+            evidence(&format!(
+                "ITEM_MOVE busy source={:?}, sent again",
+                intent.source
+            ));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
+/// The equipment toggle, repeated on a busy reply in the same way.
+pub(super) async fn equip_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client
+            .session_mut()
+            .equip_item_definition(definition)
+            .await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("equip result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if is_busy_refusal(reply.status, &reply.payload) && tokio::time::Instant::now() < until {
+            evidence(&format!("EQUIP busy definition={definition}, sent again"));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
+/// USE one carried item. A busy refusal changed nothing, so the same USE is sent again within
+/// `limit`. Any other answer, a typed `Rejected` included, is returned as it came, with the
+/// moment its own USE was sent.
+pub(super) async fn use_item_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+    limit: Duration,
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    oteryn_protocol_oteryn::world_object::UseDisposition,
+    tokio::time::Instant,
+)> {
+    use oteryn_protocol_oteryn::world_object;
+    let payload = world_object::encode_use_item_intent(handle);
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        let sent = tokio::time::Instant::now();
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let busy = is_busy_refusal(reply.status, &reply.payload);
+        if busy && tokio::time::Instant::now() < deadline {
+            evidence(&format!("ITEM_USE busy handle={handle}, sent again"));
+            client.service_liveness(Duration::from_millis(50)).await?;
+            continue;
+        }
+        if busy || (reply.status == CommandStatus::Rejected && reply.payload.is_empty()) {
+            return Ok((reply, world_object::UseDisposition::Rejected, sent));
+        }
+        let disposition = client
+            .session_mut()
+            .decode_use_receipt(&reply.payload)
+            .map_err(|error| format!("item use result: {error:?} reply={reply:?}"))?
+            .disposition;
+        return Ok((reply, disposition, sent));
+    }
+}
+
+/// The revision that the player's map shows for the authored object behind a placement key.
+pub(super) fn published_revision(
+    client: &mut oteryn_dev_client::DevClientSession,
+    placement: &[u8],
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+    let (at, wanted) = placement
+        .last_chunk::<8>()
+        .and_then(|key| crate::map::view::placement_of(u64::from_be_bytes(*key)))
+        .ok_or("placement without a map key")?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("no live map")?;
+    map.tiles
+        .iter()
+        .find(|shown| tile(shown.position).ok() == Some(at))
+        .and_then(|shown| {
+            shown.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal,
+                    object_revision,
+                } if ordinal == wanted => Some(object_revision),
+                _ => None,
+            })
+        })
+        .ok_or_else(|| format!("the map shows no object {wanted} at {at:?}").into())
+}
+
+/// Send one encoded USE. A busy refusal changed nothing, so the same USE is sent again for up to
+/// 15 seconds. Any other answer is returned as it came.
+pub(super) async fn use_payload_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    payload: &[u8],
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
-        let reply = client
-            .session_mut()
-            .gated_command(capability, command_type, payload)
-            .await?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
-        if !busy || tokio::time::Instant::now() >= deadline {
+        let reply = client.session_mut().world_context_use(payload).await?;
+        if !is_busy_refusal(reply.status, &reply.payload) || tokio::time::Instant::now() >= deadline
+        {
             return Ok(reply);
         }
-        client.service_liveness(Duration::from_millis(250)).await?;
+        evidence("ITEM_USE busy, sent again");
+        client.service_liveness(Duration::from_millis(100)).await?;
     }
 }
 
@@ -197,6 +456,50 @@ pub(super) async fn grant_items_at(
         let last = error.rsplit(" | ").find(|line| !line.trim().is_empty());
         format!("backpack fixture items: {}", last.unwrap_or(&error))
     })?;
+    Ok(())
+}
+
+/// Give a disposable character a numbered key for a live USE-WITH check. The
+/// control grant mints the item, then the released-character fixture attaches
+/// its number. This setup exercises door use independently of key acquisition.
+pub(super) async fn seed_numbered_key(
+    clients: &SeamClients<'_>,
+    index: usize,
+    client: &mut oteryn_dev_client::DevClientSession,
+    item_id: u32,
+    number: u16,
+) -> TestResult {
+    grant_item(client, item_id, 1).await?;
+    harness_support::seed_logout(client).await?;
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let attached = sqlx::query(
+        "INSERT INTO game_item_keys (item_instance_id, key_number, minted_transaction_id)
+         SELECT i.item_instance_id, $4, i.minted_transaction_id
+           FROM game_item_container_slots s
+           JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+           JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+          WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+            AND i.definition_production_key=$3 AND i.lifecycle=1 AND i.quantity=1",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{item_id}"))
+    .bind(i32::from(number))
+    .execute(&mut *tx)
+    .await?;
+    if attached.rows_affected() != 1 {
+        return Err(format!(
+            "numbered key fixture expected one backpack item, found {}",
+            attached.rows_affected()
+        )
+        .into());
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -328,7 +631,40 @@ pub(super) async fn place_released_character(
     purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, index).await?;
+    // A character that has never played has no saved position. One login and logout writes it.
+    let saved = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await
+    };
+    if !within_fixture_database(&format!("{row} position read"), saved).await?? {
+        let mut first = connect_character(clients, 0xd6, index).await?;
+        harness_support::seed_logout(&mut first).await?;
+        drop(first);
+        wait_character_released(clients, index).await?;
+    }
     write_released_position(clients, index, row, at, purpose).await
+}
+
+async fn has_saved_position(clients: &SeamClients<'_>, index: usize) -> TestResult<bool> {
+    let read = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+        )
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await
+    };
+    Ok(within_fixture_database("saved position read", read).await??)
 }
 
 async fn write_released_position(
@@ -365,6 +701,36 @@ async fn write_released_position(
     Ok(())
 }
 
+/// The temple where this character respawns: that of its stored home town, or of the world's
+/// default town while none is stored.
+pub(super) async fn home_temple(
+    clients: &SeamClients<'_>,
+    index: usize,
+    world: &BundleWorld,
+) -> TestResult<TilePos> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: Option<i32> = sqlx::query_scalar(
+        "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    db.close().await?;
+    let towns = &world.base().subareas;
+    let temple = match stored {
+        Some(id) => Some(u32::try_from(id)?),
+        None => towns.default_town,
+    }
+    .and_then(|id| towns.town(id))
+    .and_then(|town| town.temple)
+    .ok_or("the character's home town has no compiled temple")?;
+    Ok(TilePos {
+        x: temple.x,
+        y: temple.y,
+        floor: temple.floor,
+    })
+}
+
 /// Set one quest track of a released character. Rows declare it as seeded and never use it for
 /// the state they are to prove.
 pub(super) async fn seed_quest_track(
@@ -390,6 +756,40 @@ pub(super) async fn seed_quest_track(
         },
     )
     .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Mark a quest of a released character as completed. The same rules as for `seed_quest_track`.
+pub(super) async fn seed_quest_completed(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let written = sqlx::query(
+        "INSERT INTO game_character_quest_states
+         (character_id,quest_key,pinned_content_revision,definition_hash,
+          started_character_revision,completed_character_revision,committed_character_revision)
+         SELECT character_id,$2,'node-boot-fixture',sha256(convert_to($2,'UTF8')),
+                character_revision,character_revision,character_revision
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+         ON CONFLICT(character_id,quest_key) DO UPDATE SET
+           completed_character_revision=EXCLUDED.completed_character_revision,
+           committed_character_revision=EXCLUDED.committed_character_revision",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(quest)
+    .execute(&mut *tx)
+    .await?;
+    if written.rows_affected() != 1 {
+        return Err(format!("completed quest fixture {quest} was not written").into());
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -451,16 +851,20 @@ pub(super) fn npc_fixture_tile(
     world: &BundleWorld,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<TilePos> {
-    npc.placements.iter().find_map(|p| {
-        interaction_start(
-            world,
-            TilePos {
-                x: p.x,
-                y: p.y,
-                floor: p.floor,
-            },
-            3,
-        )
+    // An NPC in a room no wider than the talking range has no walkable tile outside that range:
+    // the start then lies inside it, still with a way that leads closer to the NPC.
+    [3, 2, 1].into_iter().find_map(|range| {
+        npc.placements.iter().find_map(|p| {
+            interaction_start(
+                world,
+                TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                },
+                range,
+            )
+        })
     })
 }
 
@@ -471,6 +875,14 @@ pub(super) struct PositionFixture {
 }
 
 impl PositionFixture {
+    pub(super) const fn new(row: &'static str, index: usize) -> Self {
+        Self {
+            row,
+            index,
+            origin: None,
+        }
+    }
+
     pub(super) async fn relocate(
         &mut self,
         clients: &SeamClients<'_>,
@@ -483,10 +895,23 @@ impl PositionFixture {
         self.origin.get_or_insert(origin);
         place_released_character(clients, self.index, self.row, at, purpose).await?;
         *client = connect_character(clients, 0xd5, self.index).await?;
-        if tile(client.world_spatial().actor_position)? != at {
-            return Err(
-                format!("{} admission did not restore fixture tile {at:?}", self.row).into(),
-            );
+        let admitted = tile(client.world_spatial().actor_position)?;
+        let near = |one: TilePos, other: TilePos| {
+            one.floor == other.floor && one.x.abs_diff(other.x).max(one.y.abs_diff(other.y)) <= 1
+        };
+        // The server admits a character beside its saved tile when a creature stands there.
+        let taken = near(admitted, at)
+            && client.world_entities().is_some_and(|entities| {
+                entities
+                    .others()
+                    .any(|entry| tile(entry.position).is_ok_and(|held| near(held, at)))
+            });
+        if admitted != at && !taken {
+            return Err(format!(
+                "{} admission did not restore fixture tile {at:?}, admitted at {admitted:?}",
+                self.row
+            )
+            .into());
         }
         Ok(())
     }
@@ -527,7 +952,14 @@ pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usi
     let Some((row, at)) = pending_origins().get(&need).copied() else {
         return Ok(());
     };
-    write_released_position(clients, index, row, at, "restore-start").await?;
+    // A character that never left its first position has no saved one to move.
+    if has_saved_position(clients, index).await? {
+        write_released_position(clients, index, row, at, "restore-start").await?;
+    } else {
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={row} purpose=restore-start saved=none"
+        ));
+    }
     pending_origins().remove(&need);
     Ok(())
 }
@@ -705,6 +1137,18 @@ pub(super) fn item_id(key: &str) -> TestResult<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_two_busy_forms_are_a_busy_refusal() {
+        let refused = |payload: &[u8]| is_busy_refusal(CommandStatus::Rejected, payload);
+        assert!(refused(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL));
+        assert!(refused(&[0x78, 10]));
+        assert!(refused(&[8, 6, 0x78, 10]));
+        assert!(!refused(&[8, 10]));
+        assert!(!refused(&[8, 6, 0x78, 9]));
+        assert!(!refused(&[]));
+        assert!(!is_busy_refusal(CommandStatus::Accepted, &[0x78, 10]));
+    }
 
     #[test]
     fn a_failed_restore_fails_the_row_without_hiding_the_journey_error() {

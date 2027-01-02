@@ -1,6 +1,9 @@
 //! Crystal boss-lever policy, current catalogue and durable room lifecycle.
 //! Crystal@201189f `boss_lever.lua`:151-158,183-218,243,266-280;
 //! `boss_lever_death.lua`:21-32. Values and placements come from authored content.
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
+use crate::durability::character_progression::observe_runtime_scope_fence;
 use super::super::boss_encounter::cooldown_storage::{
     BossCooldownAdmissionData, BossCooldownChange, BossRewardKey, set_boss_cooldowns_data,
 };
@@ -34,9 +37,9 @@ impl BossRoomDefinition {
     /// Global rule when opening a new fight without rewriting that publication
     /// or changing a deadline already committed to an admitted group.
     pub fn fight_time_limit_ms(&self) -> u64 {
-        if self.boss_key == "oteryn:boss.bakragore"
-            && self.boss_creature_key == "oteryn:creature.bakragore"
-            && self.room_template_key == "oteryn:room.rotten-blood-bakragore-source"
+        if self.boss_key == ROOM_RULES.bakragore_boss
+            && self.boss_creature_key == ROOM_RULES.bakragore_creature
+            && self.room_template_key == ROOM_RULES.bakragore_room
             && self.template_revision == "crystal-201189f"
         {
             // "Players have 25 minutes to finish this fight."
@@ -132,7 +135,7 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .issue_semantic_pass_in_turn()
+            .issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -182,11 +185,8 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.root.clone();
-        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-            let history:bool=sqlx::query_scalar("SELECT game_runtime_scope_assignment_history_valid()").fetch_one(&mut *tx).await?;
-            if !history || !prove_current_incarnation(&mut tx,&node).await? { return Err(DurabilityError::Unavailable); }
+        self.root.run_look_in_turn(recovery, move |tx|Box::pin(async move {
+            if !observe_current_incarnation(tx,&node).await? { return Err(DurabilityError::Unavailable); }
             let fact=node.fact();
             let rows=sqlx::query("SELECT uuid_send(a.activity_instance_id) AS instance,a.ownership_generation::text AS generation,a.source_revision::text AS revision,a.decision_identity \
                 FROM game_runtime_scope_assignments a JOIN game_durability_admission_runtime_guards g ON g.scope_key='\\x02'::bytea || uuid_send(a.world_id) || uuid_send(a.activity_instance_id) \
@@ -194,18 +194,20 @@ impl ActivityHandoffOwner {
                   AND g.ready AND g.ownership_generation=a.ownership_generation AND ($4::bytea IS NULL OR a.activity_instance_id>encode($4,'hex')::uuid) \
                   AND NOT EXISTS(SELECT 1 FROM game_activity_handoff_groups h WHERE h.world_id=a.world_id AND h.instance_id=a.activity_instance_id) \
                   AND NOT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.runtime_scope_world_id=a.world_id AND s.runtime_scope_instance_id=a.activity_instance_id) \
-                ORDER BY a.activity_instance_id LIMIT 15 FOR SHARE OF a,g")
+                ORDER BY a.activity_instance_id LIMIT 15")
                 .bind(world.as_bytes().as_slice()).bind(fact.node_id().as_bytes().as_slice()).bind(fact.registration_revision().to_string())
-                .bind(after_instance.as_ref().map(|id|id.as_slice())).fetch_all(&mut *tx).await?;
+                .bind(after_instance.as_ref().map(|id|id.as_slice())).fetch_all(&mut **tx).await?;
             let guards=AdmissionGuardStore::from_root(root);
             let mut result=Vec::with_capacity(rows.len());
             for row in rows {
                 let scope=RuntimeScopeRefV1::instance(world,bytes16(row.try_get("instance")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                if guards.load_locked(&mut tx,&AdmissionAuthorityGuardKeyV1::Runtime(scope)).await?.is_none() { continue; }
-                result.push(ActivityReadyAllocation {scope,generation:ScopeOwnershipGeneration::new(parse_u64(row.try_get("generation")?)?).map_err(|_|DurabilityError::InvalidStoredState)?,
+                let generation=ScopeOwnershipGeneration::new(parse_u64(row.try_get("generation")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
+                if !observe_runtime_scope_fence(tx,scope,generation,&node).await? { return Err(DurabilityError::Unavailable); }
+                if guards.load_locked(tx,&AdmissionAuthorityGuardKeyV1::Runtime(scope)).await?.is_none() { continue; }
+                result.push(ActivityReadyAllocation {scope,generation,
                     source_revision:parse_u64(row.try_get("revision")?)?,decision_identity:row.try_get("decision_identity")?});
             }
-            commit_semantic_read(tx,deadline).await?;Ok(result)
+            Ok(result)
         })).await
     }
 
@@ -237,10 +239,9 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.root.clone();
-        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-            let now=quest_activity_now_ms(&mut tx,&root).await?;
-            if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
+        self.root.run_look_in_turn(recovery, move |tx|Box::pin(async move {
+            let now=quest_activity_now_ms(tx,&root).await?;
+            if !observe_current_incarnation(tx,&node).await? {return Err(DurabilityError::Unavailable);}
             let fact=node.fact();
             let rows=sqlx::query("SELECT uuid_send(a.admission) AS id,uuid_send(a.instance_id) AS instance,g.ownership_generation::text AS generation,a.state \
                 FROM game_boss_room_activities a JOIN game_activity_handoff_groups g ON g.handoff_id=a.admission \
@@ -254,18 +255,18 @@ impl ActivityHandoffOwner {
                 ORDER BY a.admission LIMIT 15")
                 .bind(world.as_bytes().as_slice()).bind(now).bind(fact.node_id().as_bytes().as_slice())
                 .bind(fact.registration_revision().to_string()).bind(after.as_ref().map(|id|id.as_slice()))
-                .fetch_all(&mut *tx).await?;
+                .fetch_all(&mut **tx).await?;
             let next_after=if rows.len()==15 {rows.last().map(|row|bytes16(row.try_get("id")?)).transpose()?} else {None};
             let mut result=Vec::with_capacity(rows.len());
             for row in rows {
                 let scope=RuntimeScopeRefV1::instance(world,bytes16(row.try_get("instance")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
                 let generation=ScopeOwnershipGeneration::new(parse_u64(row.try_get("generation")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                if assert_runtime_scope_fence(&mut tx,scope,generation,&node).await? {
+                if observe_runtime_scope_fence(tx,scope,generation,&node).await? {
                     result.push(ActivityDueRoom {handoff_id:bytes16(row.try_get("id")?)?,scope,generation,
                         reason:if row.try_get::<i16,_>("state")? == 2 {ActivityReturnReason::Defeated}else{ActivityReturnReason::Timeout}});
                 }
             }
-            commit_semantic_read(tx,deadline).await?;Ok(ActivityDueRoomPage {rooms:result,next_after})
+            Ok(ActivityDueRoomPage {rooms:result,next_after})
         })).await
     }
 
@@ -359,7 +360,7 @@ async fn read_definition(
     // W16: the generic room row cannot certify the first fight's lever,
     // cannon and portal bindings or its per-character quest predicate.
     // Refuse here for both the lever preview and the transactional admission.
-    if key == "oteryn:boss.mimar_haffar"
+    if key == ROOM_RULES.mimar_boss
         || creature_key == oteryn_gameplay_entities::carrier::mimar::BOSS
     {
         return Ok(None);
@@ -861,7 +862,7 @@ fn defeat_exit(
     minted: i64,
     after_kill_ms: i64,
 ) -> Result<Option<i64>> {
-    if boss == "oteryn:boss.herald_of_fire" && creature == "oteryn:creature.herald_of_fire" {
+    if boss == ROOM_RULES.herald_boss && creature == ROOM_RULES.herald_creature {
         return Ok(Some(deadline));
     }
     if after_kill_ms == 0 {
@@ -894,4 +895,55 @@ fn herald_victory_preserves_only_the_exact_rooms_original_timeout() -> Result<()
         Some(860000)
     );
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct RoomRules {
+    pub(in crate::durability) mimar_boss: &'static str,
+    pub(in crate::durability) first_dragon_boss: &'static str,
+    pub(in crate::durability) first_dragon_transition: &'static str,
+    pub(in crate::durability) primal_slots: usize,
+    pub(in crate::durability) primal_first_kill: &'static str,
+    pub(in crate::durability) primal_minimum_level: u32,
+    pub(in crate::durability) herald_creature: &'static str,
+    pub(in crate::durability) herald_boss: &'static str,
+    pub(in crate::durability) outburst_creature: &'static str,
+    pub(in crate::durability) outburst_boss: &'static str,
+    pub(in crate::durability) bakragore_creature: &'static str,
+    pub(in crate::durability) bakragore_boss: &'static str,
+    pub(in crate::durability) hatred_creature: &'static str,
+    pub(in crate::durability) hatred_boss: &'static str,
+    pub(in crate::durability) primal_creature: &'static str,
+    pub(in crate::durability) primal_boss: &'static str,
+    pub(in crate::durability) bakragore_room: &'static str,
+    pub(in crate::durability) megalomania: &'static str,
+    pub(in crate::durability) first_dragon: &'static str,
+    pub(in crate::durability) dragon_quest: &'static str,
+    pub(in crate::durability) trials: &'static str,
+    pub(in crate::durability) defeat: &'static str,
+    pub(in crate::durability) hazard_award: &'static str,
+    pub(in crate::durability) dragon_counter: &'static str,
+    pub(in crate::durability) dragon_achievement: &'static str,
+    pub(in crate::durability) trials_required: i64,
+    pub(in crate::durability) hazard_level: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static ROOM_RULES: std::sync::LazyLock<RoomRules> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/encounters/bosses/room-gates.json"
+        ))
+        .expect("invalid encounters/bosses/room-gates.json")
+    });
+
+#[test]
+fn loads_room_rules() {
+    assert!(
+        ROOM_RULES.trials_required > 0
+            && ROOM_RULES.hazard_level > 0
+            && ROOM_RULES.trials != ROOM_RULES.defeat
+    );
 }

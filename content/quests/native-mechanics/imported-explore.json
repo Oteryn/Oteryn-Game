@@ -1,0 +1,9 @@
+{
+  "chosen": "oteryn:quest-progress/chosen-source/",
+  "authored": "oteryn:quest-progress/authored/",
+  "return_track": "oteryn:quest-progress/alawars-vault/return",
+  "lever_track": "oteryn:quest-progress/alawars-vault/lever",
+  "vault_exit": "oteryn:quest-callback/alawars-vault-exit",
+  "vault_lever": "oteryn:quest-callback/alawars-vault-lever",
+  "first_stage": "s1"
+}

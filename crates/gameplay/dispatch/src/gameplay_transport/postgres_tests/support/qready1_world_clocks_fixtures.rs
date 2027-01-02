@@ -41,6 +41,7 @@ async fn world_period(owner: &ComposedFreshAdmission<'_, '_, '_>, minute: u64) -
             &stop,
             |_, _| Ok(()),
             owner.bundle_map(),
+            None,
         )
         .await,
         crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown
@@ -506,7 +507,7 @@ pub(super) async fn bewitched_exercise(
     }
     use super::fixture::debug;
     use super::m39_bone_journey_fixtures::stage;
-    use super::quest_world_callbacks_fixtures::native_journal_description;
+    use super::quest_world_callbacks_fixtures::native_journal_description_and_resume;
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
     use super::questpc8_mystery_geometry_fixtures::arrive;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -688,9 +689,9 @@ pub(super) async fn bewitched_exercise(
             &capabilities,
         )
         .ok_or("Bewitched Quest Log capability")?;
-    let description = native_journal_description(
+    let description = native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Bewitched",
         "Finish the contribution",
         true,
@@ -700,5 +701,20 @@ pub(super) async fn bewitched_exercise(
         description.contains("defended the cauldron"),
         "{description}"
     );
+
+    // The next day opens a new defence, without paying for the previous one again.
+    for (advance, expected, defense, kills) in [
+        (86_399, UseDisposition::Rejected, 3, 1),
+        (1, UseDisposition::Committed, 0, 0),
+    ] {
+        h.root.advance_test_quest_clock(advance).map_err(at("daily restart"))?;
+        let command = admitted.continuity.next_command_id;
+        let cauldron = object_target(owner, tile(REPORT_CAULDRON), 1)?;
+        assert_eq!(use_target(owner, admitted, command, &cauldron).await?, expected);
+        assert_eq!(stage(h, DEFENSE).await?, Some(defense));
+        assert_eq!(stage(h, COUNT).await?, Some(kills));
+        owner.refresh_quest_session(session, false).await;
+        assert_eq!(xp().await?, earned + 1_000);
+    }
     Ok(())
 }

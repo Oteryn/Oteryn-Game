@@ -1,6 +1,6 @@
 //! Catalogue-wide reward qualification through the production USE and durable owners.
 //! This proves the reward at its source selector, not the quest's access path.
-use super::quest_catalogue_chests_fixtures::{CatalogueChest, cases, cases_including, catalogue_source_world, execute, expected_charges, expected_fluids, phase_a_cohort, standalone_claim_cohort, string};
+use super::quest_catalogue_chests_fixtures::{CatalogueChest, arena_prize_claims, cases, cases_including, catalogue_source_world, execute, expected_charges, expected_fluids, phase_a_cohort, standalone_claim_cohort, string};
 
 use super::TestResult;
 use serde_json::Value;
@@ -66,10 +66,12 @@ fn run_catalogue_slice(index: usize) -> TestResult {
 fn quest_catalogue_chests_slices_cover_every_supported_source_placement() -> TestResult {
     let cases = cases()?;
     let falcon_claims = oteryn_gameplay_quests::quest::falcon::CHESTS.map(|chest| chest.key());
+    let arena_claims: Vec<_> = arena_prize_claims().collect();
     let expected: BTreeSet<_> = cases
         .iter()
         .map(|case| case.claim.as_str())
         .chain(falcon_claims.iter().map(String::as_str))
+        .chain(arena_claims.iter().map(String::as_str))
         .collect();
     assert_eq!(expected.len(), 334);
 
@@ -90,10 +92,10 @@ fn quest_catalogue_chests_slices_cover_every_supported_source_placement() -> Tes
             assert!(seen_claims.insert(claim), "claim {claim} spans slices");
         }
     }
-    for claim in &falcon_claims {
+    for claim in falcon_claims.iter().chain(&arena_claims) {
         assert!(
             seen_claims.insert(claim.as_str()),
-            "duplicate Falcon claim {claim}"
+            "duplicate separate claim {claim}"
         );
     }
     assert!(seen_placements.into_iter().all(|visited| visited));
@@ -433,15 +435,6 @@ fn a_m_catalogue_cases() -> TestResult<Vec<CatalogueChest>> {
         "oteryn:reward-claim.quest.u7_8.knight_outfits.ramsays_helmet_chest",
         "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book",
         "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests3_small_diamond",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_bp",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_present",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_bp",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_present",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_bp",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_present",
-        "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
         "oteryn:reward-claim.quest.u8_0.fishing_box",
         "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.formorgar_mines",
         "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.helheim",
@@ -778,12 +771,12 @@ fn quest_catalogue_chests_phase_a_12_use_replay_and_refusal() -> TestResult {
 
 // These story and outfit sources have the same native reward contract. Their
 // reward receipts do not certify the missing NPC, arena or access continuation.
+// The arena chests themselves are used after a won arena in `arena_match`.
 #[test]
 fn quest_catalogue_chests_botany_arena_beggar_children_cults_use_replay_and_refusal() -> TestResult
 {
     phase_a_cohort(&[
         "an_interest_in_botany_quest",
-        "barbarian_arena_quest",
         "beggar_outfits_quest",
         "children_of_the_revolution_quest",
         "cults_of_tibia_quest",

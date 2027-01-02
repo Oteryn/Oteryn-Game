@@ -35,8 +35,9 @@ def storage(track, minimum, maximum, value, **options):
 
 
 def base(uid, label, trigger, source):
+    suffix = label if uid is None else f"{label}-{uid}"
     return dict(
-        key=f"oteryn:quest-callback/inquisition-{label}-{uid}", quest=QUEST, trigger=trigger,
+        key=f"oteryn:quest-callback/inquisition-{suffix}", quest=QUEST, trigger=trigger,
         selector=dict(position=None, unique=uid, action=None, appearance=None),
         lever=None, reversible=False, passages=[], teleport=None, storage=[], offerings=[],
         return_on_failure=False, failure_message=None, sources=[source],
@@ -72,6 +73,19 @@ def callbacks():
                 storage=[storage("enter_teleport", rank, 2147483647, rank, read_only=True)],
             )
             yield shortcut
+
+    # All three entrance tiles share one per-character warning.
+    warning = base(None, "room-warning", "step_in", cite("movements_reward_room_text.lua", "1-23"))
+    warning["selector"].update(
+        position=position(32318, 32251, 9),
+        position_aliases=[position(32319, 32251, 9), position(32320, 32251, 9)],
+    )
+    warning.update(
+        storage=[storage("reward_room_text", 0, 1, 2)],
+        requires_world_admission=True,
+        effects=dict(player_speech="You can choose exactly one of these chests. Choose wisely!"),
+    )
+    yield warning
 
     for uid, item in enumerate(REWARDS, 1300):
         reward = base(uid, "reward", "use", cite("actions_rewards.lua", "1-34"))

@@ -12,7 +12,35 @@ pub(in super::super) fn exercise(
     stage: Option<i64>,
     main_era_save: bool,
 ) -> TestResult {
-    exercise_case(callback, appearance, ordinal, stage, main_era_save, None)
+    exercise_case(
+        callback,
+        appearance,
+        ordinal,
+        stage,
+        main_era_save,
+        None,
+        None,
+    )
+}
+
+/// A passage that leads to both sides. The player beside the object lands on `beside`, and from
+/// there the next USE leads to the destination that the callback itself names.
+pub(in super::super) fn both_sides(
+    callback: Callback,
+    appearance: u16,
+    ordinal: u8,
+    beside: Position,
+) -> TestResult {
+    assert_ne!(callback.teleport, Some(beside));
+    exercise_case(
+        callback,
+        appearance,
+        ordinal,
+        None,
+        false,
+        None,
+        Some(beside),
+    )
 }
 
 pub(in super::super) fn postman_mailbox(
@@ -29,6 +57,7 @@ pub(in super::super) fn postman_mailbox(
         Some(stage),
         false,
         Some(selected),
+        None,
     )
 }
 
@@ -39,12 +68,19 @@ fn exercise_case(
     stage: Option<i64>,
     main_era_save: bool,
     mailbox_selection: Option<&str>,
+    beside: Option<Position>,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let trigger = callback
         .selector
         .position
-        .or_else(|| callback.selector.native.as_ref().map(|native| native.position))
+        .or_else(|| {
+            callback
+                .selector
+                .native
+                .as_ref()
+                .map(|native| native.position)
+        })
         .ok_or("position")?;
     let world = if mailbox_selection.is_some() {
         // The native mailbox in the bundle has no legacy startup action.
@@ -73,7 +109,12 @@ fn exercise_case(
         let generation = controller.active().ok_or("generation")?;
         let world = if callback.effects.timed_item_placement.is_some() {
             world_with_extra(
-                &callback, trigger, appearance, ordinal, &[], &[],
+                &callback,
+                trigger,
+                appearance,
+                ordinal,
+                &[],
+                &[],
                 Some((generation.native_gameplay().ok_or("native")?, &[])),
             )?
         } else {
@@ -140,11 +181,13 @@ fn exercise_case(
         }
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
         let fence = owner
-            .current_quest_fence(admitted.game_session_id)
+            .current_quest_fence_within(&budget, admitted.game_session_id)
             .await
             .map_err(|()| "fence")?
             .ok_or("fence")?;
+        drop(budget);
         admitted.item_fence = Some(fence.item_fence());
         deps.bind_lease(fence.item_fence()).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
@@ -203,27 +246,49 @@ fn exercise_case(
             let owned_track =
                 mailbox_selection.is_some() || callback.effects.timed_item_placement.is_some();
             let (quest, track) = if owned_track {
-                ("oteryn:quest.fixture_mailbox_setup", "oteryn:quest-progress/fixture/mailbox-setup")
+                (
+                    "oteryn:quest.fixture_mailbox_setup",
+                    "oteryn:quest-progress/fixture/mailbox-setup",
+                )
             } else {
                 (callback.quest.as_str(), storage.track.as_str())
             };
             let seed = "oteryn:quest-transition/fixture/passage-stage";
+            // A main-era save may hold a track that its own callbacks write. The seed commits
+            // on a fixture track; the restored save below moves the value to the real one.
+            let restores_track = main_era_save && callback.effects.timed_item_placement.is_none();
+            // A track that a World callback writes accepts no generic seed. The seed commits on a
+            // fixture track of the same quest and moves to the real track below.
+            let moves_track = !owned_track
+                && !restores_track
+                && oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()?
+                    .iter()
+                    .flat_map(|row| &row.storage)
+                    .any(|row| row.track == track && !row.preserve);
+            let seeded_track = if restores_track || moves_track {
+                "oteryn:quest-progress/fixture/passage-stage"
+            } else {
+                track
+            };
             let catalogue = std::sync::Arc::new(
                 QuestStateCatalogue::new(
                     "content-1",
-                    vec![QuestTrack {
-                        key: track.into(),
-                        quest: quest.into(),
-                        initial: -1,
-                        min: -1,
-                        max: 13,
-                    }],
+                    std::iter::once(seeded_track)
+                        .chain(moves_track.then_some(track))
+                        .map(|key| QuestTrack {
+                            key: key.into(),
+                            quest: quest.into(),
+                            initial: -1,
+                            min: -1,
+                            max: 13,
+                        })
+                        .collect(),
                     vec![QuestTransition {
                         world_change: None,
                         key: seed.into(),
                         quest: quest.into(),
                         effects: vec![QuestEffect {
-                            track: track.into(),
+                            track: seeded_track.into(),
                             from: QuestComparison::Between(-1, 13),
                             effect: QuestEffectKind::Set(stage),
                         }],
@@ -258,16 +323,16 @@ fn exercise_case(
                 crate::durability::quest_state::QuestTransitionOutcome::Committed(_)
             ));
             drop(slot);
-            if main_era_save && callback.effects.timed_item_placement.is_none() {
+            if restores_track {
                 let main = owner.quest_catalogue.as_deref().ok_or("main catalogue")?;
-                let active = main
-                    .with_fixture_transition(
-                        catalogue
-                            .transition(seed)
-                            .ok_or("fixture transition")?
-                            .clone(),
-                    )
-                    .map_err(debug)?;
+                let mut transition = catalogue
+                    .transition(seed)
+                    .ok_or("fixture transition")?
+                    .clone();
+                for effect in &mut transition.effects {
+                    effect.track = track.into();
+                }
+                let active = main.with_fixture_transition(transition).map_err(debug)?;
                 let (active, hash) =
                     if callback.quest == "oteryn:quest.children_of_the_revolution_quest" {
                         // The fully loaded deployed definition at 4740f9a8.
@@ -299,12 +364,26 @@ fn exercise_case(
                     .bind(hash.as_slice()).bind(&callback.quest).bind(character).execute(&mut *save).await?;
                 let receipt = sqlx::query("UPDATE game_character_quest_receipts SET pinned_content_revision='content-main-era', definition_hash=$1 WHERE quest_key=$2 AND character_id=encode($3,'hex')::uuid")
                     .bind(hash.as_slice()).bind(&callback.quest).bind(character).execute(&mut *save).await?;
+                let moved = sqlx::query("UPDATE game_character_quest_tracks SET track_key=$1 WHERE track_key=$2 AND character_id=encode($3,'hex')::uuid")
+                    .bind(track).bind(seeded_track).bind(character).execute(&mut *save).await?;
+                assert_eq!(moved.rows_affected(), 1);
                 assert_eq!(state.rows_affected(), 1);
                 assert_eq!(receipt.rows_affected(), 1);
                 save.commit().await?;
                 historical_hash = Some(hash);
                 owner.quest_catalogue = Some(std::sync::Arc::new(active));
             } else if !owned_track {
+                if moves_track {
+                    let mut save = h.pool.begin().await?;
+                    sqlx::query("SET LOCAL session_replication_role = replica")
+                        .execute(&mut *save)
+                        .await?;
+                    let moved = sqlx::query("UPDATE game_character_quest_tracks SET track_key=$1 WHERE track_key=$2 AND character_id=encode($3,'hex')::uuid")
+                        .bind(track).bind(seeded_track).bind(fence.character_id.as_bytes().as_slice())
+                        .execute(&mut *save).await?;
+                    assert_eq!(moved.rows_affected(), 1);
+                    save.commit().await?;
+                }
                 owner.quest_catalogue = Some(catalogue);
             }
         }
@@ -329,7 +408,13 @@ fn exercise_case(
         };
         if let Some(selected) = mailbox_selection {
             let result = super::super::postman_mailbox_fixtures::exercise(
-                &h, &mut owner, admitted, &callback, target, stage.ok_or("mailbox stage")?, selected,
+                &h,
+                &mut owner,
+                admitted,
+                &callback,
+                target,
+                stage.ok_or("mailbox stage")?,
+                selected,
             )
             .await;
             drop(owner);
@@ -354,6 +439,14 @@ fn exercise_case(
             drop(seal);
             h.cleanup().await?;
             return result;
+        }
+        if stage.is_some()
+            && !oteryn_gameplay_quests::quest::quest_scripts::of_callback(&callback.key).is_empty()
+        {
+            // The conditions of a script read the session's copy; the seed wrote only the store.
+            owner
+                .refresh_quest_session(admitted.game_session_id, true)
+                .await;
         }
         let before = owner
             .root
@@ -390,7 +483,8 @@ fn exercise_case(
         let allowed = callback.storage.first().is_none_or(|storage| {
             stage.is_some_and(|stage| (storage.minimum..=storage.maximum).contains(&stage))
         });
-        let step_in = callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn;
+        let step_in =
+            callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn;
         let before_step = owner.owner_now().get();
         if step_in {
             use oteryn_protocol_oteryn::world_spatial::{
@@ -436,14 +530,50 @@ fn exercise_case(
                 .map_err(debug)?
                 .position(),
             if allowed {
-                local(callback.teleport.ok_or("destination")?)
+                local(beside.or(callback.teleport).ok_or("destination")?)
             } else {
                 origin
             },
             "{} stage {stage:?}",
             callback.key,
         );
-        if step_in && !allowed && callback.return_on_failure && callback.failure_teleport.is_none() {
+        if beside.is_some() {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            // The first USE advanced the shared object, as the client's view then shows.
+            let target = {
+                use crate::map::view::MapFacts;
+                WorldObjectTarget {
+                    expected_revision: owner.bundle_map().ok_or("map")?.facts.object_revision(key),
+                    ..target
+                }
+            };
+            let reply = wire(
+                &owner,
+                &mut admitted,
+                2,
+                2,
+                oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?,
+            )
+            .await?;
+            assert_eq!(
+                oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
+                UseDisposition::Committed
+            );
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position(),
+                local(callback.teleport.ok_or("destination")?),
+                "{} from the other side",
+                callback.key,
+            );
+        }
+        if step_in && !allowed && callback.return_on_failure && callback.failure_teleport.is_none()
+        {
             use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;

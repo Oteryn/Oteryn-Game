@@ -153,6 +153,10 @@ pub(super) async fn execute(
     if q.id == KILLS_BY_CREATURE {
         return super::adm_g14::execute(conn, world_id, params, context).await;
     }
+    if [LEVEL_DISTRIBUTION, CHARACTERS_CREATED, PLAYER_DEATHS].contains(&q.id.as_str()) {
+        return super::adm_g14_population::execute(conn, world_id, params, context, now, watermark)
+            .await;
+    }
     let bucket: String = sqlx::query_scalar("SELECT to_char(date_trunc($1::text,transaction_timestamp()) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') LIMIT 1")
         .bind(&q.grain).fetch_one(&mut *conn).await.map_err(db_error)?;
     let current = ["gold_supply", "item_supply_by_type", "top_wealth"].contains(&q.id.as_str());

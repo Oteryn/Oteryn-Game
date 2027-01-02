@@ -27,17 +27,20 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = "oteryn-shared-dispatch/v1"
 WORKFLOW = ".github/workflows/merge-gate.yml"
-BINARY_ID = "oteryn-gameplay-dispatch::oteryn-gameplay-dispatch"
+PACKAGE = "oteryn-gameplay-dispatch-scenarios"
+BINARY_ID = f"{PACKAGE}::{PACKAGE}"
 MANIFEST = "shared-dispatch.json"
 RECEIPT = ".build-receipt.json"
 FILES = ("unit-tests.tar.zst", "inventory.json", "cargo-nextest", "runner-image", "runner-platform")
 LIMITS = {"unit-tests.tar.zst": 4 << 30, "inventory.json": 16 << 20,
           "cargo-nextest": 128 << 20, "runner-image": 256, "runner-platform": 256, MANIFEST: 64 << 10}
 MAX_ZIP_BYTES = (4 << 30) + (160 << 20)
-CARGO_ARGS = ("nextest", "archive", "--locked", "--workspace", "--features",
-              "oteryn-gameplay-dispatch/test-support", "--config",
-              "profile.dev.package.oteryn-gameplay-dispatch.debug=0", "--test",
-              "oteryn-gameplay-dispatch", "--zstd-level", "1")
+# The scenario package links the opened dispatch library, so no rustc compiles the library and
+# its tests together; that build needed more memory than the hosted runner has.
+CARGO_ARGS = ("nextest", "archive", "--locked", "--workspace", "--features", f"{PACKAGE}/scenarios",
+              "--config", "profile.dev.package.oteryn-gameplay-dispatch-open.debug=0",
+              "--config", f"profile.dev.package.{PACKAGE}.debug=0",
+              "--test", PACKAGE, "--zstd-level", "1")
 
 
 class Unavailable(RuntimeError):
@@ -49,7 +52,7 @@ def recipe(role):
         raise ValueError("invalid Dispatch archive role")
     # Shard 1 builds only the Dispatch unit tests; the PostgreSQL families are balanced over
     # shards 2..6. Unit tests plus a family shard in one build exceeded the runner's memory.
-    return {"version": 3, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
+    return {"version": 4, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
             "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/6", "units": "separate",
             "mode": "dedicated",
             "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
@@ -70,6 +73,13 @@ def entrypoints(root):
                and item.get("path") == "src/ci_unit_archive.rs" and item.get("test") is False
                for item in manifest.get("test", [])):
         raise Unavailable("the dedicated Dispatch target is not registered")
+    scenarios = root / "crates/gameplay/dispatch-scenarios/Cargo.toml"
+    if not scenarios.is_file():
+        raise Unavailable("the source predates the Dispatch scenario package")
+    if not any(item.get("name") == PACKAGE and item.get("path") == "src/scenarios.rs"
+               and item.get("test") is False and item.get("required-features") == ["scenarios"]
+               for item in tomllib.loads(scenarios.read_text()).get("test", [])):
+        raise Unavailable("the Dispatch scenario target is not registered")
     sources = [(dispatch / "src/lib.rs").read_text(), target.read_text()]
     guards = ('#![cfg(not(all(test, oteryn_dispatch_test_archive = "common")))]',
               '#![cfg(all(test, oteryn_dispatch_test_archive = "dedicated"))]')
@@ -80,7 +90,9 @@ def entrypoints(root):
         if lines.count(guard) != 1:
             raise Unavailable("the Dispatch entrypoint guard is unsupported")
         bodies.append([line for line in lines if line != guard])
-    if bodies[0] != bodies[1] or bodies[0] != ["pub mod gameplay_transport;", "pub mod observability;",
+    # The PostgreSQL cases nest futures of several packages, so both entrypoints may raise the limit.
+    modules = [line for line in bodies[0] if line != '#![recursion_limit = "256"]']
+    if bodies[0] != bodies[1] or modules != ["pub mod gameplay_transport;", "pub mod observability;",
                                              'include!("dispatch.rs");']:
         raise Unavailable("the Dispatch entrypoint parity is unsupported")
 

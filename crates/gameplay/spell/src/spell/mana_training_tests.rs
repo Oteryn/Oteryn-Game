@@ -81,6 +81,39 @@ fn paid_cast_and_weapon_shot_bank_the_scheduled_magic_gain() {
 }
 
 #[test]
+fn a_shot_lands_with_its_mana_and_tries_after_a_newer_training_save() {
+    use super::super::cast::{CharacterCastFacts, PlayerSpellState};
+
+    let formula = formula();
+    let mut state = PlayerSpellState::new(
+        CharacterCastFacts {
+            vocation: super::super::Vocation::Druid,
+            level: 10,
+            magic_level: 0,
+            max_health: 150,
+            max_mana: 55,
+            max_soul: 100,
+        },
+        0,
+        0,
+    )
+    .unwrap();
+    state.enable_owned_training(&seed(), &formula).unwrap();
+    // The shot took time 5 and waits for its payment; another hit moves the training to 9.
+    state
+        .train_skill(SkillFamily::Shielding, 9, &formula, |_| 1)
+        .unwrap();
+    let mut shot = state.after_weapon_shot(20, 5).unwrap();
+    assert_eq!(shot.vitals().mana, 35);
+    shot.train_skill(SkillFamily::Distance, 5, &formula, |_| 2)
+        .unwrap();
+    let training = shot.training.unwrap();
+    assert!(training.pending_mana() > 0);
+    assert_eq!(training.pending_skills(), [0, 0, 0, 0, 2, 1, 0]);
+    assert_eq!(training.last_cast_micros, Some(9));
+}
+
+#[test]
 fn live_cost_does_not_write_until_advance_or_sixty_second_checkpoint() {
     let f = formula();
     let initial = LiveManaTraining::from_owned_build(&seed());
@@ -163,7 +196,10 @@ fn skill_tries_bank_on_a_checkpoint_and_a_reached_level_writes_at_once() {
     assert_eq!(advance.request.after.skills()[2], (11, 5));
     assert_eq!(advance.request.after.skills()[6], (10, 3));
     assert_eq!(advance.request.cause, BuildCause::Training);
-    assert!(live.record_skill_tries(SkillFamily::Fist, 1, 6).is_err());
+    // A hit takes its time before it waits; a newer change in between does not cost its tries.
+    live.record_skill_tries(SkillFamily::Fist, 1, 6).unwrap();
+    assert_eq!(live.pending_skills()[0], 1);
+    assert_eq!(live.last_cast_micros, Some(7));
 }
 #[test]
 fn a_cast_banks_mana_only_and_keeps_skill_tries_pending() {
@@ -562,7 +598,8 @@ fn a_cast_in_the_list_banks_its_mana_and_never_writes_a_build() -> Result<(), Tr
     assert!(listed.request().is_none());
     assert_eq!(after.character_facts().magic_level, 0);
     assert!(after.training_checkpoint_due_at(&f, 6, false));
-    assert!(cast(&first, 4).is_err(), "time never runs back");
+    // A cast that took its time before the last change still pays and still earns.
+    assert!(cast(&first, 4).is_ok());
 
     // The next record of the list takes the level, and the actor plays with it before the save.
     let prepared = after

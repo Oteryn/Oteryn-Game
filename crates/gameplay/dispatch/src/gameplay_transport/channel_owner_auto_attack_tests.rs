@@ -648,6 +648,54 @@ fn a_visible_rat_is_held_and_a_new_target_starts_its_own_lineage_at_ordinal_zero
 }
 
 #[test]
+fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
+    use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
+    let mut owner = owner_with_capacity(OPEN_PLAYER, OPEN_RAT, 4);
+    let rat = owner.rat;
+    assert_eq!(owner.target(T0, Some(rat), 1), AttackIntentDisposition::Ok);
+    let placement = |x: i32| NpcPlacement {
+        floor: i8::try_from(OPEN_PLAYER.floor).unwrap(),
+        y: u16::try_from(OPEN_PLAYER.y).unwrap(),
+        x: u16::try_from(x).unwrap(),
+        direction: MovementFacing::South,
+    };
+    let table = NpcPlacementTable {
+        npcs: vec![NpcPlacements {
+            key: "oteryn:npc.alice".into(),
+            placements: vec![placement(OPEN_PLAYER.x + 1), placement(OPEN_PLAYER.x + 40)],
+        }],
+    };
+    owner.runtime.place_npcs(&table, |_| true, true).unwrap();
+    let npc_at = |owner: &Owner, x: i32| {
+        let npcs = owner.runtime.visible_entities().npcs;
+        let npc = npcs.iter().find(|npc| {
+            let at = owner
+                .runtime
+                .read_movement_actor_position(npc.actor)
+                .unwrap();
+            at.position().x == x
+        });
+        let npc = npc.unwrap();
+        EntityRef {
+            identity: npc.actor.placement_identity(),
+            generation: npc.generation,
+        }
+    };
+    let near = npc_at(&owner, OPEN_PLAYER.x + 1);
+    assert_eq!(
+        owner.target(T0, Some(near), 2),
+        AttackIntentDisposition::TargetNotACreature
+    );
+    let far = npc_at(&owner, OPEN_PLAYER.x + 40);
+    assert_eq!(
+        owner.target(T0, Some(far), 3),
+        AttackIntentDisposition::TargetNotVisible,
+        "an NPC out of view answers like an unknown entity"
+    );
+    assert_eq!(owner.held(), Some(rat));
+}
+
+#[test]
 fn a_player_an_unknown_or_stale_entity_and_a_missing_room_are_refused_and_keep_the_held_target() {
     let mut owner = owner();
     let rat = owner.rat;
@@ -1082,6 +1130,57 @@ fn global_parity_creature_resistance_precedes_armor_and_mitigation() {
             oteryn_gameplay_progression::hit_training::HitBlock::Unblocked,
             89
         )),
+    );
+}
+
+#[test]
+fn a_companion_spell_meets_armour_only_where_it_says_so() {
+    use crate::player_lethal::PlayerHitKind;
+    use oteryn_gameplay_content::content::creature_policy::{
+        CreatureExactRatio, CreatureResistance,
+    };
+    use oteryn_gameplay_progression::hit_training::HitBlock;
+    let percent = |numerator| CreatureExactRatio {
+        numerator,
+        denominator: 1,
+    };
+    let policies = rat_policy([1; 32]);
+    let mut policy = (*policies.policies()[0]).clone();
+    policy.armor = Some(2);
+    policy.mitigation = Some(percent(10));
+    policy.resistances = vec![
+        CreatureResistance {
+            damage_type: "physical".into(),
+            percent: percent(50),
+        },
+        CreatureResistance {
+            damage_type: "fire".into(),
+            percent: percent(-20),
+        },
+    ];
+    policy.damage_immunities = vec!["death".into()];
+    let armoured = |damage: i64, _: bool, armor: u32| {
+        Some((damage - i64::from(armor / 2), HitBlock::Unblocked))
+    };
+    let land = |kind, armor| creature_blow::unblocked_damage(&policy, 200, kind, armor, armoured);
+    // 200 -> 100 after resistance -> 99 after armour -> 89 after mitigation.
+    assert_eq!(
+        land(PlayerHitKind::Physical, true),
+        Some((HitBlock::Unblocked, 89))
+    );
+    // Without the armour flag 200 -> 180 after mitigation -> 90 after resistance.
+    assert_eq!(
+        land(PlayerHitKind::Physical, false),
+        Some((HitBlock::Unblocked, 90))
+    );
+    // Fire never meets armour: 180, and a fifth more by weakness.
+    assert_eq!(
+        land(PlayerHitKind::Fire, true),
+        Some((HitBlock::Unblocked, 216))
+    );
+    assert_eq!(
+        land(PlayerHitKind::Death, false),
+        Some((HitBlock::Immunity, 0))
     );
 }
 

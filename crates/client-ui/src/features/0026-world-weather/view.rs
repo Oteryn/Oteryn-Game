@@ -1,6 +1,20 @@
 use oteryn_client_runtime::world_weather::WorldWeather;
-/// Visual-only weather tint. Native floors 0..=7 are outdoors; no roof data is sent.
-pub fn overlay(weather: Option<WorldWeather>, floor: i16) -> Option<([u8; 3], u8)> {
+
+/// What the sky lays over the map. Clear weather and heat haze lay nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sky {
+    Clouds,
+    Rain,
+    Storm,
+    Fog,
+    Snow,
+    Blizzard,
+    Sandstorm,
+}
+
+/// The sky and its intensity, one to three. Native floors 0..=7 are outdoors.
+#[must_use]
+pub fn sky(weather: Option<WorldWeather>, floor: i16) -> Option<(Sky, u8)> {
     if !(0..=7).contains(&floor) {
         return None;
     }
@@ -10,16 +24,20 @@ pub fn overlay(weather: Option<WorldWeather>, floor: i16) -> Option<([u8; 3], u8
     else {
         return None;
     };
-    let color = match kind {
-        2 => [100, 110, 125],
-        3 => [65, 105, 155],
-        4 => [45, 55, 90],
-        5 => [195, 200, 205],
-        6 => [220, 235, 255],
-        7 => [190, 215, 245],
-        8 => [235, 175, 100],
-        9 => [190, 145, 75],
+    Some((of_kind(kind)?, intensity.clamp(1, 3)))
+}
+
+/// Kinds as in `world_weather_v1.proto`.
+#[must_use]
+pub const fn of_kind(kind: u8) -> Option<Sky> {
+    Some(match kind {
+        2 => Sky::Clouds,
+        3 => Sky::Rain,
+        4 => Sky::Storm,
+        5 => Sky::Fog,
+        6 => Sky::Snow,
+        7 => Sky::Blizzard,
+        9 => Sky::Sandstorm,
         _ => return None,
-    };
-    Some((color, intensity.clamp(1, 3) * 24))
+    })
 }

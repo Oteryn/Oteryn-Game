@@ -47,20 +47,22 @@ impl CallbackStates {
             }
             !close
         });
-        for position in &closed {
-            self.forget_tile_transforms(*position);
-        }
+        self.forget_tile_transforms(&closed.iter().copied().collect());
         closed.len()
     }
 
-    fn forget_tile_transforms(&mut self, position: TilePos) {
-        for key in (0..64).filter_map(|ordinal| placement_key(position, ordinal)) {
+    fn forget_tile_transforms(&mut self, tiles: &BTreeSet<TilePos>) {
+        for key in tiles.iter().flat_map(|position| {
+            (0..64).filter_map(move |ordinal| placement_key(*position, ordinal))
+        }) {
             self.changed.remove(&key);
             self.hidden.remove(&key);
             self.passable.remove(&key);
-            self.movement_decays.retain(|(_, decay), _| *decay != key);
             self.timed_base_items.remove(&key);
         }
+        self.movement_decays.retain(|(_, key), _| {
+            view::placement_of(*key).is_none_or(|(position, _)| !tiles.contains(&position))
+        });
     }
 
     pub(super) fn expire_swaps(&mut self, now: u64) -> usize {
@@ -121,6 +123,7 @@ impl BundleFacts {
         };
         let name: Arc<str> = Arc::from(name);
         let mut prepared = BTreeMap::new();
+        let mut resolved: BTreeMap<&[u16], (Vec<EntryFacts>, u16)> = BTreeMap::new();
         let mut footprint = 0;
         for tile in tiles {
             let position = tile.position;
@@ -136,16 +139,27 @@ impl BundleFacts {
             let Some(authored) = base.tile(position.x, position.y, position.floor) else {
                 return false;
             };
-            let mut entries = Vec::with_capacity(tile.items.len() + 1);
-            for appearance in tile.items {
-                let Some(mut facts) = self.movement_item_facts(*appearance) else {
-                    return false;
-                };
-                facts.pickupable = false;
-                facts.bound = false;
-                facts.count = 1;
-                entries.push(facts);
-            }
+            let (mut entries, own_speed) = if let Some(known) = resolved.get(tile.items) {
+                known.clone()
+            } else {
+                let mut entries = Vec::with_capacity(tile.items.len());
+                for appearance in tile.items {
+                    let Some(mut facts) = self.movement_item_facts(*appearance) else {
+                        return false;
+                    };
+                    facts.pickupable = false;
+                    facts.bound = false;
+                    facts.count = 1;
+                    entries.push(facts);
+                }
+                let own_speed = entries
+                    .first()
+                    .and_then(|entry| self.override_palette(*entry))
+                    .and_then(|entry| entry.ground_speed)
+                    .unwrap_or(0);
+                resolved.insert(tile.items, (entries.clone(), own_speed));
+                (entries, own_speed)
+            };
             let kept_ground = entries
                 .first()
                 .is_none_or(|entry| entry.terrain_kind != Some(TerrainKind::Ground));
@@ -163,11 +177,7 @@ impl BundleFacts {
                 entries.insert(0, ground);
                 authored.stored_ground_speed()
             } else {
-                entries
-                    .first()
-                    .and_then(|entry| self.override_palette(*entry))
-                    .and_then(|entry| entry.ground_speed)
-                    .unwrap_or(0)
+                own_speed
             };
             footprint += 1 + entries.len();
             let swapped = SwappedTile {
@@ -179,7 +189,7 @@ impl BundleFacts {
                 ground_speed: view::effective_ground_speed(!tile.blocked, stored_speed),
                 entries,
             };
-            if prepared.insert(position, swapped).is_some() {
+            if prepared.insert(position, Arc::new(swapped)).is_some() {
                 return false;
             }
         }
@@ -188,9 +198,7 @@ impl BundleFacts {
         }
         let states = Arc::make_mut(&mut current);
         states.movement_sequence = revision;
-        for position in prepared.keys() {
-            states.forget_tile_transforms(*position);
-        }
+        states.forget_tile_transforms(&prepared.keys().copied().collect());
         states.swaps.append(&mut prepared);
         true
     }
@@ -211,10 +219,21 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return 0;
         };
-        if states.swaps.values().all(|tile| present(tile.owner)) {
+        // One swap has one owner for thousands of tiles: ask once for each player.
+        let mut gone = Vec::new();
+        let mut asked = Vec::new();
+        for tile in states.swaps.values() {
+            if !asked.contains(&tile.owner) {
+                asked.push(tile.owner);
+                if !present(tile.owner) {
+                    gone.push(tile.owner);
+                }
+            }
+        }
+        if gone.is_empty() {
             return 0;
         }
-        Arc::make_mut(&mut states).close_swap_tiles(|tile| !present(tile.owner))
+        Arc::make_mut(&mut states).close_swap_tiles(|tile| gone.contains(&tile.owner))
     }
 }
 
@@ -299,6 +318,32 @@ mod tests {
         // A repeated open keeps the first deadline.
         assert!(facts.open_timed_swap(world.base(), "t/wall", owner, 99, &wall(&[1629])));
         assert_eq!(facts.next_movement_decay_time(), Some(10));
+        Ok(())
+    }
+
+    #[test]
+    fn a_closed_swap_asks_once_for_an_owner_and_forgets_only_its_tiles()
+    -> Result<(), Box<dyn Error>> {
+        let world = door_world()?;
+        let facts = world.facts();
+        let owner = owner()?;
+        assert!(facts.open_timed_swap(world.base(), "t/wall", owner, 10, &wall(&[1629])));
+        let mut asked = 0;
+        let mut there = |_: TimedSwapOwner| {
+            asked += 1;
+            true
+        };
+        assert_eq!(facts.close_orphaned_timed_swaps(&mut there), 0);
+        assert_eq!(asked, 1);
+        let inside = placement_key(COIN_AT, 0).ok_or("key")?;
+        let outside = placement_key(TilePos { x: 8, ..COIN_AT }, 0).ok_or("key")?;
+        {
+            let mut states = facts.callbacks.lock().map_err(|_| "poisoned")?;
+            Arc::make_mut(&mut states).hidden.extend([inside, outside]);
+        }
+        assert!(facts.close_timed_swap("t/wall"));
+        let states = facts.callbacks.lock().map_err(|_| "poisoned")?;
+        assert!(!states.hidden.contains(&inside) && states.hidden.contains(&outside));
         Ok(())
     }
 

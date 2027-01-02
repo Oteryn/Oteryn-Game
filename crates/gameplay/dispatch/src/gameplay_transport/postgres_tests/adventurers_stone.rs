@@ -359,6 +359,13 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
         let refused = matches!(case, Case::BattleSign);
         use_on_wire(&owner, admitted, reference, refused).await?;
         if refused {
+            // Crystal adventurers_stone.lua:56-58 shows CONST_ME_POFF with the text.
+            let poff = owner
+                .bundle_map()
+                .ok_or("bundle map")?
+                .facts
+                .movement_effects_since(0);
+            assert!(poff.iter().any(|(_, _, effect)| *effect == 3), "{poff:?}");
             let position = owner
                 .runtime
                 .lock()

@@ -272,6 +272,15 @@ pub(super) fn display_name(key: &str) -> TestResult<&'static str> {
         .ok_or_else(|| format!("content:{key} has no authored display name").into())
 }
 
+/// The authored base experience of a creature key.
+pub(super) fn authored_experience(key: &str) -> TestResult<u64> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    definitions(&root)?
+        .get(key)
+        .map(|(definition, _)| definition.experience)
+        .ok_or_else(|| format!("content:{key} has no creature definition").into())
+}
+
 /// Per creature key: its definition and the loot table key it binds (`null` binds none).
 fn definitions(root: &Path) -> TestResult<BTreeMap<String, (Definition, Option<String>)>> {
     let mut found = BTreeMap::new();
@@ -608,7 +617,10 @@ pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> Tes
 }
 
 /// The spawn needs free non-PZ cells next to the player: walk once to open ground.
-async fn leave_protection_zone(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+pub(super) async fn leave_protection_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
     let open = |at: TilePos| {
         world
             .base()
@@ -1457,7 +1469,7 @@ async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Opti
     .ok_or("GeneralStats request absent")?;
     let reply = client
         .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
+        .settled_reply(command.capability, command.kind, &command.payload)
         .await?;
     if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
         return Err(format!("GeneralStats reply={reply:?}").into());
@@ -1492,7 +1504,7 @@ async fn release(client: &mut DevClientSession) -> TestResult {
                     .map_err(|error| format!("Turn encode:{error:?}"))?;
                     client
                         .session_mut()
-                        .gated_command(
+                        .settled_reply(
                             target_move::CAPABILITY_TARGET_MOVE_V1,
                             target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
                             &payload,

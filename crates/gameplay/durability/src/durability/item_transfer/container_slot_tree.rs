@@ -172,13 +172,6 @@ pub(super) async fn lock_tree(
     if let Err(error) = check_bounds(hint.len(), height + i32::from(!equip))? {
         return Ok(Err(error));
     }
-    if !equip && slot.is_some() {
-        let occupied: i64 = sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
-            .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-        if occupied + hint.len() as i64 > super::super::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX {
-            return Ok(Err(ItemTransferError::CapacityExceeded));
-        }
-    }
     let union_limit = if equip {
         SLOT_UNION_LIMIT
     } else {

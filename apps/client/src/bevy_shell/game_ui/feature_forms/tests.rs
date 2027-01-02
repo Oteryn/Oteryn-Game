@@ -141,7 +141,7 @@ fn party_effects_key_requests_status_and_disables_buttons_while_pending() -> Tes
     };
     assert_eq!((command.capability, command.kind), (280, 496));
     assert!(form_open(&app, "Party effects — Ctrl+Alt+Shift+P")?);
-    assert!(has_text(&mut app, "Party effects — Ctrl+Alt+Shift+P"));
+    assert!(has_text(&mut app, "Party effects"));
     assert_eq!(
         app.world_mut()
             .query_filtered::<&Control, With<InteractionDisabled>>()
@@ -192,15 +192,11 @@ fn cast_settings_reject_invalid_values_without_reaching_the_session() -> TestRes
             .with(Modifier::Shift),
     )?;
     assert!(form_open(&app, "Cast settings")?);
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        if field.0 == 2 {
-            *text = EditableText::new("maybe");
-        }
-    }
+    app.update();
+    // The password is a check box; a value it cannot give is refused all the same.
+    app.world_mut()
+        .resource_mut::<native::State>()
+        .draft(2, "maybe");
     while commands.try_recv().is_ok() {}
     click(&mut app, Some(0))?;
     assert!(commands.try_recv().is_err());
@@ -243,82 +239,6 @@ fn communication_lists_form_edits_the_chat_lists_it_was_opened_for() -> TestResu
     assert!(commands.try_recv().is_err(), "the lists stay local");
     click(&mut app, None)?;
     assert!(!form_open(&app, "Communication lists")?);
-    Ok(())
-}
-
-#[test]
-fn battle_list_editor_saves_adds_and_removes_lists_through_the_form() -> TestResult {
-    let (mut app, mut commands, _outbox) = fixture()?;
-    let lists = |app: &App| -> Result<_, Box<dyn std::error::Error>> {
-        let owner = app.world().non_send::<HostOwner>();
-        let link = &owner.play.as_ref().ok_or("play")?.link;
-        Ok((link.active_battle_list(), link.battle_list_preferences()))
-    };
-    {
-        let owner = app.world().non_send::<HostOwner>();
-        owner
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .battle_list_editor_open();
-    }
-    app.update();
-    assert!(form_open(&app, "Battle lists")?);
-    assert!(has_text(&mut app, "Battle lists"));
-    while commands.try_recv().is_ok() {}
-    click(&mut app, Some(1))?;
-    let (active, added) = lists(&app)?;
-    assert_eq!((active, added.len()), (1, 2));
-    assert_eq!(added[1].name, "List 1");
-    app.update();
-    let values = ["Hunt", "dragon", "60", "no", "yes", "low", "any", "any"];
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        *text = EditableText::new(values.get(field.0).copied().unwrap_or(""));
-    }
-    click(&mut app, Some(0))?;
-    let (_, saved) = lists(&app)?;
-    let hunt = &saved[1];
-    assert_eq!(
-        (
-            hunt.name.as_str(),
-            hunt.search.as_str(),
-            hunt.max_health,
-            hunt.players,
-            hunt.creatures,
-            hunt.sort,
-        ),
-        (
-            "Hunt",
-            "dragon",
-            60,
-            false,
-            true,
-            crate::play::feature_0017_attack::view::BattleSort::HealthAscending
-        )
-    );
-    app.update();
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        if field.0 == 2 {
-            *text = EditableText::new("150");
-        }
-    }
-    click(&mut app, Some(0))?;
-    assert_eq!(lists(&app)?.1[1].max_health, 60, "an invalid HP is refused");
-    click(&mut app, Some(2))?;
-    let (active, left) = lists(&app)?;
-    assert_eq!((active, left.len()), (0, 1));
-    assert!(commands.try_recv().is_err(), "the lists stay local");
-    click(&mut app, None)?;
-    assert!(!form_open(&app, "Battle lists")?);
     Ok(())
 }
 
@@ -373,19 +293,15 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
     app.update();
     let shown = app
         .world_mut()
-        .query_filtered::<&Text, With<Summary>>()
+        .query::<&Text>()
         .iter(app.world())
-        .any(|text| text.0.contains("#4: item 700 x3") && text.0.contains(&"09".repeat(16)));
+        .map(|text| text.0.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let shown =
+        services::listed(&app).contains("#4: item 700 x3") && shown.contains(&"09".repeat(16));
     assert!(shown, "the browsed rewards are not shown");
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        if field.0 == 1 {
-            *text = EditableText::new("4");
-        }
-    }
+    services::pick(&mut app, 1, "4");
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
@@ -418,7 +334,7 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
     app.update();
     assert!(
         app.world_mut()
-            .query_filtered::<&Text, With<Summary>>()
+            .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0.contains("Moved 2. 0 remaining."))
     );
@@ -432,11 +348,13 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         BossRewardsCommand, BossRewardsReply, BossRewardsResponse, CommandStatus, boss_rewards,
     };
     let summary = |app: &mut App| -> String {
-        app.world_mut()
-            .query_filtered::<&Text, With<Summary>>()
+        let texts: String = app
+            .world_mut()
+            .query::<&Text>()
             .iter(app.world())
-            .map(|text| text.0.clone())
-            .collect()
+            .map(|text| format!("{}\n", text.0))
+            .collect();
+        texts + &services::listed(app)
     };
     let (mut app, mut commands, outbox) = fixture()?;
     press(
@@ -452,8 +370,6 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     {
         if field.0 == 0 {
             *text = EditableText::new("09".repeat(16));
-        } else if field.0 == 1 {
-            *text = EditableText::new("4");
         }
     }
     while commands.try_recv().is_ok() {}
@@ -478,6 +394,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     });
     app.update();
     assert!(summary(&mut app).contains("#4: Silver sword x3"));
+    services::pick(&mut app, 1, "4");
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
@@ -498,7 +415,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         !shown.contains("#4: Silver sword x3"),
         "the collected reward is still listed: {shown}"
     );
-    assert!(shown.contains("Enter the server death id, then browse"));
+    assert!(shown.contains("Choose a boss, or type the death id and browse"));
     assert!(shown.contains("Moved 1. 0 remaining."), "{shown}");
     Ok(())
 }
@@ -652,7 +569,7 @@ fn titles_window(
     Ok((app, commands, outbox))
 }
 
-/// A row number typed next to an unapplied Search draft names the displayed row: Use
+/// A row picked next to an unapplied Search draft names the displayed row: Use
 /// selected and Unlock selected act on that title, not on row 1 of the draft-filtered list.
 #[test]
 fn title_row_actions_resolve_the_displayed_row_not_the_unapplied_search() -> TestResult {
@@ -681,23 +598,22 @@ fn title_row_actions_resolve_the_displayed_row_not_the_unapplied_search() -> Tes
         (2, vec![], CharacterInfoOperation::Unlock(first)),
     ] {
         let (mut app, mut commands, _outbox) = titles_window(Some(&earned))?;
+        let rows = shown_lines(app.world());
         assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0.contains(&format!("\n1. {} — ", first.name())))
+            rows.get(2)
+                .is_some_and(|row| row.starts_with(&format!("{} | ", first.name()))),
+            "{rows:?}"
         );
         for (field, mut text) in app
             .world_mut()
             .query::<(&Field, &mut EditableText)>()
             .iter_mut(app.world_mut())
         {
-            match field.0 {
-                0 => *text = EditableText::new(last.name()),
-                2 => *text = EditableText::new("1"),
-                _ => {}
+            if field.0 == 0 {
+                *text = EditableText::new(last.name());
             }
         }
+        assert!(choose_row(&mut app, 0, 0));
         click(&mut app, Some(action))?;
         let PlayCommand::Feature(command) = commands.try_recv()? else {
             return Err("title action missing".into());
@@ -716,20 +632,19 @@ fn refused_title_actions_show_why_instead_of_doing_nothing() -> TestResult {
         .iter()
         .min_by_key(|title| title.name())
         .ok_or("no titles")?;
-    for (earned, action, row, expected) in [
-        (Some(vec![first]), 2, "1", "Already owned"),
-        (Some(vec![]), 3, "1", "Locked or ineligible"),
-        (None, 4, "", "Refresh first and settle any pending request"),
+    for (earned, action, picked, expected) in [
+        (Some(vec![first]), 2, true, "Already owned"),
+        (Some(vec![]), 3, true, "Locked or ineligible"),
+        (
+            None,
+            4,
+            false,
+            "Refresh first and settle any pending request",
+        ),
     ] {
         let (mut app, mut commands, _outbox) = titles_window(earned.as_deref())?;
-        for (field, mut text) in app
-            .world_mut()
-            .query::<(&Field, &mut EditableText)>()
-            .iter_mut(app.world_mut())
-        {
-            if field.0 == 2 {
-                *text = EditableText::new(row);
-            }
+        if picked {
+            assert!(choose_row(&mut app, 0, 0));
         }
         assert!(!has_summary(&mut app, expected));
         click(&mut app, Some(action))?;
@@ -752,6 +667,9 @@ fn has_summary(app: &mut App, value: &str) -> bool {
         .iter(app.world())
         .any(|text| text.0.contains(value))
 }
+
+#[path = "batch26_consent.rs"]
+mod batch26_consent;
 
 #[path = "lane03_tests.rs"]
 mod lane03_tests;

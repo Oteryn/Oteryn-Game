@@ -4,6 +4,9 @@ use oteryn_protocol_oteryn::container_sort::{Request, SortKey};
 use std::collections::BTreeMap;
 
 pub trait ContainerSortContent: ItemLoopContent {
+    fn default_charges(&self, _definition: &TypedDefinitionRef) -> Option<i64> {
+        None
+    }
     fn sort_name(&self, definition: &TypedDefinitionRef) -> Option<String>;
 }
 
@@ -19,6 +22,7 @@ struct Entry {
     name: String,
     weight: u64,
     expiry: Option<i64>,
+    charges: Option<i64>,
 }
 
 fn compare(a: &Entry, b: &Entry, request: Request) -> std::cmp::Ordering {
@@ -26,6 +30,7 @@ fn compare(a: &Entry, b: &Entry, request: Request) -> std::cmp::Ordering {
         SortKey::Name => a.name.cmp(&b.name),
         SortKey::Weight => a.weight.cmp(&b.weight),
         SortKey::StackSize => a.quantity.cmp(&b.quantity),
+        SortKey::Charges => a.charges.cmp(&b.charges),
         // Some expiry precedes None, including a paused timer's remaining time.
         SortKey::Expiry => match (a.expiry, b.expiry) {
             (Some(a), Some(b)) => a.cmp(&b),
@@ -34,8 +39,8 @@ fn compare(a: &Entry, b: &Entry, request: Request) -> std::cmp::Ordering {
             (None, None) => std::cmp::Ordering::Equal,
         },
     };
-    b.bag
-        .cmp(&a.bag)
+    (request.containers_first && b.bag)
+        .cmp(&(request.containers_first && a.bag))
         .then(if request.descending {
             key.reverse()
         } else {
@@ -198,8 +203,16 @@ async fn reorder<C: ContainerSortContent>(
         } else {
             0
         };
-        let expiry: Option<i64> = sqlx::query_scalar("SELECT CASE WHEN deadline_at IS NULL THEN remaining_ms ELSE GREATEST(0,deadline_at-$2) END FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
-            .bind(id.as_slice()).bind(now).fetch_optional(&mut **tx).await?.flatten();
+        let mut expiry = None;
+        let mut charges = None;
+        if matches!(request.key, SortKey::Expiry | SortKey::Charges) {
+            let timed: Option<(Option<i64>, Option<i64>)> = sqlx::query_as("SELECT CASE WHEN deadline_at IS NULL THEN remaining_ms ELSE GREATEST(0,deadline_at-$2) END,charges::bigint FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id.as_slice()).bind(now).fetch_optional(&mut **tx).await?;
+            (expiry, charges) = timed.unwrap_or_default();
+            if request.key == SortKey::Charges && charges.is_none() {
+                charges = content.default_charges(&definition);
+            }
+        }
         entries.push(Entry {
             id,
             parent: uuid_text(row.try_get("parent_item_instance_id")?)?,
@@ -211,6 +224,7 @@ async fn reorder<C: ContainerSortContent>(
             name,
             weight,
             expiry,
+            charges,
         });
     }
     if request.key == SortKey::Weight {
@@ -258,7 +272,9 @@ async fn commit_permutation(
     intent: &[u8],
     permutation: &serde_json::Value,
 ) -> LoopResult<()> {
-    sqlx::query(SORT_CONSTRAINTS_DEFERRED).execute(&mut **tx).await?;
+    sqlx::query(SORT_CONSTRAINTS_DEFERRED)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("INSERT INTO game_item_container_sort_receipts(game_session_id,command_id,character_id,world_id,connection_generation,lease_generation,scope_generation,content_digest,intent,permutation) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8,$9,$10)")
         .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string())
         .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
@@ -302,7 +318,7 @@ const SLOT_ENTRIES_SQL: &str = "SELECT item_instance_id::text, placement_ordinal
 /// up one. A slot past the last entry is last. A merge placed no entry, so nothing changes. The
 /// rotation keeps the parent's ordinals and is admitted by a sort receipt under the move's
 /// CommandRef, exactly as a container sort is.
-pub(super) async fn place_at_slot(
+pub(in crate::durability) async fn place_at_slot(
     tx: &mut Transaction<'_, Postgres>,
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
@@ -513,8 +529,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         // The wire decoder admits only encodable requests.
-        let intent =
-            request_intent(target, request).ok_or(DurabilityError::InvalidStoredState)?;
+        let intent = request_intent(target, request).ok_or(DurabilityError::InvalidStoredState)?;
         let mut context = content;
         self.issue_semantic_pass_in_turn()
             .await?

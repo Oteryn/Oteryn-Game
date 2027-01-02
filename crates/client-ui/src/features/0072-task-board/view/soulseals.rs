@@ -67,10 +67,7 @@ pub fn soulseals_text(panel: &TaskBoardPanel) -> String {
 }
 
 pub fn soulseals_key(events: &[oteryn_input_actions::NormalizedInputEvent]) -> bool {
-    use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
-    events.iter().any(|e| matches!(e, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-        if code.get() == 8 && modifiers.contains(Modifier::Control) && modifiers.contains(Modifier::Alt)
-            && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super)))
+    crate::registered_key::pressed("0072-task-board-soulseals", events)
 }
 
 #[cfg(test)]

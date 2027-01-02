@@ -1,6 +1,6 @@
 //! Exact Spite source HP/defense changes; one canonical actor snapshot owns both.
 use super::*;
-pub const SPITE: &str = "oteryn:creature.goshnar_s_spite";
+pub const SPITE: &str = oteryn_gameplay_content::content::bosses::spite_closure::SPITE_KEY;
 #[derive(Debug, Clone, Copy)]
 pub enum SpiteChange {
     FireExpired,

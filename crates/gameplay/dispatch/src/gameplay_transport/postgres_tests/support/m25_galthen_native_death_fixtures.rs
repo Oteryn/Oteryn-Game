@@ -569,7 +569,10 @@ async fn serve_idle_successor(
     let stop = oteryn_foundation::CancellationToken::new();
     let swept = Arc::new(tokio::sync::Notify::new());
     let login_data = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut serving = Box::pin(SHARED_LOGIN_DATA_READY.scope(
+    let flush = crate::gameplay_transport::LastPositionFlush::default();
+    let settled = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let settled_at_stop = &crate::gameplay_transport::debts::SETTLED_AT_STOP;
+    let mut serving = Box::pin(settled_at_stop.scope(Arc::clone(&settled), SHARED_LOGIN_DATA_READY.scope(
         Arc::clone(&login_data),
         SOURCE_OWNER_SWEEP_COMPLETE.scope(
             Arc::clone(&swept),
@@ -627,14 +630,14 @@ async fn serve_idle_successor(
                         .as_ref()
                         .ok_or("Mitmah quest catalogue")?,
                     quest_log_content: &quest_log,
-                    last_position_flush: None,
+                    last_position_flush: Some(&flush),
                     background_save: true,
                 },
                 &stop,
                 None,
             ),
         ),
-    ));
+    )));
     for _ in 0..2 {
         tokio::time::timeout(Duration::from_secs(15), async {
             tokio::select! {
@@ -660,9 +663,24 @@ async fn serve_idle_successor(
             .map_err(debug)?
             .is_empty()
     );
+    // The node asks for the shutdown write and stops the Channel only after it.
+    flush.request();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::select! {
+            result = &mut serving => Err(format!("successor stopped before the shutdown write: {result:?}")),
+            () = flush.done() => Ok(()),
+        }
+    }).await??;
+    let settled_by_flush = settled.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(settled_by_flush, 1, "the shutdown write settles what the Channel owes");
     stop.cancel();
     tokio::time::timeout(Duration::from_secs(15), serving)
         .await?
         .map_err(debug)?;
+    assert_eq!(
+        settled.load(std::sync::atomic::Ordering::Relaxed),
+        2,
+        "the end of the Channel settles too, with or without a shutdown write"
+    );
     Ok(())
 }

@@ -1,0 +1,23 @@
+{
+  "interval_micros": 2000000,
+  "chance_ppm": 80000,
+  "participants": [
+    [
+      "oteryn:creature.the_welter",
+      "The Welter",
+      "raids/the_welter"
+    ],
+    [
+      "oteryn:creature.egg",
+      "Egg",
+      "raids/egg_the_welter"
+    ],
+    [
+      "oteryn:creature.spawn_of_the_welter",
+      "Spawn of the Welter",
+      "raids/spawn_of_the_welter"
+    ]
+  ],
+  "health": 25000,
+  "range": 10
+}

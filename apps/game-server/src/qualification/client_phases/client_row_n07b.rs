@@ -18,7 +18,7 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<(Vec<u8>, wire::
     let query = wire::query_taints("").ok_or("cooldown encoder")?;
     let reply = client
         .session_mut()
-        .gated_command(query.capability, query.kind, &query.payload)
+        .settled_reply(query.capability, query.kind, &query.payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("cooldown query status={:?}", reply.status).into());

@@ -147,7 +147,7 @@ impl CreatureAiTable {
             .filter_map(|(actor, at)| {
                 let key = self.key(actor)?;
                 let entry = self.entries.get(&key)?;
-                (entry.state.actor() == actor && entry.due_us.is_none())
+                (entry.state.actor() == actor && entry.is_idle())
                     .then_some((at.floor, at.x, at.y, key))
             })
             .collect();
@@ -171,7 +171,7 @@ impl CreatureAiTable {
         let idle = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.due_us.is_none())
+            .filter(|(_, entry)| entry.is_idle())
             .filter_map(|(identity, entry)| {
                 let position = position_of(entry.state.actor())?;
                 Some((position.floor, position.x, position.y, *identity))
@@ -316,6 +316,23 @@ impl CreatureAiTable {
         (reports, next)
     }
 
+    /// Tells the summon `actor`, before it thinks, what its master attacks now.
+    pub(super) fn follow_master_target(
+        &mut self,
+        actor: ExactActorRef,
+        master_of: impl Fn(ExactActorRef) -> Option<ExactActorRef>,
+    ) {
+        if self.state(actor).is_none_or(|state| !state.is_summon) {
+            return;
+        }
+        let ordered = master_of(actor)
+            .and_then(|master| self.state(master))
+            .and_then(CreatureAiState::target);
+        if let Some(entry) = self.entry_mut(actor) {
+            entry.state.master_target = ordered;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn run_taken_thinks(
         &mut self,
@@ -348,6 +365,7 @@ impl CreatureAiTable {
                 root,
                 revisions,
             };
+            self.follow_master_target(actor, |actor| runtime.native_summon_master(actor));
             let report = self.think(actor, &facts);
             let Some(Ok(report)) = report else {
                 continue;

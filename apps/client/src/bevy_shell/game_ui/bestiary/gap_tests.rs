@@ -1,4 +1,4 @@
-use super::tests::{charm_reply, click, enabled, labels};
+use super::tests::{charm_reply, click, control, enabled, hints, labels};
 use super::*;
 use crate::play::{PlayView, play_channel, run_session};
 use oteryn_client_ui::quick_loot as loot;
@@ -8,6 +8,9 @@ use oteryn_session::test_support::wire::{
 };
 use oteryn_session::{Admission, CommandStatus, Session, read_frame, write_frame};
 use std::{num::NonZeroU32, time::Duration};
+
+#[path = "batch19_pages.rs"]
+mod batch19_pages;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Exchange = (u32, Vec<u8>, Vec<u8>);
@@ -199,6 +202,7 @@ fn scenario_with_loot_snapshot(
             .add_systems(Startup, crate::bevy_shell::ui::setup);
             super::super::modal::install(&mut app);
             super::super::feature_forms::install(&mut app);
+            parts::install(&mut app);
             install(&mut app);
             let result = actions(&mut app);
             session_task.abort();
@@ -236,8 +240,56 @@ fn open_bestiary(app: &mut App) -> Result<(), Error> {
         link(app).is_ok_and(|link| link.charm_progression_panel().selected)
     })?;
     link(app)?.charm_progression_open();
-    ready(app, |app| enabled(app, Kind::Select(9)).unwrap_or(false))?;
-    click(app, Kind::Select(9)).map_err(|e| e.to_string())?;
+    for act in [Act::Category("Amphibic".into()), Act::Creature(9)] {
+        ready(app, |app| enabled(app, &act))?;
+        click(app, &act).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Clicks the picture of the drop and then the entry of its menu with this caption.
+fn choose_loot(app: &mut App, definition: u32, caption: &str) -> Result<(), Error> {
+    use bevy::picking::{
+        backend::HitData,
+        events::{Pointer, PointerClick},
+        pointer::{Location, PointerButton, PointerId},
+    };
+    let find = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &LootTile)>()
+            .iter(world)
+            .find_map(|(entity, tile)| (tile.0 == definition).then_some(entity))
+    };
+    ready(app, |app| find(app).is_some())?;
+    let entity = find(app).ok_or("loot picture")?;
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 1280,
+                    height: 720,
+                },
+                position: Vec2::new(400., 300.),
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: Duration::ZERO,
+        count: 1,
+    });
+    app.update();
+    let world = app.world_mut();
+    let entry = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+        .ok_or_else(|| format!("no entry {caption}"))?;
+    world.trigger(Activate { entity: entry });
+    app.update();
+    assert!(!labels(app).contains(caption), "the menu closes");
     Ok(())
 }
 
@@ -259,7 +311,7 @@ fn bestiary_opening() -> Result<Vec<Exchange>, Error> {
     Ok(vec![
         (
             84,
-            wire::charm_progression::encode_charm_progression_request(
+            wire::charm_progression::encode_charm_progression_with_totals(
                 &wire::charm_progression::CharmProgressionAction::Query,
             )
             .map_err(|e| format!("{e:?}"))?,
@@ -305,18 +357,12 @@ fn gap_0609_bestiary_quick_loot() -> Result<(), Error> {
     ]);
     scenario(&[4, 6, 67, 98, 609], exchanges, |app| {
         open_bestiary(app)?;
-        ready(app, |app| labels(app).contains("Toad leg"))?;
-        assert!(labels(app).contains("Gold coin"));
-        assert_eq!(labels(app).matches("Add to Skip List").count(), 1);
-        let entity = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find(|(text, _)| text.0 == "Add to Skip List")
-            .map(|(_, parent)| parent.parent())
-            .ok_or("skip list action")?;
-        app.world_mut().trigger(Activate { entity });
-        ready(app, |app| labels(app).contains("Remove from Skip List"))?;
+        ready(app, |app| hints(app).contains("Toad leg (1)"))?;
+        assert!(hints(app).contains("Gold coin (1-2)"));
+        choose_loot(app, 42, "Add to Loot List (skipped loot)")?;
+        ready(app, |app| {
+            link(app).is_ok_and(|link| link.discovery_panel().loot.pending.is_none())
+        })?;
         assert!(link(app)?.discovery_panel().loot.skipped.contains(&42));
         Ok(())
     })
@@ -332,6 +378,13 @@ fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
     exchanges.extend(bestiary_opening()?);
     let detail = catalogue("Health: 20");
     exchanges.extend([
+        // The masteries of the opened category.
+        (
+            6389,
+            vec![255, 1, 0, 0, 0, 0, 1],
+            catalogue::encode_animus_xp_page(&catalogue(""), &[230])
+                .map_err(|e| format!("{e:?}"))?,
+        ),
         (
             84,
             vec![255, 1, 0, 0, 9, 0, 0, 1],
@@ -346,14 +399,35 @@ fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
     scenario(&[67, 168, 613], exchanges, |app| {
         open_animus(app)?;
         ready(app, |app| {
-            let text = labels(app);
-            text.contains("Animus Mastery") && text.contains("toad") && text.contains("+2.30% XP")
+            let text = animus_window(app);
+            text.contains("animus mastery") && text.contains("toad") && text.contains("+2.30% xp")
         })?;
         close_animus(app)?;
-        open_bestiary(app)?;
+        link(app)?.charm_progression_open();
+        let category = Act::Category("Amphibic".into());
+        ready(app, |app| enabled(app, &category))?;
+        click(app, &category).map_err(|e| e.to_string())?;
+        // The grid marks the creature, and the mark says what it yields and how many there are.
+        let explained = |app: &mut App| {
+            let hints = hints(app);
+            hints.contains("You currently benefit from 2.3% bonus experience points.")
+                && hints.contains("Animus Masteries unlocked: 1")
+        };
+        let mark = |app: &mut App| {
+            crate::bevy_shell::click_harness::options_page::named(app, "bestiary.mastery")
+        };
+        ready(app, |app| mark(app).is_some() && explained(app))?;
+        click(app, &Act::Creature(9)).map_err(|e| e.to_string())?;
         ready(app, |app| labels(app).contains("Animus Mastery: +2.30% XP"))?;
+        assert!(mark(app).is_none() && explained(app));
         Ok(())
     })
+}
+
+/// The texts and rows of the open window; without a layout its list draws no rows.
+fn animus_window(app: &App) -> String {
+    let lines = super::super::feature_forms::shown_lines(app.world());
+    lines.join("\n").to_lowercase()
 }
 
 fn open_animus(app: &mut App) -> Result<(), Error> {
@@ -363,7 +437,9 @@ fn open_animus(app: &mut App) -> Result<(), Error> {
     let event = NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(4)?,
         state: ButtonState::Pressed,
-        modifiers: Modifiers::one(Modifier::Control),
+        modifiers: Modifiers::one(Modifier::Control)
+            .with(Modifier::Alt)
+            .with(Modifier::Shift),
         repeat: false,
     };
     app.world_mut()
@@ -397,12 +473,12 @@ fn bestiary_animus_legacy_request_bytes() -> Result<(), Error> {
     ));
     scenario(&[67, 168], exchanges, |app| {
         open_animus(app)?;
-        ready(app, |app| labels(app).contains("toad"))?;
-        assert!(!labels(app).contains("+2.30% XP"));
+        ready(app, |app| animus_window(app).contains("toad"))?;
+        assert!(!animus_window(app).contains("+2.30% xp"));
         close_animus(app)?;
         open_bestiary(app)?;
-        ready(app, |app| labels(app).contains("Health: 20"))?;
-        assert!(!labels(app).contains("Add to Skip List"));
+        // The page has its captions before the answer; the answer brings the value.
+        ready(app, |app| labels(app).lines().any(|line| line == "20"))?;
         assert!(!labels(app).contains("Animus Mastery:"));
         Ok(())
     })
@@ -411,9 +487,9 @@ fn bestiary_animus_legacy_request_bytes() -> Result<(), Error> {
 #[test]
 fn bestiary_shows_reported_echo_warden_first_defeat() -> Result<(), Error> {
     for (completed, expected) in [
-        (None, "Health: 20"),
-        (Some(false), "Echo Warden: 0/1 first defeat (incomplete)"),
-        (Some(true), "Echo Warden: 1/1 first defeat (complete)"),
+        (None, "Health:"),
+        (Some(false), "Echo Warden: not defeated"),
+        (Some(true), "Echo Warden: defeated"),
     ] {
         let mut detail = catalogue("Health: 20");
         detail.cards[0].echo_warden_completed = completed;
@@ -425,7 +501,8 @@ fn bestiary_shows_reported_echo_warden_first_defeat() -> Result<(), Error> {
         ));
         scenario(&[67], exchanges, move |app| {
             open_bestiary(app)?;
-            ready(app, |app| labels(app).contains("Health: 20"))?;
+            // The page has its captions before the answer; the answer brings the value.
+            ready(app, |app| labels(app).lines().any(|line| line == "20"))?;
             let text = labels(app);
             assert!(text.contains(expected), "Missing {expected} in {text}");
             if completed.is_none() {
@@ -469,8 +546,8 @@ fn bestiary_saved_loot_filter_offers_remove_on_relog() -> Result<(), Error> {
                 .map_err(|error| format!("{error:?}"))?,
         ),
     ]);
-    // Active mode Accept, skipped ref 42, accepted ref 43.
-    let snapshot = &[0x08, 2, 0x12, 1, 42, 0x1a, 1, 43];
+    // Active mode Skip, skipped ref 42, accepted ref 43.
+    let snapshot = &[0x08, 1, 0x12, 1, 42, 0x1a, 1, 43];
     assert!(
         oteryn_session::CLIENT_SUPPORTED_CAPABILITIES
             .contains(&loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1)
@@ -488,27 +565,18 @@ fn bestiary_saved_loot_filter_offers_remove_on_relog() -> Result<(), Error> {
         Some(snapshot),
         |app| {
             open_bestiary(app)?;
-            ready(app, |app| labels(app).contains("Toad leg"))?;
-            assert!(
-                labels(app).contains("Remove from Skip List"),
-                "the saved drop must be removable before any edit"
-            );
+            ready(app, |app| hints(app).contains("Toad leg"))?;
             let mirror = link(app)?.discovery_panel().loot;
             assert_eq!(
                 mirror.active_filter_mode,
-                Some(loot::QuickLootFilterMode::Accept)
+                Some(loot::QuickLootFilterMode::Skip)
             );
             assert!(mirror.accepted.contains(&43));
-            click(
-                app,
-                Kind::LootFilter {
-                    row: 1,
-                    mode: loot::QuickLootFilterMode::Skip,
-                    remove: true,
-                },
-            )
-            .map_err(|error| error.to_string())?;
-            ready(app, |app| labels(app).contains("Add to Skip List"))
+            // The saved drop can be removed before any edit.
+            choose_loot(app, 42, "Remove from Loot List")?;
+            ready(app, |app| {
+                link(app).is_ok_and(|link| !link.discovery_panel().loot.skipped.contains(&42))
+            })
         },
     )
 }

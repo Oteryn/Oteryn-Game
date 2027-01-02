@@ -299,7 +299,7 @@ mod e2ef1 {
         decode_target_move_intent(payload).map_err(|e| format!("target intent: {e:?}"))?;
         let result = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 CAPABILITY_TARGET_MOVE_V1,
                 COMMAND_TYPE_TARGET_MOVE_INTENT,
                 payload,
@@ -714,14 +714,24 @@ mod e2ef1 {
             route(world, from, |at| distance(at, from) == 3).ok_or("far MOVE retreat route")?;
         walk(client, world, &path).await?;
         let before = client.world_spatial().actor_position;
-        let moved = client
-            .session_mut()
-            .move_item_counted(MoveRequest {
-                source: handle,
-                destination: ItemMoveDestination::MainBackpack,
-                count: None,
-            })
-            .await?;
+        // A Rejected answer without a detail is a busy server, not a verdict on the MOVE.
+        let mut resends = 20_u8;
+        let moved = loop {
+            let moved = client
+                .session_mut()
+                .move_item_counted(MoveRequest {
+                    source: handle,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                })
+                .await?;
+            if moved.outcome != ItemMoveOutcome::Rejected || moved.detail.is_some() || resends == 0
+            {
+                break moved;
+            }
+            resends -= 1;
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if moved.outcome != ItemMoveOutcome::Moved
             || client.world_spatial().actor_position == before
             || distance(tile(client.world_spatial().actor_position)?, from) > 1
@@ -874,7 +884,7 @@ mod e2ef1 {
         .map_err(|e| format!("push encoding: {e:?}"))?;
         let result = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 CAPABILITY_CREATURE_PUSH_V1,
                 COMMAND_TYPE_CREATURE_PUSH_INTENT,
                 &payload,
@@ -1100,10 +1110,19 @@ mod e2ef1 {
                         let from = tile(e.position)
                             .ok()
                             .filter(|at| distance(*at, here) == 1)?;
-                        let landing = DIRS
+                        // A creature may not enter a protection zone, and a tile can refuse it
+                        // for a reason only the server knows: each try takes the next tile.
+                        let free: Vec<_> = DIRS
                             .into_iter()
                             .filter_map(|d| destination(world, from, d))
-                            .find(|at| *at != here && distance(*at, from) == 1 && !occupied(*at))?;
+                            .filter(|at| {
+                                *at != here
+                                    && distance(*at, from) == 1
+                                    && !occupied(*at)
+                                    && !full_row_a18::protected(world, *at)
+                            })
+                            .collect();
+                        let landing = *free.get(refused.len() % free.len().max(1))?;
                         Some((*e, from, landing))
                     })
             });
@@ -1112,7 +1131,7 @@ mod e2ef1 {
                 if disposition == 1 {
                     break (creature, from, landing);
                 }
-                refused.push(disposition);
+                refused.push((disposition, creature.entity, from, landing));
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!(
@@ -1385,24 +1404,13 @@ mod e2ef1 {
         };
         let payload = encode_item_use_intent(&intent).map_err(|e| format!("rope intent: {e:?}"))?;
         let below = client.world_spatial().actor_position;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        let (result, disposition) = loop {
-            let result = client.session_mut().world_context_use(&payload).await?;
-            let disposition = crate::qualification::decode_use_reply(&result.payload)
-                .map_err(|e| format!("rope result: {e:?}"))?;
-            // A busy server refuses the USE and moves nobody: pull the rope again, as a player
-            // does. A refusal that has another cause still fails when the time is up.
-            if disposition != UseDisposition::Rejected
-                || client.world_spatial().actor_position != below
-                || tokio::time::Instant::now() >= deadline
-            {
-                break (result, disposition);
-            }
-            evidence("E2EF1_ROPE refused use repeated");
-            client.service_liveness(Duration::from_millis(500)).await?;
-        };
+        let (result, disposition) = full_e2ef3::use_unless_busy(client, &payload).await?;
         if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-            return Err(format!("rope ascent refused: {result:?}").into());
+            return Err(format!(
+                "rope ascent refused: {disposition:?} {result:?} from={below:?} spot={:?}",
+                object.at
+            )
+            .into());
         }
         until(client, |c| {
             tile(c.world_spatial().actor_position).is_ok_and(|at| {
@@ -1699,6 +1707,9 @@ mod e2ef1 {
             let mut peer_durable = true;
             if let Some(mut peer) = peer.take() {
                 peer_durable = with_peer_liveness(&mut client, async {
+                    if *row == "M01" {
+                        leave_npcs(&mut peer, world).await?;
+                    }
                     let saved = peer.world_spatial().actor_position;
                     let previous = peer.join_snapshot().game_session_id;
                     if *row != "M04" || !checks.passed.contains("push-player") {
@@ -1709,6 +1720,13 @@ mod e2ef1 {
                         connect_character(clients, 0xc0 + u8::try_from(ordinal)?, 0).await?;
                     let durable = peer.world_spatial().actor_position == saved
                         && peer.join_snapshot().game_session_id != previous;
+                    if !durable {
+                        evidence(&format!(
+                            "E2EF1_GAP row={row} peer relogin expected={saved:?} actual={:?} new_session={}",
+                            peer.world_spatial().actor_position,
+                            peer.join_snapshot().game_session_id != previous,
+                        ));
+                    }
                     let back =
                         route(world, tile(saved)?, |at| at == TOWN).ok_or("peer return route")?;
                     walk(&mut peer, world, &back).await?;
@@ -1745,6 +1763,25 @@ mod e2ef1 {
             evidence("E2EF1_INCOMPLETE full_row_failures_reported_to_e2e_all");
         }
         Ok(client)
+    }
+
+    /// A login moves a player whose saved tile is taken to the nearest free tile. Log out away
+    /// from every walking NPC, so that the saved position can be compared exactly.
+    async fn leave_npcs(peer: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+        let mut npcs = Vec::new();
+        for entry in peer
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.iter())
+            .filter(|entry| entry.kind == EntityKind::Npc)
+        {
+            npcs.push(tile(entry.position)?);
+        }
+        let path = route(world, tile(peer.world_spatial().actor_position)?, |at| {
+            npcs.iter().all(|npc| distance(at, *npc) >= 6)
+        })
+        .ok_or("no tile away from the NPCs for the followed peer")?;
+        walk(peer, world, &path).await
     }
 
     /// Walk back for the next row. A row that ended in a death respawned at the home temple,

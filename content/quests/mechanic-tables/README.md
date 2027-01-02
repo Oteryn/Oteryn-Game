@@ -17,6 +17,7 @@ The facts of the native quest mechanics (which object, item, track, position and
 | `carried_step` | a step that takes one carried item: the success and missing destinations, the forcefield object, the native exit where one is kept | `carried_step.rs` |
 | `shared_switch` | a lever group of one shared World counter, with its native `bindings` | `shared_switches.rs` |
 | `shared_gate` | a step gate that needs `required` pulls of the switch `counter_recipe` | `shared_switches.rs` |
+| `step_hazard` | optional damage when stepping on a tile selected by position or appearance, with a chance and a vocation override | `step_hazards.rs` |
 | `overlord_altar` | an altar, its corpse, the eight charged cells and the summoned creature | `elemental_spheres.rs`, `elemental_arrival.rs` |
 | `rotten_essence` | an essence item, its storage track and transition | `rotten_blood.rs` |
 | `rotten_flame` | the flame and pillar that an essence burns; `storage` is the track of an essence | `rotten_blood/flames.rs` |

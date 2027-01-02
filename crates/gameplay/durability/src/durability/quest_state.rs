@@ -57,6 +57,7 @@ use super::character_revision_sequencer::CharacterRevisionSequencer;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::quest_world_callback::QUEST_ITEMS;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::progression::FiniteProgressionPolicy;
@@ -96,6 +97,23 @@ impl SourceStepOccurrence {
         &self.0
     }
 
+    /// The credit one bystander gets from another player's committed Use.
+    #[allow(
+        dead_code,
+        reason = "standalone durability suites path-load this module without the Use owner"
+    )]
+    pub fn nearby_use(command: CommandRef, transition: &str) -> Self {
+        Self::from_binding_digest(
+            Sha256::new()
+                .chain_update(b"oteryn:nearby-use-credit:v1")
+                .chain_update(command.game_session_id().as_bytes())
+                .chain_update(command.command_id().get().to_be_bytes())
+                .chain_update(transition.as_bytes())
+                .finalize()
+                .into(),
+        )
+    }
+
     fn from_binding_digest(digest: [u8; 32]) -> Self {
         let mut id = [0; 16];
         id.copy_from_slice(&digest[..16]);
@@ -130,6 +148,8 @@ pub enum QuestCause {
     SourceStep(SourceStepOccurrence),
     /// One exact creature translation, shared by all quest credit recipients.
     MonsterStep(SourceStepOccurrence),
+    /// Another player's committed Use, which credits every player near it.
+    NearbyUse(SourceStepOccurrence),
     /// The exact durable burn receipt of a committed Ground AddItem callback.
     GroundAdd([u8; 16]),
 }
@@ -147,6 +167,7 @@ impl QuestCause {
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
             Self::MonsterStep(_) => "monster_step",
+            Self::NearbyUse(_) => "nearby_use",
             Self::GroundAdd(_) => "ground_add",
         }
     }
@@ -166,7 +187,9 @@ impl QuestCause {
             Self::NativeHit(occurrence) => (*occurrence.as_bytes(), 0),
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
-            Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::SourceStep(occurrence)
+            | Self::MonsterStep(occurrence)
+            | Self::NearbyUse(occurrence) => (*occurrence.as_bytes(), 0),
             Self::GroundAdd(transaction) => (transaction, 0),
         }
     }
@@ -192,6 +215,9 @@ impl QuestCause {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
             "monster_step" if ordinal == 0 => Self::MonsterStep(
+                SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
+            ),
+            "nearby_use" if ordinal == 0 => Self::NearbyUse(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
             "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),
@@ -343,7 +369,65 @@ pub struct QuestStateCopy {
     save_restart_defaults: BTreeMap<String, BTreeMap<String, i64>>,
     save_event_snapshot_valid: bool,
     save_event_epoch: Option<u64>,
+    read_view: ReadView,
 }
+
+/// The last [`QuestStateCopy::read_tracks`] result. One NPC line reads it once per dialogue
+/// owner, and the view holds thousands of declared tracks. It is derived from the copy, so it
+/// takes no part in equality; every change of tracks or states drops it.
+#[derive(Default)]
+struct ReadView(std::sync::Mutex<Option<CachedTracks>>);
+
+#[derive(Clone)]
+struct CachedTracks {
+    /// The catalogue's address and content revision. A session's catalogue outlives its copy.
+    catalogue: (usize, String),
+    tracks: Arc<BTreeMap<String, i64>>,
+}
+
+impl ReadView {
+    fn get(&self, catalogue: &QuestStateCatalogue) -> Option<Arc<BTreeMap<String, i64>>> {
+        let cached = self.0.lock().ok()?;
+        let cached = cached.as_ref()?;
+        (cached.catalogue.0 == std::ptr::from_ref(catalogue) as usize
+            && cached.catalogue.1 == catalogue.content_revision())
+        .then(|| Arc::clone(&cached.tracks))
+    }
+
+    fn set(&self, catalogue: &QuestStateCatalogue, tracks: &Arc<BTreeMap<String, i64>>) {
+        if let Ok(mut cached) = self.0.lock() {
+            *cached = Some(CachedTracks {
+                catalogue: (
+                    std::ptr::from_ref(catalogue) as usize,
+                    catalogue.content_revision().to_owned(),
+                ),
+                tracks: Arc::clone(tracks),
+            });
+        }
+    }
+}
+
+impl Clone for ReadView {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(
+            self.0.lock().ok().and_then(|cached| cached.clone()),
+        ))
+    }
+}
+
+impl std::fmt::Debug for ReadView {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ReadView")
+    }
+}
+
+impl PartialEq for ReadView {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ReadView {}
 
 const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
 
@@ -427,6 +511,7 @@ impl QuestStateCopy {
         if self.tracks.len().saturating_add(missing.len()) > QUESTSTATE0_RL_08_TRACKS {
             return false;
         }
+        self.read_view = ReadView::default();
         for (key, initial) in missing {
             self.tracks.insert(key.clone(), initial);
             self.projected_initials.insert(key);
@@ -502,9 +587,20 @@ impl QuestStateCopy {
 
     /// A bounded evaluation view of declared defaults, without adding unearned
     /// rows to the session's stored progress projection.
-    pub fn read_tracks(&self, catalogue: &QuestStateCatalogue) -> Option<BTreeMap<String, i64>> {
+    pub fn read_tracks(
+        &self,
+        catalogue: &QuestStateCatalogue,
+    ) -> Option<Arc<BTreeMap<String, i64>>> {
+        if let Some(tracks) = self.read_view.get(catalogue) {
+            return Some(tracks);
+        }
         let mut view = self.clone();
-        view.project_declared_initials(catalogue).then_some(view.tracks)
+        if !view.project_declared_initials(catalogue) {
+            return None;
+        }
+        let tracks = Arc::new(view.tracks);
+        self.read_view.set(catalogue, &tracks);
+        Some(tracks)
     }
 
     #[must_use]
@@ -560,6 +656,7 @@ impl QuestStateCopy {
         {
             return false;
         }
+        self.read_view = ReadView::default();
         self.xp_obligations.extend(new_xp);
         self.pirate_repeat_reported |= committed.transition_key == PIRATE_REPEAT_REPORT;
         self.counter_quests.clear();
@@ -647,6 +744,9 @@ pub struct QuestAdmission {
     /// An obligation attempt failed without an outcome: request the pending obligations again
     /// after the backoff (at most once a minute, §5.4).
     pub retry: bool,
+    /// The database did not answer the load, which says nothing about the quest state: a copy
+    /// the session already has stays, and the load is due again soon.
+    pub unread: bool,
 }
 
 /// The admission step of fresh admission and resume: load the Character's tracks, quest states
@@ -684,19 +784,27 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
     premium: &G,
     makeshift_recovery: bool,
 ) -> QuestAdmission {
-    let Ok(mut copy) = root
+    let mut copy = match root
         .read_character_quest_state(authority, fence.character_id)
         .await
-    else {
-        return QuestAdmission {
-            copy: None,
-            retry: false,
-        };
+    {
+        Ok(copy) => copy,
+        Err(error) => {
+            return QuestAdmission {
+                copy: None,
+                retry: false,
+                unread: matches!(
+                    error,
+                    CharacterProgressionError::Unavailable(ref cause)
+                        if !matches!(cause, DurabilityError::InvalidStoredState)
+                ),
+            };
+        }
     };
     if let Some(catalogue) = catalogue
         && copy.read_tracks(catalogue).is_none()
     {
-        return QuestAdmission { copy: None, retry: false };
+        return QuestAdmission { copy: None, retry: false, unread: false };
     }
     match request_pending_obligations(
         sequencer,
@@ -714,10 +822,12 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
         Some(retry) => QuestAdmission {
             copy: Some(copy),
             retry,
+            unread: false,
         },
         None => QuestAdmission {
             copy: None,
             retry: false,
+            unread: false,
         },
     }
 }
@@ -940,6 +1050,7 @@ pub mod rotten_flame;
 pub mod soul_war;
 pub mod source_deaths;
 pub mod soul_war_source;
+mod stage_refusal;
 mod step_in_reuse;
 pub(super) mod storage;
 mod task_board_use;
@@ -1024,7 +1135,6 @@ pub(super) async fn credit_postman_passage(
         QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
     };
 
-    const QUEST: &str = "oteryn:quest.the_postman_missions_quest";
     let (stage, next_stage) = passage;
     let state = sqlx::query(
         "SELECT q.pinned_content_revision, q.definition_hash
@@ -1034,7 +1144,7 @@ pub(super) async fn credit_postman_passage(
            AND t.track_key = $3 AND t.value = $4",
     )
     .bind(fence.character_id.as_bytes().as_slice())
-    .bind(QUEST)
+    .bind(TRAVEL_STEPS.postman)
     .bind(POSTMAN_TOUR_TRACK)
     .bind(stage)
     .fetch_optional(&mut **tx)
@@ -1047,14 +1157,19 @@ pub(super) async fn credit_postman_passage(
         .try_get::<Vec<u8>, _>("definition_hash")?
         .try_into()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    if catalogue.definition_hash(QUEST) != Some(hash)
-        && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, QUEST, &hash).is_none()
+    if catalogue.definition_hash(TRAVEL_STEPS.postman) != Some(hash)
+        && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+            catalogue,
+            TRAVEL_STEPS.postman,
+            &hash,
+        )
+        .is_none()
     {
         return Ok(fence.expected_character_revision);
     }
     let transition = QuestTransition {
-        key: "oteryn:quest-transition/postman/complete-tour-passage".into(),
-        quest: QUEST.into(),
+        key: TRAVEL_STEPS.passage.into(),
+        quest: TRAVEL_STEPS.postman.into(),
         effects: vec![QuestEffect {
             track: POSTMAN_TOUR_TRACK.into(),
             from: QuestComparison::Eq(stage),
@@ -1096,8 +1211,8 @@ pub(super) async fn inquisition_blessing_eligible(
     connection: &mut sqlx::PgConnection,
     character: CharacterId,
 ) -> std::result::Result<bool, DurabilityError> {
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.the_inquisition_quest' AND track_key='oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline' AND value=25)")
-        .bind(character.as_bytes().as_slice()).fetch_one(connection).await?)
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3 AND value=25)")
+        .bind(character.as_bytes().as_slice()).bind(writer::WRITER.inquisition).bind(writer::WRITER.inquisition_track).fetch_one(connection).await?)
 }
 
 /// Durable source-expiry admissions and complete immutable proofs.
@@ -1127,3 +1242,32 @@ impl QuestSourceAction {
 #[cfg(test)]
 #[path = "m07_counter_postgres_tests.rs"]
 mod m07_counter_postgres_tests;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct TravelSteps {
+    pub(in crate::durability) postman: &'static str,
+    pub(in crate::durability) stone_quest: &'static str,
+    pub(in crate::durability) stone_track: &'static str,
+    pub(in crate::durability) stone_enter: &'static str,
+    pub(in crate::durability) stone_return: &'static str,
+    pub(in crate::durability) passage: &'static str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static TRAVEL_STEPS: std::sync::LazyLock<TravelSteps> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/travel-steps.json"
+        ))
+        .expect("invalid quests/travel-steps.json")
+    });
+
+#[test]
+fn loads_travel_steps() {
+    assert!(
+        TRAVEL_STEPS.stone_enter != TRAVEL_STEPS.stone_return
+            && TRAVEL_STEPS.postman != TRAVEL_STEPS.stone_quest
+    );
+}

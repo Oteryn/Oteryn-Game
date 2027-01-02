@@ -1,5 +1,6 @@
 #![allow(clippy::expect_used)]
 use super::*;
+use crate::foundation::owner_timer::OwnerClock;
 use crate::foundation::{ChannelRuntimeV1, GameSessionId, NodeId, WorldId};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -14,7 +15,7 @@ async fn drive(
     shutdown: &CancellationToken,
     map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
-    super::drive(runtime, wake, shutdown, |_, _| Ok(()), map).await
+    super::drive(runtime, wake, shutdown, |_, _| Ok(()), map, None).await
 }
 
 struct Wake {

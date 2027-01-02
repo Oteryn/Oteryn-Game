@@ -136,10 +136,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_observation_transaction(holder, deadline).await?;
-            observe_recovery_fence(&mut tx, &recovery).await?;
-            if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
             let keys: Vec<_> = catalogue.blessings.into_iter().map(|blessing| blessing.storage_key).collect();
@@ -152,11 +150,10 @@ impl DurabilityRoot {
               LEFT JOIN game_character_store_blessing_copies store
                      ON store.character_id=encode($1,'hex')::uuid AND store.blessing_key=known.key
                ORDER BY known.key COLLATE \"C\""
-            ).bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut *tx).await?;
+            ).bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut **tx).await?;
             let holdings = rows.into_iter().map(|(key, held, copies)| {
                 Ok(Holding { key, held, store_copies: u8::try_from(copies).map_err(|_| DurabilityError::InvalidStoredState)? })
             }).collect::<Result<Vec<_>, DurabilityError>>()?;
-            tx.rollback().await?;
             Ok(Ok(holdings))
         })).await?
     }
@@ -183,10 +180,10 @@ impl DurabilityRoot {
             let row=sqlx::query("SELECT p.level,p.total_experience,b.vocation, \
                 ARRAY(SELECT blessing_key FROM game_character_blessings WHERE character_id=p.character_id ORDER BY blessing_key LIMIT 9) AS held, \
                 EXISTS(SELECT 1 FROM game_character_pvp_state WHERE character_id=p.character_id AND skull>0 AND skull_until>clock_timestamp()) AS skulled, \
-                EXISTS(SELECT 1 FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=p.character_id AND s.slot=7 AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i3057') AS amulet, \
+                EXISTS(SELECT 1 FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=p.character_id AND s.slot=7 AND i.definition_family='Item' AND i.definition_production_key=$2) AS amulet, \
                 floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS observed \
                 FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).bind(crate::durability::item_mint::DEATH_ITEMS.amulet).fetch_one(&mut *tx).await?;
             let narrow=||DurabilityError::InvalidStoredState;
             let level=u32::try_from(row.try_get::<i64,_>("level")?).map_err(|_|narrow())?;
             let held:Vec<String>=row.try_get("held")?;let twist=held.iter().any(|key|key==TWIST_OF_FATE_KEY);

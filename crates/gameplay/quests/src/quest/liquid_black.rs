@@ -6,10 +6,34 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u9_4/liquid_black_quest/questline";
-pub const VISITOR: &str = "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor";
-pub const START: &str = "oteryn:quest-transition/liquid-black/visitor-start";
-pub const ACCESS: &str = "oteryn:quest-transition/liquid-black/machine-access";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/liquid-black.json",
+    pub QUESTLINE: str = questline,
+    pub VISITOR: str = visitor,
+    pub START: str = start,
+    pub ACCESS: str = access,
+    SCRUTINON: str = scrutinon,
+    SPECTULUS: str = spectulus,
+    LIQUID_BLACK_QUEST: str = liquid_black_quest,
+    LIQUID_BLACK_SEASHELL: str = liquid_black_seashell,
+    LIQUID_BLACK_SHORTCUT_EAST: str = liquid_black_shortcut_east,
+    STARTED: i64 = started,
+    MACHINE_READY: i64 = machine_ready,
+    NAME_WORD: str = name_word,
+    QUIREFANG_WORD: str = quirefang_word,
+    VISITOR_WORD: str = visitor_word,
+    MACHINE_WORD: str = machine_word,
+    YES_WORD: str = yes_word,
+    NO_WORD: str = no_word,
+    SCRUTINON_DIALOGUE: str = scrutinon_dialogue,
+    SCRUTINON_SOURCE: str = scrutinon_source,
+    SPECTULUS_DIALOGUE: str = spectulus_dialogue,
+    SPECTULUS_SOURCE: str = spectulus_source,
+    DIALOGUE_FIELD: str = dialogue_field,
+
+);
 const DIALOGUE: &str = include_str!("../../../../../content/dialogues/liquid-black.json");
 const STATE: &str = include_str!("../../../../../content/quests/liquid-black-npc-state.json");
 const PIN: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
@@ -24,8 +48,8 @@ impl Npc {
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
-            "oteryn:npc.scrutinon" => Some(Self::Scrutinon),
-            "oteryn:npc.spectulus" => Some(Self::Spectulus),
+            SCRUTINON => Some(Self::Scrutinon),
+            SPECTULUS => Some(Self::Spectulus),
             _ => None,
         }
     }
@@ -93,16 +117,16 @@ pub fn choose(
         Npc::Scrutinon => {
             // npc_system/keyword_handler.lua:58 uses an unbounded string.find;
             // npc_handler.lua:448 tries StdModule before the default callback.
-            if message.contains("name") {
+            if message.contains(NAME_WORD) {
                 reply(Reply::ScrutinonName, topic)
             } else if super::quests_2_focus::intercepts(&message) {
                 None
-            } else if contains(&message, "quirefang") {
+            } else if contains(&message, QUIREFANG_WORD) {
                 reply(Reply::ScrutinonQuirefang, Some(Topic::ScrutinonVisitor))
-            } else if topic == Some(Topic::ScrutinonVisitor) && contains(&message, "visitor") {
+            } else if topic == Some(Topic::ScrutinonVisitor) && contains(&message, VISITOR_WORD) {
                 Some(Choice {
                     reply: Some(Reply::ScrutinonVisitor),
-                    transition: (questline < 1).then_some(START),
+                    transition: (questline < STARTED).then_some(START),
                     topic: None,
                 })
             } else {
@@ -113,9 +137,9 @@ pub fn choose(
             if super::quests_2_focus::intercepts(&message) {
                 return None;
             }
-            if contains(&message, "machine") && visitor == 3 {
+            if contains(&message, MACHINE_WORD) && visitor == MACHINE_READY {
                 reply(Reply::SpectulusMachine, Some(Topic::Spectulus21))
-            } else if contains(&message, "yes") && visitor == 3 {
+            } else if contains(&message, YES_WORD) && visitor == MACHINE_READY {
                 match topic {
                     Some(Topic::Spectulus21) => {
                         reply(Reply::SpectulusYes21, Some(Topic::Spectulus22))
@@ -130,7 +154,10 @@ pub fn choose(
                     }),
                     _ => None,
                 }
-            } else if !contains(&message, "yes") && contains(&message, "no") && topic.is_some() {
+            } else if !contains(&message, YES_WORD)
+                && contains(&message, NO_WORD)
+                && topic.is_some()
+            {
                 // spectulus.lua:360-376 clears all source topics;21-24 have no refusal text.
                 Some(Choice {
                     reply: None,
@@ -205,8 +232,8 @@ fn parse_dialogue(text: &str) -> Result<Vec<Keyword>, String> {
     for record in document.records {
         let declaration = record.declaration;
         let expected = match declaration.identity.key.as_str() {
-            "oteryn:dialogue.npc.scrutinon" => "data-global/npc/scrutinon.lua",
-            "oteryn:dialogue.npc.spectulus" => "data-global/npc/spectulus.lua",
+            SCRUTINON_DIALOGUE => SCRUTINON_SOURCE,
+            SPECTULUS_DIALOGUE => SPECTULUS_SOURCE,
             _ => return Err("Liquid Black dialogue NPC".into()),
         };
         if !npcs.insert(declaration.identity.key) {
@@ -215,7 +242,7 @@ fn parse_dialogue(text: &str) -> Result<Vec<Keyword>, String> {
         let source = declaration
             .fields
             .iter()
-            .find(|field| field.field_path == "oteryn:source.quest.liquid_black.dialogue")
+            .find(|field| field.field_path == DIALOGUE_FIELD)
             .ok_or("Liquid Black dialogue source")?;
         let source: Source =
             serde_json::from_str(&source.value.value).map_err(|error| error.to_string())?;
@@ -290,14 +317,13 @@ pub(super) fn extend(
 }
 
 pub(super) fn retain_predecessor(next: &mut super::QuestStateCatalogue) -> Result<(), String> {
-    let quest = "oteryn:quest.liquid_black_quest";
+    let quest = LIQUID_BLACK_QUEST;
     let callbacks = super::world_callbacks::load()?;
     let mut additions = BTreeSet::new();
     for callback in callbacks.iter().filter(|callback| {
         matches!(
             callback.key.as_str(),
-            "oteryn:quest-callback/liquid-black-seashell"
-                | "oteryn:quest-callback/liquid-black-shortcut-east"
+            LIQUID_BLACK_SEASHELL | LIQUID_BLACK_SHORTCUT_EAST
         )
     }) {
         if callback.has_item_reward() {

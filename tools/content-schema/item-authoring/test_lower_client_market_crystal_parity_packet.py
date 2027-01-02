@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import sys
 import unittest
 from pathlib import Path
 
@@ -18,10 +19,35 @@ NO_DEFINITION = ()
 # 2026-10-31): the parity row names the superseded fact.
 SUPERSEDED_WAVE1_FALSE = {3321}
 
-# Oteryn-only marketable ids: the newer official client defines them, Crystal's appearance
-# file ends below them (its highest market id is 54651), so Crystal cannot confirm them.
+
+def global_market_admissions():
+    """Only admitted client Items with their own affirmative Global market flag."""
+    sys.path.insert(0, str(ROOT / "tools/content-migration"))
+    try:
+        from import_cyclopedia_global import load_capture
+    finally:
+        sys.path.pop(0)
+
+    native = ROOT / "tools/content-schema/native-gameplay"
+    client = json.loads((native / "client-item-admissions.json").read_bytes())
+    wares = json.loads((native / "market-ware-item-profiles.json").read_bytes())
+    return tradeable_admissions(client, wares, load_capture(ROOT))
+
+
+def tradeable_admissions(client, wares, capture):
+    admitted = set(client["definitions"]) | {
+        int(i) for i in wares["additional_client"]["items"]
+    }
+    return {
+        i: "admitted client Item tradeable in the Global Cyclopedia"
+        for i in admitted
+        if capture[i]["tradeable_in_market"] is True
+    }
+
+
 OTERYN_ONLY = {
-    54640: "newer client appearance; absent from the pinned Crystal appearances.dat"
+    54640: "newer client appearance; absent from the pinned Crystal appearances.dat",
+    **global_market_admissions(),
 }
 
 
@@ -45,6 +71,12 @@ class MarketCrystalParity(unittest.TestCase):
     def setUp(self):
         self.packet = json.loads(parity.OUTPUT.read_text())
         self.crystal = set(self.packet["crystal_market_ids"])
+
+    def test_global_flag_and_packet_membership_are_both_required(self):
+        client = {"definitions": [1, 2]}
+        wares = {"additional_client": {"items": {"3": {}, "4": {}}}}
+        capture = {i: {"tradeable_in_market": i in (1, 3, 5)} for i in range(1, 6)}
+        self.assertEqual(set(tradeable_admissions(client, wares, capture)), {1, 3})
 
     def test_content_marketable_equals_crystal_market_on_defined_items(self):
         defined, known = content_marketable()

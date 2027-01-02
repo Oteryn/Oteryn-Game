@@ -45,7 +45,7 @@ async fn command(
     let payload = selection.map_or_else(Vec::new, |level| vec![level]);
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             hazard::CAPABILITY_HAZARD_V1,
             hazard::COMMAND_TYPE_HAZARD,
             &payload,

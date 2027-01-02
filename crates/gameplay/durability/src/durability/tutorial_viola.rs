@@ -112,7 +112,7 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id
             || content.loop_content_digest() != digest
             || output.family != "Item"
-            || output.production_key != "oteryn:item.tibia.i3572"
+            || output.production_key != VIOLA_REWARDS.output
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -149,7 +149,7 @@ impl DurabilityRoot {
                         Exchange::Done(transaction)=>{
                             let bytes:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())").fetch_one(&mut **tx).await?;
                             let occurrence=ExperienceRewardOccurrence::from_bytes(bytes.try_into().map_err(|_|DurabilityError::InvalidStoredState)?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                            let award=ExperienceAwardRequest {occurrence,amount:oteryn_simulation_determinism::ExactI64::new(800),context:policy.context.clone(),policy_revision:policy.policy_revision.clone(),reward_revision:policy.reward_revision.clone(),policy:policy.clone()};
+                            let award=ExperienceAwardRequest {occurrence,amount:oteryn_simulation_determinism::ExactI64::new(VIOLA_REWARDS.experience),context:policy.context.clone(),policy_revision:policy.policy_revision.clone(),reward_revision:policy.reward_revision.clone(),policy:policy.clone()};
                             if let Err(e)=super::character_experience_transaction::commit_in_transaction(&mut tx,&node,fence,&award,false,None).await? {return Ok(Err(e));}
                             sqlx::query("UPDATE game_character_viola SET stage=2 WHERE character_id=encode($1,'hex')::uuid").bind(fence.character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
                             craft=Some(transaction);xp=Some(occurrence.as_bytes().to_vec());ViolaReply::Completed
@@ -197,8 +197,8 @@ async fn exchange<C: ItemLoopContent>(
 ) -> Result<Exchange, DurabilityError> {
     let (world, _) =
         scope_of(&fence.item_fence()).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let source=sqlx::query("SELECT to_jsonb(i) AS before,uuid_send(i.item_instance_id) AS source,uuid_send(b.item_instance_id) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal)::text AS ordinal,CASE WHEN e.item_instance_id IS NULL THEN to_jsonb(n) ELSE NULL END AS nested_source FROM game_item_container_slots b JOIN game_item_instances i ON i.world_id=b.world_id LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=b.character_id AND e.parent_item_instance_id=b.item_instance_id AND e.world_id=b.world_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id AND n.world_id=b.world_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL WHERE b.character_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i51977' AND (e.item_instance_id IS NOT NULL OR (owner.owner_character=b.character_id AND owner.depth BETWEEN 1 AND 7)) ORDER BY e.placement_ordinal NULLS LAST,n.placement_ordinal,i.item_instance_id LIMIT 1 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
+    let source=sqlx::query("SELECT to_jsonb(i) AS before,uuid_send(i.item_instance_id) AS source,uuid_send(b.item_instance_id) AS parent,coalesce(e.placement_ordinal,n.placement_ordinal)::text AS ordinal,CASE WHEN e.item_instance_id IS NULL THEN to_jsonb(n) ELSE NULL END AS nested_source FROM game_item_container_slots b JOIN game_item_instances i ON i.world_id=b.world_id LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=b.character_id AND e.parent_item_instance_id=b.item_instance_id AND e.world_id=b.world_id LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id AND n.world_id=b.world_id LEFT JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) owner ON n.item_instance_id IS NOT NULL WHERE b.character_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$3 AND (e.item_instance_id IS NOT NULL OR (owner.owner_character=b.character_id AND owner.depth BETWEEN 1 AND 7)) ORDER BY e.placement_ordinal NULLS LAST,n.placement_ordinal,i.item_instance_id LIMIT 1 FOR UPDATE OF i")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(VIOLA_REWARDS.book).fetch_optional(&mut ***tx).await?;
     let Some(source) = source else {
         return Ok(Exchange::Missing);
     };
@@ -211,7 +211,7 @@ async fn exchange<C: ItemLoopContent>(
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     let definition = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i51977".into(),
+        production_key: VIOLA_REWARDS.book.into(),
         revision_ref: before["definition_revision_ref"]
             .as_str()
             .ok_or(DurabilityError::InvalidStoredState)?
@@ -314,9 +314,34 @@ async fn exchange<C: ItemLoopContent>(
             .execute(&mut ***tx)
             .await?;
     }
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES($1::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3572',$3,1,1,$4::uuid)").bind(&item).bind(world.as_bytes().as_slice()).bind(&output.revision_ref).bind(&transaction).execute(&mut ***tx).await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES($1::uuid,encode($2,'hex')::uuid,'Item',$5,$3,1,1,$4::uuid)").bind(&item).bind(world.as_bytes().as_slice()).bind(&output.revision_ref).bind(&transaction).bind(VIOLA_REWARDS.output).execute(&mut ***tx).await?;
     sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES($1::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::uuid)").bind(&item).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(&ordinal).bind(&transaction).execute(&mut ***tx).await?;
     let tuple = tx.tuple().tuple();
     sqlx::query("INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,item_instance_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,2,$3,$4,encode($5,'hex')::uuid,$6,$6+$7,$8,sha256($8),1)").bind(&event).bind(&transaction).bind(i64::from(tuple.schema_revision())).bind(tuple.retention_profile_id()).bind(source_id.as_slice()).bind(occurred).bind(super::item_mint_audit::AUDIT_RETENTION_P90D_MS).bind(&envelope).execute(&mut ***tx).await?;
     Ok(Exchange::Done(transaction))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct ViolaRewards {
+    pub(in crate::durability) book: &'static str,
+    pub(in crate::durability) output: &'static str,
+    pub(in crate::durability) placement: &'static str,
+    pub(in crate::durability) experience: i64,
+    pub(in crate::durability) cooldown_ms: i128,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static VIOLA_REWARDS: std::sync::LazyLock<ViolaRewards> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/items/tutorial-viola.json"
+        ))
+        .expect("invalid items/tutorial-viola.json")
+    });
+
+#[test]
+fn loads_viola_rewards() {
+    assert!(VIOLA_REWARDS.cooldown_ms > 0 && VIOLA_REWARDS.experience > 0);
 }

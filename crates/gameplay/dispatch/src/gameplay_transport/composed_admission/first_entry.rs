@@ -2,6 +2,82 @@ use super::*;
 use crate::durability::login_entry_state::{EntryGrants, EntryState};
 use crate::durability::login_reads::LoginFacts;
 
+/// Whether the last session left inside a fight that still blocks the Character.
+fn fight_stored(
+    saved: Option<&crate::durability::character_condition_snapshot::CharacterConditionSnapshot>,
+    now: std::time::Instant,
+) -> bool {
+    saved
+        .and_then(|saved| saved.pve_logout_deadline)
+        .is_some_and(|deadline| deadline > now)
+}
+
+/// Whether `cell` is one that a placement at `target` selects.
+fn stands_at(
+    target: crate::foundation::MovementLocalPosition,
+    cell: crate::foundation::MovementLocalPosition,
+) -> bool {
+    crate::foundation::ChannelRuntimeV1::placement_fallback_cells(target).any(|near| near == cell)
+}
+
+/// Proofs of a loaded state that leave the spell lane open before a login keeps it.
+const OPEN_LANE_PROOFS: u32 = 3;
+
+/// The longest time one proof keeps the spell lane; it covers two short reads.
+const LANE_PROOF_TURN: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Whether the test wants this ask under the kept lane to find the connection busy.
+#[cfg(test)]
+fn proof_refused() -> bool {
+    FIRST_ENTRY_LANE
+        .try_with(|probe| {
+            let left = probe.refusals.get();
+            probe.refusals.set(left.saturating_sub(1));
+            left > 0
+        })
+        .unwrap_or(false)
+}
+
+/// The pause between two asks for a busy connection while a proof keeps the spell lane.
+const LANE_PROOF_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// One proof read. With the lane open it waits for the connection within `budget`. Whoever keeps
+/// the lane may not queue for the connection, so there a busy one is asked again until the lane
+/// turn ends. `None` when the proof did not end in its lane turn.
+async fn proof_within<T, F, Fut>(
+    budget: &AdmissionRetryBudget<'_>,
+    ends: Option<tokio::time::Instant>,
+    stage: &'static str,
+    mut step: F,
+) -> Option<Result<T, crate::durability::DurabilityError>>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, crate::durability::DurabilityError>>,
+{
+    let Some(ends) = ends else {
+        return Some(budget.retry_durability(stage, step).await);
+    };
+    let proof = async {
+        loop {
+            #[cfg(test)]
+            let asked = if proof_refused() {
+                Err(crate::durability::DurabilityError::RootNotReady)
+            } else {
+                step().await
+            };
+            #[cfg(not(test))]
+            let asked = step().await;
+            match asked {
+                Err(error) if error.is_holder_unavailable() => {
+                    tokio::time::sleep(LANE_PROOF_PAUSE).await;
+                }
+                proven => return proven,
+            }
+        }
+    };
+    tokio::time::timeout_at(ends, proof).await.ok()
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// [`Self::initialize_first_entry`], repeated from fresh reads while it is refused before
     /// the Channel-owner write: on a busy holder under `budget` (NODEBOOT-1), on stale authority
@@ -390,6 +466,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return phase.unavailable("tutorial_position_unavailable");
         };
         let left_house = read.house.take();
+        let bought_teleport = read.temple_teleport.take();
         let Ok(decided) = self.tutorial_admission_position(position_fence, read).await else {
             return phase.unavailable("tutorial_position_unavailable");
         };
@@ -398,12 +475,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let on_premium_tile = self.saved_premium_tile(&decided).await;
         let temple = match account {
             Some(account) => {
-                self.premium_ended_entry_temple(account, game_session_id, on_premium_tile)
+                match self
+                    .premium_ended_entry_temple(account, game_session_id, on_premium_tile)
                     .await
+                {
+                    Ok(temple) => temple,
+                    Err(cause) => return phase.unavailable(cause),
+                }
             }
             None => None,
         };
-        let relocated = temple.map(|temple| decided.relocated(temple, self.world_id));
+        // A Store Temple Teleport moves its buyer at the next login. It leaves no fight, so
+        // it waits for a login after the stored block.
+        let store_teleport = match bought_teleport {
+            Some(purchase)
+                if temple.is_none()
+                    && !fight_stored(saved_conditions.as_ref(), std::time::Instant::now()) =>
+            {
+                match self.store_teleport_temple(game_session_id, &decided).await {
+                    Ok(temple) => temple.map(|(town, temple)| (purchase, town, temple)),
+                    Err(cause) => return phase.unavailable(cause),
+                }
+            }
+            _ => None,
+        };
+        let relocated = temple
+            .or(store_teleport.map(|(_, _, temple)| temple))
+            .map(|temple| decided.relocated(temple, self.world_id));
         let placement = relocated.as_ref().unwrap_or(&decided);
         let respawn_vitals = if let last_position::AdmissionPosition::Respawn(pending) = &decided {
             let Some(death) = pending_death.filter(|death| death.occurrence == pending.occurrence)
@@ -447,15 +545,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Finish detached reads under one captured lane predecessor. The final
         // session read proves the exact transport/lease before local publication.
         // Every monster cast moves the lane, so a changed predecessor repeats only these proofs:
-        // the state loaded above stays exact while the Character revision does.
+        // the state loaded above stays exact while the Character revision does. On a populated
+        // Channel a cast can fall into every round, so later rounds keep the lane for the time of
+        // their two reads, each time for at most `LANE_PROOF_TURN`.
+        let mut rounds = 0_u32;
         let permit = loop {
             phase.set("spell_lane");
-            let permit = match self.spell_lane_permit().await {
+            let permit = match budget
+                .retry_durability("entry_spell_lane", async || self.spell_lane_permit().await)
+                .await
+            {
                 Ok(permit) => permit,
                 Err(error) => return phase.unavailable(format_args!("{error:?}")),
             };
+            rounds = rounds.saturating_add(1);
             let lane = permit.read_fence();
-            drop(permit);
+            let held = (rounds > OPEN_LANE_PROOFS).then_some(permit);
+            let proof_ends = held
+                .as_ref()
+                .map(|_| tokio::time::Instant::now() + LANE_PROOF_TURN);
             #[cfg(test)]
             let _ = FIRST_ENTRY_LANE.try_with(|probe| {
                 if probe.interventions.borrow().len() < probe.casts
@@ -464,45 +572,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     probe.interventions.borrow_mut().push(probe.loads.get());
                 }
             });
-            let latest = match budget
-                .retry_durability("entry_character", async || {
-                    match self
-                        .root
-                        .observe_current_character(self.character, character_id)
+            let read = proof_within(budget, proof_ends, "entry_character", async || {
+                match self
+                    .root
+                    .observe_current_character(self.character, character_id)
+                    .await
+                {
+                    Err(
+                        crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                            error,
+                        ),
+                    ) => Err(error),
+                    current => Ok(current),
+                }
+            });
+            let latest = match read.await {
+                None => {
+                    // Others get the lane while this login waits for its turn.
+                    drop(held);
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
-                        Err(
-                            crate::durability::character_authority::CharacterAuthorityError::Unavailable(
-                                error,
-                            ),
-                        ) => Err(error),
-                        current => Ok(current),
+                        return phase.unavailable("spell_lane_proof_timeout");
                     }
-                })
-                .await
-            {
-                Ok(Ok(character)) => character,
-                Ok(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
-                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+                    continue;
+                }
+                Some(Ok(Ok(character))) => character,
+                Some(Ok(Err(error))) => return phase.unavailable(format_args!("{error:?}")),
+                Some(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
             };
             if latest.revision != character_revision {
                 return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
             }
             phase.set("final_session");
-            let fresh = match budget
-                .retry_durability("entry_session", async || {
-                    store.observe_committed_admission(request.operation()).await
-                })
-                .await
-            {
-                Ok(Some(fresh)) => fresh,
-                Ok(None) => return phase.unavailable("committed_session_missing"),
-                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            let read = proof_within(budget, proof_ends, "entry_session", async || {
+                store.observe_committed_admission(request.operation()).await
+            });
+            let fresh = match read.await {
+                None => {
+                    drop(held);
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return phase.unavailable("spell_lane_proof_timeout");
+                    }
+                    continue;
+                }
+                Some(Ok(Some(fresh))) => fresh,
+                Some(Ok(None)) => return phase.unavailable("committed_session_missing"),
+                Some(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
             };
             if item_fence_of(fresh) != item_fence_of(current)
                 || fresh.current_transport() != current.current_transport()
             {
                 return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+            }
+            if let Some(permit) = held {
+                break permit;
             }
             phase.set("resume_spell_lane");
             if let Some(permit) = self.spell_lane.try_resume_read(&lane) {
@@ -567,6 +695,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return phase.channel_refused("channel_position"),
         };
+        // Only an arrival uses the teleport: a retry finds its actor at the temple, but an
+        // actor that never left the Channel stands where it was.
+        let teleport_missed =
+            store_teleport.is_some_and(|(_, _, temple)| !stands_at(temple, position.position()));
         #[cfg(test)]
         stage("position_initialized");
         // C2: the item fence of the admitted session, from the same current session read that
@@ -576,13 +708,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // actor's first command, and only from Character-owned facts; a monk's Serene is
         // evaluated here too (§8.2). CHAR-VITALS-1: a newly placed actor whose last-position row
         // saved its health and mana takes them, capped at its maxima, in this same step.
-        let saved_vitals = (outcome == FirstEntryOutcome::Positioned)
-            .then(|| {
-                respawn_vitals
-                    .map(|vitals| (vitals.health(), vitals.mana()))
-                    .or_else(|| last_position::admitted_vitals(placement, self.world_id))
-            })
-            .flatten();
+        let stored_vitals = respawn_vitals
+            .map(|vitals| (vitals.health(), vitals.mana()))
+            .or_else(|| {
+                // A level gained before the logout and not installed there fills the
+                // pools (Crystal player.cpp:3675-3677). The mark stays for the refresh.
+                let level_gained = item_fence
+                    .is_some_and(|fence| self.states.level_refresh.is_marked(fence.character_id));
+                if level_gained {
+                    return None;
+                }
+                last_position::admitted_vitals(placement, self.world_id)
+            });
+        // A retry finds its actor placed and keeps its pools, but a relocation that its first
+        // attempt did not store still writes them.
+        let saved_vitals = stored_vitals.filter(|_| outcome == FirstEntryOutcome::Positioned);
         let admitted_rest = (outcome == FirstEntryOutcome::Positioned)
             .then(|| bed_regen::admitted_rest(placement, self.world_id))
             .flatten();
@@ -717,12 +857,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, destination),
             );
         }
-        let relocation = if temple.is_some() {
+        if let Some(state) =
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .get(&runtime, actor, game_session_id)
+        {
+            operator_event(&format!(
+                "event=session_rest_restored entry={outcome:?} created={gourmet_created} stored_food_ms={:?} food_ms={}",
+                admitted_rest.map(|rest| rest[1]),
+                state.bed_rest_snapshot(self.owner_now().get())[1],
+            ));
+        }
+        let relocation = if relocated.is_some() && !teleport_missed {
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return phase.channel_refused("channel_relocation");
             };
             let mut placed = self.placed_record(&runtime, position.position());
-            placed.record.vitals = saved_vitals.and_then(|(health, mana)| {
+            placed.record.vitals = stored_vitals.and_then(|(health, mana)| {
                 crate::durability::character_last_position::LastVitals::new(health, mana)
             });
             placed.record.rest = bed_regen::admitted_rest(placement, self.world_id);
@@ -732,9 +885,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         drop(runtime);
         phase.set("premium_relocation");
-        if let Some(placed) = relocation
-            && let Err(cause) = self
-                .commit_premium_ended_relocation(
+        if let Some(placed) = relocation {
+            let saved = if let Some((purchase, town, _)) = store_teleport {
+                self.commit_store_teleport(game_session_id, actor, placed, town, purchase)
+                    .await
+            } else {
+                self.commit_premium_ended_relocation(
                     game_session_id,
                     actor,
                     &decided,
@@ -742,10 +898,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     on_premium_tile,
                 )
                 .await
-        {
-            return phase.unavailable(cause);
+            };
+            if let Err(cause) = saved {
+                return phase.unavailable(cause);
+            }
         }
-        let decided = relocated.unwrap_or(decided);
+        let decided = relocated.filter(|_| !teleport_missed).unwrap_or(decided);
         drop(permit);
         #[cfg(test)]
         stage("runtime_facts_initialized");
@@ -854,3 +1012,37 @@ mod starter;
 #[cfg(test)]
 use retry::EntryResult;
 use retry::{EntryPhase, enter_with_retry};
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod store_teleport_tests {
+    use super::{fight_stored, stands_at};
+    use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
+    use crate::foundation::MovementLocalPosition;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_stored_fight_keeps_the_teleport_until_its_deadline() {
+        let now = Instant::now();
+        let saved = |pve_logout_deadline| CharacterConditionSnapshot {
+            lease_generation: 1,
+            content_digest: [1; 32],
+            conditions: serde_json::json!({"schema": 1, "conditions": []}),
+            pve_logout_deadline,
+            spell_cooldowns: Vec::new(),
+        };
+        let deadline = now + Duration::from_secs(1);
+        assert!(!fight_stored(None, now));
+        assert!(!fight_stored(Some(&saved(None)), now));
+        assert!(fight_stored(Some(&saved(Some(deadline))), now));
+        assert!(!fight_stored(Some(&saved(Some(deadline))), deadline));
+    }
+
+    #[test]
+    fn only_a_cell_that_the_temple_placement_selects_is_an_arrival() {
+        let cell = |x, floor| MovementLocalPosition { x, y: 11, floor };
+        assert!(stands_at(cell(14, 7), cell(14, 7)));
+        assert!(stands_at(cell(14, 7), cell(15, 7)));
+        assert!(!stands_at(cell(14, 7), cell(14, 6)));
+        assert!(!stands_at(cell(14, 7), cell(40, 7)));
+    }
+}

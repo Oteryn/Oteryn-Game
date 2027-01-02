@@ -67,6 +67,8 @@ struct SpriteInfoMsg {
 
 #[derive(Clone, PartialEq, Message)]
 struct AnimationMsg {
+    #[prost(uint32, optional, tag = "5")]
+    loop_count: Option<u32>,
     #[prost(message, repeated, tag = "6")]
     sprite_phase: Vec<PhaseMsg>,
 }
@@ -105,6 +107,8 @@ struct FlagsMsg {
     cumulative: Option<bool>,
     #[prost(bool, optional, tag = "12")]
     liquidpool: Option<bool>,
+    #[prost(bool, optional, tag = "18")]
+    take: Option<bool>,
     #[prost(bool, optional, tag = "19")]
     liquidcontainer: Option<bool>,
     #[prost(bool, optional, tag = "20")]
@@ -113,6 +117,12 @@ struct FlagsMsg {
     hook: Option<HookMsg>,
     #[prost(bool, optional, tag = "22")]
     rotate: Option<bool>,
+    #[prost(bool, optional, tag = "14")]
+    unmove: Option<bool>,
+    #[prost(bool, optional, tag = "37")]
+    wrap: Option<bool>,
+    #[prost(bool, optional, tag = "38")]
+    unwrap: Option<bool>,
     #[prost(message, optional, tag = "23")]
     light: Option<LightMsg>,
     #[prost(message, optional, tag = "30")]
@@ -121,6 +131,38 @@ struct FlagsMsg {
     shift: Option<ShiftMsg>,
     #[prost(message, optional, tag = "27")]
     height: Option<HeightMsg>,
+    #[prost(bool, optional, tag = "28")]
+    lying_object: Option<bool>,
+    #[prost(bool, optional, tag = "33")]
+    ignore_look: Option<bool>,
+    #[prost(bool, optional, tag = "39")]
+    topeffect: Option<bool>,
+    #[prost(message, optional, tag = "10")]
+    write: Option<TextMsg>,
+    #[prost(message, optional, tag = "11")]
+    write_once: Option<TextMsg>,
+    #[prost(message, optional, tag = "31")]
+    lenshelp: Option<LenshelpMsg>,
+    #[prost(bool, optional, tag = "53")]
+    wearout: Option<bool>,
+    #[prost(bool, optional, tag = "54")]
+    clockexpire: Option<bool>,
+    #[prost(bool, optional, tag = "55")]
+    expire: Option<bool>,
+    #[prost(bool, optional, tag = "56")]
+    expirestop: Option<bool>,
+}
+
+/// The official help category of the items that carry a text.
+const LENSHELP_READABLE: u32 = 1112;
+
+#[derive(Clone, PartialEq, Message)]
+struct TextMsg {}
+
+#[derive(Clone, PartialEq, Message)]
+struct LenshelpMsg {
+    #[prost(uint32, optional, tag = "1")]
+    id: Option<u32>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -171,7 +213,16 @@ pub struct Appearance {
     pub multi_use: bool,
     pub usable: bool,
     pub container: bool,
+    /// The player can carry it.
+    pub pickupable: bool,
     pub rotate: bool,
+    pub unmoveable: bool,
+    pub wrapable: bool,
+    pub unwrapable: bool,
+    /// The item carries a text.
+    pub inscribed: bool,
+    /// The item wears out or expires.
+    pub timed: bool,
     pub unpassable: bool,
     pub pattern_width: u32,
     pub pattern_height: u32,
@@ -180,6 +231,8 @@ pub struct Appearance {
     pub phases: u32,
     /// Validated mean duration per phase, milliseconds.
     pub phase_ms: Vec<u32>,
+    /// The animation runs a counted number of times and then rests on its last phase.
+    pub counted: bool,
     /// Sprite ids ordered `[phase][depth][height][width][layer]`; 0 is an empty cell.
     pub sprite_ids: Vec<u32>,
     pub displacement_x: u32,
@@ -189,8 +242,16 @@ pub struct Appearance {
     pub ground_border: bool,
     pub on_bottom: bool,
     pub on_top: bool,
+    /// This effect is drawn over the other effects of its tile.
+    pub top_effect: bool,
     pub stackable: bool,
+    /// A corpse lying over the tiles north west of its own.
+    pub lying: bool,
     pub fluid: bool,
+    pub fluid_container: bool,
+    /// A look at it names the thing below it.
+    pub ignore_look: bool,
+    pub lens_help: bool,
     /// Hangs on a wall hook; its pattern follows the hook of the tile it is on.
     pub hangable: bool,
     /// The hook this entry gives the tile it is on.
@@ -341,6 +402,10 @@ fn convert_movement(id: u32, object: &AppearanceMsg) -> Option<Appearance> {
 fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
     let info = object.frame_group.into_iter().next()?.sprite_info?;
     let flags = object.flags.unwrap_or_default();
+    let counted = info
+        .animation
+        .as_ref()
+        .is_some_and(|animation| animation.loop_count.unwrap_or(0) > 0);
     let phase_ms: Vec<u32> = info.animation.map_or_else(Vec::new, |animation| {
         animation
             .sprite_phase
@@ -394,13 +459,28 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         .contains(&Some(true)),
         unpassable: flags.unpass.unwrap_or(false),
         container: flags.container.unwrap_or(false),
+        pickupable: flags.take.unwrap_or(false),
         rotate: flags.rotate.unwrap_or(false),
+        unmoveable: flags.unmove.unwrap_or(false),
+        wrapable: flags.wrap.unwrap_or(false),
+        unwrapable: flags.unwrap.unwrap_or(false),
+        inscribed: flags.write.is_some()
+            || flags.write_once.is_some()
+            || flags.lenshelp.as_ref().and_then(|help| help.id) == Some(LENSHELP_READABLE),
+        timed: [
+            flags.wearout,
+            flags.clockexpire,
+            flags.expire,
+            flags.expirestop,
+        ]
+        .contains(&Some(true)),
         pattern_width: width,
         pattern_height: height,
         pattern_depth: depth,
         layers,
         phases,
         phase_ms,
+        counted,
         sprite_ids: info.sprite_id,
         displacement_x,
         displacement_y,
@@ -409,8 +489,13 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         ground_border: flags.clip.unwrap_or(false),
         on_bottom: flags.bottom.unwrap_or(false),
         on_top: flags.top.unwrap_or(false),
+        top_effect: flags.topeffect.unwrap_or(false),
         stackable: flags.cumulative.unwrap_or(false),
+        lying: flags.lying_object.unwrap_or(false),
         fluid: flags.liquidcontainer.unwrap_or(false) || flags.liquidpool.unwrap_or(false),
+        fluid_container: flags.liquidcontainer.unwrap_or(false),
+        ignore_look: flags.ignore_look.unwrap_or(false),
+        lens_help: flags.lenshelp.is_some(),
         hangable: flags.hang.unwrap_or(false),
         hook: match flags.hook.and_then(|hook| hook.direction) {
             Some(1) => Hook::South,

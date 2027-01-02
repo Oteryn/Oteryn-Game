@@ -47,11 +47,12 @@ def ancient_feud_callbacks(callback, sources):
     for index, (source, appearance, destination) in enumerate(ANCIENT_FEUD_SHORTCUTS, 1):
         row = callback(
             f'ancient-feud-shortcut-{index}', 'use', source, appearance,
-            [state(TRACK, 7, 12, 7)], None, destination,
+            [state(TRACK, 10, 12, 10)], None, destination,
         )
         row['storage'][0]['read_only'] = True
         del row['requirements']
         row['sources'] = sources(source)[:2] + [
+            'https://tibia.fandom.com/wiki/Grimvale_Quest/Spoiler#Get_pardon_for_Domizian',
             CRYSTAL_FEUD + 'actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef',
         ]
         rows.append(row)

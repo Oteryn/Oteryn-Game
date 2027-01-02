@@ -20,8 +20,8 @@ Check out the desired Platform revision separately. The runner builds Game's
 at their `runtime` targets from those two committed source trees. The Game
 runtime includes the pinned World bundle, gameplay manifest and NPC inputs.
 An exact clean Game checkout is the build context. Otherwise the committed
-tree streams to Docker directly. CI builds both images once and loads them
-from a shared artifact in each job. For local reuse, run `docker.sh build`
+tree streams to Docker directly. CI builds each image once, in parallel, and loads both
+from shared artifacts in each job. For local reuse, run `docker.sh build`
 with the desired checkouts and set `FULL_STACK_PREBUILT=1` before starting
 the stack.
 
@@ -97,7 +97,8 @@ session, a committed snapshot, one one-tile move that the server accepts and a
 clean logout on both attempts. The move passes only on the server's step reply
 (accepted and moved, recorded as `move_accepted` with its command id and server
 sequence); it tries north, east, south and west in turn, one step per server
-reply, and fails the run if none moves. The logout passes only on the server's
+reply, and fails the run if none moves. A reply that does not move is recorded as
+`move_refused` with its disposition. The logout passes only on the server's
 accepted logout, which ends the session. The
 separate account leaves the Portal scenario on its never-admitted fixture.
 

@@ -35,6 +35,21 @@ def main() -> None:
     )
     for packet, source, pin in (
         (
+            "OTV2-20261001-item-stack-false-promotion-v1.json",
+            "item_stack_false_promotion.rs",
+            "ITEM_STACK_FALSE_PACKET_SHA256",
+        ),
+        (
+            "OTV2-20261003-timed-item-facts-v1.json",
+            "item_timed_promotion.rs",
+            "ITEM_TIMED_PROMOTION_V1_PACKET_SHA256",
+        ),
+        (
+            "OTV2-20261013-ranged-weapon-facts-v1.json",
+            "item_ranged_promotion.rs",
+            "ITEM_RANGED_PACKET_SHA256",
+        ),
+        (
             "OTV2-20261002-item-mantra-bond-promotion-v1.json",
             "item_mantra_bond_modifier_promotion.rs",
             "ITEM_MANTRA_BOND_MODIFIER_PACKET_SHA256",

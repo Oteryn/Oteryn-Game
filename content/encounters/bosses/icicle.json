@@ -1,0 +1,17 @@
+{
+  "caster": "oteryn:creature.icicle",
+  "egg": "oteryn:creature.dragon_egg",
+  "ability": "oteryn:ability.creature.icicle.optional-field-core-defenses-1",
+  "behavior": "oteryn:behavior.creature.icicle",
+  "interval_ms": 2000,
+  "chance_ppm": 600000,
+  "widths": [
+    1,
+    2,
+    3,
+    3,
+    3,
+    2,
+    1
+  ]
+}

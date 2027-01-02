@@ -3,12 +3,58 @@ use super::world_callbacks::{Callback, NativeSelector, Position, Selector, Stora
 use serde::Deserialize;
 use std::sync::OnceLock;
 
-pub const QUEST: &str = "oteryn:quest.authored.last_creep_standing";
-pub const START: &str = "oteryn:quest-callback/last-creep-native-start";
-pub const FINISH: &str = "oteryn:quest-callback/last-creep-native-nightstalker";
-pub const CLAIM: &str = "oteryn:quest-callback/last-creep-native-winner";
-pub const REPORT: &str = "oteryn:quest-reward/last-creep/report";
-const REWARD_PREFIX: &str = "oteryn:quest-reward/last-creep/";
+// The arena descriptor is generated and independently pinned. Keep the trial
+// schedule and the admission checks outside its source capture.
+super::const_facts::facts!(include_str!("../../../../../content/quests/last-creep-trial.json"),
+    quest: Key,
+    start: Key,
+    finish: Key,
+    claim: Key,
+    report: Key,
+    reward_prefix: Key,
+    period_seconds: i64,
+    play_seconds: i64,
+    respawn_rate: i32,
+    first_day: i32,
+    final_day: i32,
+    save_hour: i32,
+    excluded_months: [i32; 3],
+    stage_prefix: Key,
+    callback_prefix: Key,
+    first_stage: usize,
+    claim_stage: usize,
+    last_stage: usize,
+    appearances: [u16; 8],
+    item: u16,
+    ground: u16,
+    portal_appearance: u16,
+    start_appearance: u16,
+    ring: Key,
+    count: u16,
+    ordinal: u8,
+    use_range: u8,
+    use_effect: u16,
+    speech_type: u8,
+    start_message: Key,
+    mastered_message: Key,
+    matched_message: Key,
+    claim_message: Key,
+    refusal_message: Key,
+    disguise_message: Key,
+    condition_prefix: Key,
+    start_suffix: Key,
+    return_suffix: Key,
+    exit_suffix: Key,
+    winner_suffix: Key,
+
+);
+
+pub const QUEST: &str = DATA.quest;
+pub const START: &str = DATA.start;
+pub const FINISH: &str = DATA.finish;
+pub const CLAIM: &str = DATA.claim;
+pub const REPORT: &str = DATA.report;
+const REWARD_PREFIX: &str = DATA.reward_prefix;
 
 #[derive(Clone, Copy)]
 pub struct CompetitiveTrial {
@@ -46,17 +92,17 @@ impl CompetitiveTrial {
 
 pub const TRIAL: CompetitiveTrial = CompetitiveTrial {
     key: QUEST,
-    period_seconds: 4 * 3600,
-    play_seconds: 10 * 60,
-    respawn_rate: 125,
-    first_day: 20,
-    final_day: 25,
-    save_hour: 10,
-    excluded_months: &[3, 9, 10],
+    period_seconds: DATA.period_seconds,
+    play_seconds: DATA.play_seconds,
+    respawn_rate: DATA.respawn_rate,
+    first_day: DATA.first_day,
+    final_day: DATA.final_day,
+    save_hour: DATA.save_hour,
+    excluded_months: &DATA.excluded_months,
 };
 
 pub fn form_tracks() -> impl Iterator<Item = String> {
-    (2..=9).map(stage)
+    (DATA.first_stage + 1..DATA.claim_stage).map(stage)
 }
 
 const EMBEDDED: &str = include_str!("../../../../../content/quests/last-creep-native.json");
@@ -99,17 +145,26 @@ pub fn document() -> Result<&'static Document, String> {
     DOCUMENT
         .get_or_init(|| {
             let document: Document = serde_json::from_str(EMBEDDED).map_err(|e| e.to_string())?;
-            let ids = [12052, 12047, 12053, 12048, 12056, 12049, 12050, 12051];
+            let ids = DATA.appearances;
             if document.schema != 1
                 || document.basis != "CHOSEN_OTERYN_APPROXIMATION"
                 || document.quest != QUEST
                 || document.source_equivalence
                 || document.visual_binding != "CHOSEN_OTERYN_ITEM_EXACT_DUMMY_IDS"
-                || document.item != 12251
-                || document.ground != 409
-                || document.portal_appearance != 1949
-                || document.start_appearance != 12047
+                || document.item != DATA.item
+                || document.ground != DATA.ground
+                || document.portal_appearance != DATA.portal_appearance
+                || document.start_appearance != DATA.start_appearance
                 || document.forms.len() != ids.len()
+                || DATA.first_stage + ids.len() + 1 != DATA.claim_stage
+                || DATA.claim_stage > DATA.last_stage
+                || document
+                    .forms
+                    .iter()
+                    .map(|form| &form.callback)
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    != ids.len()
                 || document.sources.is_empty()
                 || document
                     .forms
@@ -119,11 +174,15 @@ pub fn document() -> Result<&'static Document, String> {
                     .any(|(i, (form, id))| {
                         form.appearance != id
                             || form.order != i as i64 + 1
-                            || form.previous != stage(i + 1)
-                            || form.stage != stage(i + 2)
+                            || form.previous != stage(DATA.first_stage + i)
+                            || form.stage != stage(DATA.first_stage + i + 1)
                             || form.callback != callback_key(&form.slug)
                             || form.condition
-                                != format!("quest.last_creep.{}", form.slug.replace('-', "_"))
+                                != format!(
+                                    "{}{}",
+                                    DATA.condition_prefix,
+                                    form.slug.replace('-', "_")
+                                )
                     })
             {
                 return Err("invalid chosen Last Creep descriptor".into());
@@ -134,10 +193,10 @@ pub fn document() -> Result<&'static Document, String> {
         .map_err(Clone::clone)
 }
 fn stage(number: usize) -> String {
-    format!("oteryn:quest-progress/authored/last_creep_standing/s{number}")
+    format!("{}{number}", DATA.stage_prefix)
 }
 fn callback_key(suffix: &str) -> String {
-    format!("oteryn:quest-callback/last-creep-native-{suffix}")
+    format!("{}{suffix}", DATA.callback_prefix)
 }
 fn state(track: String, minimum: i64, maximum: i64, set: i64, preserve: bool) -> Storage {
     Storage {
@@ -163,7 +222,7 @@ fn callback(
 ) -> Callback {
     Callback {
         step_requirements: None,
-        use_range: 1,
+        use_range: DATA.use_range,
         disguise: None,
         remote_teleport: None,
         state_operations: Vec::new(),
@@ -192,7 +251,7 @@ fn callback(
             ordinal: None,
             native: Some(NativeSelector {
                 position,
-                ordinal: 1,
+                ordinal: DATA.ordinal,
                 appearance,
             }),
             position: None,
@@ -227,33 +286,30 @@ fn callback(
 
 pub fn callbacks() -> Result<Vec<Callback>, String> {
     let document = document()?;
-    let mut result = Vec::with_capacity(12);
+    let mut result = Vec::with_capacity(document.forms.len() + 4);
     let mut start = callback(
         document,
-        "start",
+        DATA.start_suffix,
         Trigger::Use,
         document.start,
         document.start_appearance,
         document.central,
     );
-    start.storage = vec![state(stage(1), 1, 1, 0, true)];
+    start.storage = vec![state(stage(DATA.first_stage), 1, 1, 0, true)];
     start.item_on_target = Some(super::world_callbacks::ItemOnTarget {
         source_fluid_subtype: None,
         on_step: false,
         target_remove: false,
         selected_instance: false,
         ingredients: Vec::new(),
-        item: "oteryn:item.tibia.i12251".into(),
-        count: 1,
+        item: format!("oteryn:item.tibia.i{}", document.item),
+        count: DATA.count,
         reusable: true,
         alternatives: Vec::new(),
         replacement: None,
         target_replacement: None,
     });
-    start.success_message = Some(
-        "Use the central white tile to take your next disguise, then find its matching portal."
-            .into(),
-    );
+    start.success_message = Some(DATA.start_message.into());
     result.push(start);
     for (index, form) in document.forms.iter().enumerate() {
         let mut portal = callback(
@@ -273,16 +329,16 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
                 item: format!("oteryn:item.tibia.i{}", form.appearance),
                 condition: form.condition.clone(),
             });
-        portal.success_message = Some(if index == 7 {
-            "You mastered all eight personal forms. The return portal restores your usual appearance.".into()
+        portal.success_message = Some(if index + 1 == document.forms.len() {
+            DATA.mastered_message.into()
         } else {
-            "Matched. Return to the central chamber for your next form.".into()
+            DATA.matched_message.into()
         });
         result.push(portal);
     }
     for (suffix, position, destination) in [
-        ("return", document.return_portal, document.central),
-        ("exit", document.exit_portal, document.outside),
+        (DATA.return_suffix, document.return_portal, document.central),
+        (DATA.exit_suffix, document.exit_portal, document.outside),
     ] {
         let mut leave = callback(
             document,
@@ -297,7 +353,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
     }
     let mut claim = callback(
         document,
-        "winner",
+        DATA.winner_suffix,
         Trigger::Use,
         document.return_portal,
         document.portal_appearance,
@@ -305,12 +361,12 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
     );
     claim.teleport = None;
     claim.storage = vec![
-        state(stage(9), 1, 1, 0, true),
-        state(stage(10), 0, 0, 1, false),
+        state(stage(DATA.claim_stage - 1), 1, 1, 0, true),
+        state(stage(DATA.claim_stage), 0, 0, 1, false),
     ];
     claim.item_reward = Some(super::reward_callbacks::ItemReward {
-        item: "oteryn:item.tibia.i907".into(),
-        count: 1,
+        item: DATA.ring.into(),
+        count: DATA.count,
         premium: false,
         contents: Vec::new(),
         key_number: None,
@@ -318,9 +374,8 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         text: None,
         additional: Vec::new(),
     });
-    claim.success_message =
-        Some("You claimed the Shapeshifter Ring. Return to Casper for your prize box.".into());
-    claim.failure_message = Some("Only the winner of a timed round can claim this ring.".into());
+    claim.success_message = Some(DATA.claim_message.into());
+    claim.failure_message = Some(DATA.refusal_message.into());
     result.push(claim);
     super::world_callbacks::validate_callbacks(&result)?;
     Ok(result)
@@ -338,9 +393,9 @@ pub fn native_binding(key: &str) -> Option<NativeBinding> {
     let document = document().ok()?;
     let (position, appearance) = if key == START {
         (document.start, document.start_appearance)
-    } else if key == callback_key("return") || key == CLAIM {
+    } else if key == callback_key(DATA.return_suffix) || key == CLAIM {
         (document.return_portal, document.portal_appearance)
-    } else if key == callback_key("exit") {
+    } else if key == callback_key(DATA.exit_suffix) {
         (document.exit_portal, document.portal_appearance)
     } else {
         (
@@ -354,7 +409,7 @@ pub fn native_binding(key: &str) -> Option<NativeBinding> {
     };
     Some(NativeBinding {
         position,
-        ordinal: 1,
+        ordinal: DATA.ordinal,
         appearance,
         raw_destination: None,
     })
@@ -370,7 +425,7 @@ pub fn disguises() -> Vec<super::item_disguises::Rule> {
         .map(|form| super::item_disguises::Rule {
             key: form.condition.clone(),
             sources: document.sources.clone(),
-            item: "oteryn:item.tibia.i12251".into(),
+            item: format!("oteryn:item.tibia.i{}", document.item),
             appearance: form.appearance,
             track: form.stage.clone(),
             required: 0,
@@ -381,13 +436,12 @@ pub fn disguises() -> Vec<super::item_disguises::Rule> {
             }],
             activation: Some(document.central),
             restore: None,
-            use_text: format!(
-                "You take the {} disguise. Find the matching portal.",
-                form.slug.replace('-', " ")
-            ),
+            use_text: DATA
+                .disguise_message
+                .replace("{}", &form.slug.replace('-', " ")),
             restore_text: String::new(),
-            use_effect: 3,
-            speech_type: 36,
+            use_effect: DATA.use_effect,
+            speech_type: DATA.speech_type,
         })
         .collect()
 }
@@ -397,7 +451,7 @@ pub fn disguises() -> Vec<super::item_disguises::Rule> {
 /// Settlement and the NPC reward use canonical s10..s12.
 pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks.clone();
-    for (key, maximum) in (1..=12).map(|number| (stage(number), 1)) {
+    for (key, maximum) in (DATA.first_stage..=DATA.last_stage).map(|number| (stage(number), 1)) {
         if let Some(existing) = tracks.get(&key) {
             if existing.quest != QUEST
                 || existing.initial != 0
@@ -432,7 +486,7 @@ pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> 
     use sha2::{Digest, Sha256};
     let mut tracks = catalogue.tracks.clone();
     let mut transitions = catalogue.transitions.clone();
-    for stage_number in 10..=12 {
+    for stage_number in DATA.claim_stage..=DATA.last_stage {
         tracks.remove(&stage(stage_number));
     }
     for callback in super::reward_callbacks::load()?

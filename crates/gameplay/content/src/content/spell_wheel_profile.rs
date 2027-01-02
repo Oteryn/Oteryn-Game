@@ -6,6 +6,29 @@
 )]
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/abilities/wheel-revelations.json"),
+    revelations: [([Key; 2], [(Key, Key); 3]); 5],
+    burst_revelation: Key,
+    burst_spells: [Key; 2],
+);
+
+#[test]
+fn loads_wheel_revelations() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/abilities/wheel-revelations.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "revelations": PROFILE.revelations,
+            "burst_revelation": PROFILE.burst_revelation,
+            "burst_spells": PROFILE.burst_spells,
+        })
+    );
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SourceFile {
@@ -198,34 +221,11 @@ impl CompiledWheelProfile {
         vocation: &str,
         stages: &BTreeMap<String, u8>,
     ) -> Result<BTreeMap<String, u8>, &'static str> {
-        let names = match vocation {
-            "knight" | "elite_knight" => [
-                ("Executioner's Throw", "red"),
-                ("Avatar of Steel", "purple"),
-                ("Combat Mastery", "blue"),
-            ],
-            "paladin" | "royal_paladin" => [
-                ("Divine Grenade", "red"),
-                ("Avatar of Light", "purple"),
-                ("Divine Empowerment", "blue"),
-            ],
-            "druid" | "elder_druid" => [
-                ("Blessing of the Grove", "red"),
-                ("Avatar of Nature", "purple"),
-                ("Twin Burst", "blue"),
-            ],
-            "sorcerer" | "master_sorcerer" => [
-                ("Beam Mastery", "red"),
-                ("Avatar of Storm", "purple"),
-                ("Lord of Destruction", "blue"),
-            ],
-            "monk" | "exalted_monk" => [
-                ("Spiritual Outburst", "red"),
-                ("Avatar of Balance", "purple"),
-                ("Ascetic", "blue"),
-            ],
-            _ => return Err("unsupported Wheel vocation"),
-        };
+        let (_, names) = PROFILE
+            .revelations
+            .into_iter()
+            .find(|(vocations, _)| vocations.contains(&vocation))
+            .ok_or("unsupported Wheel vocation")?;
         let mut out = BTreeMap::new();
         for (name, colour) in names {
             out.insert(
@@ -233,9 +233,10 @@ impl CompiledWheelProfile {
                 *stages.get(colour).ok_or("missing Wheel colour")?,
             );
         }
-        if let Some(stage) = out.get("Twin Burst").copied() {
-            out.insert("Ice Burst".into(), stage);
-            out.insert("Terra Burst".into(), stage);
+        if let Some(stage) = out.get(PROFILE.burst_revelation).copied() {
+            for spell in PROFILE.burst_spells {
+                out.insert(spell.into(), stage);
+            }
         }
         Ok(out)
     }

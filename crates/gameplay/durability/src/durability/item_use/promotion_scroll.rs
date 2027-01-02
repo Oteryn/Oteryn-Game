@@ -8,18 +8,40 @@ use oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
 
 pub(in crate::durability) const PROMOTION_SCROLL_CAUSE: u32 = 3358;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'static"))]
+struct PromotionScrolls {
+    points: [(&'static str, std::num::NonZeroU32); 5],
+}
+
+// Invalid embedded data must never produce partial rules.
+#[allow(clippy::expect_used)]
+static PROMOTION_SCROLLS: std::sync::LazyLock<PromotionScrolls> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/items/promotion-scrolls.json"
+    ))
+    .expect("invalid items/promotion-scrolls")
+});
+
+#[test]
+fn promotion_scrolls_loads() {
+    assert!(
+        PROMOTION_SCROLLS
+            .points
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0)
+    );
+}
+
 pub fn points(family: &str, key: &str) -> Option<u32> {
     if family != "Item" {
         return None;
     }
-    match key {
-        "oteryn:item.tibia.i43946" => Some(3),
-        "oteryn:item.tibia.i43947" => Some(5),
-        "oteryn:item.tibia.i43948" => Some(9),
-        "oteryn:item.tibia.i43949" => Some(13),
-        "oteryn:item.tibia.i43950" => Some(20),
-        _ => None,
-    }
+    PROMOTION_SCROLLS
+        .points
+        .iter()
+        .find(|(item, _)| *item == key)
+        .map(|(_, points)| points.get())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +62,7 @@ pub struct PromotionScrollReceiptKey {
 impl DurabilityRoot {
     /// Resolve an old connection's exact receipt after control loss. A missing
     /// receipt is rechecked under the writer's Character lock to prove absence.
+    /// The same reservation keeps a Premium scroll's receipt (cause 5300).
     pub async fn read_promotion_scroll_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -65,7 +88,7 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             let session = command.game_session_id();
             let read_receipt = || sqlx::query_scalar(
-                "SELECT cause_kind=3358 AND shape=1 AND character_id=encode($3,'hex')::uuid \
+                "SELECT cause_kind IN (3358,5300) AND shape=1 AND character_id=encode($3,'hex')::uuid \
                     AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid \
                     AND expected_session_generation=$6::text::numeric \
                     AND runtime_scope_ownership_generation=$7::text::numeric \
@@ -200,10 +223,16 @@ async fn redeem(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::durability) struct RedeemedScrolls {
+    pub total: u32,
+    pub sources: [Option<(&'static str, u32)>; 5],
+}
+
 pub(in crate::durability) async fn read_points(
     connection: &mut PgConnection,
     character: CharacterId,
-) -> std::result::Result<u32, DurabilityError> {
+) -> std::result::Result<RedeemedScrolls, DurabilityError> {
     // Migration 3358 constrains the keys and stores at most one of each per Character.
     let keys: Vec<String> = sqlx::query_scalar(
         "SELECT source_definition_production_key FROM game_item_use_records \
@@ -212,7 +241,43 @@ pub(in crate::durability) async fn read_points(
     .bind(character.as_bytes().as_slice())
     .fetch_all(connection)
     .await?;
-    keys.iter()
-        .map(|key| points("Item", key).ok_or(DurabilityError::InvalidStoredState))
-        .sum()
+    redeemed(&keys)
+}
+
+fn redeemed(keys: &[String]) -> std::result::Result<RedeemedScrolls, DurabilityError> {
+    let mut result = RedeemedScrolls::default();
+    for key in keys {
+        let (index, &(item, points)) = PROMOTION_SCROLLS
+            .points
+            .iter()
+            .enumerate()
+            .find(|(_, (item, _))| *item == key.as_str())
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        if result.sources[index]
+            .replace((item, points.get()))
+            .is_some()
+        {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        result.total = result
+            .total
+            .checked_add(points.get())
+            .ok_or(DurabilityError::InvalidStoredState)?;
+    }
+    Ok(result)
+}
+
+#[test]
+fn redeemed_scrolls_preserve_individual_grants_in_catalogue_order()
+-> std::result::Result<(), DurabilityError> {
+    let first = PROMOTION_SCROLLS.points[0];
+    let last = PROMOTION_SCROLLS.points[4];
+    let result = redeemed(&[last.0.into(), first.0.into()])?;
+    assert_eq!(result.total, first.1.get() + last.1.get());
+    assert_eq!(result.sources[0], Some((first.0, first.1.get())));
+    assert_eq!(result.sources[4], Some((last.0, last.1.get())));
+    assert_eq!(result.sources.iter().flatten().count(), 2);
+    assert!(redeemed(&[first.0.into(), first.0.into()]).is_err());
+    assert!(redeemed(&["unknown".into()]).is_err());
+    Ok(())
 }

@@ -411,7 +411,8 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_pale_worm.lua:1-44",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua:1-26"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua:1-26",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#The_Pale_Worm"
       ],
       "effects": {
         "encounter": {
@@ -1026,6 +1027,180 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/q115-feaster-bell-3",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32999,
+          "y": 31610,
+          "floor": -11
+        },
+        "appearance": 18616,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/netherworld",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/bells",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/questpc7/feaster/bells",
+        "minimum": 3,
+        "maximum": 3
+      },
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The silver Death Knell rings over the grave site."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-4",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32803,
+          "y": 31069,
+          "floor": -7
+        },
+        "appearance": 973,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/netherworld",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/bells",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/questpc7/feaster/bells",
+        "minimum": 4,
+        "maximum": 4
+      },
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The silver Death Knell rings over the grave site."
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-bell-5",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33297,
+          "y": 32861,
+          "floor": -13
+        },
+        "appearance": 1928,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/netherworld",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/bells",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/questpc7/feaster/bells",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": [],
+        "owned_items": [
+          {
+            "item": "oteryn:item.tibia.i32582",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "The silver Death Knell rings over the grave site."
+    },
+    {
       "key": "oteryn:quest-callback/q115-feaster-zarganash-32962",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "trigger": "step_in",
@@ -1118,6 +1293,13 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/bells",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -1125,7 +1307,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:4-5",
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
       ],
       "minimum_level": 250
     },
@@ -1158,6 +1341,13 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/bells",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -1165,7 +1355,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:4-5",
-        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#Journey_to_the_Netherworld"
       ],
       "minimum_level": 250
     },

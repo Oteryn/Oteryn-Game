@@ -3,6 +3,7 @@
 //! is reconciled before any current tile lookup and never selects a replacement.
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::quest_state::soul_war_source::step::SOUL_RULES;
 use crate::durability::spell_item_transaction::StandingTileRead;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot, RuntimeScopeRefV1,
@@ -45,9 +46,9 @@ impl SourceGroundStepKind {
             return None;
         }
         match definition.production_key.as_str() {
-            "oteryn:item.tibia.i33876" => Some(Self::Weeping),
-            "oteryn:item.tibia.i33949" => Some(Self::DeadAspect),
-            "oteryn:item.tibia.i33984" => Some(Self::Remains),
+            key if key == SOUL_RULES.weeping => Some(Self::Weeping),
+            key if key == SOUL_RULES.dead_aspect => Some(Self::DeadAspect),
+            key if key == SOUL_RULES.remains => Some(Self::Remains),
             _ => None,
         }
     }
@@ -201,7 +202,7 @@ impl SourceGroundStep {
                 source_items: vec![selected.definition.clone()],
                 definition: TypedDefinitionRef {
                     family: "Encounter".into(),
-                    production_key: "oteryn:encounter.soul_war_taint_zones".into(),
+                    production_key: SOUL_RULES.encounter.into(),
                     revision_ref: "definition-r1".into(),
                 },
                 occurrence: format!("source-ground-step:{}", super::rotten_portal::hex(&cast)),

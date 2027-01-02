@@ -166,3 +166,9 @@ migration = "apps/game-server/migrations/4227_store_services_remainder.sql"
 sql = "game_store_prey_capacity_guard"
 rust = "crates/gameplay/durability/src/durability/daily_reward_effects.rs::grant"
 parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs::store_wildcard_packs_credit_once_and_refuse_over_cap_before_debit"
+
+[[formula]]
+migration = "apps/game-server/migrations/5350_first_charm_reset.sql"
+sql = "game_character_charm_reset_proven"
+rust = "crates/gameplay/domain/src/domain/charm.rs::reset_all_fee"
+parity = "apps/game-server/tests/support/authority_cases/charm_reset_prices.rs::charm_reset_price_commits_at_every_level_for_free_and_expansion"

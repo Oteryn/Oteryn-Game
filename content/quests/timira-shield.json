@@ -1,0 +1,11 @@
+{
+  "room": "oteryn:quest-progress/authored/within-the-tides/timira-room",
+  "charges": "oteryn:quest-progress/authored/within-the-tides/timira-corruption",
+  "at": "oteryn:quest-progress/authored/within-the-tides/timira-charge-at",
+  "stage": 2,
+  "charges_range": [
+    1,
+    5
+  ],
+  "seconds": 8
+}

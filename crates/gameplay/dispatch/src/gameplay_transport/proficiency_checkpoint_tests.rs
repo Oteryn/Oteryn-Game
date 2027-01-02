@@ -1,6 +1,7 @@
 use super::super::weapon_proficiency::{KillDispatch, ProductionProficiencyCatalogue};
 use super::*;
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::character_proficiency::ProficiencyDefinitions as _;
 use crate::foundation::{
     ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
 };

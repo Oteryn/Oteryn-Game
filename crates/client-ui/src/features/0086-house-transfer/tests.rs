@@ -2,7 +2,7 @@ use super::*;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 #[test]
 fn pc04_house_transfer_shortcut_and_request_gate() -> Result<(), Box<dyn std::error::Error>> {
-    let code = KeyCode::new(22)?;
+    let code = KeyCode::new(24)?;
     let modifiers = Modifiers::one(Modifier::Control).with(Modifier::Alt);
     let event = |state, modifiers, repeat| NormalizedInputEvent::Key {
         code,

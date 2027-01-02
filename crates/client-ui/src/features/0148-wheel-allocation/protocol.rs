@@ -23,9 +23,10 @@ pub enum Intent {
     Retry,
 }
 
-/// Shown while a Reshape waits for current requirements; a successful refresh keeps it.
+/// Shown while a Reshape waits for current requirements; a successful refresh keeps it until
+/// the review opens.
 pub const RESHAPE_REFRESH_HINT: &str =
-    "Refreshing reshape requirements. Select Reshape modifier again after the refresh.";
+    "Refreshing reshape requirements. The review opens after the refresh.";
 
 /// All controls use codecs for the selected feature; no cost or random outcome is submitted.
 pub fn request(
@@ -373,6 +374,7 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
         // The saved allocation can change the revelation stage shown for Gift of Life.
         panel.gift_status_refresh_at = Some(std::time::Instant::now());
     }
+    let changed = pending.mutation;
     if pending.mutation {
         panel.retry = outcome.is_none().then_some(pending);
     }
@@ -390,7 +392,8 @@ pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
             Some("The reshape choice was refused. You can still Keep a pending offer.")
         }
         Some(false) if keep_reshape_hint => Some(RESHAPE_REFRESH_HINT),
-        Some(false) => Some(tr!("The server confirmed the request")),
+        // A read that worked changed nothing, so there is nothing to confirm.
+        Some(false) => changed.then(|| tr!("The server confirmed the request")),
         Some(true) => Some(tr!(
             "The server refused the change; check Premium, points, location and resources"
         )),

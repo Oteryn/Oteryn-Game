@@ -1,0 +1,21 @@
+{
+  "53221": {
+    "xml_name": "moonsilver specre",
+    "name": "moonsilver sceptre",
+    "sources": [
+      "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6281",
+      "https://tibia.fandom.com/wiki/Moonsilver_Sceptre",
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89161",
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/appearances.dat:53221"
+    ]
+  },
+  "53222": {
+    "xml_name": "stellar moonsilver specre",
+    "name": "stellar moonsilver sceptre",
+    "sources": [
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:89188",
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/appearances.dat:53222",
+      "https://tibia.fandom.com/wiki/Stellar_Moonsilver_Sceptre"
+    ]
+  }
+}

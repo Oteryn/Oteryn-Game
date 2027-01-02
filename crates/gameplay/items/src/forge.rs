@@ -13,17 +13,17 @@ use oteryn_gameplay_domain::domain::item_definition::{
 
 mod prices;
 pub use prices::{
-    CONVERGENCE_FUSION_DUST, CONVERGENCE_TRANSFER_DUST, EXALTED_CORE_KEY, FORGE_CLASS_CAPS,
-    FORGE_REFERENCE_PRICES, FORGE_SLIVER_KEY, ForgeReferencePrice, NORMAL_FUSION_DUST,
-    NORMAL_FUSION_SUCCESS_PERCENT, NORMAL_TRANSFER_DUST,
+    ACTION_DELAY_MS, CONVERGENCE_FUSION_DUST, CONVERGENCE_TRANSFER_DUST, EXALTED_CORE_KEY,
+    FORGE_CLASS_CAPS, FORGE_REFERENCE_PRICES, FORGE_SLIVER_KEY, ForgeReferencePrice,
+    NORMAL_FUSION_DUST, NORMAL_FUSION_SUCCESS_PERCENT, NORMAL_TRANSFER_DUST,
 };
 
 /// Crystal 201189f config.lua.dist:198-204: fusion/transfer cost 100 dust;
 /// base success 50%, one core adds 15 points, a protection core halves tier loss.
-pub const FORGE_DUST_COST: u32 = 100;
-pub const FORGE_BASE_SUCCESS_PERCENT: u8 = 50;
-pub const FORGE_BOOSTED_SUCCESS_PERCENT: u8 = 65;
-pub const FORGE_PROTECTION_PERCENT: u8 = 50;
+pub const FORGE_DUST_COST: u32 = NORMAL_FUSION_DUST;
+pub const FORGE_BASE_SUCCESS_PERCENT: u8 = NORMAL_FUSION_SUCCESS_PERCENT;
+pub const FORGE_BOOSTED_SUCCESS_PERCENT: u8 = prices::BOOSTED_SUCCESS_PERCENT;
+pub const FORGE_PROTECTION_PERCENT: u8 = prices::PROTECTION_PERCENT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForgeOperation {
@@ -85,6 +85,28 @@ impl ForgeQuote {
     /// Read-only UI projection; this quote never authorizes a mutation.
     pub const fn preview(&self) -> (ForgeCost, u8, u8) {
         (self.cost, self.success_percent, self.target_tier.get())
+    }
+
+    /// The quote under the event schedule's forge chance, 100 neutral. Crystal
+    /// game.cpp:11213-11220: a fusion's base chance becomes `base + chance - 100` within
+    /// 0..=100 and the core bonus comes on top. The other operations always succeed. A
+    /// quote always names a chance of 1..=100, as its wire form requires.
+    #[must_use]
+    pub fn under_event(mut self, forge_chance: u32) -> Self {
+        if let ForgeOperation::Fusion { boost, .. } = self.operation {
+            let core = if boost {
+                FORGE_BOOSTED_SUCCESS_PERCENT - FORGE_BASE_SUCCESS_PERCENT
+            } else {
+                0
+            };
+            let base = u32::from(FORGE_BASE_SUCCESS_PERCENT)
+                .saturating_add(forge_chance)
+                .saturating_sub(100)
+                .min(100);
+            self.success_percent =
+                u8::try_from((base + u32::from(core)).clamp(1, 100)).unwrap_or(100);
+        }
+        self
     }
 }
 
@@ -338,19 +360,34 @@ impl TryFrom<ForgeAttempt> for ForgePlan {
     }
 }
 
+oteryn_gameplay_domain::content_profile!(include_str!("../../../../content/items/forge-fusion-bonus.json"),
+    bonus_ends: [(u16, u8); 7],
+    last_bonus: u8,
+);
+
+#[test]
+fn loads_forge_fusion_bonus() -> Result<(), serde_json::Error> {
+    let json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../content/items/forge-fusion-bonus.json"
+    ))?;
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "bonus_ends": PROFILE.bonus_ends,
+            "last_bonus": PROFILE.last_bonus,
+        })
+    );
+    Ok(())
+}
+
 /// Crystal 201189f src/utils/tools.cpp:1879-1910. The draw has 10_001
 /// possible values, so the final bonus includes both 9_975 and 10_000.
 fn fusion_bonus(roll: u16) -> u8 {
-    match roll {
-        0..7400 => 0,
-        7400..9000 => 1,
-        9000..9500 => 2,
-        9500..9525 => 3,
-        9525..9550 => 4,
-        9550..9950 => 5,
-        9950..9975 => 6,
-        _ => 7,
-    }
+    PROFILE
+        .bonus_ends
+        .iter()
+        .find(|(end, _)| roll < *end)
+        .map_or(PROFILE.last_bonus, |&(_, bonus)| bonus)
 }
 
 #[cfg(test)]

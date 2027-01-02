@@ -1,6 +1,9 @@
 //! Bounded raw damage staging with receipt preflight before publication.
 use super::*;
 impl CurrentOwnerExactActorCommit<'_> {
+    /// Damage that the world deals: floors, traps, fights and scripts. A call is one hit and the
+    /// caller never repeats it with the same occurrence later on, so its receipt makes room when
+    /// the list of the creature is full. Otherwise 16 such hits would end all damage to it.
     pub fn commit_raw_creature_damage_batch<T>(
         &mut self,
         actors: &[ExactActorRef],
@@ -24,7 +27,7 @@ impl CurrentOwnerExactActorCommit<'_> {
             if self.carrier.linked_encounter_roster(*actor).is_some() {
                 return Err(CarrierError::PositionContextMismatch);
             }
-            let (index, next, result) = self.carrier.prepare_creature_damage_inner_bounded(
+            let (index, mut next, result) = self.carrier.prepare_creature_damage_inner_bounded(
                 self.continuity,
                 actor.0,
                 command,
@@ -39,6 +42,16 @@ impl CurrentOwnerExactActorCommit<'_> {
                 return Err(
                     oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
                 );
+            }
+            if let Some(next) = &mut next {
+                let Slot::CreatureOccupied { committed, .. } = next else {
+                    return Err(CarrierError::NotCreature);
+                };
+                committed
+                    .entries
+                    .last_mut()
+                    .ok_or(CarrierError::PlanConflict)?
+                    .one_shot = true;
             }
             prepared.push((index, next));
             results.push(result);

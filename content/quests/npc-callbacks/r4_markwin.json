@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/markwin_greeting",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:53-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:83"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/markwin/guards",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "npc": "oteryn:npc.markwin",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/markwin_greeting",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "reply": [
+        "Intruder! Guards, take him down!",
+        "No! The hornless have reached my city! BODYGUARDS TO ME!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:53-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:83"
+      ]
+    }
+  ]
+}

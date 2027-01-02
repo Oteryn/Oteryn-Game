@@ -189,6 +189,9 @@ pub struct Publisher<C, S, P, F> {
     pub fence: F,
     pub source: String,
     pub max_transaction: Duration,
+    /// The peer has this snapshot, but the store has not recorded that yet. It is only
+    /// acknowledged again, never sent again, and nothing else is read before.
+    unacknowledged: Option<Snapshot>,
     watermark_started: Duration,
     watermark_due: Duration,
     not_before: Duration,
@@ -210,6 +213,7 @@ impl<C: ReportClock, S: Store, P: Peer, F: EpochFence> Publisher<C, S, P, F> {
             fence,
             source,
             max_transaction,
+            unacknowledged: None,
             watermark_started: Duration::ZERO,
             watermark_due: Duration::ZERO,
             not_before: Duration::ZERO,
@@ -280,6 +284,9 @@ impl<C: ReportClock, S: Store, P: Peer, F: EpochFence> Publisher<C, S, P, F> {
         if self.clock.elapsed() + self.max_transaction.saturating_mul(2) >= end {
             return false;
         }
+        if self.unacknowledged.is_some() {
+            return self.acknowledge_accepted().await;
+        }
         let Ok(Some(snapshot)) = self.store.next().await else {
             return false;
         };
@@ -315,7 +322,8 @@ impl<C: ReportClock, S: Store, P: Peer, F: EpochFence> Publisher<C, S, P, F> {
         match outcome {
             Ok(()) => {
                 self.retry = IDLE;
-                self.store.acknowledge(&snapshot).await.is_ok()
+                self.unacknowledged = Some(snapshot);
+                self.acknowledge_accepted().await
             }
             Err(Failure::Quarantine) => {
                 let _ = self.store.quarantine(&snapshot).await;
@@ -326,6 +334,17 @@ impl<C: ReportClock, S: Store, P: Peer, F: EpochFence> Publisher<C, S, P, F> {
                 false
             }
         }
+    }
+    /// Record what the peer accepted. A busy store is only "not now": the next step tries again.
+    async fn acknowledge_accepted(&mut self) -> bool {
+        let Some(snapshot) = &self.unacknowledged else {
+            return false;
+        };
+        if self.store.acknowledge(snapshot).await.is_err() {
+            return false;
+        }
+        self.unacknowledged = None;
+        true
     }
     pub async fn run(mut self) {
         loop {

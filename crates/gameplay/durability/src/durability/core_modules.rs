@@ -51,6 +51,7 @@ pub mod character_quick_loot;
 pub mod character_revision_sequencer;
 pub mod character_services;
 pub mod character_services_projection;
+pub mod character_session_channel;
 pub mod character_stance;
 pub mod character_stash;
 pub mod character_title;
@@ -94,6 +95,7 @@ pub mod house_scope_handoff;
 pub mod house_spell_acl;
 pub mod house_wrap;
 pub mod imbuement;
+pub mod item_audit_expiry;
 pub mod item_craft;
 pub mod item_decay_retire;
 pub mod item_decay_retire_audit;
@@ -168,6 +170,7 @@ pub mod spell_parameter_result;
 pub mod spell_privacy;
 pub mod sqlstate_codes;
 pub mod starter_grant;
+mod statement_refusal;
 pub mod store;
 pub mod team_finder;
 pub mod tutorial_corruptor;
@@ -198,7 +201,8 @@ pub use db::{
 pub use db::{
     note_read_pass_for_test, note_refused_checkout_for_test, observe_passes,
     with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
-    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_write_commit_barrier,
+    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_commit_ack_loss_at,
+    with_store_write_commit_barrier,
 };
 pub use db::{
     HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
@@ -336,7 +340,13 @@ impl SqlxFailureClass {
                 Some("55P03" | "57014" | "25P04") => Self::RetryableStatement,
                 Some("40P01") => Self::Deadlock,
                 Some(code) if is_server_condition(code) => Self::ServerCondition,
-                code => Self::Database(code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate)),
+                code => {
+                    let kind = code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate);
+                    if kind.is_none() {
+                        statement_refusal::log(database.as_ref());
+                    }
+                    Self::Database(kind)
+                }
             },
             sqlx::Error::Io(_) => Self::Transport,
             sqlx::Error::Tls(_) => Self::Tls,

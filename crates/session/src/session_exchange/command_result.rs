@@ -29,6 +29,7 @@ impl<S: SessionStream> Session<S> {
             .exchange_command_result(command_type, payload, acquire, exchange, None)
             .await;
         self.command_result_pending = false;
+        self.answer_wait = None;
         result
     }
 
@@ -54,6 +55,7 @@ impl<S: SessionStream> Session<S> {
             )
             .await;
         self.command_result_pending = false;
+        self.answer_wait = None;
         let result = self
             .poison_on_error(result)?
             .ok_or(SessionError::SessionUnusable)?;
@@ -63,6 +65,25 @@ impl<S: SessionStream> Session<S> {
             server_sequence: result.server_sequence,
             payload: result.payload,
         })
+    }
+
+    /// The link is alive but this answer did not come. Its late result is recognized by command
+    /// ID, so the next command, above all Logout, can be sent. A logout without its own answer
+    /// ends the session.
+    fn give_up_answer(
+        &mut self,
+        command_id: u64,
+        command_type: u32,
+        replay_id: Option<u64>,
+    ) -> SessionError {
+        if replay_id.is_some()
+            || command_type == logout::COMMAND_TYPE_LOGOUT_INTENT
+            || self.unanswered.len() >= MAX_RETAINED_DUPLICATES
+        {
+            return SessionError::Timeout("CommandResult");
+        }
+        self.unanswered.push(command_id);
+        SessionError::LogoutInterrupted { sent: true }
     }
 
     async fn exchange_command_result<G>(
@@ -149,6 +170,7 @@ impl<S: SessionStream> Session<S> {
             );
         }
 
+        self.start_answer_wait();
         loop {
             let (message_type, server_sequence, result_payload) =
                 match self.read_sequenced_push("CommandResult").await {
@@ -172,6 +194,9 @@ impl<S: SessionStream> Session<S> {
                                 world_object::UseDisposition::StaleState,
                             )?,
                         }));
+                    }
+                    Err(SessionError::LogoutInterrupted { .. }) => {
+                        return Err(self.give_up_answer(command_id, command_type, replay_id));
                     }
                     result => result?,
                 };

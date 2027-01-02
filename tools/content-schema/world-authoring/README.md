@@ -647,6 +647,13 @@ The world converter and content regenerator apply the same overlay; the native
 Item generator also admits the selected ready claims' exact reward definitions.
 Filled-container and authored-text cohorts retain their existing exact W15b native
 projection and source holds; map selection never promotes an unsupported reward.
+`unbound-chests.json` and `unbound-dark-essence.json` bind the chests that no other
+cohort or alias had reached (the second one from the later table revision, because
+the first repeats UID 6335). `quest-chest-holds.json` names every reward claim that
+stays closed on the shipped map and why. Quest claim `old_power_core` uses an alias,
+because its region belongs to the fingerprinted Siltglass Cistern projection; `RewardPlacementOwners` in
+`test_quest_chest_bindings.py` fails for a placement without a UID, alias, World use
+callback or recorded hold, and for a hold that is no longer needed.
 `questpc2-phase-a.json` captures the O/P reward cohort and Orc Fortress level gate.
 Its four `quest_reward_claims_phase_a_*_cohort` tests reuse the same production wire
 USE scenario, checking root, ordered children, authored text, atomic audit rows,

@@ -12,6 +12,7 @@ mod retained;
 mod trust;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::assert_item_only_fence;
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -323,7 +324,8 @@ impl DurabilityRoot {
         Ok(result)
     }
 
-    /// The gate reads durable truth on each chat/cast, including sessions without chat state.
+    /// The gate of a chat line or cast while the Channel copy does not say that the Character
+    /// has no mute.
     pub async fn staff_mute_for_session(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -335,7 +337,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let root = self.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

@@ -1,16 +1,10 @@
 pub use oteryn_client_runtime::hireling::{
     CommandStatus, HirelingCommand, HirelingResponse, hireling,
 };
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(event,
-        NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-        if code.get() == 11 && modifiers.contains(Modifier::Control)
-            && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Alt)
-            && !modifiers.contains(Modifier::Super))
-    })
+    crate::registered_key::pressed("0165-hireling-open", events)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +113,7 @@ pub fn panel_text(panel: &HirelingPanel) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oteryn_input_actions::{KeyCode, Modifiers};
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
 
     #[test]
     fn ctrl_shift_h_opens_panel() -> Result<(), Box<dyn std::error::Error>> {

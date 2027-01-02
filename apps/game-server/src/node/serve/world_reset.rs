@@ -9,20 +9,26 @@ pub(super) struct ResetWatch {
     requested: AtomicBool,
 }
 
+impl ResetWatch {
+    /// Whether a Channel of this node has seen the World reset and drains for it.
+    pub(super) fn requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
+    }
+}
+
 pub(super) async fn serve_watching_reset(
     listener: &tokio::net::TcpListener,
     config: GameplayListenerConfig,
     owners: GameplaySeamOwners<'_, '_, '_>,
     shutdown: &CancellationToken,
     state: &ResetWatch,
-    reset_epoch: u64,
+    drain: &GameplayDrain,
 ) -> Result<(), crate::gameplay_transport::GameplayServeError> {
-    let drain = GameplayDrain::at_reset_epoch(reset_epoch);
     let root = owners.root;
     let world = owners.world_id;
     let watch = async {
         loop {
-            if observe_reset(root, world, state, &drain).await {
+            if observe_reset(root, world, state, drain).await {
                 std::future::pending::<()>().await;
             }
             if first(
@@ -37,7 +43,7 @@ pub(super) async fn serve_watching_reset(
         }
     };
     let serving =
-        crate::gameplay_transport::serve_gameplay(listener, config, owners, shutdown, Some(&drain));
+        crate::gameplay_transport::serve_gameplay(listener, config, owners, shutdown, Some(drain));
     match first(serving, watch).await {
         Some(result) => result,
         None => unreachable!("reset watch parks after requesting the sealed drain"),
@@ -95,7 +101,7 @@ pub(super) fn classify_exit(
     state: &ResetWatch,
     error: Option<crate::gameplay_transport::GameplayServeError>,
 ) -> Result<(), BootError> {
-    if state.requested.load(Ordering::Acquire) {
+    if state.requested() {
         return Err(BootError::Readiness("World reset drain"));
     }
     if let Some(error) = error {

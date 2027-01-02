@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/ice-islands/rose-hydra-tongue",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "npc": "oteryn:npc.rose",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7250",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rose.lua:61-79",
+        "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714#Hydra_Tongue"
+      ],
+      "fee": {
+        "gold": 100,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "reply": [
+        "Here you are. A Hydra Tongue!"
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 1
+    }
+  ]
+}

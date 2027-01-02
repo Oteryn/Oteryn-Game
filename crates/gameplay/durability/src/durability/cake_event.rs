@@ -1,7 +1,7 @@
 //! Cake's annual world phase. Existing world/reset owners call these helpers
 //! inside their already fenced physical transaction; no new identity registry.
 use super::DurabilityError;
-use crate::durability::db::commit_semantic_read;
+use crate::durability::raid_runner::cake::{CAKE_ACTIONS, CakeErrandStep};
 use crate::foundation::WorldId;
 use sqlx::{Postgres, Transaction};
 
@@ -64,6 +64,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::terrain_tool::{MapMutation, TerrainScope, TerrainState};
 use crate::foundation::CommandRef;
+use oteryn_gameplay_world_change::cake_news::{CakePhase, CakeView};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use serde::Serialize;
 use sqlx::Row;
@@ -90,6 +91,42 @@ pub struct CakeBite {
     pub scope: TerrainScope,
     pub mutation: MapMutation,
     pub floor: u8,
+}
+
+fn cake_view(row: &sqlx::postgres::PgRow) -> Result<CakeView, DurabilityError> {
+    let count = |name: &str| {
+        u16::try_from(row.try_get::<i16, _>(name)?).map_err(|_| DurabilityError::InvalidStoredState)
+    };
+    let phase = match row.try_get::<Option<i16>, _>("stage")? {
+        None => None,
+        Some(stage) => {
+            let layer = u8::try_from(row.try_get::<i16, _>("layer")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            Some(CakePhase {
+                // The third stage starts once the last layer is gone.
+                eaten: if stage == 3 {
+                    layer
+                } else {
+                    layer.saturating_sub(1)
+                },
+                window: row
+                    .try_get::<String, _>("opened")?
+                    .parse()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                eating: row.try_get("eating")?,
+                bites: count("layer_progress")?,
+                bonus: row.try_get("bonus")?,
+                ended: row.try_get("event_end_cleaned_up")?,
+            })
+        }
+    };
+    Ok(CakeView {
+        year: row.try_get("event_year")?,
+        open: row.try_get("open")?,
+        substances: count("substances")?,
+        golems: count("golems")?,
+        phase,
+    })
 }
 
 async fn latest_year(
@@ -179,7 +216,10 @@ impl DurabilityRoot {
         if request.command.game_session_id() != fence.game_session_id
             || request.intent.is_empty()
             || request.intent.len() > 529
-            || !matches!(request.mutation.before, 12085 | 12086)
+            || !CAKE_ACTIONS
+                .bite
+                .map(u32::from)
+                .contains(&request.mutation.before)
             || request.mutation.after != 0
             || !request.mutation.decay.is_empty()
             || request.mutation.placement.len() != 40
@@ -286,6 +326,16 @@ impl DurabilityRoot {
         };
         let sources =
             serde_json::to_value(sources).map_err(|_| DurabilityError::InvalidStoredState)?;
+        // Without an event year there is nothing to settle, project or return.
+        let year = self
+            .run_unfenced_look(move |tx| Box::pin(latest_year(tx, world_id)))
+            .await?;
+        if year.is_none() {
+            return Ok(CakeProjection {
+                states: Vec::new(),
+                restore: false,
+            });
+        }
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
@@ -367,11 +417,10 @@ impl DurabilityRoot {
     /// NPC spawning reads the latest annual occurrence, including the period
     /// after the seasonal catalogue key ends. Only the reset owner changes it.
     pub async fn cake_brutus_present(&self, world: WorldId) -> Result<bool, DurabilityError> {
-        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
+        self.run_unfenced_look(move |tx|Box::pin(async move {
             let present:bool=sqlx::query_scalar("SELECT coalesce((SELECT p.brutus_present FROM game_cake_world_progress w LEFT JOIN game_cake_phases p USING(world_id,event_year) WHERE w.world_id=encode($1,'hex')::uuid ORDER BY w.event_year DESC LIMIT 1),false)")
-                .bind(world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            commit_semantic_read(tx,deadline).await?;Ok(present)
+                .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+            Ok(present)
         })).await
     }
     /// Expiry uses the same database clock that opens the seven-day bonus. The
@@ -380,16 +429,13 @@ impl DurabilityRoot {
         &self,
         world: WorldId,
     ) -> Result<Option<CakeWorldBonus>, DurabilityError> {
-        self.try_issue_background_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(bonus)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let bonus = active_world_bonus_in_transaction(tx, world).await?;
+                Ok(bonus)
             })
-            .await
+        })
+        .await
     }
 }
 
@@ -419,10 +465,11 @@ impl DurabilityRoot {
         epoch: u64,
         position: crate::foundation::MovementLocalPosition,
         source: u16,
-    ) -> Result<String, DurabilityError> {
+    ) -> Result<CakeErrandStep, DurabilityError> {
         let item_fence = fence.item_fence();
         permit.check_scope(item_fence.runtime_scope)?;
-        if !matches!(source, 12090..=12095 | 8886) {
+        let isle = (CAKE_ACTIONS.isle[0]..=CAKE_ACTIONS.isle[1]).contains(&source);
+        if !isle && source != CAKE_ACTIONS.machine {
             return Err(DurabilityError::InvalidStoredState);
         }
         let (world, _) = scope_of(&item_fence).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -444,45 +491,94 @@ impl DurabilityRoot {
             if super::character_progression::assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
                 return Err(DurabilityError::Unavailable);
             }
-            let Some(year) = latest_year(&mut tx, world).await? else {
-                commit_semantic_transaction(tx, deadline).await?;
-                return Ok("inactive".into());
+            let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
+            let (outcome, was_armed, over): (String, bool, bool) = if let Some(year) = latest_year(&mut tx, world).await? {
+                let was_armed = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cake_errands WHERE world_id=encode($1,'hex')::uuid AND event_year=$2 AND character_id=encode($3,'hex')::uuid AND armed)")
+                    .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut *tx).await?;
+                // The reset after the event takes the bridge away and leaves the stage.
+                let over = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cake_phases WHERE world_id=encode($1,'hex')::uuid AND event_year=$2 AND event_end_cleaned_up)")
+                    .bind(world.as_bytes().as_slice()).bind(year)
+                    .fetch_one(&mut *tx).await?;
+                let outcome = sqlx::query_scalar("SELECT game_cake_errand_step(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7,$8)")
+                    .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
+                    .bind(actor.as_slice()).bind(movement_revision.to_string()).bind(epoch.to_string())
+                    .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
+                (outcome, was_armed, over)
+            } else {
+                ("inactive".into(), false, false)
             };
-            let outcome: String = sqlx::query_scalar("SELECT game_cake_errand_step(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7,$8)")
-                .bind(world.as_bytes().as_slice()).bind(year).bind(fence.character_id.as_bytes().as_slice())
-                .bind(actor.as_slice()).bind(movement_revision.to_string()).bind(epoch.to_string())
-                .bind(position).bind(i32::from(source)).fetch_one(&mut *tx).await?;
-            // Crystal movements_cake_base_isle.lua:15-23 grants on stage-three
-            // Cake Base entry, even when the Brutus errand is armed or complete.
-            if matches!(source, 12090..=12095) && matches!(outcome.as_str(), "armed" | "complete") {
-                let event = [actor.as_slice(), &movement_revision.to_be_bytes(), &epoch.to_be_bytes()].concat();
+            // Crystal movements_cake_base_isle.lua:11-13 grants before it looks at the stage.
+            if isle && let Some(achievement) = CAKE_ACTIONS.isle_achievement {
                 super::account_achievement::grant_missing(
                     &mut tx,
                     fence.character_id,
-                    &["oteryn:achievement/i_did_my_part"],
+                    &[achievement],
+                    "oteryn:cake-isle-entry",
+                    &event,
+                )
+                .await?;
+            }
+            // Crystal movements_cake_base_isle.lua:15-23 grants on stage-three
+            // Cake Base entry, even when the Brutus errand is armed or complete.
+            if isle && matches!(outcome.as_str(), "armed" | "complete") {
+                super::account_achievement::grant_missing(
+                    &mut tx,
+                    fence.character_id,
+                    &[CAKE_ACTIONS.achievement],
                     "oteryn:cake-isle",
                     &event,
                 )
                 .await?;
             }
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(outcome)
+            Ok(if over {
+                CakeErrandStep::Quiet
+            } else {
+                CakeErrandStep::of(&outcome, was_armed)
+            })
         })).await
     }
 }
 
 impl DurabilityRoot {
-    pub async fn current_cake_year(&self, world: WorldId) -> Result<Option<i32>, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let year = latest_year(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(year)
-                })
+    /// The newest event year of the World, for its news.
+    pub async fn read_cake_view(
+        &self,
+        world: WorldId,
+    ) -> Result<Option<CakeView>, DurabilityError> {
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let row = sqlx::query(
+                    "SELECT w.event_year,w.substances,w.golems,p.stage,p.layer,
+                            p.window_generation::text AS opened,
+                            p.window_opened_at IS NOT NULL AS eating,p.layer_progress,
+                            p.bonus_activated_at IS NOT NULL AS bonus,p.event_end_cleaned_up,
+                            EXISTS(SELECT 1 FROM game_world_reset_active a
+                              JOIN game_world_event_epochs e USING(world_id,reset_epoch)
+                              WHERE a.world_id=w.world_id
+                                AND 'piece_of_cake'=ANY(e.seasonal_event_keys)) AS open
+                     FROM game_cake_world_progress w LEFT JOIN game_cake_phases p
+                       ON p.world_id=w.world_id AND p.event_year=w.event_year
+                     WHERE w.world_id=encode($1,'hex')::uuid
+                     ORDER BY w.event_year DESC LIMIT 1",
+                )
+                .bind(world.as_bytes().as_slice())
+                .fetch_optional(&mut **tx)
+                .await?;
+                row.as_ref().map(cake_view).transpose()
             })
-            .await
+        })
+        .await
+    }
+
+    pub async fn current_cake_year(&self, world: WorldId) -> Result<Option<i32>, DurabilityError> {
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let year = latest_year(tx, world).await?;
+                Ok(year)
+            })
+        })
+        .await
     }
 }

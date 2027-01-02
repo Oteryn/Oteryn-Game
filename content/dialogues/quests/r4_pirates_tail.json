@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.larry",
+      "greet": "Ship ahoy!",
+      "farewell": "Good bye, |PLAYERNAME|.",
+      "walkaway": "Good bye.",
+      "sources": [
+        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:452-462",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/npclib/npc_system/npc_handler.lua:82,90"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ra_clette",
+      "greet": "Ahoy, handsome!",
+      "farewell": "Bye, handsome!",
+      "walkaway": "Bye, handsome!",
+      "sources": [
+        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:517-557",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/raclette.lua:67-69"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sniff",
+      "greet": "Ahoy, matey!",
+      "farewell": "Bye bye, you!",
+      "walkaway": "Bye bye, you!",
+      "sources": [
+        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:478-507",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sniff.lua:67-69"
+      ]
+    }
+  ]
+}

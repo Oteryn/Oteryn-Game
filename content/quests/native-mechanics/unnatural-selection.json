@@ -1,0 +1,73 @@
+{
+  "quest": "oteryn:quest.unnatural_selection_quest",
+  "dance_status_track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/dance_status",
+  "mission03_track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission03",
+  "questline_track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+  "tiles": [
+    {
+      "x": 32990,
+      "y": 31496,
+      "floor": -1
+    },
+    {
+      "x": 32991,
+      "y": 31496,
+      "floor": -1
+    },
+    {
+      "x": 32992,
+      "y": 31496,
+      "floor": -1
+    },
+    {
+      "x": 32990,
+      "y": 31497,
+      "floor": -1
+    },
+    {
+      "x": 32991,
+      "y": 31497,
+      "floor": -1
+    },
+    {
+      "x": 32992,
+      "y": 31497,
+      "floor": -1
+    },
+    {
+      "x": 32990,
+      "y": 31498,
+      "floor": -1
+    },
+    {
+      "x": 32991,
+      "y": 31498,
+      "floor": -1
+    },
+    {
+      "x": 32992,
+      "y": 31498,
+      "floor": -1
+    }
+  ],
+  "sequence": [
+    5,
+    7,
+    5,
+    9,
+    5,
+    8,
+    4,
+    2,
+    6,
+    2,
+    5,
+    1,
+    5,
+    3,
+    5,
+    2
+  ],
+  "mission_complete": 3,
+  "questline_complete": 7
+}

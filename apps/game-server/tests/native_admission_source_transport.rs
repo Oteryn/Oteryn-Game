@@ -477,6 +477,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                     | Operation::PublishCharacterOutfitV2
                     | Operation::PublishCharacterOnlineSessionV2
                     | Operation::PublishWorldDailyKillsV2
+                    | Operation::PublishWorldDailyV2
                     | Operation::PublishPublicProjectionWatermarkV2
                     | Operation::PublishPublicProjectionWatermarkV1
                     | Operation::ListPendingBazaarCommandsV1
@@ -495,7 +496,8 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                     | Operation::PublishGameJournalRecordV1
                     | Operation::ReadGameJournalCursorV1
                     | Operation::PublishGameRestoreNoticeV1
-                    | Operation::PublishWorldTransferRecoveryEvidenceV1 => {
+                    | Operation::PublishWorldTransferRecoveryEvidenceV1
+                    | Operation::PublishWorldCreationPolicyV1 => {
                         return Err(io::Error::new(io::ErrorKind::InvalidData, "operation"));
                     }
                 };
@@ -579,6 +581,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                 | Operation::PublishCharacterOutfitV2
                 | Operation::PublishCharacterOnlineSessionV2
                 | Operation::PublishWorldDailyKillsV2
+                | Operation::PublishWorldDailyV2
                 | Operation::PublishPublicProjectionWatermarkV2
                 | Operation::PublishPublicProjectionWatermarkV1
                 | Operation::ListPendingBazaarCommandsV1
@@ -597,7 +600,8 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                 | Operation::PublishGameJournalRecordV1
                 | Operation::ReadGameJournalCursorV1
                 | Operation::PublishGameRestoreNoticeV1
-                | Operation::PublishWorldTransferRecoveryEvidenceV1 => {
+                | Operation::PublishWorldTransferRecoveryEvidenceV1
+                | Operation::PublishWorldCreationPolicyV1 => {
                     return Err("operation".into());
                 }
             };
@@ -1029,9 +1033,12 @@ fn character_bootstrap_intent_read_uses_its_separate_endpoint()
         "/internal/v1/game-auth/character-bootstrap-intents/read"
     );
     assert_eq!(
-        oteryn_gameplay_durability::character_bootstrap_intent::encode_read_request([
-            0x01, 0x89, 0x0f, 0x4e, 0x7c, 0x00, 0x70, 0x00, 0x80, 0, 0, 0, 0, 0, 0, 0x11,
-        ]),
+        oteryn_gameplay_durability::character_bootstrap_intent::encode_read_request(
+            [
+                0x01, 0x89, 0x0f, 0x4e, 0x7c, 0x00, 0x70, 0x00, 0x80, 0, 0, 0, 0, 0, 0, 0x11,
+            ],
+            oteryn_gameplay_durability::character_bootstrap_intent::BootstrapVersion::WithVocation,
+        ),
         BODY
     );
     runtime()?.block_on(async {

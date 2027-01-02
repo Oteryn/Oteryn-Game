@@ -1,5 +1,5 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
-use super::Dispatch;
+use super::{DecidedRoute as _, Dispatch};
 use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };

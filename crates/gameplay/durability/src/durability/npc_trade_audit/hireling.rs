@@ -55,9 +55,51 @@ pub(super) fn check_kit(trade: &OneItemNpcTradeV1) -> Result<(), AuditError> {
         || target.revision_ref != "definition-r1"
         || minted.definition.as_ref().is_none_or(|definition| {
             definition.family != "Item"
-                || definition.production_key != "oteryn:item.tibia.i23398"
+                || definition.production_key != crate::durability::store::FURNITURE_KIT
                 || definition.revision_ref != target.revision_ref
         })
+    {
+        return Err(AuditError::InvalidInput);
+    }
+    Ok(())
+}
+
+/// Crystal `201189f8` `src/game/game.cpp:2761-2767`: one kit for each unit of furniture.
+pub(super) fn check_shop_kits(trade: &OneItemNpcTradeV1) -> Result<(), AuditError> {
+    let Some(target) = &trade.shop_kit_target else {
+        return Ok(());
+    };
+    check_definition(Some(target))?;
+    let cause = trade.cause.as_ref().ok_or(AuditError::InvalidInput)?;
+    let mut kits = 0_u32;
+    for line in trade
+        .lines
+        .iter()
+        .filter(|line| line.kind == LINE_ITEM_MINT)
+    {
+        let kit = line.after.as_ref().ok_or(AuditError::InvalidInput)?;
+        if kit.quantity != 1
+            || kit.definition.as_ref().is_none_or(|definition| {
+                definition.family != "Item"
+                    || definition.production_key != crate::durability::store::FURNITURE_KIT
+                    || definition.revision_ref != target.revision_ref
+            })
+        {
+            return Err(AuditError::InvalidInput);
+        }
+        kits += 1;
+    }
+    if cause.side != SIDE_BUY
+        || crate::durability::house_hireling::npc_identity(&cause.npc_key).is_some()
+        || trade.house_key.is_some()
+        || trade.house_furniture_kit.is_some()
+        || trade.item_currency.is_some()
+        || trade.fluid_subtype.is_some()
+        || trade.full_charges.is_some()
+        || kits != trade.quantity
+        || target.family != "Item"
+        || target.production_key == crate::durability::store::FURNITURE_KIT
+        || target.revision_ref != "definition-r1"
     {
         return Err(AuditError::InvalidInput);
     }

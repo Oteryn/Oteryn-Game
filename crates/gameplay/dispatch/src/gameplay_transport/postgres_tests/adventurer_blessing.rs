@@ -32,6 +32,16 @@ fn request(tag: u8, pvp: bool) -> TestResult<CharacterDeathRequest<50>> {
     Ok(request)
 }
 
+/// The death settlement does not fit the default test stack.
+fn on_large_stack(scenario: impl FnOnce() -> TestResult + Send + 'static) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "the adventurer blessing scenario panicked")??;
+    Ok(())
+}
+
 async fn seed(
     h: &Harness,
     level: u32,
@@ -71,6 +81,19 @@ async fn ledger(h: &Harness) -> TestResult {
 }
 
 fn boundary(
+    level: u32,
+    pvp: bool,
+    world_type: i16,
+    forfeited: bool,
+    red_skull: bool,
+    regular_blessing: bool,
+) -> TestResult {
+    on_large_stack(move || {
+        play_boundary(level, pvp, world_type, forfeited, red_skull, regular_blessing)
+    })
+}
+
+fn play_boundary(
     level: u32,
     pvp: bool,
     world_type: i16,
@@ -244,6 +267,10 @@ fn adventurer_blessing_death_history_keeps_it_lost_after_delevel() -> TestResult
 }
 
 fn permanence(award: bool) -> TestResult {
+    on_large_stack(move || play_permanence(award))
+}
+
+fn play_permanence(award: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "adventurer_level_up", true, false)

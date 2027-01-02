@@ -12,18 +12,6 @@ use crate::gameplay_transport::composed_test_owner::fresh_fixture;
 #[path = "item_look_postgres_tests.rs"]
 #[cfg(oteryn_pg_shard_primary)]
 mod item_look;
-#[path = "kill_reward_postgres_e2e_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod kill_reward_e2e;
-#[path = "logout_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod logout_e2e;
-#[path = "map_bundle_domain_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod map_bundle_domain;
-#[path = "loop_map_pickup_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod map_pickup;
 #[path = "quest_admission_postgres_tests.rs"]
 #[cfg(oteryn_pg_shard_primary)]
 mod quest_admission;
@@ -38,14 +26,8 @@ mod quest_log_postgres_tests;
 mod quest_recovery;
 #[path = "quest_runtime_fixture.rs"]
 mod quest_runtime_fixture;
-#[path = "rune_use_bridge_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod rune_use_bridge;
 #[path = "tutorial_vitals_postgres_fixture.rs"]
 mod tutorial_vitals_fixture;
-#[path = "vocationless_vitals_postgres_tests.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod vocationless_vitals;
 
 // Every test file in `postgres_tests/` is mounted here by `build.rs`, so a new mechanic adds its
 // file there instead of another `#[path] mod` line in this shared list.
@@ -55,6 +37,8 @@ include!(concat!(env!("OUT_DIR"), "/postgres_tests_mounts.rs"));
 // Keep the module paths used by the digest-pinned reward qualification tests.
 use self::quest_callbacks_fixtures as quest_callbacks;
 
+// Product code calls these too, so they live beside it.
+use super::test_hooks::{NOT_EXPIRED, SAVES, maintain_authority_ready, maintain_ready};
 use super::{ComposedFreshAdmission, MonkSave};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -81,39 +65,11 @@ type ClientExercise<H = Harness> = for<'a, 'f, 's, 'r> fn(
     Box<dyn std::future::Future<Output = TestResult> + 'a>,
 >;
 
-async fn maintain_ready(root: &crate::durability::DurabilityRoot) -> TestResult {
-    // Direct test owners have no node maintenance loop to replace a retired holder.
-    if root.has_ready_demand() {
-        root.maintain_ready_once().await.map_err(debug)?;
-    }
-    Ok(())
-}
-
-pub async fn maintain_authority_ready<
-    A: crate::gameplay_transport::connection::FreshAdmissionAuthority,
->(
-    authority: &A,
-) {
-    if let Some(root) = authority.test_durability_root() {
-        maintain_ready(root).await.expect("direct serve readiness");
-    }
-}
+use oteryn_gameplay_dispatch_core::gameplay_transport::HOST_NOW;
 
 thread_local! {
     /// Admit with the stored vocation, level and skills instead of the fixture defaults.
     static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
-    static HOST_NOW: Cell<Option<i64>> = const { Cell::new(None) };
-    static SAVES: Cell<usize> = const { Cell::new(0) };
-    static NOT_EXPIRED: Cell<usize> = const { Cell::new(0) };
-}
-pub fn host_now() -> Option<i64> {
-    HOST_NOW.get()
-}
-pub fn record_save_attempt() {
-    SAVES.set(SAVES.get() + 1);
-}
-pub fn record_not_expired() {
-    NOT_EXPIRED.set(NOT_EXPIRED.get() + 1);
 }
 fn reset() {
     HOST_NOW.set(None);
@@ -121,9 +77,6 @@ fn reset() {
     NOT_EXPIRED.set(0);
 }
 
-#[path = "monk_save_postgres_fixture/fresh_session.rs"]
-#[cfg(oteryn_pg_shard_primary)]
-mod fresh_session;
 use fresh_session_fixtures::prepare_current_session;
 
 /// Commits the typed admission of the fixture's session and returns its fence. The seeded rows of
@@ -486,7 +439,7 @@ async fn receipt_count(h: &Harness) -> TestResult<i64> {
 #[cfg(oteryn_pg_shard_primary)]
 #[test]
 fn boundary_release_retries_not_expired_and_saves_new_remaining_serene() -> TestResult {
-    kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async |admin| {
         reset();
         let harness =
             Harness::create_with_admission_seed(admin, "release_monk_retry", true, false).await?;
@@ -602,7 +555,7 @@ async fn drive_until<F: std::future::Future>(
 #[cfg(oteryn_pg_shard_primary)]
 #[test]
 fn boundary_unknown_monk_save_keeps_lease_until_store_recovers() -> TestResult {
-    kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+    scenario_thread::run_async(async |admin| {
         reset();
         let harness =
             Harness::create_with_admission_seed(admin, "release_monk_unknown", true, false).await?;

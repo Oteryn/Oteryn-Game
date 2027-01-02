@@ -1,4 +1,5 @@
 //! Rule plans and one atomic native item/dust/fee composition.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::domain::forge::ForgeShapeError;
 use crate::durability::command_replay::encode_receipt_fence;
@@ -140,7 +141,7 @@ pub(super) async fn plan(
                 target: a,
                 source: b,
             }) {
-                Ok(quote) => quote,
+                Ok(quote) => quote.under_event(reserved.forge_chance),
                 Err(error) => return Ok(Err(pair_rejection(error))),
             };
             // The established fee owner performs the authoritative carried-coin/bank quote.
@@ -481,14 +482,14 @@ pub(super) async fn apply(
     }
     let proof = proof(fence, reserved, request, effects)?;
     if effects.gold > 0 {
-        let Some(platinum) = inventory::current_definition(native, "oteryn:item.tibia.i3035")
+        let Some(platinum) = inventory::current_definition(native, CUSTODY_ITEMS.coins[1])
         else {
             return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
-        let Some(gold) = inventory::current_definition(native, "oteryn:item.tibia.i3031") else {
+        let Some(gold) = inventory::current_definition(native, CUSTODY_ITEMS.coins[0]) else {
             return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
-        let Some(crystal) = inventory::current_definition(native, "oteryn:item.tibia.i3043") else {
+        let Some(crystal) = inventory::current_definition(native, CUSTODY_ITEMS.coins[2]) else {
             return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
         let ids: (String, String) =

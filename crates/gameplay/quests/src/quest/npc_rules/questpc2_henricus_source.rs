@@ -1,8 +1,9 @@
 //! Exact retained source custody for the Henricus Inquisition program.
 use super::NpcRuleDocument;
+use crate::quest::rule_bindings::NPC_RULES;
 
-pub(super) const PROGRAM: &str = "oteryn:quest-npc-program.questpc2-henricus-inquisition";
-pub(super) const QUEST: &str = "oteryn:quest.the_inquisition_quest";
+pub(super) const PROGRAM: &str = NPC_RULES.henricus_program;
+pub(super) const QUEST: &str = NPC_RULES.henricus_quest;
 const REVISION: &str = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d";
 const PATH: &str = "data-global/npc/henricus.lua";
 const SHA: &str = "1b98530e7f7ae4bef44e9d55373254e6590a160c7c8f5d8d9dd41b578bf7977d";
@@ -18,7 +19,7 @@ pub(super) fn custody(document: &NpcRuleDocument) -> bool {
         && document
             .rules
             .iter()
-            .all(|rule| rule.npc == "oteryn:npc.henricus")
+            .all(|rule| rule.npc == NPC_RULES.henricus)
         && document
             .tracks
             .iter()

@@ -1,0 +1,15 @@
+{
+  "boss": "oteryn:creature.bakragore",
+  "corpse": "oteryn:item.tibia.i44012",
+  "chance_percent": [
+    0,
+    5,
+    8,
+    12,
+    15
+  ],
+  "items": [
+    43895,
+    43860
+  ]
+}

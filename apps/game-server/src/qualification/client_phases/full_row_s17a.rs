@@ -37,7 +37,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .map_err(|error| format!("step=encode-start;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             cast::CAPABILITY_CAST_CONTROL_V1,
             cast::COMMAND_TYPE_CAST_CONTROL,
             &start,
@@ -59,7 +59,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .map_err(|error| format!("step=encode-stop;observed={error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             cast::CAPABILITY_CAST_CONTROL_V1,
             cast::COMMAND_TYPE_CAST_CONTROL,
             &stop,

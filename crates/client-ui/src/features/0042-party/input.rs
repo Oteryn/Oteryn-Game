@@ -1,5 +1,5 @@
 //! Party shortcuts and world context input, shared by the shell and synthetic scenarios.
-use oteryn_input_actions::{ButtonState, Modifier, MouseButton, NormalizedInputEvent};
+use oteryn_input_actions::{ButtonState, MouseButton, NormalizedInputEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -52,20 +52,14 @@ impl PartyInput {
 /// Ctrl+Shift+G opens Party without stealing Prey or Weapon Proficiency.
 #[must_use]
 pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(event,
-        NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-        if code.get() == 10 && modifiers.contains(Modifier::Control)
-            && modifiers.contains(Modifier::Shift)
-            && !modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Super))
-    })
+    crate::registered_key::pressed("0042-party-open", events)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use oteryn_input_actions::{
-        InputError, KeyCode, Modifiers, PointerCoordinate, PointerDelta, PointerMotion,
+        InputError, KeyCode, Modifier, Modifiers, PointerCoordinate, PointerDelta, PointerMotion,
         PointerPosition,
     };
 

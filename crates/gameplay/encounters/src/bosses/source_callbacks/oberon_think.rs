@@ -1,34 +1,22 @@
 //! Crystal grand_master_oberon.lua:125-136 and grand_master_oberon_functions.lua:43-60.
 
-pub const OBERON_KEY: &str = "oteryn:creature.grand_master_oberon";
-pub const OBERON_LIVES: u8 = 3;
-pub const OBERON_HEAL_THRESHOLD_PERCENT: u64 = 20;
-pub const OBERON_ASKING: [&str; 9] = [
-    "You appear like a worm among men!",
-    "The world will suffer for its iddle laziness!",
-    "People fall at my feet when they see me coming!",
-    "This will be the end of mortal man!",
-    "I will remove you from this plane of existence!",
-    "Dragons will soon rule this world, I am their herald!",
-    "The true virtue of chivalry are my belief!",
-    "I lead the most honourable and formidable following of knights!",
-    "ULTAH SALID'AR, ESDO LO!",
-];
-const RESPONSES: [&str; 9] = [
-    "How appropriate, you look like something worms already got the better of!",
-    "Are you ever going to fight or do you prefer talking!",
-    "Even before they smell your breath?",
-    "Then let me show you the concept of mortality before it!",
-    "Too bad you barely exist at all!",
-    "Excuse me but I still do not get the message!",
-    "Dare strike up a Minnesang and you will receive your last accolade!",
-    "Then why are we fighting alone right now?",
-    "SEHWO ASIMO, TOLIDO ESD",
-];
-pub const OBERON_SUMMONS: [&str; 2] = [
-    "oteryn:creature.falcon_knight",
-    "oteryn:creature.falcon_paladin",
-];
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/oberon.json",
+    oberon_key: Key,
+    oberon_lives: u8,
+    oberon_heal_threshold_percent: u64,
+    oberon_asking: [Key; 9],
+    responses: [Key; 9],
+    oberon_summons: [Key; 2],
+}
+
+pub const OBERON_KEY: &str = FACTS.oberon_key;
+pub const OBERON_LIVES: u8 = FACTS.oberon_lives;
+pub const OBERON_HEAL_THRESHOLD_PERCENT: u64 = FACTS.oberon_heal_threshold_percent;
+pub const OBERON_ASKING: [&str; 9] = FACTS.oberon_asking;
+const RESPONSES: [&str; 9] = FACTS.responses;
+pub const OBERON_SUMMONS: [&str; 2] = FACTS.oberon_summons;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OberonEffect {

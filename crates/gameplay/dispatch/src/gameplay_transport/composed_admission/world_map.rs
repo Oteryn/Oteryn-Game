@@ -1,4 +1,20 @@
+#[cfg(test)]
+#[test]
+fn loads_encounter_icons() {
+    assert!(!ENCOUNTER_ICONS.echo_name.is_empty() && !ENCOUNTER_ICONS.shield.0.is_empty());
+}
+
 use super::*;
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::world_map::{
+    ENCOUNTER_ICONS, first_by_key, slot_key, source_icons, timira_charge_room, timira_red_shield,
+};
+#[cfg(test)]
+#[allow(unused_imports)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::world_map::{
+    SHIELD, TIMIRA, project_player_source_icons,
+};
+
 #[path = "house_hireling_view.rs"]
 mod house_hireling_view;
 
@@ -6,38 +22,22 @@ mod house_hireling_view;
 const VIEW_REACH: u16 = 32;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Bundle runtimes own positive z; entry fixtures retain their authored frame.
     pub(in crate::gameplay_transport) fn runtime_floor(&self, floor: i16) -> i16 {
-        if self.bundle_map().is_some() {
-            oteryn_protocol_oteryn::world_spatial::runtime_floor(floor)
-        } else {
-            floor
-        }
+        self.owners.runtime_floor(floor)
     }
 
     /// MAP-CUTOVER-1b: the map view of a bundle World, which its movement cells carry; `None`
     /// on a fixture World.
     pub(in crate::gameplay_transport) fn bundle_map(&self) -> Option<&crate::map::boot::BundleMap> {
-        match self.movement_cells().index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-                Some(index.map())
-            }
-            _ => None,
-        }
+        self.owners.bundle_map()
     }
 
+    #[cfg(test)]
     pub(in crate::gameplay_transport) fn observation(
         runtime: &ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> WorldSpatialObservation {
-        WorldSpatialObservation {
-            content_generation: runtime.content_pin().client_artifact_digest(),
-            actor_position: ActorPosition {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-            },
-        }
+        AdmissionOwners::observation(runtime, position)
     }
 
     pub(in crate::gameplay_transport) fn wire_observation(
@@ -45,33 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime: &ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> Option<WorldSpatialObservation> {
-        Some(WorldSpatialObservation {
-            content_generation: runtime.content_pin().client_artifact_digest(),
-            actor_position: self.wire_position_frame(runtime)?.project(position)?,
-        })
-    }
-
-    pub(in crate::gameplay_transport) async fn observe_actor_position(
-        &self,
-        actor: ExactActorRef,
-    ) -> Option<WorldSpatialObservation> {
-        let wait = wait_runtime(RuntimeUser::View);
-        let mut runtime = wait.held(self.runtime.lock().await);
-        if let Some((_, state)) = runtime.house_observer(actor).ok()? {
-            return self.wire_observation(
-                &runtime,
-                crate::foundation::MovementLocalPosition {
-                    x: state.position.x,
-                    y: state.position.y,
-                    floor: state.position.floor,
-                },
-            );
-        }
-        let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
-        if snapshot.context() != runtime.pinned_movement_context() {
-            return None;
-        }
-        self.wire_observation(&runtime, snapshot.position())
+        self.owners.wire_observation(runtime, position)
     }
 
     pub(in crate::gameplay_transport) async fn observe_channel_entities(
@@ -126,6 +100,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             });
             self.states.staff_world.filter(actor, &mut view);
+            view.lights = house_hireling_view::lights(
+                &runtime,
+                &states,
+                actor,
+                &view.entities,
+                now.get(),
+                &self.states.owner_copies,
+            )
+            .ok()?;
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
@@ -234,6 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then(|| self.states.quest_sessions.lock().ok())
             .flatten();
         let unix_seconds = super::super::npc_trade_command::unix_ms_now() / 1_000;
+        let sees_invisible = self.states.staff_world.group(actor) >= 4;
         let mut entities = (visible
             .players
             .iter()
@@ -252,6 +236,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .chain(visible.npcs.iter().map(|entry| (VisibleKind::Npc, entry)))
         .filter(|(_, entry)| in_view(entry.position))
         .filter(|(_, entry)| !states.player_hidden_from(&runtime, actor, entry.actor, now))
+        // Crystal player.cpp canSeeCreature: nobody but staff sees an invisible creature.
+        .filter(|(kind, entry)| {
+            sees_invisible
+                || *kind != VisibleKind::Creature
+                || states.native_actor_invisible(&runtime, entry.actor, None, now) != Some(true)
+        })
         .map(|(kind, entry)| {
             let creature = runtime.companion_snapshot(entry.actor).ok();
             let player_state = if kind == VisibleKind::Player {
@@ -273,38 +263,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             };
             let health_percent = health
-                .filter(|(_, maximum)| *maximum > 0)
                 .and_then(|(current, maximum)| {
-                    let percent = i128::from(current) * 100 / i128::from(maximum);
-                    u8::try_from(percent.clamp(i128::from(current > 0), 100)).ok()
+                    oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_health_percent(
+                        current, maximum,
+                    )
                 })
                 .unwrap_or(100);
+            // Crystal protocolgame.cpp AddCreature: a creature with hidden health shows neither
+            // its name nor its health. Every client gets a full bar in its place; one that
+            // selected capability 803 is told to draw none.
+            let health_hidden = kind == VisibleKind::Creature
+                && creature
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.state.policy.flags.health_hidden);
+            let health_percent = if health_hidden && health_percent > 0 {
+                100
+            } else {
+                health_percent
+            };
+            let icons = source_icons(
+                &runtime,
+                kind,
+                entry.actor,
+                in_control.get(&slot_key(entry.actor)).copied(),
+                player_state.and_then(|state| state.soul_war_torment_icon_count()),
+                timira.as_ref().is_some_and(|sessions| {
+                    timira_charge_room(entry.position)
+                        && members
+                            .get(&slot_key(entry.actor))
+                            .and_then(|session| {
+                                let session = *session;
+                                let copy = sessions.get(&session)?.copy.as_ref()?;
+                                let shared =
+                                    self.states.quest_callbacks.timira_shared_charge_active(
+                                        &runtime,
+                                        entry.actor,
+                                        session,
+                                        now.get(),
+                                    );
+                                Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
+                            })
+                            .unwrap_or(false)
+                }),
+            );
             world_spatial::ChannelEntity {
-                source_icons: source_icons(
-                    &runtime,
-                    kind,
-                    entry.actor,
-                    in_control.get(&slot_key(entry.actor)).copied(),
-                    player_state.and_then(|state| state.soul_war_torment_icon_count()),
-                    timira.as_ref().is_some_and(|sessions| {
-                        timira_charge_room(entry.position)
-                            && members
-                                .get(&slot_key(entry.actor))
-                                .and_then(|session| {
-                                    let session = *session;
-                                    let copy = sessions.get(&session)?.copy.as_ref()?;
-                                    let shared =
-                                        self.states.quest_callbacks.timira_shared_charge_active(
-                                            &runtime,
-                                            entry.actor,
-                                            session,
-                                            now.get(),
-                                        );
-                                    Some(timira_red_shield(copy.tracks(), unix_seconds, shared))
-                                })
-                                .unwrap_or(false)
-                    }),
-                ),
+                source_icons: if health_hidden {
+                    icons.with_health_hidden()
+                } else {
+                    icons
+                },
                 motion: runtime.actor_motion(entry.actor).map(
                     |(translation_revision, step_duration_ms, mount_look_type, _)| {
                         oteryn_protocol_oteryn::actor_motion::ActorMotion {
@@ -320,7 +327,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if runtime.echo_variant(entry.actor)
                             == Some(crate::domain::echo_warden::EchoVariant::Warden)
                         {
-                            "Echo Warden"
+                            &ENCOUNTER_ICONS.echo_name
                         } else {
                             &snapshot.state.policy.display_name
                         },
@@ -328,16 +335,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
                 }),
                 health_percent,
-                direction: match runtime
-                    .read_actor_position(entry.actor)
-                    .ok()
-                    .and_then(|at| at.facing())
-                {
-                    Some(crate::foundation::MovementFacing::North) => StepDirection::North,
-                    Some(crate::foundation::MovementFacing::East) => StepDirection::East,
-                    Some(crate::foundation::MovementFacing::West) => StepDirection::West,
-                    Some(crate::foundation::MovementFacing::South) | None => StepDirection::South,
-                },
+                direction: oteryn_gameplay_dispatch_core::gameplay_transport::world_spatial::shown_direction(
+                    &runtime,
+                    entry.actor,
+                ),
                 kind,
                 identity: entry.actor.placement_identity(),
                 generation: entry.generation,
@@ -351,7 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .chain(corpses)
         .chain(self.source_volatile_entities(&runtime))
-        .map(|entry| frame.project_entity(entry))
+        .map(|entry| super::super::wire_position::project_entity(frame, entry))
         .collect::<Option<Vec<_>>>()?;
         if let Some(own_session) = own_session
             && let Some(own) = entities
@@ -397,10 +398,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CLOCK-1 (§11.4): an actor's light is its brightest current LIGHT condition, from the
         // runtime actor-condition owner (players and creatures) and, for a player, its spell
-        // state, read under the same runtime lock (lock order: runtime, then spell_states). A
-        // store whose owner time is ahead of `now_us` gives no light. Equipped items and monster
-        // content carry no light source yet, so they add none. The census includes players whose
-        // control was lost: they stay visible during reconnect grace, so their light stays too.
+        // state, its ridden mount and its worn items, read under the same runtime lock (lock order:
+        // runtime, then spell_states). A store whose owner time is ahead of `now_us` gives no
+        // light. Monster content carries no light source yet, so it adds none. The census
+        // includes players whose control was lost: they stay visible during reconnect grace, so
+        // their light stays too.
         let now_us = self.owner_now().get();
         let mut lights = world_spatial::EntityLights::new();
         if let Some(census) = census {
@@ -426,19 +428,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .actor_conditions_at(actor, session, now_us)
                     .ok()
                     .and_then(|conditions| conditions.light_at(now_us));
-                let brightest = match (spell, owned) {
-                    (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
-                    (a, b) => a.or(b),
-                };
-                if let Some((level, color)) = brightest
-                    && level != 0
+                let mount = session
+                    .and_then(|_| runtime.actor_motion(actor))
+                    .and_then(|(_, _, look_type, _)| crate::world_clock::mount_light(look_type))
+                    .map(|(level, color)| (level, Some(color)));
+                let worn = session
+                    .and_then(|session| self.states.owner_copies.glow(session))
+                    .map(|(level, color)| (level, Some(color)));
+                if let Some((level, color)) =
+                    crate::world_clock::brightest_light([spell, owned, mount, worn])
                 {
                     lights.insert(
                         actor.placement_identity(),
-                        world_spatial::EntityLight {
-                            level,
-                            color: color.unwrap_or(crate::world_clock::LIGHT_COLOR),
-                        },
+                        world_spatial::EntityLight { level, color },
                     );
                 }
             }
@@ -455,132 +457,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-/// Names an actor inside the one runtime scope and generation a view is taken from.
-const fn slot_key(actor: ExactActorRef) -> (u32, u64) {
-    (actor.actor_local_id(), actor.actor_local_generation())
+#[cfg(test)]
+#[test]
+fn loads_timira() {
+    assert!(
+        TIMIRA.corruption_x[0] <= TIMIRA.corruption_x[1]
+            && TIMIRA.corruption_y[0] <= TIMIRA.corruption_y[1]
+    );
 }
 
-/// Each key with its first value, as a search of the list from its start finds it.
-fn first_by_key<K: Ord, V>(
-    list: impl IntoIterator<Item = (K, V)>,
-) -> std::collections::BTreeMap<K, V> {
-    let mut first = std::collections::BTreeMap::new();
-    for (key, value) in list {
-        first.entry(key).or_insert(value);
-    }
-    first
-}
-
-/// Source metadata is projected under the same current physical-owner lock as
-/// position and health. It carries no authority to change the source state. `session` is the
-/// player's while it holds control.
-fn source_icons(
-    runtime: &ChannelRuntimeV1,
-    kind: world_spatial::VisibleKind,
-    actor: ExactActorRef,
-    session: Option<GameSessionId>,
-    torment: Option<u16>,
-    red_shield: bool,
-) -> oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcons {
-    use oteryn_protocol_oteryn::world_spatial_entities::{
-        NativeCreatureIcon, NativeCreatureIcons, SoulpitCreatureIcon,
-    };
-    let icons: Vec<_> = match kind {
-        world_spatial::VisibleKind::Player => {
-            let keys = runtime.rotten_blood_keyed_icons(actor).unwrap_or_default();
-            let hazard = session.and_then(|session| {
-                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, session)
-            });
-            project_player_source_icons(keys, hazard, torment, red_shield)
-        }
-        world_spatial::VisibleKind::Creature
-            if runtime.matches_live_creature_identity(actor, b"oteryn:creature.the_monster") =>
-        {
-            use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
-            match runtime.encounter_damage_rule(actor) {
-                Some(EncounterDamageRule::Reduction { percent }) if percent >= 5 => {
-                    vec![NativeCreatureIcon {
-                        category: 0,
-                        id: 9,
-                        count: u16::from(percent / 5),
-                    }]
-                }
-                _ => Vec::new(),
-            }
-        }
-        world_spatial::VisibleKind::Creature => runtime
-            .soulpit_variant(actor)
-            .and_then(|tag| SoulpitCreatureIcon::from_stack(tag.stack as u8).ok())
-            .map(|icon| NativeCreatureIcon {
-                category: 1,
-                id: icon.icon(),
-                count: u16::from(icon.count()),
-            })
-            .into_iter()
-            .collect(),
-        _ => Vec::new(),
-    };
-    NativeCreatureIcons::new(&icons).unwrap_or_default()
-}
-
-fn timira_charge_room(at: crate::foundation::MovementLocalPosition) -> bool {
-    at.floor == 9 && (33784..=33805).contains(&at.x) && (32701..=32713).contains(&at.y)
-}
-
-// Crystal actions_boss_timira_fight.lua:14 and 345–366.
-fn timira_red_shield(
-    tracks: &std::collections::BTreeMap<String, i64>,
-    now: i64,
-    shared: Option<bool>,
-) -> bool {
-    const ROOM: &str = "oteryn:quest-progress/authored/within-the-tides/timira-room";
-    const CHARGES: &str = "oteryn:quest-progress/authored/within-the-tides/timira-corruption";
-    const AT: &str = "oteryn:quest-progress/authored/within-the-tides/timira-charge-at";
-    shared.unwrap_or_else(|| {
-        tracks.get(ROOM) == Some(&2)
-            && tracks
-                .get(CHARGES)
-                .is_some_and(|charges| (1..5).contains(charges))
-    }) && tracks
-        .get(AT)
-        .is_some_and(|at| *at > 0 && (0..8).contains(&now.saturating_sub(*at)))
-}
-
-// All source keys must be combined before Creature's three-icon wire bound.
-fn project_player_source_icons(
-    keys: [Option<(&'static str, u8, u8, u16)>; 4],
-    hazard: Option<u16>,
-    torment: Option<u16>,
-    red_shield: bool,
-) -> Vec<oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon> {
-    use oteryn_protocol_oteryn::world_spatial_entities::NativeCreatureIcon;
-    let mut keyed: Vec<_> = keys
-        .into_iter()
-        .flatten()
-        .chain(
-            hazard
-                .filter(|count| *count != 0)
-                .map(|count| ("hazard", 0, 22, count)),
-        )
-        .chain(
-            torment
-                .filter(|count| *count != 0)
-                .map(|count| ("goshnars-hatred-damage", 0, 2, count)),
-        )
-        .chain(red_shield.then_some(("timira-secondStage", 0, 10, 1)))
-        .collect();
-    // Crystal Creature::icons is std::map<string,CreatureIcon>; the protocol
-    // takes its first three entries, including distinct keys sharing an ID.
-    keyed.sort_unstable_by_key(|(key, _, _, _)| *key);
-    keyed
-        .into_iter()
-        .take(3)
-        .map(|(_, category, id, count)| NativeCreatureIcon {
-            category,
-            id,
-            count,
-        })
-        .collect()
+#[cfg(test)]
+#[test]
+fn loads_shield() {
+    assert!(SHIELD.charges_range[0] < SHIELD.charges_range[1] && SHIELD.seconds > 0);
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

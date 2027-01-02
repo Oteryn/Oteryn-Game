@@ -27,6 +27,17 @@ fn forge_postgres_paid_fusion_failure_then_success_on_same_connection() -> TestR
 }
 
 #[test]
+fn forge_postgres_fusion_wins_under_a_forge_chance_event() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("forge-event-fusion", || {
+        support::scenario(Case::EventFusion)
+    })
+}
+
+#[test]
 fn forge_postgres_convergence_fusion_preserves_insufficient_gold_refusal_and_replay() -> TestResult
 {
     super::kill_reward_e2e_fixtures::scenario_thread::run("forge-convergence-fusion", || {

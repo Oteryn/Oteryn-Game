@@ -14,7 +14,7 @@
   ],
   "catalogue": {
     "path": "content/quests/killing-in-the-name-of.json",
-    "sha256": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309"
+    "sha256": "0842f8961a67927375320a56515c2e877d4b2ba836d8032b1ee0f87b0ef248f4"
   },
   "canonical_inputs": [
     {
@@ -31,7 +31,7 @@
     },
     {
       "path": "content/items/definitions/items-02000-02499.json",
-      "sha256": "1e5a2704af38f87777e90cb22408a35f5d1c91bfe333e460747a74a472931a26"
+      "sha256": "473875c8b0ba00ca152905817a2673f25d10047cdb6d2efd55498c2b2fd2bd2a"
     },
     {
       "path": "content/items/definitions/items-06500-06999.json",
@@ -47,7 +47,7 @@
     },
     {
       "path": "content/items/definitions/items-11000-11499.json",
-      "sha256": "56975bc23ad5292d7ddda777c3a6c5bf87aab218ddb192a387d1d5ba1a37c993"
+      "sha256": "5f709fa7a17f781f737ad6dc30b53b92ee9714ef694be6c2adfc082e8d9ef3e5"
     },
     {
       "path": "content/items/definitions/items-15500-15999.json",
@@ -55,19 +55,19 @@
     },
     {
       "path": "content/items/definitions/items-20500-20999.json",
-      "sha256": "820ac19987ef2bf23e174fadfc7759c8726eeb49660075c9cfaf8261228d1dd8"
+      "sha256": "5b0117d60ec564c1d0334a5ce183a9ec90f14695a8b7c2a037e662048cf18cd9"
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
-      "sha256": "be7c45cfd4e0ea4fcae56a44cad181c651fcefec4beae1587b00c07dcce51aea"
+      "sha256": "0f77a30814229b4726713add3d79ddebf901d618c6cdad269a8270b57761a03d"
     },
     {
       "path": "content/items/definitions/items-31000-31499.json",
-      "sha256": "c6538314016008b1722f63e3ffb130a011189909646a7c3d76355374a9c07b67"
+      "sha256": "4824016c9151fcc3205ebd889ec0db27191b9958afb1a24dfdb39864650c30ab"
     },
     {
       "path": "content/items/definitions/items-33500-33999.json",
-      "sha256": "e7e403068da370d56485a1e3564c66f97e53d11526306422da5ad2b04ec3d070"
+      "sha256": "52acc39d9bed81973f8105967fdc250cbe40b9b7457c8f31eee26fcec8ccaa22"
     }
   ],
   "records": [

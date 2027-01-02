@@ -14,7 +14,7 @@ cargo test -p oteryn-admin-contracts --test host_lifecycle
 ```
 
 `vectors/test-keys.json` publishes deterministic TEST ONLY Ed25519 seeds and
-public keys (repeated byte 31: ops, 32: release, 33: admission). Never pin these
+public keys (repeated byte 31: ops, 32: release, 33: admission, 34: receipt). Never pin these
 keys in production. All command vectors include real deterministic signatures;
 negative structural vectors are signed before decoding. `expected`, `now` and
 `last_seq` are test-harness metadata, outside the signed `envelope`.
@@ -25,7 +25,9 @@ Five schemas cover commands, receipts, impact previews, audit records and Game
 releases. Nine valid vectors cover every verb, and one covers a rollback of a
 stopped unit without a drain receipt; invalid vectors cover TTL,
 expiry, ordering, admission-key confusion, unknown fields/verbs, approvals,
-target binding, preview binding and step-up. Delegation vectors bind ADM-01
+target binding, preview binding and step-up. Stop and restart carry an empty
+`approvals` list; `stop-with-approval` and `restart-with-approval` show the refusal
+of any approval there, and the approval vectors use `provision-node`. Delegation vectors bind ADM-01
 world.restart/node.drain to a parent request, approved world, owning node and exact approved host verb,
 and reject missing, expired or consumed approval and changed parent bindings.
 Delegated start vectors require each R4 execution control; verb-mismatch vectors
@@ -35,4 +37,8 @@ the signed envelope, simulating authenticated ledger/inventory lookup; productio
 must never obtain these inputs from the requester. Unsafe integers are rejected
 by the direct bounds test. Additional tests bind every Game release field,
 reject unsafe rollback and reject tampering.
+`vectors/receipt-*.json` hold a `receipt` signed with the receipt key instead of an
+`envelope`; `command_vector` names the command whose `request_digest` it carries.
+They cover a success, the rejected receipts for replay, out-of-order and expired
+with `last_consumed_seq`, that member missing or misplaced, and a foreign key.
 LOCK.md covers every file recursively except itself, including this README.

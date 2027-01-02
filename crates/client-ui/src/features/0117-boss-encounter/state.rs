@@ -9,6 +9,8 @@ pub struct BossEncounterPanel {
     pub catalogue: Option<oteryn_client_runtime::boss_encounter::catalogue::Page>,
     pub catalogue_query: Option<oteryn_client_runtime::boss_encounter::catalogue::Query>,
     pub tracker_target: Option<String>,
+    /// The boss a tracker or cooldown row asked for, until the window has turned to it.
+    pub focus: Option<String>,
     pub pending_catalogue: Option<oteryn_client_runtime::boss_encounter::catalogue::Query>,
     pub gallery_open: bool,
     pub selected: bool,
@@ -16,13 +18,14 @@ pub struct BossEncounterPanel {
     pub cooldowns_open: bool,
     pub cooldown_received_at: Option<std::time::Instant>,
     pub pending: bool,
+    /// The cooldown tracker opened while another request waited; its read follows that answer.
+    pub refresh_wished: bool,
+    /// The same for the reward list of the Boss Rewards window.
+    pub rewards_wished: bool,
     pub pending_kind: u32,
     pub slots: Option<oteryn_client_runtime::boss_encounter::bosstiary_slots::BossSlotReply>,
     pub boss_search: String,
     pub fields: [String; 3],
-    pub catalogue_history: Vec<u32>,
-    pub hidden_stages: u8,
-    pub hidden_rarities: u8,
     pub browser_search: String,
     pub browser_category: super::BossCategory,
     pub summary: String,
@@ -33,40 +36,23 @@ pub struct BossEncounterPanel {
 }
 
 impl BossEncounterPanel {
-    pub fn select_boss(&mut self, previous: bool) {
-        if self.pending {
-            return;
-        }
-        let cards = super::boss_records(self);
-        if cards.is_empty() {
-            self.fields[0].clear();
-            return;
-        }
-        let index = cards.iter().position(|key| *key == self.fields[0]);
-        let index = index.map_or(0, |i| {
-            if previous {
-                (i + cards.len() - 1) % cards.len()
-            } else {
-                (i + 1) % cards.len()
-            }
-        });
-        self.fields[0] = cards[index].to_owned();
-    }
-}
-
-impl BossEncounterPanel {
-    pub fn select_slot(&mut self) {
-        if self.pending {
-            return;
-        }
-        let Some(slots) = &self.slots else {
-            return;
+    /// Selects the boss a tracker row asked for when the loaded list holds it.
+    pub fn find_target(&mut self) -> bool {
+        let Some(target) = &self.tracker_target else {
+            return false;
         };
-        let current = self.fields[1].parse::<u8>().unwrap_or(0);
-        let order = if current == 1 { [2, 1] } else { [1, 2] };
-        self.fields[1] = order
-            .into_iter()
-            .find(|slot| slots.unlocked & (1 << (slot - 1)) != 0)
-            .map_or_else(String::new, |slot| slot.to_string());
+        let Some(key) = self
+            .catalogue
+            .iter()
+            .flat_map(|page| &page.entries)
+            .find(|entry| super::catalogue_view::matches_boss_key(&entry.key, target))
+            .map(|entry| entry.key.clone())
+        else {
+            return false;
+        };
+        self.fields[0].clone_from(&key);
+        self.focus = Some(key);
+        self.tracker_target = None;
+        true
     }
 }

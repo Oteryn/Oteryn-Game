@@ -88,6 +88,9 @@ def external_dispatch_test_consumer(head, paths):
 
     recognized = set(MOUNT_FILES) | {
         f"{DISPATCH}/build_pg_shards.rs",
+        # They mount the same cases, and only with the `scenarios` feature.
+        f"{DISPATCH}-open/build/convert.rs",
+        f"{DISPATCH}-scenarios/build.rs",
         "tools/architecture-check/src/logging.rs",
         # Durations name cases but only affect scheduling, not other binaries.
         "tools/ci/pg_test_durations.json",
@@ -170,6 +173,9 @@ def select(base, head):
         for dependent in reverse[pending.pop()] - selected:
             selected.add(dependent)
             pending.append(dependent)
+    # The dispatch archives build the tests of dispatch in the scenario package.
+    if f"{DISPATCH_PACKAGE}-scenarios" in selected:
+        selected.add(DISPATCH_PACKAGE)
     return sorted(selected), f"merge base {merge_base}"
 
 

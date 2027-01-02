@@ -7,11 +7,11 @@
 #[path = "ambient.rs"]
 mod ambient;
 pub use ambient::lit_atlas;
-#[path = "weather.rs"]
-mod weather;
+#[path = "cell_store.rs"]
+mod cell_store;
+pub use cell_store::{CellStore, PlaceError, SpriteKey};
 use oteryn_client_domain::TileCoord;
 use std::fmt::{self, Display, Formatter};
-pub use weather::weather_atlas;
 
 /// Upper bound of quads in one batch. Bounds both memory and the GPU instance buffer.
 pub const MAX_BATCH_QUADS: usize = 81_920;
@@ -102,7 +102,9 @@ pub struct AtlasImage {
     cell_px: u32,
     columns: u32,
     rows: u32,
-    rgba: Vec<u8>,
+    // Scene snapshots share immutable pixels. Arc equality short-circuits for clones,
+    // while independently constructed atlases still compare by content.
+    rgba: std::sync::Arc<Vec<u8>>,
 }
 
 impl AtlasImage {
@@ -125,7 +127,7 @@ impl AtlasImage {
             cell_px,
             columns,
             rows,
-            rgba,
+            rgba: std::sync::Arc::new(rgba),
         })
     }
 

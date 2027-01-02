@@ -267,10 +267,17 @@ def supplies(pin):
         "quest": QUEST, "npc": "oteryn:npc.a_wandering_soul", "keywords": ["blood crystal"],
         "topic": 0, "next_topic": 0,
         "storage": [{"track": mission(5), "minimum": 2, "maximum": 4, "set": 2, "preserve": True}],
+        # Every blood crystal, also one bought from Black Bert, can be charged again.
+        "repeatable": True,
         "take": [{"item": item(8453), "count": 1}],
         "give": {"item": item(8225), "count": 1, "contents": []},
+        # A Wandering Soul charges this crystal for one day (Fandom, mission 5).
+        "mint_decay": {"duration_millis": 86_400_000, "target": item(8453)},
         "outfit": None, "achievement": None, "reply": ["The crystal absorbs a trace of my grief."],
-        "sources": [f"crystal:{pin}:data-global/npc/a_wandering_soul.lua:83-95"],
+        "sources": [
+            f"crystal:{pin}:data-global/npc/a_wandering_soul.lua:83-95",
+            "https://tibia.fandom.com/wiki/Blood_Crystal_(Charged)",
+        ],
     }
     yield {
         "key": "oteryn:quest-reward/questpc7-blood-brothers-ghost-tear",

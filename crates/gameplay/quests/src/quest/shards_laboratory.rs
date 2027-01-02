@@ -54,21 +54,41 @@ use crate::quest::world_callbacks::{Callback, ItemPresence, Position, Trigger};
 use crate::quest::{QuestRefusal, QuestTrackChange};
 use serde::{Deserialize, Serialize};
 
-pub const QUEST: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
-pub const MAGNOLIA_ROPE: &str = "oteryn:quest-callback/authored-shards/magnolia-rope";
-pub const MAGNOLIA_SHAFT: Position = Position {
-    x: 33929,
-    y: 32745,
-    floor: -9,
-};
-pub const MAGNOLIA_SHAFT_APPEARANCE: u16 = 12935;
-pub const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
-pub const DAY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-day";
-pub const INPUT: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/crystal-input";
-pub const ENTERED: &str =
-    "oteryn:quest-progress/authored/shards-of-a-broken-moon/laboratory-entered";
+super::const_facts::facts!(include_str!("../../../../../content/quests/shards-laboratory.json"),
+    quest: Key,
+    magnolia_rope: Key,
+    story: Key,
+    day: Key,
+    input: Key,
+    entered: Key,
+    source: Key,
+    shaft: Position,
+    shaft_appearance: u16,
+    runes: [(u16,Position); 4],
+    plate: u16,
+    plate_ordinal: u8,
+    flask: Key,
+    north_hall: Position,
+    prefix: Key,
+    ordinal: u8,
+    ranges: [(i64,i64); 4],
+    read: (Key,Position,u16),
+    red: (Key,Position,u16),
+    turquoise: (Key,Position,u16),
+    violet: (Key,Position,u16),
+    enter: (Key,Position,u16),
+);
+
+pub const QUEST: &str = DATA.quest;
+pub const MAGNOLIA_ROPE: &str = DATA.magnolia_rope;
+pub const MAGNOLIA_SHAFT: Position = DATA.shaft;
+pub const MAGNOLIA_SHAFT_APPEARANCE: u16 = DATA.shaft_appearance;
+pub const STORY: &str = DATA.story;
+pub const DAY: &str = DATA.day;
+pub const INPUT: &str = DATA.input;
+pub const ENTERED: &str = DATA.entered;
 pub const TRACKS: [&str; 4] = [STORY, DAY, INPUT, ENTERED];
-const SOURCE: &str = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm";
+const SOURCE: &str = DATA.source;
 
 pub fn is_magnolia_escape_shaft(callback: &Callback, at: Position, appearance: u16) -> bool {
     callback.key == MAGNOLIA_ROPE
@@ -87,32 +107,30 @@ pub fn is_magnolia_escape_shaft(callback: &Callback, at: Position, appearance: u
 
 /// The four fixed runes share the selected blessed flask World caller.
 pub fn is_seal_rune(callback: &Callback, presence: &ItemPresence) -> bool {
-    let (x, y) = match presence.appearance {
-        54572 => (33868, 32676),
-        54573 => (33868, 32664),
-        54574 => (33880, 32664),
-        54575 => (33880, 32676),
-        _ => return false,
+    let Some((_, here)) = DATA
+        .runes
+        .into_iter()
+        .find(|(id, _)| *id == presence.appearance)
+    else {
+        return false;
     };
-    let here = Position { x, y, floor: -9 };
     callback.quest == QUEST
         && callback.trigger == Trigger::Use
         && callback.requires_world_admission
         && !callback.reversible
         && presence.position == here
         && callback.selector.native.as_ref().is_some_and(|source| {
-            source.position == here && source.appearance == 54637 && source.ordinal == 0
+            source.position == here
+                && source.appearance == DATA.plate
+                && source.ordinal == DATA.plate_ordinal
         })
-        && callback.item_on_target.as_ref().is_some_and(|flask| {
-            flask.selected_instance && flask.item == "oteryn:item.tibia.i54566"
-        })
+        && callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|flask| flask.selected_instance && flask.item == DATA.flask)
 }
 
-const NORTH_HALL: Position = Position {
-    x: 33874,
-    y: 32685,
-    floor: -9,
-};
+const NORTH_HALL: Position = DATA.north_hall;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,24 +154,20 @@ impl Interaction {
     }
 
     const fn binding(self) -> (&'static str, Position, u16) {
-        let (name, x, y, appearance) = match self {
-            Self::Read => ("crystal-plinth", 33881, 32685, 54515),
-            Self::Red => ("red-crystal", 33878, 32685, 54481),
-            Self::Turquoise => ("turquoise-crystal", 33880, 32685, 54626),
-            Self::Violet => ("violet-crystal", 33877, 32687, 54627),
-            Self::Enter => ("sealed-laboratory-door", 33874, 32686, 54613),
-        };
-        (name, Position { x, y, floor: -9 }, appearance)
+        match self {
+            Self::Read => DATA.read,
+            Self::Red => DATA.red,
+            Self::Turquoise => DATA.turquoise,
+            Self::Violet => DATA.violet,
+            Self::Enter => DATA.enter,
+        }
     }
 
     pub fn accepts(self, callback: &Callback) -> bool {
         let (name, position, appearance) = self.binding();
-        let ranges = [(10, 17), (-1, i64::from(i32::MAX)), (0, 3), (0, 1)];
+        let ranges = DATA.ranges;
         callback.quest == QUEST
-            && callback
-                .key
-                .strip_prefix("oteryn:quest-callback/authored-shards/")
-                == Some(name)
+            && callback.key.strip_prefix(DATA.prefix) == Some(name)
             && callback.trigger == Trigger::Use
             && callback.selector.position == Some(position)
             && callback.selector.appearance == Some(appearance)
@@ -161,7 +175,7 @@ impl Interaction {
             && callback.selector.native.as_ref().is_some_and(|selector| {
                 selector.position == position
                     && selector.appearance == appearance
-                    && selector.ordinal == 1
+                    && selector.ordinal == DATA.ordinal
             })
             && callback.selector.action.is_none()
             && callback.selector.unique.is_none()
@@ -197,7 +211,9 @@ impl Interaction {
     pub fn apply(self, state: [i64; 4], now: i64) -> Result<[i64; 4], QuestRefusal> {
         let [story, read_day, count, entered] = state;
         let today = day(now).ok_or(QuestRefusal::OutOfRange)?;
-        if !(10..=16).contains(&story) || !(0..=3).contains(&count) {
+        if !(DATA.ranges[0].0..DATA.ranges[0].1).contains(&story)
+            || !(DATA.ranges[2].0..=DATA.ranges[2].1).contains(&count)
+        {
             return Err(QuestRefusal::StageMismatch);
         }
         match self {
@@ -207,7 +223,9 @@ impl Interaction {
                 if today == read_day { count } else { 0 },
                 entered,
             ]),
-            Self::Enter if today == read_day && count == 3 => Ok([story, read_day, count, 1]),
+            Self::Enter if today == read_day && count == DATA.ranges[2].1 => {
+                Ok([story, read_day, count, DATA.ranges[3].1])
+            }
             Self::Enter => Err(QuestRefusal::StageMismatch),
             press => {
                 let pressed = match press {
@@ -237,7 +255,9 @@ impl Interaction {
         let count = change(INPUT)?.after;
         match count {
             0 => Some("The crystal order was wrong. Try again from the first crystal.".into()),
-            3 => Some("The crystals are in harmony. The laboratory door will open.".into()),
+            n if n == DATA.ranges[2].1 => {
+                Some("The crystals are in harmony. The laboratory door will open.".into())
+            }
             _ => None,
         }
     }

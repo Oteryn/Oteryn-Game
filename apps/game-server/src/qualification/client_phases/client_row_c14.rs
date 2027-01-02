@@ -28,7 +28,7 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
     let mut client = connect_character(clients, 0xc1, 0).await?;
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             skill_display::CAPABILITY_SKILL_DISPLAY_V1,
             skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY,
             &[],

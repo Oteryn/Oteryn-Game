@@ -237,3 +237,88 @@ fn readiness_withdrawal_precedes_scheduled_holder_work()
         .map_err(|_| "readiness withdrawal test thread failed")??;
     Ok(())
 }
+
+/// A node with two Channels is ready with both or with none.
+#[test]
+fn readiness_of_two_channels_is_published_and_withdrawn_together()
+-> crate::bestiary_postgres_harness::TestResult {
+    use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
+    use crate::durability::runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+    };
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            fixture::runtime().map_err(debug)?.block_on(async {
+                let h = Harness::create_with_admission_seed(
+                    admin, "readiness_two_channels", false, false,
+                ).await?;
+                let result: TestResult = async {
+                    let first = fixture::scope()?;
+                    let mut other = *first.channel_id().ok_or("expected Channel scope")?.as_bytes();
+                    other[15] ^= 0x80;
+                    let second = RuntimeScopeRefV1::channel(
+                        first.world_id(), ChannelId::decode(&other).map_err(debug)?,
+                    );
+                    sqlx::query(
+                        "INSERT INTO game_control_scope_grants
+                         VALUES (session_user, encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 1)",
+                    )
+                    .bind(first.world_id().as_bytes().as_slice())
+                    .bind(other.as_slice())
+                    .execute(&h.pool).await?;
+                    let assigned = h.writer.submit(&AssignmentRequest {
+                        operation_key: OperationKey::from_bytes([84; 32]),
+                        actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+                        command: AssignmentCommand::Assign { scope: second, target: h.node.fact() },
+                    }).await.map_err(debug)?;
+                    assert!(matches!(assigned, AssignmentOutcome::Committed(_)), "{assigned:?}");
+
+                    let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+                    config.readiness.source_authority = "game-runtime-publisher".into();
+                    let channels = [first, second].map(|scope| BootReadiness {
+                        channel: Readiness {
+                            root: &h.root, proof: &h.node, scope, generation: 1,
+                            activation_sequence: 1, config: &config,
+                        },
+                        activity: None,
+                    });
+                    let ready = async || -> TestResult<i64> {
+                        Ok(sqlx::query_scalar(
+                            "SELECT count(*) FROM game_durability_admission_runtime_guards WHERE ready",
+                        ).fetch_one(&h.pool).await?)
+                    };
+                    let budget = || tokio::time::Instant::now() + SHUTDOWN_BUDGET;
+
+                    // The second Channel cannot be published, so the first is taken back.
+                    seed_readiness_issuance(&h, first).await?;
+                    channels[0].publish().await.map_err(debug)?;
+                    assert_eq!(ready().await?, 1);
+                    assert!(channels[1].publish().await.is_err());
+                    let withdrawn = channel_set::withdraw(channels.iter(), budget()).await;
+                    assert_eq!(withdrawn.len(), 2);
+                    assert!(withdrawn[0].0.is_ok());
+                    assert_eq!(ready().await?, 0);
+
+                    seed_readiness_issuance(&h, second).await?;
+                    for channel in &channels {
+                        channel.publish().await.map_err(debug)?;
+                    }
+                    assert_eq!(ready().await?, 2);
+                    for (channel, activity) in channel_set::withdraw(channels.iter(), budget()).await {
+                        channel.map_err(debug)?;
+                        activity.map_err(debug)?;
+                    }
+                    assert_eq!(ready().await?, 0);
+                    Ok(())
+                }.await;
+                h.cleanup().await?;
+                result
+            }).map_err(debug)
+        })?
+        .join().map_err(|_| "two Channel readiness scenario panicked")?
+        .map_err(Into::into)
+}

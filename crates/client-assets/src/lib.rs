@@ -6,6 +6,7 @@
 //! Decoding happens in memory, on demand; no derived cache is written to disk.
 
 mod appearance;
+pub mod metrics;
 pub use appearance::missile_direction;
 mod catalog;
 mod effects;
@@ -22,7 +23,8 @@ pub mod window;
 pub mod world;
 
 pub use appearance::{
-    AppearanceIndex, DrawCell, Hook, MAX_APPEARANCE_ID, MAX_ENTRY_CELLS, Placement, ResolvedEntry,
+    Appearance, AppearanceIndex, DrawCell, Hook, MAX_APPEARANCE_ID, MAX_ENTRY_CELLS, Placement,
+    ResolvedEntry,
 };
 pub use catalog::{Catalog, SpriteLayout, SpriteSheetDescriptor};
 pub use error::AssetError;

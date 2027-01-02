@@ -228,6 +228,24 @@ fn slot_census_agrees(
     for (actor, _, session) in &all {
         assert_eq!(runtime.positioned_player_session(*actor), *session);
     }
+    // The players a session names, one by one and in one pass, against the census of everyone.
+    let everyone = runtime.positioned_player_census().expect("player census");
+    let by_session = runtime
+        .positioned_players_by_session()
+        .expect("players by session");
+    for session in all.iter().filter_map(|row| row.2) {
+        let mut of_session = everyone.iter().filter(|row| row.2 == session);
+        let wanted = match (of_session.next(), of_session.next()) {
+            (Some(row), None) => Ok(Some((row.0, row.1))),
+            (None, _) => Ok(None),
+            _ => Err(CarrierError::PlayerReservationMismatch),
+        };
+        assert_eq!(runtime.positioned_player_for_session(session), wanted);
+        assert_eq!(
+            by_session.get(&session).copied(),
+            wanted.ok().flatten().map(|found| found.1)
+        );
+    }
     assert_eq!(
         runtime.positioned_melee_player_rows().expect("player rows"),
         all.iter()

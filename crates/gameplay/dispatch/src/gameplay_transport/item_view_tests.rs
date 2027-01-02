@@ -54,6 +54,27 @@ fn handle(n: u64) -> ItemHandle {
     ItemHandle::new(n).expect("fixture")
 }
 
+/// A picture that names an item twice was refused, and every later login ended with it.
+#[test]
+fn a_picture_with_a_repeated_item_or_slot_still_lets_the_character_in() {
+    let mut view = SessionItemView::resume(ItemViewContinuity::default()).with_equip_drop();
+    let mut repeated = inventory(&[1, 2, 1, 0, 3]);
+    repeated.equipment = vec![
+        (EquipmentSlot::Legs, item(instance(4))),
+        (EquipmentSlot::Head, item(instance(3))),
+        (EquipmentSlot::Head, item(instance(5))),
+    ];
+    let snapshot = view.snapshot(repeated, None).expect("the join goes on");
+    let shown = oteryn_protocol_oteryn::item_view::decode_character_inventory_with_equip_drop(
+        &snapshot[0].payload,
+        true,
+    )
+    .expect("a valid picture");
+    assert_eq!(shown.entries.len(), 2);
+    let slots: Vec<_> = shown.equipment.iter().map(|worn| worn.slot).collect();
+    assert_eq!(slots, [EquipmentSlot::Head, EquipmentSlot::Legs]);
+}
+
 #[test]
 fn live_handles_are_bounded_at_max_and_refused_at_max_plus_one() {
     let mut table = ItemHandleTable::default();
@@ -412,6 +433,33 @@ fn capability_12_shows_the_equipment_slots_and_an_item_keeps_its_handle_across_t
     assert_eq!(view.table().handle(&instance(3)), Some(head));
     assert_eq!(view.table().handle(&instance(1)), Some(one));
     assert_eq!(view.equipped_slot(&instance(1)), Some(EquipmentSlot::Armor));
+}
+
+/// A full backpack of 26 slots and nine worn items are more than domain 9 carries. The player still
+/// enters, and the next change is shown too.
+#[test]
+fn a_backpack_larger_than_the_view_never_ends_the_session() {
+    let slots = EquipmentSlot::ALL;
+    let worn = |entries: &[u16]| {
+        let mut worn = inventory(entries);
+        worn.equipment = slots
+            .iter()
+            .zip(200..)
+            .map(|(slot, n)| (*slot, item(instance(n))))
+            .collect();
+        worn
+    };
+    let mut view = SessionItemView::resume(ItemViewContinuity::default()).with_equip_drop();
+    let full: Vec<u16> = (1..=26).collect();
+    view.snapshot(worn(&full), None).expect("the login");
+    assert!(view.is_backpack_entry(&instance(20)));
+    assert!(!view.is_backpack_entry(&instance(21)));
+    assert_eq!(view.equipped_item(slots[8]), Some(instance(208)));
+    assert_eq!(view.inventory_committed(worn(&full)), Ok(None));
+    view.inventory_committed(worn(&full[1..]))
+        .expect("the next change")
+        .expect("delta");
+    assert!(view.is_backpack_entry(&instance(21)));
 }
 
 /// Without capability 12 a view with equipment does not encode, is never shown and leaves the
@@ -1599,4 +1647,34 @@ fn a_forty_eight_entry_corpse_is_shown_whole_only_with_capability_512() {
     let shown = decode_open_container(&delta.payload).expect("legacy view");
     assert_eq!(shown.entries.len(), MAX_OPEN_CONTAINER_ENTRIES);
     assert_eq!(legacy.open_corpse_of(&instance(130)), Some(corpse(7)));
+}
+
+/// Crystal data/events/scripts/player.lua:268-280: the second amulet waits 2000 ms.
+#[tokio::test(start_paused = true)]
+async fn a_second_stone_skin_amulet_waits_two_seconds() {
+    let amulet = |n| ViewItem {
+        appearance_id: 3081,
+        ..item(instance(n))
+    };
+    let mut view = SessionItemView::resume(ItemViewContinuity::default());
+    view.snapshot(
+        InventoryItems {
+            main_backpack: Some(item(instance(0))),
+            entries: vec![amulet(1), amulet(2), item(instance(3))],
+            equipment: Vec::new(),
+        },
+        None,
+    )
+    .expect("fixture");
+    let start = Instant::now();
+    let after = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(view.admit_necklace(1, &instance(1), start));
+    assert!(view.admit_necklace(1, &instance(1), after(5)), "sent again");
+    assert!(!view.admit_necklace(2, &instance(2), after(1_999)));
+    assert!(
+        view.admit_necklace(3, &instance(3), after(1_999)),
+        "no amulet"
+    );
+    assert!(view.admit_necklace(4, &instance(2), after(2_000)));
+    assert!(!view.admit_necklace(5, &instance(1), after(3_999)));
 }

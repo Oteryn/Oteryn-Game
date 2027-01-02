@@ -7,8 +7,8 @@
 //!    actor, and its corpse entity at the exact committed death position.
 //! 3. Remain in player interest through the authored respawn interval. This is the refusal path:
 //!    require the dead actor to stay absent and no new creature to enter at its authored point.
-//! 4. Use the cave ladder to leave interest, wait the next authored interval, return, and require
-//!    a new live creature generation at the authored point (the successful respawn).
+//! 4. Watch a new generation arrive within the authored spawn window, then use the cave ladder
+//!    to leave interest. On returning, require the same replacement to be visible.
 //! 5. Send LOGOUT and require Accepted, make a fresh admission, walk back to the point, and
 //!    re-check the session-independent World state: the replacement remains live and the killed
 //!    actor generation has not returned. Finish with another accepted LOGOUT.
@@ -437,10 +437,21 @@ async fn spawn_journey(
     progress.begin("kill-deltas");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut last_live = client
+        .world_entities()
+        .and_then(|entities| entities.get(&target))
+        .map(|entity| entity.position);
     wait_for_kill_deltas(target, &mut previous_rats, deadline, async || {
-        pump(client).await
+        let events = pump(client).await?;
+        last_live = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target))
+            .map(|entity| entity.position)
+            .or(last_live);
+        Ok(events)
     })
     .await?;
+    let killed_at = tokio::time::Instant::now();
     // The exact death receipt binds the corpse to this target and attacker even
     // when the visibility owner coalesces the Rat's final movement with removal.
     let death = committed_hunt_death(
@@ -473,23 +484,28 @@ async fn spawn_journey(
         .and_then(|entities| entities.get(&corpse_ref))
         .ok_or("the selected Rat's corpse disappeared before its position was read")?
         .position;
-    // The game shows a corpse at once and saves it behind the play.
-    let committed = loop {
-        let stored = tokio::time::timeout_at(deadline, corpse_position(clients, death.actor));
-        if let Some(stored) = stored.await?? {
-            break stored;
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
-    verify_corpse_position(observed, committed)?;
+    // The corpse of an ordinary kill lies in the server's memory alone until a player takes
+    // something, so no stored row can confirm its tile. Its identity already binds it to this
+    // death; its tile must be the last one the Rat was seen on, or a step beside it.
+    verify_corpse_position(
+        observed,
+        last_live.ok_or("the selected Rat was never seen alive during the fight")?,
+    )?;
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
     progress.begin("nearby-refusal");
     if !spawn_visible(tile(client.world_spatial().actor_position)?, spawn) {
         return Err("waiting position is outside the authored spawn's interest".into());
     }
-    let blocked_until =
-        tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    // The authored delay runs from the death, not from its receipt. A Rat is not held back by a
+    // player nearby, so its replacement comes when the warning after the delay has ended.
+    let blocked_until = killed_at + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    if tokio::time::Instant::now() >= blocked_until {
+        return Err(
+            "the death receipt or the corpse came after the respawn delay, so the refusal was not observed"
+                .into(),
+        );
+    }
     verdict::Harness::global().bounded_wait(blocked_until, "bounded-observation");
     while tokio::time::Instant::now() < blocked_until {
         pump(client).await?;
@@ -513,6 +529,49 @@ async fn spawn_journey(
     }
     progress.pass("nearby-refusal", (spawn, respawn_ms));
 
+    progress.begin("timed-replacement");
+    // The spawn owner runs the authored period, then its 4.2 s warning. Allow
+    // owner polling and wire delivery slack, plus the existing occupied retry
+    // allowance only if the spawn tile is actually occupied during admission.
+    let expected = killed_at + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS);
+    let earliest = expected - Duration::from_secs(1);
+    let latest = expected + Duration::from_secs(2);
+    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
+    let mut occupied = false;
+    let replacement = loop {
+        let events = pump(client).await?;
+        let now = tokio::time::Instant::now();
+        let entered = events.iter().find_map(|event| {
+            let SessionEvent::WorldSpatialEntities(delta) = event else {
+                return None;
+            };
+            entered_from(&delta.value.enter, spawn, &points, &previous_rats)
+        });
+        let deadline = latest + Duration::from_millis(if occupied { OCCUPIED_RETRY_MS } else { 0 });
+        if let Some(replacement) = entered {
+            if now < earliest || now > deadline {
+                return Err(format!(
+                    "Rat respawn outside its authored window: elapsed={:?}, period={respawn_ms}ms",
+                    now.duration_since(killed_at)
+                ).into());
+            }
+            progress.pass("timed-replacement", (replacement, now.duration_since(killed_at)));
+            break replacement;
+        }
+        if now >= earliest && now <= latest {
+            occupied |= client.world_entities().is_some_and(|entities| {
+                entities.iter().any(|entry| {
+                    matches!(entry.kind, EntityKind::Creature | EntityKind::Player | EntityKind::Npc)
+                        && tile(entry.position).ok() == Some(spawn)
+                })
+            });
+        }
+        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+        if now >= deadline {
+            return Err(format!("no replacement Rat entered within its authored window at {spawn:?}").into());
+        }
+    };
+
     progress.begin("leave-interest");
     walk_town_actions(client, world, &[exit]).await?;
     let outside = tile(client.world_spatial().actor_position)?;
@@ -520,59 +579,17 @@ async fn spawn_journey(
         return Err("retreat left the authored spawn in player interest".into());
     }
     progress.pass("leave-interest", outside);
-    // Keep answering liveness while the interval runs out; a bare sleep lets
-    // the server drop the session as unresponsive.
-    // The spawn warning runs after the interval. Coming back during it draws a
-    // neighbour onto the spawn tile, and an occupied tile postpones the replacement.
-    let until = tokio::time::Instant::now()
-        + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS + 1_000);
-    verdict::Harness::global().bounded_wait(until, "bounded-observation");
-    while tokio::time::Instant::now() < until {
-        client.service_liveness(Duration::from_millis(500)).await?;
-    }
     progress.begin("return-to-spawn");
-    let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == stand
-    })
-    .ok_or("no legitimate return route to rat spawn")?;
-    // The replacement starts chasing as soon as it sees the returning player, so
-    // its authored tile is read from the delta that brings it into interest.
-    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
-    let mut replacement = None;
-    town_actions::walk_town_actions_observed(client, world, &back, None, |event| {
-        if replacement.is_none()
-            && let SessionEvent::WorldSpatialEntities(delta) = event
-        {
-            replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
-        }
-    })
-    .await?;
+    let back = rat_followup_route(world, outside, |at| at == stand)
+        .ok_or("no legitimate return route to rat spawn")?;
+    walk_town_actions(client, world, &back).await?;
     progress.begin("replacement-delta");
-    if replacement.is_none() {
-        // An occupied spawn tile postpones the Rat by one server retry and its warning.
-        let deadline = tokio::time::Instant::now() + Duration::from_millis(OCCUPIED_RETRY_MS);
-        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-        while replacement.is_none() {
-            replacement = visible_new_rat_at(client, spawn, &previous_rats);
-            for event in pump(client).await? {
-                if replacement.is_none()
-                    && let SessionEvent::WorldSpatialEntities(delta) = event
-                {
-                    replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
-                }
-            }
-            if tokio::time::Instant::now() >= deadline {
-                break;
-            }
-        }
+    if client
+        .world_entities()
+        .is_none_or(|entities| entities.get(&replacement).is_none())
+    {
+        return Err(format!("the replacement Rat {replacement:?} left the view again").into());
     }
-    let replacement = replacement
-        .filter(|entity| {
-            client
-                .world_entities()
-                .is_some_and(|entities| entities.get(entity).is_some())
-        })
-        .ok_or("no replacement Rat entered from the spawn, or it left the view again")?;
     progress.pass("replacement-delta", replacement);
     Ok((stand, target, replacement))
 }
@@ -624,49 +641,19 @@ fn outgoing_damage(fact: &AnalyserFact) -> bool {
     matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }))
 }
 
-fn verify_corpse_position(observed: ActorPosition, committed: ActorPosition) -> TestResult {
-    if observed != committed {
+/// The visibility owner may join the Rat's final step with its removal, hence one tile.
+fn verify_corpse_position(corpse: ActorPosition, last_live: ActorPosition) -> TestResult {
+    let apart = corpse
+        .x
+        .abs_diff(last_live.x)
+        .max(corpse.y.abs_diff(last_live.y));
+    if corpse.floor != last_live.floor || apart > 1 {
         return Err(format!(
-            "corpse position {observed:?} does not match the committed death position {committed:?}"
+            "corpse position {corpse:?} is not where the Rat was last seen alive {last_live:?}"
         )
         .into());
     }
     Ok(())
-}
-
-async fn corpse_position(
-    clients: &SeamClients<'_>,
-    actor: crate::foundation::ExactActorRef,
-) -> TestResult<Option<ActorPosition>> {
-    use sqlx::Connection as _;
-
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let position: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT g.spatial_position FROM game_item_mint_receipts m
-         JOIN game_item_ground_locations g USING (item_instance_id)
-         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
-         AND m.death_scope_ownership_generation=$3::text::numeric
-         AND m.death_actor_local_id=$4 AND m.death_actor_local_generation=$5::text::numeric
-         AND m.corpse_top_damage_character_id=encode($6,'hex')::uuid
-         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0",
-    )
-    .bind(clients.world.as_slice())
-    .bind(clients.channel.as_slice())
-    .bind(actor.scope_generation().get().to_string())
-    .bind(i64::from(actor.actor_local_id()))
-    .bind(actor.actor_local_generation().to_string())
-    .bind(clients.characters[1].as_slice())
-    .fetch_optional(&mut database)
-    .await?;
-    let Some(position) = position else {
-        return Ok(None);
-    };
-    let bytes: [u8; 10] = position.try_into().map_err(|_| "invalid corpse position")?;
-    Ok(Some(ActorPosition {
-        x: i32::from_be_bytes(bytes[..4].try_into()?),
-        y: i32::from_be_bytes(bytes[4..8].try_into()?),
-        floor: i16::from_be_bytes(bytes[8..].try_into()?),
-    }))
 }
 
 #[cfg(test)]

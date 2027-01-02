@@ -280,6 +280,9 @@ fn apply_reply(panel: &mut StorePanel, result: &ServerMechanicResponse, modal_in
         panel.pending_action,
         COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE
     ) {
+        if crate::store_refusal_reason::apply(panel, result) {
+            return;
+        }
         let code = store::decode_purchase_result_selected(
             panel.paid_awaiting_delivery_supported,
             &result.payload,
@@ -424,8 +427,10 @@ fn apply_reply(panel: &mut StorePanel, result: &ServerMechanicResponse, modal_in
             })
         }
         COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => {
-            store::decode_coin_history_page(&result.payload)
-                .map(|page| panel.coin_history.page = Some(page))
+            store::decode_coin_history_page(&result.payload).map(|page| {
+                panel.coin_history.page_number = panel.coin_history.requested_page;
+                panel.coin_history.page = Some(page);
+            })
         }
         COMMAND_TYPE_STORE_HISTORY_PAGE => {
             store::decode_history_page(&result.payload).map(|v| panel.history = Some(v))

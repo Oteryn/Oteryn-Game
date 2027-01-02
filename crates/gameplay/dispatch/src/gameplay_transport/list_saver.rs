@@ -1,24 +1,18 @@
 //! The background save of the running Channel: its list, the task that saves it, and what the log
 //! says about it.
-use super::channel_journal::{
-    ChannelJournal, ChannelOwner, RunEnd, SaveReport, SavedCredits, Timing,
-};
+use super::channel_journal::{ChannelJournal, ChannelOwner, RunEnd, SaveReport, SavedCredits};
 use super::{ComposedFreshAdmission, operator_event};
 use crate::durability::WriteCounts;
 use crate::durability::channel_batch::{ChannelStore, DurableChannelStore};
 use crate::durability::cyclopedia_tracker::TrackerKind;
-use crate::foundation::RuntimeScopeRefV1;
 use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::character_info::TRACKED_CREATURES;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// How long a planned stop of the node waits for the list. The host kills the node 30 seconds
-/// after it asked for the stop, and the last positions, the withdrawal and the drain of the
-/// connections come after this. In the usual case one save takes some milliseconds.
-pub const LIST_SAVED_AT_STOP: Duration = Duration::from_secs(15);
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::list_saver::LIST_SAVED_AT_STOP;
 
 /// The most time the positions of one round may take. The save of what waits already is not held
 /// up by a lock of the running game.
@@ -35,34 +29,6 @@ const WEAR_WITHIN: Duration = Duration::from_secs(1);
 const LINE_EVERY: Duration = Duration::from_secs(10);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Make the list of this Channel, before the first session enters. Without `on` there is none,
-    /// and every action is written at once. `None`: this owner has a list already.
-    ///
-    /// The first kill of a session that has experience rules gives them to the list.
-    pub(super) async fn open_list(&self, on: bool) -> Option<()> {
-        let (scope, generation) = {
-            let runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
-            (binding.runtime_scope(), binding.scope_generation())
-        };
-        let on = on && matches!(scope, RuntimeScopeRefV1::Channel { .. });
-        oteryn_error_codes::emit(
-            "oteryn-game-server",
-            &Line::new(Level::Info, "gameplay_transport", "channel_background_save")
-                .field("state", FieldValue::Token(if on { "on" } else { "off" })),
-        );
-        let timing = Timing {
-            stop: LIST_SAVED_AT_STOP,
-            group_items: self.root.group_limits().items,
-            ..Timing::default()
-        };
-        let journal = ChannelJournal::new(on, scope, generation, None, timing);
-        if !journal.is_on() {
-            return Some(());
-        }
-        self.states.journal.set(Arc::new(journal)).ok()
-    }
-
     /// Save the list until `stop`, and then what is left of it. Only then the owner may end.
     pub(super) async fn run_list_saver(&self, stop: &CancellationToken) -> RunEnd {
         let store = DurableChannelStore::new(self.root, self.character, self.holder);
@@ -128,6 +94,16 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_positions_late");
+            journal.values_left_out();
+            // A step may wait since the last look that saw its player. That age holds play like the
+            // age of an entry, and the next whole look ends it.
+            let left = self
+                .owner
+                .states
+                .last_positions
+                .due(std::time::Instant::now(), true);
+            let since = left.iter().map(|(_, track)| track.unsaved_since()).min();
+            journal.unsaved_beside(since.map(Into::into));
         }
         let training = self.owner.record_everybody_s_training(journal);
         if tokio::time::timeout(TRAINING_WITHIN, training)
@@ -135,16 +111,32 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_training_late");
+            journal.values_left_out();
         }
         let wear = self.owner.record_everybody_s_wear(journal);
         if tokio::time::timeout(WEAR_WITHIN, wear).await.is_err() {
             operator_event("event=channel_save_wear_late");
+            journal.values_left_out();
         }
     }
 
     fn report(&self, report: SaveReport) {
         if matches!(report, SaveReport::Saved { .. }) {
             self.show_saved_credits();
+        }
+        if let SaveReport::BodiesLeft { bodies } = report {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &Line::new(
+                    Level::Warn,
+                    "gameplay_transport",
+                    "channel_stop_bodies_left",
+                )
+                .field(
+                    "bodies",
+                    FieldValue::U64(u64::try_from(bodies).unwrap_or(u64::MAX)),
+                ),
+            );
         }
         let Ok(mut log) = self.log.lock() else { return };
         let (alarm, due) = log.note(&report, Instant::now());
@@ -250,7 +242,11 @@ impl Log {
                 characters.len(),
                 reason.key()
             )),
-            SaveReport::LostRight => Some("event=channel_save_right_lost".into()),
+            SaveReport::LostRight { site } => {
+                Some(format!("event=channel_save_right_lost site={site}"))
+            }
+            // It has a line of its own.
+            SaveReport::BodiesLeft { .. } => None,
         };
         let due = now.saturating_duration_since(self.since) >= LINE_EVERY;
         if due {

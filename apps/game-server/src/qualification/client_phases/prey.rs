@@ -3,7 +3,7 @@ pub(super) async fn prey(client: &mut oteryn_dev_client::DevClientSession) -> Te
     use oteryn_dev_client::{client_runtime::prey, client_ui::prey as ui};
     if !client.selected_capabilities().contains(&140) {
         evidence(
-            "mechanic=prey skipped=capability_140_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+            "mechanic=prey skipped=capability_140_not_selected source=crates/gameplay/dispatch-combat/src/gameplay_transport/world_required_capabilities.rs:26",
         );
         return Ok(());
     }

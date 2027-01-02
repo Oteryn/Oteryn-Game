@@ -1,5 +1,6 @@
 use super::super::db::commit_semantic_read;
 use super::*;
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 
 pub(super) fn bind_world_context(
     binding: &mut [u8; 33],
@@ -39,13 +40,14 @@ pub(super) async fn restore_spike_visits(
          FROM game_character_quest_receipts r
          CROSS JOIN LATERAL unnest(r.track_keys, r.values_after) AS visit(site, marker)
          WHERE r.character_id = encode($1,'hex')::uuid
-           AND r.quest_key = 'oteryn:quest.spike_task'
+           AND r.quest_key = $4
            AND $3 = ANY(r.values_after)
            AND visit.site = ANY($2::text[]) AND visit.marker = $3",
     )
     .bind(character.as_bytes().as_slice())
     .bind(candidates)
     .bind(marker)
+    .bind(super::writer::WRITER.spike)
     .fetch_all(&mut **tx)
     .await?;
     for key in visited {
@@ -63,33 +65,30 @@ impl DurabilityRoot {
         quest: String,
     ) -> std::result::Result<Vec<String>, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    crate::durability::db::lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_item_only_fence(
-                        &mut tx, &fence, &node,
-                    ).await?.is_err() {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let world = fence.runtime_scope.world_id();
-                    let names = sqlx::query_scalar(
-                        "SELECT c.name FROM game_character_quest_states q
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                if super::super::character_progression::observe_item_only_fence(tx, &fence, &node)
+                    .await?
+                    .is_err()
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let world = fence.runtime_scope.world_id();
+                let names = sqlx::query_scalar(
+                    "SELECT c.name FROM game_character_quest_states q
                          JOIN game_character_roots c USING (character_id)
                          WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
                            AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
                          ORDER BY q.character_id LIMIT 21",
-                    )
-                    .bind(world.as_bytes().as_slice())
-                    .bind(quest)
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(names)
-                })
+                )
+                .bind(world.as_bytes().as_slice())
+                .bind(quest)
+                .fetch_all(&mut **tx)
+                .await?;
+                Ok(names)
             })
-            .await
+        })
+        .await
     }
 
     /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
@@ -101,19 +100,16 @@ impl DurabilityRoot {
                 return Ok(now);
             }
         }
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(|holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
-                })
+        self.run_unfenced_look(|tx| {
+            Box::pin(async move {
+                Ok(
+                    sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                        .fetch_one(&mut **tx)
+                        .await?,
+                )
             })
-            .await
+        })
+        .await
     }
 
     /// Historical selected item USE is answered by an immutable custody proof
@@ -264,7 +260,8 @@ impl DurabilityRoot {
         if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        self.reconcile_world_callback_use(authority, character, command, callback, context).await
+        self.reconcile_world_callback_use(authority, character, command, callback, context)
+            .await
     }
 
     /// Recover only a receipt with the exact original World use proof.
@@ -364,7 +361,8 @@ impl DurabilityRoot {
         };
         let mut binding = request_binding(character, &request);
         opening.bind(&mut binding);
-        self.reconcile_quest_binding(authority, character, request, binding).await
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
     }
 
     async fn reconcile_quest_binding(
@@ -512,8 +510,8 @@ impl DurabilityRoot {
                     .await?;
                     let pirate_repeat_reported = sqlx::query_scalar::<_, bool>(
                         "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid
-                         AND quest_key='oteryn:quest.killing_in_the_name_of_quest' AND transition_key=$2)",
-                    ).bind(id).bind(PIRATE_REPEAT_REPORT).fetch_one(&mut *tx).await?;
+                         AND quest_key=$3 AND transition_key=$2)",
+                    ).bind(id).bind(PIRATE_REPEAT_REPORT).bind(super::writer::WRITER.grizzly).fetch_one(&mut *tx).await?;
                     let bound = |limit: usize| i64::try_from(limit + 1).unwrap_or(i64::MAX);
                     let over = |rows: &[sqlx::postgres::PgRow], limit: usize| rows.len() > limit;
                     let tracks = sqlx::query(
@@ -716,7 +714,7 @@ impl DurabilityRoot {
                     if primal_killed {
                         let first_kill = copy
                             .tracks
-                            .entry("oteryn:quest-progress/storage/47855".into())
+                            .entry(ROOM_RULES.primal_first_kill.into())
                             .or_insert(1);
                         *first_kill = (*first_kill).max(1);
                     }
@@ -1094,7 +1092,7 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
         use oteryn_gameplay_quests::quest::carried_demand::{DEMONS_LULLABY, LULLABY_TRACK};
         if quest == DEMONS_LULLABY.quest {
-            return (self.tracks.get(LULLABY_TRACK).copied()? == i64::from(DEMONS_LULLABY.rules.goal) + 2)
+            return (self.tracks.get(LULLABY_TRACK).copied()? == DEMONS_LULLABY.last_stage())
                 .then_some(oteryn_gameplay_quests::quest::log::QuestLogState {
                     pinned_content_revision: "",
                     completed: true,

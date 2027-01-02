@@ -8,7 +8,7 @@ pub(super) async fn run(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     model: &MapModel<'_>,
-    (samples, returnable): (Vec<Sample>, BTreeSet<TilePos>),
+    (mut samples, returnable): (Vec<Sample>, BTreeSet<TilePos>),
 ) -> TestResult {
     let start = tile(client.world_spatial().actor_position)?;
     if start != TOWN {
@@ -17,7 +17,18 @@ pub(super) async fn run(
     let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
     // Whether any sample of each selected actor kind saw its actor.
     let mut actors = BTreeMap::<&str, bool>::new();
-    for sample in samples {
+    // Always the nearest remaining sample: the walks between them are most of the journey.
+    loop {
+        let here = tile(client.world_spatial().actor_position)?;
+        let Some(nearest) = (0..samples.len()).min_by_key(|&index| {
+            let at = samples[index].position;
+            u32::from(at.x.abs_diff(here.x))
+                + u32::from(at.y.abs_diff(here.y))
+                + 40 * u32::from(at.floor.abs_diff(here.floor))
+        }) else {
+            break;
+        };
+        let sample = samples.remove(nearest);
         let result = check(client, model, &sample, start, &returnable).await;
         let (index, reason) = match result {
             Ok(None) => (0, "position_and_protocol_result_match_bundle".to_owned()),
@@ -48,7 +59,9 @@ pub(super) async fn run(
         let here = tile(client.world_spatial().actor_position)?;
         let back = model
             .path(here, start, Some(start))
-            .ok_or("map journey has no return route")?;
+            .ok_or_else(|| {
+                format!("map journey has no return route from {here:?}: an earlier check left the character there")
+            })?;
         walk_map_route(client, world, &back, start).await
     }
     .await;
@@ -65,6 +78,11 @@ pub(super) async fn run(
         ["PASS", "FAIL"][index]
     ));
     let mut failures = 0;
+    // A spot without a way back is skipped; the rope itself must still have worked once.
+    if totals.get("rope_spot").is_some_and(|[pass, ..]| *pass == 0) {
+        failures += 1;
+        evidence("MAP_MINIMUM kind=rope_spot FAIL no_rope_probe_passed");
+    }
     for (kind, [pass, fail, skipped]) in totals {
         failures += fail;
         evidence(&format!(
@@ -151,11 +169,6 @@ async fn check(
             "no_reachable_approach_within_160_tile_2_floor_budget"
         }));
     };
-    if rope && !model.rope_lands_on_return_route(target, returnable) {
-        return Err(
-            format!("rope spot {target:?} lacks a walking return from every landing").into(),
-        );
-    }
     // An actor observation can use any of the already reachable adjacent cells.
     // The actor may have wandered onto the first approach before we get there.
     let actor = matches!(sample.kind, "npc" | "monster_spawn");
@@ -222,16 +235,29 @@ async fn check(
             3457,
         )
         .await?;
+        let dug_at = unix_ms()?;
+        let mut shown = shown_appearances(&client.take_events(), target);
         if tile(client.world_spatial().actor_position)? != *at {
             return Err("shovel use moved the character before stepping".into());
         }
         let result = client.step_retrying(*direction).await?;
-        let landed = tile(client.world_spatial().actor_position)?;
+        let stepped_at = unix_ms()?;
+        shown.push(Vec::new());
+        shown.extend(shown_appearances(&client.take_events(), target));
+        // The server can show the step onto the opened hole and the fall as two positions.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let landed = loop {
+            let landed = tile(client.world_spatial().actor_position)?;
+            if landed != target || tokio::time::Instant::now() >= deadline {
+                break landed;
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        };
         if result.disposition != StepDisposition::Moved
             || result.world_spatial_delta.is_none()
             || landed != expected
         {
-            return Err(format!("opened shovel hole expected lower landing {expected:?}, arrived at {landed:?}: {result:?}").into());
+            return Err(format!("opened shovel hole expected lower landing {expected:?}, arrived at {landed:?}: {result:?}; from={at:?} hole={target:?} use-answer-ms={dug_at} step-answer-ms={stepped_at} hole-appearances(empty=step)={shown:?}").into());
         }
         client.take_events();
         match exit {
@@ -287,6 +313,32 @@ async fn check(
     Ok(None)
 }
 
+fn unix_ms() -> TestResult<u128> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis())
+}
+
+/// The items that the server's map changes showed on `target`, one list for each change.
+fn shown_appearances(events: &[oteryn_dev_client::SessionEvent], target: TilePos) -> Vec<Vec<u16>> {
+    use oteryn_dev_client::SessionEvent;
+    events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::WorldMap(delta) => Some(&delta.value.tiles),
+            SessionEvent::WorldMapSnapshot(delta) => Some(&delta.value.tiles),
+            _ => None,
+        })
+        .flatten()
+        .filter(|shown| {
+            shown.position.x == i32::from(target.x)
+                && shown.position.y == i32::from(target.y)
+                && shown.position.floor == -i16::from(target.floor)
+        })
+        .map(|shown| shown.items.iter().map(|item| item.appearance_id).collect())
+        .collect()
+}
+
 async fn use_map_tool(
     client: &mut oteryn_dev_client::DevClientSession,
     model: &MapModel<'_>,
@@ -323,13 +375,15 @@ async fn use_map_tool(
     };
     let payload =
         encode_item_use_intent(&intent).map_err(|error| format!("map tool encode: {error:?}"))?;
-    let response = client.session_mut().world_context_use(&payload).await?;
-    if response.status != CommandStatus::Accepted
-        || crate::qualification::decode_use_reply(&response.payload)
-            .map_err(|error| format!("map tool result: {error:?}"))?
-            != UseDisposition::Committed
-    {
-        return Err(format!("map tool use did not commit: {response:?}").into());
+    let from = client.world_spatial().actor_position;
+    // A busy answer commits nothing. A character left below the town by it has no way back, so
+    // every later sample, the return and the combat journey would fail with it.
+    let (response, disposition) = full_e2ef3::use_unless_busy(client, &payload).await?;
+    if response.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+        return Err(format!(
+            "map tool {tool} use on {target:?} from {from:?} did not commit: {disposition:?} {response:?}"
+        )
+        .into());
     }
     Ok(())
 }

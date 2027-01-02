@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.brodrosch",
+      "keywords": [
+        "ticket"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/travel/wagon-ticket",
+        "seconds": 604800
+      },
+      "reply": [
+        "Do you want to purchase a weekly ticket for the ore wagons? With it you can travel freely and swiftly through Kazordoon for one week. 250 gold only. Deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.brodrosch",
+      "keywords": [
+        "no"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "No then."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.dukosch",
+      "keywords": [
+        "ticket"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/travel/wagon-ticket",
+        "seconds": 604800
+      },
+      "reply": [
+        "Do you want to purchase a weekly ticket for the ore wagons? With it you can travel freely and swiftly through Kazordoon for one week. 250 gold only. Deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.dukosch",
+      "keywords": [
+        "no"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "No then."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gewen",
+      "keywords": [
+        "ticket"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/travel/wagon-ticket",
+        "seconds": 604800
+      },
+      "reply": [
+        "Do you want to purchase a weekly ticket for the ore wagons? With it you can travel freely and swiftly through Kazordoon for one week. 250 gold only. Deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gewen",
+      "keywords": [
+        "no"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "No then."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lokur",
+      "keywords": [
+        "ticket"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 9,
+      "storage": [],
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/travel/wagon-ticket",
+        "seconds": 604800
+      },
+      "reply": [
+        "Do you want to purchase a weekly ticket for the ore wagons? With it you can travel freely and swiftly through Kazordoon for one week. 250 gold only. Deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lokur",
+      "keywords": [
+        "no"
+      ],
+      "msg_contains": true,
+      "topic": 9,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "No then."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lukosch",
+      "keywords": [
+        "ticket"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/travel/wagon-ticket",
+        "seconds": 604800
+      },
+      "reply": [
+        "Do you want to purchase a weekly ticket for the ore wagons? With it you can travel freely and swiftly through Kazordoon for one week. 250 gold only. Deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lukosch",
+      "keywords": [
+        "no"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "No then."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.pukosch",
+      "keywords": [
+        "ticket"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/travel/wagon-ticket",
+        "seconds": 604800
+      },
+      "reply": [
+        "Do you want to purchase a weekly ticket for the ore wagons? With it you can travel freely and swiftly through Kazordoon for one week. 250 gold only. Deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.pukosch",
+      "keywords": [
+        "no"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "No then."
+      ]
+    }
+  ]
+}

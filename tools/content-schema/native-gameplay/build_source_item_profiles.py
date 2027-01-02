@@ -15,6 +15,7 @@ from item_spell_augments import pinned_item_spell_augments
 from build_spell_item_identities import binding_index, source_xml, bind_profiles, CANARY_PIN, BINDINGS
 from canary_generic_item_identity import candidate
 from build_source_world import policies, bool_xml
+APPEARANCE_NAMES=json.loads((ROOT/'content/items/appearance-name-corrections.json').read_bytes())
 MAP_IDS={1949,2338,2429,2430,2433,2441,2454,2471,2472,2480,2487,2488,2493,2494,2983,2985,2988,3277,3287,3349,3350,3446,3447,3449,3450,3655,7363,7364,7365,7366,7368,7378,9552,9561,9573,9574,15320}
 PATHS=('data/items/appearances.dat','data/items/items.xml','src/items/items.hpp','src/items/items.cpp','src/items/item.cpp','src/items/functions/item/item_parse.cpp','src/items/functions/item/item_parse.hpp','src/utils/const.hpp','src/creatures/combat/spells.cpp','src/creatures/combat/combat.cpp','src/items/tile.cpp','src/utils/utils_definitions.hpp','config.lua.dist')
 K=lambda value:{'state':'KNOWN','value':value}
@@ -87,6 +88,10 @@ def profile(i,node,obj,physical,bindings,field):
  sem['classification']=K({'item_type':K(itemtypes[typ]) if typ in itemtypes else copy.deepcopy(NA),'capabilities':copy.deepcopy(U)})
  sem['presentation']=K({'name':K(node.get('name',obj.get('name',''))) if node is not None else K(obj.get('name','')),
   'description':K(a.get('description',obj.get('description','')))})
+ correction=APPEARANCE_NAMES.get(str(i))
+ if correction and node is not None and node.get('name')==correction['xml_name']:
+  if obj.get('name')!=correction['name']:raise ValueError(f'Unverified appearance name for item {i}')
+  sem['presentation']['value']['name']=K(correction['name'])
  sem['charges']=K({'count':K(int(a['charges']))}) if 'charges' in a else copy.deepcopy(NA)
  weapon=a.get('weapontype');script=node.find("attribute[@key='script']") if node is not None else None
  scripts={c.get('key','').lower():c.get('value','') for c in script} if script is not None else {}

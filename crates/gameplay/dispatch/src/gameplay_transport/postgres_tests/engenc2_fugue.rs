@@ -314,6 +314,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule) -> TestResult {
                 &mut heal_ledger,
                 native,
                 &proposal,
+                0,
             )
             .map_err(debug)?;
             assert!(healed.applied);
@@ -323,6 +324,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule) -> TestResult {
                 &mut heal_ledger,
                 native,
                 &proposal,
+                0,
             )
             .map_err(debug)?;
             assert!(!replay.applied);
@@ -337,7 +339,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule) -> TestResult {
                     &mut runtime,
                     &mut heal_ledger,
                     native,
-                    &stale_heal
+                    &stale_heal,
+                    0,
                 ),
                 Err(crate::foundation::CarrierError::StaleAttackerSequence)
             ));

@@ -21,7 +21,7 @@ async fn query(
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_LOYALTY_SKILLS_V1,
             COMMAND_TYPE_LOYALTY_SKILLS_QUERY,
             payload,

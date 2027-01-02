@@ -1,5 +1,5 @@
 use oteryn_client::play::{PlayLink, play_channel, run_session};
-use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, Mode};
+use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, ConsoleTab, Mode};
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::chat::{
     self, ChatDisposition, ChatIntent, ChatLine, ChatRoom, ChatRoomSet,
@@ -296,7 +296,9 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                     .await?;
                     let console = link.chat_panel().console;
                     assert_eq!(console.channels.as_slice(), std::slice::from_ref(&selected));
-                    assert_eq!(console.current, Some(selected));
+                    // As in OTClient, a removed tab gives way to Local Chat.
+                    assert_eq!(console.current, None);
+                    assert_eq!(console.tab, ConsoleTab::All);
                     assert_eq!(link.chat_panel().text, "");
                     link.chat_request(Mode::Say, "");
                     assert!(!link.chat_panel().pending, "nothing was sent");

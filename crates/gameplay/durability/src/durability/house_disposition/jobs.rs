@@ -1,5 +1,9 @@
 use super::*;
 
+/// Whether World `$1` has a due House disposition, a committed staff decision about one, or a
+/// Guildhall whose rent, auction, release or disband is due.
+const DUE_HOUSES: &str = "SELECT game_house_work_due(encode($1,'hex')::uuid)";
+
 impl DurabilityRoot {
     /// Reload due work using a current execution Channel in the same World, without an actor.
     /// Background advances one selected house; foreground traverses all candidates.
@@ -25,6 +29,15 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<()> {
+        let due = authority
+            .record_for(self)
+            .map_err(|_| HouseDispositionError::Rejected)?;
+        if !self
+            .finds_scope_work(due, node, scope, generation, DUE_HOUSES)
+            .await?
+        {
+            return Ok(());
+        }
         let guildhalls = super::guildhall::candidates(self, permit, authority, node, scope, generation).await?;
         let recovery = authority
             .record_for(self)

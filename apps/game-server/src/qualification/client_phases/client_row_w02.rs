@@ -20,7 +20,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let query = wire::query_taints("").ok_or("cooldown encoder")?;
     let cooldowns = client
         .session_mut()
-        .gated_command(query.capability, query.kind, &query.payload)
+        .settled_reply(query.capability, query.kind, &query.payload)
         .await?;
     if cooldowns.status != CommandStatus::Accepted {
         return Err(format!("cooldown query status={:?}", cooldowns.status).into());
@@ -28,7 +28,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let snapshot = wire::decode(&cooldowns.payload).ok_or("malformed cooldown snapshot")?;
     let lever = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             wire::CAPABILITY_BOSS_ENCOUNTER_V1,
             wire::COMMAND_TYPE_BOSS_LEVER,
             &wire::encode_boss_key(BOSS).map_err(|error| format!("boss key: {error:?}"))?,

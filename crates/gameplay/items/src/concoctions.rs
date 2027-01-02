@@ -5,29 +5,86 @@
 
 pub const CONCOCTION_COUNT: usize = 20;
 
+const SOURCE: &str = include_str!("../../../../content/items/concoctions.json");
+
+// The public key accessor is const. Read the ordered array of unescaped
+// production keys at compile time and check it against Serde below.
+const KEYS: [&str; 20] = {
+    let mut rest = SOURCE;
+    while rest.as_bytes()[0] != b'[' {
+        rest = rest.split_at(1).1;
+    }
+    let mut keys = [""; 20];
+    let mut i = 0;
+    while i < keys.len() {
+        while rest.as_bytes()[0] != b'"' {
+            rest = rest.split_at(1).1;
+        }
+        rest = rest.split_at(1).1;
+        let mut end = 0;
+        while rest.as_bytes()[end] != b'"' {
+            end += 1;
+        }
+        keys[i] = rest.split_at(end).0;
+        rest = rest.split_at(end + 1).1;
+        i += 1;
+    }
+    keys
+};
+
+#[cfg(test)]
+#[test]
+fn item_key_catalogue_invariants() -> Result<(), serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Catalogue<'a> {
+        #[serde(rename = "source")]
+        _source: &'a str,
+        keys: [&'a str; 20],
+    }
+
+    let parsed: Catalogue = serde_json::from_str(SOURCE)?;
+    assert_eq!(KEYS, parsed.keys);
+    assert_eq!(
+        KEYS.into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        20
+    );
+    Ok(())
+}
+
+const fn source_id(index: usize) -> u32 {
+    let (_, digits) = KEYS[index].split_at("oteryn:item.tibia.i".len());
+    let Ok(value) = u32::from_str_radix(digits, 10) else {
+        unreachable!()
+    };
+    value
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Concoction {
-    KooldownAid = 36723,
-    StrikeEnhancement = 36724,
-    StaminaExtension = 36725,
-    CharmUpgrade = 36726,
-    WealthDuplex = 36727,
-    BestiaryBetterment = 36728,
-    FireResilience = 36729,
-    IceResilience = 36730,
-    EarthResilience = 36731,
-    EnergyResilience = 36732,
-    HolyResilience = 36733,
-    DeathResilience = 36734,
-    PhysicalResilience = 36735,
-    FireAmplification = 36736,
-    IceAmplification = 36737,
-    EarthAmplification = 36738,
-    EnergyAmplification = 36739,
-    HolyAmplification = 36740,
-    DeathAmplification = 36741,
-    PhysicalAmplification = 36742,
+    KooldownAid = source_id(0),
+    StrikeEnhancement = source_id(1),
+    StaminaExtension = source_id(2),
+    CharmUpgrade = source_id(3),
+    WealthDuplex = source_id(4),
+    BestiaryBetterment = source_id(5),
+    FireResilience = source_id(6),
+    IceResilience = source_id(7),
+    EarthResilience = source_id(8),
+    EnergyResilience = source_id(9),
+    HolyResilience = source_id(10),
+    DeathResilience = source_id(11),
+    PhysicalResilience = source_id(12),
+    FireAmplification = source_id(13),
+    IceAmplification = source_id(14),
+    EarthAmplification = source_id(15),
+    EnergyAmplification = source_id(16),
+    HolyAmplification = source_id(17),
+    DeathAmplification = source_id(18),
+    PhysicalAmplification = source_id(19),
 }
 
 /// Donor pool order, not a bag overlay: every entry has the same probability and count one.
@@ -74,28 +131,7 @@ impl Concoction {
     }
 
     pub const fn production_key(self) -> &'static str {
-        match self {
-            Self::KooldownAid => "oteryn:item.tibia.i36723",
-            Self::StrikeEnhancement => "oteryn:item.tibia.i36724",
-            Self::StaminaExtension => "oteryn:item.tibia.i36725",
-            Self::CharmUpgrade => "oteryn:item.tibia.i36726",
-            Self::WealthDuplex => "oteryn:item.tibia.i36727",
-            Self::BestiaryBetterment => "oteryn:item.tibia.i36728",
-            Self::FireResilience => "oteryn:item.tibia.i36729",
-            Self::IceResilience => "oteryn:item.tibia.i36730",
-            Self::EarthResilience => "oteryn:item.tibia.i36731",
-            Self::EnergyResilience => "oteryn:item.tibia.i36732",
-            Self::HolyResilience => "oteryn:item.tibia.i36733",
-            Self::DeathResilience => "oteryn:item.tibia.i36734",
-            Self::PhysicalResilience => "oteryn:item.tibia.i36735",
-            Self::FireAmplification => "oteryn:item.tibia.i36736",
-            Self::IceAmplification => "oteryn:item.tibia.i36737",
-            Self::EarthAmplification => "oteryn:item.tibia.i36738",
-            Self::EnergyAmplification => "oteryn:item.tibia.i36739",
-            Self::HolyAmplification => "oteryn:item.tibia.i36740",
-            Self::DeathAmplification => "oteryn:item.tibia.i36741",
-            Self::PhysicalAmplification => "oteryn:item.tibia.i36742",
-        }
+        KEYS[self.index()]
     }
 }
 

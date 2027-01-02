@@ -712,3 +712,66 @@ fn a_rewound_or_refilled_platform_counter_does_not_return_the_checkpoint_record(
     }
     Ok(())
 }
+
+#[test]
+fn name_lock_requests_and_pages_match_the_contract_fixtures() -> Result<(), &'static str> {
+    macro_rules! fixture {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../docs/contracts/fixtures/character-name-lock-stream-v1/",
+                $name
+            ))
+            .as_slice()
+        };
+    }
+    let stream = PlatformStream::NameLocks;
+    let json = |raw: &[u8]| serde_json::from_slice::<serde_json::Value>(raw).ok();
+    let first = request_body(stream, None, PAGE_LIMIT).ok_or("first")?;
+    assert!(json(&first).is_some());
+    assert_eq!(json(&first), json(fixture!("request-first.json")));
+    let next = request_body(stream, Some("n:42"), PAGE_LIMIT).ok_or("next")?;
+    assert_eq!(json(&next), json(fixture!("request-next.json")));
+    let page = decode_page(stream, fixture!("page.json"), PAGE_LIMIT).ok_or("page")?;
+    assert_eq!(page.next_cursor.as_deref(), Some("n:42"));
+    assert!(!page.full);
+    let locked = NameLock {
+        sanction_stream_id: uuid(STREAM).ok_or("stream")?,
+        character_id: uuid(CHARACTER).ok_or("character")?,
+        decision_revision: 1,
+        active: true,
+        reason_code: 9,
+        expires_at_ms: None,
+    };
+    let lifted = NameLock {
+        sanction_stream_id: uuid("01900000-0000-7000-8000-0000000000a2").ok_or("stream")?,
+        character_id: uuid("01900000-0000-7000-8000-000000000003").ok_or("character")?,
+        decision_revision: 4,
+        active: false,
+        reason_code: 9,
+        expires_at_ms: Some(1_893_456_000_000),
+    };
+    assert_eq!(page.records, StreamPage::NameLocks(vec![locked, lifted]));
+    let empty = decode_page(stream, fixture!("page-empty.json"), PAGE_LIMIT).ok_or("empty")?;
+    assert_eq!(empty.records, StreamPage::NameLocks(Vec::new()));
+    assert_eq!(empty.next_cursor, None);
+
+    let page = std::str::from_utf8(fixture!("page.json")).map_err(|_| "text")?;
+    for (from, to) in [
+        (r#""state":"ACTIVE""#, r#""state":"PENDING""#),
+        (r#","expires_at_ms":null"#, ""),
+        (r#""expires_at_ms":null"#, r#""expires_at_ms":0"#),
+        (r#""decision_revision":1"#, r#""decision_revision":0"#),
+        (r#""reason_code":9"#, r#""reason_code":65536"#),
+        (r#""next_cursor":"n:42""#, r#""next_cursor":null"#),
+        ("character_name_lock_stream_page", "sanction_stream_page"),
+    ] {
+        let bad = page.replacen(from, to, 1);
+        assert_ne!(bad, page, "{from}");
+        assert!(
+            decode_page(stream, bad.as_bytes(), PAGE_LIMIT).is_none(),
+            "{to}"
+        );
+    }
+    Ok(())
+}

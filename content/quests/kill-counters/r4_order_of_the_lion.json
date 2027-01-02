@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/lion-crypt-warriors",
+      "creature": "oteryn:creature.crypt_warrior",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_kills",
+      "gate": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/onfroi_task",
+      "maximum": 20,
+      "credits_party": false,
+      "note": "Fandom The_Order_of_the_Lion_Quest/Spoiler revision 1097856: the kill counts for the character with the most damage. Crystal 201189f8, the_order_of_lion_quest/creaturescripts_crypt_warrior_kill.lua:3-10"
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/lion-deer",
+      "creature": "oteryn:creature.deer",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_kills",
+      "gate": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/dal_task",
+      "maximum": 20,
+      "credits_party": false,
+      "note": "Fandom The_Order_of_the_Lion_Quest/Spoiler revision 1097856: the kill counts for the character with the most damage. Crystal 201189f8, the_order_of_lion_quest/creaturescripts_deer_kill.lua:3-10"
+    }
+  ]
+}

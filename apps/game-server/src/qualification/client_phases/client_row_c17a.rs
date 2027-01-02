@@ -62,7 +62,7 @@ async fn cast_and_query(
     }
     let reply = client
         .session_mut()
-        .gated_command(
+        .settled_reply(
             CAPABILITY_CONDITION_STATUS_V1,
             COMMAND_TYPE_CONDITION_STATUS_QUERY,
             &[],

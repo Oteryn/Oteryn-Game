@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 pub(super) const CHARACTER: u8 = 41;
 pub(super) const OFFER: &str = "store:prey-wildcards-5";
-pub(super) const PRICE: u64 = 25;
+pub(super) const PRICE: u64 = 50;
 
 #[derive(Default)]
 pub(super) struct Script {

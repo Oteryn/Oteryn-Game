@@ -41,11 +41,13 @@ struct Template {
 
 pub(super) fn track(lowered: &LoweredQuestState, source: &str) -> Option<String> {
     let path = source.split_once(":quest-progress/")?.1;
-    let key = if source.starts_with("crystalserver:quest-progress/quest/u15_10/bloody_tusks/") {
-        format!("oteryn:quest-progress/crystalserver/{path}")
+    let data = super::PROJECTIONS.as_ref().ok()?;
+    let prefix = if source.starts_with(&data.bloody_tusks_source) {
+        &data.bloody_tusks_prefix
     } else {
-        format!("oteryn:quest-progress/{path}")
+        &data.progress_prefix
     };
+    let key = format!("{prefix}{path}");
     (lowered.source_track(&key) == Some(source)).then_some(key)
 }
 

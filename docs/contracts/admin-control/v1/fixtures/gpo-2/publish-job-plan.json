@@ -1,0 +1,185 @@
+{
+  "canonical_signed_utf8": {
+    "execution_request": "{\"actor\":{\"admin_id\":\"winter-event-gm\",\"ip_hash\":\"ZZLMCR33o2eg1Y6edgV5QvXt5VhuaIZK63k5PjrCF1g\",\"mfa_at\":\"2026-12-07T13:58:00Z\",\"permission\":\"game.world.broadcast\",\"roles\":[\"senior_gm\"],\"session_ref\":\"winter-event-admin-session\",\"step_up_at\":\"2026-12-07T13:59:00Z\"},\"admin_operation_id\":\"019b20b0-5ff0-73ef-8bbb-844c2dcd1722\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":false,\"expires_at\":\"2026-12-07T14:03:00Z\",\"issued_at\":\"2026-12-07T14:00:00Z\",\"kind\":\"command\",\"nonce\":\"EBESExQVFhcYGRobHB0eIA\",\"operation\":\"world.broadcast.publish\",\"operation_version\":1,\"params\":{\"audience\":{\"kind\":\"WORLD\"},\"broadcast_expires_at\":\"2026-12-07T14:06:00Z\",\"expected_topology_revision\":\"42\",\"locale\":\"en-US\",\"message\":{\"kind\":\"TEXT\",\"text\":\"The winter market is open in Frosthaven.\"},\"plan_digest\":\"vnhcSvtSGjtOWsxSVaDntHz8DskhAZBeuxo3_m3313A\",\"plan_expires_at\":\"2026-12-07T14:06:00Z\",\"preview_digest\":\"4SMDFB7zBiNqO5spQ81Vr_Tn9vFJnGYSOu18vZuZFSw\",\"stage_ids\":[\"019b20b0-5ff0-7000-8000-000000000301\",\"019b20b0-5ff0-7000-8000-000000000302\"],\"starts_at\":\"2026-12-07T14:01:00Z\"},\"reason\":{\"code\":\"world_event\",\"text\":\"Announce the winter market opening.\",\"ticket_ref\":\"GM-2026-1207\"},\"request_id\":\"019b20b0-5ff0-7000-8000-0000000003f1\",\"risk_class\":\"R4\",\"signer_key_id\":\"gpo-job-plan-vector-ed25519\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":null,\"world_id\":\"019b20b0-5ff0-7000-8000-000000000001\"}}",
+    "preview_request": "{\"actor\":{\"admin_id\":\"winter-event-gm\",\"ip_hash\":\"ZZLMCR33o2eg1Y6edgV5QvXt5VhuaIZK63k5PjrCF1g\",\"mfa_at\":\"2026-12-07T13:58:00Z\",\"permission\":\"game.world.broadcast\",\"roles\":[\"senior_gm\"],\"session_ref\":\"winter-event-admin-session\",\"step_up_at\":\"2026-12-07T13:59:00Z\"},\"admin_operation_id\":\"019b20b0-5ff0-7000-8000-000000000003\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":true,\"expires_at\":\"2026-12-07T14:03:00Z\",\"issued_at\":\"2026-12-07T14:00:00Z\",\"kind\":\"command\",\"nonce\":\"AAECAwQFBgcICQoLDA0ODw\",\"operation\":\"world.broadcast.publish\",\"operation_version\":1,\"params\":{\"audience\":{\"kind\":\"WORLD\"},\"broadcast_expires_at\":\"2026-12-07T14:06:00Z\",\"expected_topology_revision\":\"42\",\"locale\":\"en-US\",\"message\":{\"kind\":\"TEXT\",\"text\":\"The winter market is open in Frosthaven.\"},\"plan_digest\":\"vnhcSvtSGjtOWsxSVaDntHz8DskhAZBeuxo3_m3313A\",\"plan_expires_at\":\"2026-12-07T14:06:00Z\",\"stage_ids\":[\"019b20b0-5ff0-7000-8000-000000000301\",\"019b20b0-5ff0-7000-8000-000000000302\"],\"starts_at\":\"2026-12-07T14:01:00Z\"},\"reason\":{\"code\":\"world_event\",\"text\":\"Announce the winter market opening.\",\"ticket_ref\":\"GM-2026-1207\"},\"request_id\":\"019b20b0-5ff0-7000-8000-000000000003\",\"risk_class\":\"R4\",\"signer_key_id\":\"gpo-job-plan-vector-ed25519\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":null,\"world_id\":\"019b20b0-5ff0-7000-8000-000000000001\"}}"
+  },
+  "execution_request": {
+    "actor": {
+      "admin_id": "winter-event-gm",
+      "ip_hash": "ZZLMCR33o2eg1Y6edgV5QvXt5VhuaIZK63k5PjrCF1g",
+      "mfa_at": "2026-12-07T13:58:00Z",
+      "permission": "game.world.broadcast",
+      "roles": [
+        "senior_gm"
+      ],
+      "session_ref": "winter-event-admin-session",
+      "step_up_at": "2026-12-07T13:59:00Z"
+    },
+    "admin_operation_id": "019b20b0-5ff0-73ef-8bbb-844c2dcd1722",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2026-12-07T14:03:00Z",
+    "issued_at": "2026-12-07T14:00:00Z",
+    "kind": "command",
+    "nonce": "EBESExQVFhcYGRobHB0eIA",
+    "operation": "world.broadcast.publish",
+    "operation_version": 1,
+    "params": {
+      "audience": {
+        "kind": "WORLD"
+      },
+      "broadcast_expires_at": "2026-12-07T14:06:00Z",
+      "expected_topology_revision": "42",
+      "locale": "en-US",
+      "message": {
+        "kind": "TEXT",
+        "text": "The winter market is open in Frosthaven."
+      },
+      "plan_digest": "vnhcSvtSGjtOWsxSVaDntHz8DskhAZBeuxo3_m3313A",
+      "plan_expires_at": "2026-12-07T14:06:00Z",
+      "preview_digest": "4SMDFB7zBiNqO5spQ81Vr_Tn9vFJnGYSOu18vZuZFSw",
+      "stage_ids": [
+        "019b20b0-5ff0-7000-8000-000000000301",
+        "019b20b0-5ff0-7000-8000-000000000302"
+      ],
+      "starts_at": "2026-12-07T14:01:00Z"
+    },
+    "reason": {
+      "code": "world_event",
+      "text": "Announce the winter market opening.",
+      "ticket_ref": "GM-2026-1207"
+    },
+    "request_id": "019b20b0-5ff0-7000-8000-0000000003f1",
+    "risk_class": "R4",
+    "signature": "kUj1zLZ6oX12gJaiAmJ0PA2Gl5PwECe2tf4QuNs8DSX7_ixdz-y5gzOLUKbQ-PinF-pXKdhQLBKWSxou79HGAw",
+    "signer_key_id": "gpo-job-plan-vector-ed25519",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "019b20b0-5ff0-7000-8000-000000000001"
+    }
+  },
+  "plan": {
+    "contract": "oteryn.admin-effect-job.v1",
+    "expires_at": "2026-12-07T14:06:00Z",
+    "job_id": "019b20b0-5ff0-73ef-8bbb-844c2dcd1722",
+    "stages": [
+      {
+        "deadline": "2026-12-07T14:06:00Z",
+        "expected_revision_digest": "sn_dHslQLIUmdbXMR9SjeMCjo-JZgB0G6t4bXJFZjjY",
+        "operation": "world.broadcast.publish.channel",
+        "params": {
+          "expected_topology_revision": "42"
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000301",
+        "targets": [
+          {
+            "channel_id": "019b20b0-5ff0-7000-8000-000000000002",
+            "world_id": "019b20b0-5ff0-7000-8000-000000000001"
+          }
+        ]
+      },
+      {
+        "deadline": "2026-12-07T14:06:00Z",
+        "expected_revision_digest": "-GC_vCJ2HWoEWEJDeDBcITTA-kbzOFZki7fVWIna08s",
+        "operation": "world.broadcast.publish.channel",
+        "params": {
+          "expected_topology_revision": "42"
+        },
+        "stage_id": "019b20b0-5ff0-7000-8000-000000000302",
+        "targets": [
+          {
+            "channel_id": "019b20b0-5ff0-7000-8000-000000000042",
+            "world_id": "019b20b0-5ff0-7000-8000-000000000001"
+          }
+        ]
+      }
+    ]
+  },
+  "preview": {
+    "locale": "en-US",
+    "message_digest": "AhnFHzZaG1umYNQEkENoPDS_-T0he2JRdX3QwKErnxQ",
+    "plan_digest": "vnhcSvtSGjtOWsxSVaDntHz8DskhAZBeuxo3_m3313A",
+    "rendered_message": "The winter market is open in Frosthaven.",
+    "schedule": {
+      "broadcast_expires_at": "2026-12-07T14:06:00Z",
+      "starts_at": "2026-12-07T14:01:00Z"
+    },
+    "scope": {
+      "channel_ids": [
+        "019b20b0-5ff0-7000-8000-000000000002",
+        "019b20b0-5ff0-7000-8000-000000000042"
+      ],
+      "effective_risk": "R4",
+      "reaches_whole_world": true,
+      "topology_revision": "42",
+      "world_id": "019b20b0-5ff0-7000-8000-000000000001"
+    },
+    "template": null
+  },
+  "preview_request": {
+    "actor": {
+      "admin_id": "winter-event-gm",
+      "ip_hash": "ZZLMCR33o2eg1Y6edgV5QvXt5VhuaIZK63k5PjrCF1g",
+      "mfa_at": "2026-12-07T13:58:00Z",
+      "permission": "game.world.broadcast",
+      "roles": [
+        "senior_gm"
+      ],
+      "session_ref": "winter-event-admin-session",
+      "step_up_at": "2026-12-07T13:59:00Z"
+    },
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000003",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": true,
+    "expires_at": "2026-12-07T14:03:00Z",
+    "issued_at": "2026-12-07T14:00:00Z",
+    "kind": "command",
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "operation": "world.broadcast.publish",
+    "operation_version": 1,
+    "params": {
+      "audience": {
+        "kind": "WORLD"
+      },
+      "broadcast_expires_at": "2026-12-07T14:06:00Z",
+      "expected_topology_revision": "42",
+      "locale": "en-US",
+      "message": {
+        "kind": "TEXT",
+        "text": "The winter market is open in Frosthaven."
+      },
+      "plan_digest": "vnhcSvtSGjtOWsxSVaDntHz8DskhAZBeuxo3_m3313A",
+      "plan_expires_at": "2026-12-07T14:06:00Z",
+      "stage_ids": [
+        "019b20b0-5ff0-7000-8000-000000000301",
+        "019b20b0-5ff0-7000-8000-000000000302"
+      ],
+      "starts_at": "2026-12-07T14:01:00Z"
+    },
+    "reason": {
+      "code": "world_event",
+      "text": "Announce the winter market opening.",
+      "ticket_ref": "GM-2026-1207"
+    },
+    "request_id": "019b20b0-5ff0-7000-8000-000000000003",
+    "risk_class": "R4",
+    "signature": "hF6sxdZliYNS9uZgX1DOKRlFfLkFV9KV29xwYNbdsM8TxTdKrHfaD5O3u2f658ZRoiFYIhjQJTbNgLF_v-JkAg",
+    "signer_key_id": "gpo-job-plan-vector-ed25519",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "019b20b0-5ff0-7000-8000-000000000001"
+    }
+  },
+  "trusted_signers": [
+    {
+      "key_id": "gpo-job-plan-vector-ed25519",
+      "public_key": "4oqJcHUzMr1y_vQT5rCy7xtKrdp6osFB8jNxKmh2s1E"
+    }
+  ]
+}

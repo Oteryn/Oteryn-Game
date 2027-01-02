@@ -1,0 +1,25 @@
+[
+  {
+    "mechanic": "0805-monster-yell",
+    "kind": "handlers",
+    "id": "0805-monster-yell-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "server_to_client",
+    "capability": 805,
+    "entry_owner": "native",
+    "entry": "bevy_shell/speech_bubbles/logic.rs::lifetime_ms",
+    "reducer": "bevy_shell/speech_bubbles/logic.rs::Speech::from_line",
+    "test": "bevy_shell/speech_bubbles/tests.rs::header_and_colour_follow_the_mode",
+    "push_messages": [
+      "ChatLineV1"
+    ],
+    "not_applicable": {
+      "state": "The existing chat log stores the local speech mode.",
+      "protocol": "The session decodes local lines and checks capability 805.",
+      "input": "Only the server can send monster speech.",
+      "settings": "The authored voice sets the mode.",
+      "view": "The existing map speech bubbles render the longer-lived orange text."
+    }
+  }
+]

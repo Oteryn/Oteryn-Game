@@ -1,0 +1,308 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Hey, you! Due to an... err... unfortunate incident I need a new assistant to do some ridiculously easy and tremendously well paid tasks for me. Are you interested?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 1,
+          "maximum": 9
+        }
+      ],
+      "reply": [
+        "Oh, welcome back, my most valued assistant! I hope you're here for a task or a mission."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "sweep"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/scatterbrained/swept",
+          "minimum": 0,
+          "maximum": 2
+        }
+      ],
+      "reply": [
+        "Well, what are you waiting for? Sweep the furniture in the house!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "sweep"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/scatterbrained/swept",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ],
+      "reply": [
+        "Are you done sweeping already?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "task",
+        "tasks"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Sweep three different pieces of furniture with a broom, then come back and tell me about the sweep."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "task",
+        "tasks",
+        "feed"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 2,
+          "maximum": 3
+        }
+      ],
+      "reply": [
+        "Use the magical blender in my lab to mix one ounce of flour, a worm, a white mushroom, an egg and a sling herb. Use the fish flakes on the goldfish bowl."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "task",
+        "tasks",
+        "feed"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 4,
+          "maximum": 4
+        }
+      ],
+      "reply": [
+        "Feed my fish? Oh, right. <scratches head> So... have you fed it?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "task",
+        "tasks"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Ask me about the bats I need you to exterminate."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "task",
+        "tasks",
+        "exterminate"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/scatterbrained/cat",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/scatterbrained/bats",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ],
+      "reply": [
+        "The bats? They have been quiet for a while now. Were you able to kill a few of the pests?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 7,
+          "maximum": 7
+        }
+      ],
+      "reply": [
+        "Someone ruined my favourite hat. I need a new one! Not pink, and not too heavy. Find a tailor in Venore. Will you take on this mission?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 9,
+          "maximum": 9
+        }
+      ],
+      "reply": [
+        "Oh wow. A hat, you say? You've actually brought me a new hat?! How did you know I wanted one? Can I see it?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eclesius",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ],
+      "reply": [
+        "You are my number one favourite assistant! Until I forgot why, that is..."
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "hat"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ],
+      "reply": [
+        "Yes, I can help you with fabricating a hat for your master. Would he prefer a dark hat?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "dark hat"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/scatterbrained/stage",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ],
+      "reply": [
+        "To create a dark hat, I need one piece of minotaur leather and two bat wings. Do you have those materials with you by coincidence?"
+      ]
+    }
+  ]
+}

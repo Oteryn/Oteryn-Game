@@ -1,19 +1,6 @@
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Drop the lost entry of `session` only if it is still the one that ended at
-    /// `generation`; a later resumed and lost again connection keeps its own entry.
-    /// Keep this conditional removal separate from terminal cleanup: resume uses it too.
-    pub(in crate::gameplay_transport) fn forget_lost(
-        &self,
-        session: GameSessionId,
-        generation: u64,
-    ) {
-        self.states.remove_lost_if(session, |entry| {
-            entry.continuity.connection_generation == generation
-        });
-    }
-
     /// CHARM-DESC-FENCE-LEASE step (a): fence the slot's damage writes for `session` under the
     /// runtime lock, with no I/O while it is held. Another unsettled transition of the session
     /// is waited for, never replaced.
@@ -22,6 +9,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         hold: &mut FenceHold,
         logout: bool,
+        waits_for_combat: bool,
     ) -> FenceStep {
         if self.states.player_trades.transitioning(hold.session)
             && self.optional_spell_lane_permit().await.is_none()
@@ -34,6 +22,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // rather than merely minting its token. Unknown tiles also authorize no logout.
         if logout && self.no_logout_tile(&mut runtime, actor) != Some(false) {
             return FenceStep::Wait;
+        }
+        // The actor can be hit after the combat hold and before this fence. A protection zone
+        // lifts the hold of a logout only, as at its preflight.
+        if waits_for_combat
+            && !hold.held
+            && !(logout
+                && self
+                    .owners
+                    .logout_zones_in(&mut runtime, actor)
+                    .is_some_and(|zones| zones.protection_zone == Some(true)))
+        {
+            let states = self.states.spell_states.lock().await;
+            let attack = self.states.attack.lock().await;
+            if held_step(
+                &states,
+                &attack,
+                actor,
+                hold.session,
+                self.owner_now(),
+                Duration::MAX,
+            )
+            .is_some()
+            {
+                return FenceStep::Wait;
+            }
         }
         if self.states.player_trades.transitioning(hold.session) {
             return FenceStep::Wait;
@@ -48,42 +61,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 FenceStep::Refused(error)
             }
-        }
-    }
-
-    /// Step (c) for a durable outcome that did not end the hold in this attempt (`NotApplicable`,
-    /// `NotExpired`): lift the fence with its exact token only if a durable read shows the session
-    /// still holding the lease. TERMINAL is absorbing, so a non-terminal read after the attempt
-    /// proves the session held it at the attempt too. A terminal row settles as terminal, with the
-    /// session kept fenced; an unreadable row keeps the fence. A fence another release of the
-    /// epoch still holds is left to it (`FenceHolders`); a resume of the epoch may already have
-    /// lifted it.
-    pub(in crate::gameplay_transport) async fn settle_unended(
-        &self,
-        store: &FreshAdmissionStore,
-        actor: ExactActorRef,
-        hold: &mut FenceHold,
-    ) -> UnendedSettle {
-        let Ok(current) = AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("logout_settle", async || {
-                store.try_current_session(hold.session).await
-            })
-            .await
-        else {
-            return UnendedSettle::Unknown;
-        };
-        if current.session_state() == GameSessionState::Terminal {
-            #[cfg(feature = "qualification-clock")]
-            super::super::connection::step_clock_trace::record_logout_release();
-            return UnendedSettle::Terminal;
-        }
-        match self
-            .states
-            .fence_holders
-            .lift(&mut *self.runtime.lock().await, actor, hold)
-        {
-            Ok(()) => UnendedSettle::Lifted,
-            Err(_) => UnendedSettle::Unknown,
         }
     }
 

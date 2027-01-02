@@ -1,0 +1,22 @@
+{
+  "arbaziloth": "oteryn:quest-callback/nrwicked/arbaziloth",
+  "asura_prefix": "oteryn:quest-callback/engenc/asura/",
+  "reef_dive": "oteryn:quest-callback/authored-within-the-tides/reef-dive",
+  "pearl_dive": "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive",
+  "anniversary_use": "oteryn:quest-callback/qm03/anniversary",
+  "anniversary_prefix": "oteryn:quest-callback/qm03/anniversary-",
+  "pits_entry": "oteryn:quest-callback/m03/pits-of-inferno-entry",
+  "amphora_prefix": "oteryn:quest-callback/m44-lions-amphora-",
+  "pie_prefix": "oteryn:quest-callback/foolish-confiscate-pies-",
+  "feather_prefix": "oteryn:quest-callback/authored-threatened-dreams/swan-feather-",
+  "flower_prefix": "oteryn:quest-callback/m44-lions-flower-",
+  "explore_prefix": "oteryn:quest-callback/m01b/",
+  "pits": "oteryn:quest-callback/qm03/pits",
+  "window_key": "oteryn:quest-callback/m02/nomads-land/window",
+  "alternate_window": "oteryn:quest-callback/engenc2/nomads-land-window",
+  "hoard": "oteryn:quest-callback/great-dragon-hunt-hoard",
+  "tokens": "oteryn:quest-callback/dreamers-challenge/tokens",
+  "damselfly": "oteryn:quest-callback/authored-within-the-tides/lovers-damselfly-lure",
+  "sarina_break": "oteryn:quest-callback/thieves-guild-sarina-lock-pick-break",
+  "sarina_vase": "oteryn:quest-callback/thieves-guild-sarina-vase"
+}

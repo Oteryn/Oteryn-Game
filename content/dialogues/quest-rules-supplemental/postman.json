@@ -48,9 +48,10 @@
       "quest": "oteryn:quest.the_postman_missions_quest",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 2,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kroox.lua:70"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kroox.lua:70-73",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lokur.lua:100-102"
       ]
     },
     {
@@ -363,6 +364,38 @@
       ],
       "topics": [
         0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission04",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 13
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/postman/kevin/bones_all",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "npc": "oteryn:npc.kevin",
+      "trigger": "say",
+      "keywords": [
+        "all"
+      ],
+      "reply": [
+        "Have you brought all twenty bones for the safety fund?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kevin.lua:86"
+      ],
+      "topics": [
+        13
       ],
       "guards": [
         {
@@ -2589,6 +2622,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_fellow.lua:65"
       ],
       "topics": [
+        5,
         6
       ],
       "guards": [
@@ -3230,6 +3264,59 @@
       ]
     },
     {
+      "key": "oteryn:quest-npc/postman/kroox/measurements_early",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "npc": "oteryn:npc.kroox",
+      "trigger": "say",
+      "keywords": [
+        "lokurs measurements"
+      ],
+      "reply": [
+        "Here are the measurements for the uniform."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kroox.lua:70-73",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lokur.lua:100-102"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission07",
+          "op": "ge",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission07",
+          "op": "lt",
+          "value": 8
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_kroox",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission07",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_kroox",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/postman/dove/measurements",
       "quest": "oteryn:quest.the_postman_missions_quest",
       "npc": "oteryn:npc.dove",
@@ -3468,6 +3555,59 @@
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission07",
           "value": 7
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/postman/lokur/measurements_early",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "npc": "oteryn:npc.lokur",
+      "trigger": "say",
+      "keywords": [
+        "measurements"
+      ],
+      "reply": [
+        "My armorer Kroox knows my measurements. Ask him for them."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kroox.lua:70-73",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lokur.lua:100-102"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission07",
+          "op": "between",
+          "value": 1,
+          "maximum": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_kroox",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "effects": [
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission07",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/measurements_kroox",
+          "value": 2
         },
         {
           "kind": "set_topic",

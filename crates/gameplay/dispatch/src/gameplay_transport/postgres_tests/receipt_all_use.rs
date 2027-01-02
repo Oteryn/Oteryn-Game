@@ -61,25 +61,32 @@ fn receipt_all_use_targeted_fixture_capabilities_admit_complete_intent() -> Test
 
 #[test]
 fn receipt_all_use_writer_class_guard() -> TestResult {
-    let transform = include_str!("../consume_transform_use.rs")
-        .split("pub(super) async fn use_lottery_ticket")
-        .next()
-        .ok_or("transform USE body")?;
+    let transform =
+        include_str!("../../../../dispatch-items/src/gameplay_transport/consume_transform_use.rs")
+            .split("pub async fn use_lottery_ticket")
+            .next()
+            .ok_or("transform USE body")?;
     assert!(
         !transform.contains(".ok()??"),
         "writer errors cannot fall through to a stale source"
     );
     for (source, owner) in [
-        (include_str!("../item_use.rs"), "ConsumableReceipt::ItemUse"),
+        (
+            include_str!("../../../../dispatch-items/src/gameplay_transport/item_use.rs"),
+            "ConsumableReceipt::ItemUse",
+        ),
         (
             include_str!("../condition_potions.rs"),
             "ConsumableReceipt::ConditionPotion",
         ),
         (
-            include_str!("../item_use/rotten_essence.rs"),
+            include_str!("../../../../dispatch-items/src/gameplay_transport/item_use/rotten_essence.rs"),
             "ConsumableReceipt::RottenEssence",
         ),
-        (include_str!("../imbuement.rs"), "UseReceipt::ImbuementItem"),
+        (
+            include_str!("../../../../dispatch-progression/src/gameplay_transport/imbuement.rs"),
+            "UseReceipt::ImbuementItem",
+        ),
         (transform, "UseReceipt::ConsumeTransform"),
     ] {
         assert!(
@@ -147,7 +154,8 @@ fn receipt_all_essence_cursor_read_timeout_keeps_stream_postgres() -> TestResult
 
 #[test]
 fn receipt_all_essence_cursor_provenance_guard() -> TestResult {
-    let source = include_str!("../item_use/rotten_essence.rs");
+    let source =
+        include_str!("../../../../dispatch-items/src/gameplay_transport/item_use/rotten_essence.rs");
     assert!(
         source.find("slot.cursor(").ok_or("cursor read")?
             < source.find("pending.issued.set(").ok_or("issuance")?

@@ -288,7 +288,8 @@ fn projected_carried_slot_survives_drag_and_authoritative_removal_cancels() -> T
             entries: vec![item],
             equipment: vec![],
         }),
-        Some(Default::default()),
+        // Without container windows the carried items show in the panel of the inventory.
+        None,
         false,
         true,
     );

@@ -60,7 +60,7 @@ impl Panel {
                     .selector
                     .races
                     .iter()
-                    .chain(&self.catalogue.page.cards)
+                    .chain(self.catalogue.cards.iter())
                     .find(|c| u32::from(c.race) == r.race.get())
                     .map_or_else(|| format!("Creature {}", r.race), |c| c.name.clone());
                 (

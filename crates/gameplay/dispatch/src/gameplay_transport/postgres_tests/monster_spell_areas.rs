@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 const CANDY_HORROR: &str = "oteryn:creature.candy_horror";
+const CANOPIC_JAR: &str = "oteryn:creature.canopic_jar";
 const RECIPIENT: &str = "oteryn:creature.fire_elemental";
 
 #[test]
@@ -44,6 +45,20 @@ fn heal_monster_9x9_reaches_beyond_the_short_heal_postgres() -> TestResult {
         "heal_monster_large_area",
         "oteryn:creature.mezlon_the_defiler_stop",
         Some((13, 1, 1000)),
+    )
+}
+
+/// Crystal canopic_jar.lua: a heal of the monster itself, which players share.
+#[test]
+fn canopic_jar_restores_everybody_around_it_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(
+        admin,
+        "canopic_jar_area",
+        CANOPIC_JAR,
+        Some((9, 1000, 1500)),
     )
 }
 
@@ -353,6 +368,23 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
                 Ok(runtime.companion_snapshot(*actor).map_err(debug)?.health)
             };
             let health = health_at(x)?;
+            if caster == CANOPIC_JAR {
+                // One draw for all: the elemental is whole again long before it.
+                if health > 1 {
+                    let full = runtime
+                        .companion_policy(RECIPIENT)
+                        .map_err(debug)?
+                        .maximum_health;
+                    assert_eq!(health, (1 + maximum).min(full));
+                    let shared = i64::from(player_health - initial_health);
+                    assert!((minimum..=maximum).contains(&shared));
+                    return Ok(());
+                }
+                drop(states);
+                drop(runtime);
+                owner.clock_origin -= Duration::from_secs(2);
+                continue;
+            }
             assert_eq!(
                 player_health, initial_health,
                 "area heals skip wounded players"

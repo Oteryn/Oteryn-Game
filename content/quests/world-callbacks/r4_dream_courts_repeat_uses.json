@@ -1,0 +1,2087 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/dream-courts/door-12-pass",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 31983,
+            "y": 31960,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 30033
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31983,
+        "y": 31963,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_medusa",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_quest_doors.lua:109-120"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lantern-pass-32061-31937",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32061,
+            "y": 31937,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 29129
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32064,
+        "y": 31937,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_invisible",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_door_invisible.lua:17-25"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lantern-pass-32061-31938",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32061,
+            "y": 31938,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 29129
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32064,
+        "y": 31938,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_invisible",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_door_invisible.lua:17-25"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lantern-pass-32061-31939",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32061,
+            "y": 31939,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 29127
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32064,
+        "y": 31939,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_invisible",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_door_invisible.lua:17-25"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lantern-pass-32062-31937",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32062,
+            "y": 31937,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 29129
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32065,
+        "y": 31937,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_invisible",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_door_invisible.lua:17-25"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lantern-pass-32062-31938",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32062,
+            "y": 31938,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 29129
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32065,
+        "y": 31938,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_invisible",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_door_invisible.lua:17-25"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/lantern-pass-32062-31939",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32062,
+            "y": 31939,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 29127
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32065,
+        "y": 31939,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/door_invisible",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_door_invisible.lua:17-25"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/old-lock-pass",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32091,
+            "y": 31970,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 30037
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32091,
+        "y": 31971,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/questline",
+          "minimum": 2,
+          "maximum": 2147483647,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The lock in this door is missing. Perhaps you can find a matching lock somewhere?",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_quest_doors.lua:121-131"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-01-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33081,
+            "y": 32355,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-01-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33081,
+            "y": 32355,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-02-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33093,
+            "y": 32356,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-02-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33093,
+            "y": 32356,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-03-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33081,
+            "y": 32349,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-03-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33081,
+            "y": 32349,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-04-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33092,
+            "y": 32347,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-04-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33092,
+            "y": 32347,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-05-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33083,
+            "y": 32338,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-05-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33083,
+            "y": 32338,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-06-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33093,
+            "y": 32338,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-06-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33093,
+            "y": 32338,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-07-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33054,
+            "y": 32335,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-07-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33054,
+            "y": 32335,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-08-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33058,
+            "y": 32323,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-08-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33058,
+            "y": 32323,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-09-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33051,
+            "y": 32309,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-09-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33051,
+            "y": 32309,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-10-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33055,
+            "y": 32297,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-10-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33055,
+            "y": 32297,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-11-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33091,
+            "y": 32301,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-11-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33091,
+            "y": 32301,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-12-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33091,
+            "y": 32319,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-12-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33091,
+            "y": 32319,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-13-key",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33103,
+            "y": 32344,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 7,
+          "to": 10,
+          "of": 10
+        },
+        "item_reward_per_use": true,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i29351",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/sarcophagus-13-mummy",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33103,
+            "y": 32344,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 29349
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/tomb",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:1-79"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/sarcophagus",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "chance_band": {
+          "from": 1,
+          "to": 6,
+          "of": 10
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/table-book-return",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33619,
+            "y": 32518,
+            "floor": -15
+          },
+          "ordinal": 3,
+          "appearance": 29954
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33640,
+        "y": 32561,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 4,
+          "maximum": 2147483647,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_book_on_table.lua:19-27"
+      ],
+      "success_message": "All chants have been sung in the right order, you are deemed worthy. You are transported away...",
+      "effects": {
+        "teleport_effect": 11
+      }
+    }
+  ]
+}

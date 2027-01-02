@@ -7,13 +7,13 @@ use oteryn_protocol_oteryn::{container_tree as tree, inspection as inspect};
 use std::{collections::BTreeMap, future::Future};
 
 #[path = "full_e2ef3_e2ei-a.rs"]
-mod e2ei_a;
+pub(super) mod e2ei_a;
 
 #[path = "full_e2ef3_e2ei-c.rs"]
-mod e2ei_c;
+pub(super) mod e2ei_c;
 
 #[path = "full_e2ef3_e2ei-b.rs"]
-mod full_e2ef3_e2ei_b;
+pub(super) mod full_e2ef3_e2ei_b;
 #[cfg(test)]
 pub(super) use full_e2ef3_e2ei_b::CHAIR as FULL_I09_CHAIR;
 
@@ -40,7 +40,7 @@ const ROWS: &[Row] = &[
     },
     Row {
         id: "I06",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/corpse_decay.rs:7",
+        source: "crates/gameplay/dispatch-monsters/src/gameplay_transport/corpse_decay.rs:8",
         missing: "kill,leave-loot,observe-decay,retired-loot-unavailable,relogin-retirement",
     },
     Row {
@@ -50,12 +50,12 @@ const ROWS: &[Row] = &[
     },
     Row {
         id: "I08",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:16",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/reward_bag_use.rs:17",
         missing: "obtain-primal-bag,use-consumes-one,pinned-pool-reward,relogin-reward",
     },
     Row {
         id: "I09",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/item_transform.rs:16",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/item_transform.rs:18",
         missing: "approach-unbound-nonhouse-furniture,use-rotate,assert-definition-and-collision",
     },
     Row {
@@ -65,17 +65,17 @@ const ROWS: &[Row] = &[
     },
     Row {
         id: "I13",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:16",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/reward_bag_use.rs:17",
         missing: "obtain-bag-you-covet,use-consumes-one,pinned-pool-reward,relogin-reward",
     },
     Row {
         id: "I15",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/timed_item_clock.rs:49",
+        source: "crates/gameplay/dispatch-core/src/gameplay_transport/timed_item_clock.rs:216",
         missing: "obtain-energy-ring,equip,damage-mana-at-two-to-one,health-spill,unequip-pause,expiry,relogin-timer",
     },
     Row {
         id: "I16",
-        source: "crates/gameplay/dispatch/src/gameplay_transport/inspection.rs:644",
+        source: "crates/gameplay/dispatch-items/src/gameplay_transport/inspection.rs:287",
         missing: "inspect-applied-imbuement,assert-family-tier-time-and-weight,relogin-imbuement",
     },
 ];
@@ -207,11 +207,19 @@ async fn reward_bag(
         *candidate.entry(reference.get()).or_default() += 1;
         candidates.push(candidate);
     }
-    let response = client.use_item(item.handle).await?;
+    // The quantity check below also catches a second consumed bag.
+    let (response, disposition) = use_unless_busy(
+        client,
+        &oteryn_protocol_oteryn::world_object::encode_use_item_intent(item.handle),
+    )
+    .await?;
     if response.status != CommandStatus::Accepted
-        || response.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+        || disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
-        return Err(format!("E2EF3 reward USE refused: {response:?}").into());
+        return Err(format!(
+            "E2EF3 reward USE refused: {disposition:?} {response:?}; expected-remainder={expected:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -233,6 +241,33 @@ async fn reward_bag(
     Ok(true)
 }
 
+/// One USE of a player who clicks again while the server answers busy, which commits nothing.
+/// Only that answer is repeated: a typed `Rejected` is the server's decision and is returned.
+/// `DevClientSession::use_item` drops the reply body, so it cannot tell the two apart.
+pub(super) async fn use_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    payload: &[u8],
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    oteryn_protocol_oteryn::world_object::UseDisposition,
+)> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = client.session_mut().world_context_use(payload).await?;
+        let busy = character_prep::is_busy_refusal(reply.status, &reply.payload);
+        if !busy {
+            let disposition = crate::qualification::decode_use_reply(&reply.payload)
+                .map_err(|error| format!("USE reply {reply:?}: {error}"))?;
+            return Ok((reply, disposition));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("USE still answered busy after 10s".into());
+        }
+        evidence("E2EF3_OBSERVATION busy USE repeated");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 /// These reads intentionally use the server-issued instance handle, not Catalogue.
 async fn backpack_inspection(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -249,7 +284,7 @@ async fn backpack_inspection(
     let (response, reply) = loop {
         let response = client
             .session_mut()
-            .gated_command(
+            .settled_reply(
                 inspect::CAPABILITY_INSPECTION_V1,
                 inspect::COMMAND_TYPE_INSPECTION,
                 &payload,
@@ -444,6 +479,7 @@ fn acquisition_dispatch_decodes_the_negotiated_npc_purchase_quote() -> TestResul
     );
 
     window.details.push(NpcQuoteDetails {
+        nested_sell_units: 0,
         name: "Pick".into(),
         packed: None,
         maximum_quantity: 2,

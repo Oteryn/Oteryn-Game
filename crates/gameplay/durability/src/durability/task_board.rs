@@ -30,10 +30,10 @@ pub(crate) use soulseal_debit::spend_soulseals_in_transaction;
 mod talisman;
 mod writer;
 pub use entitlements::read_promotion_points_in_transaction;
-pub(super) use talisman::observe_board;
 pub use talisman::{
     BountyTalismanSnapshot, read_talisman_in_item_transaction, read_talisman_in_transaction,
 };
+pub(super) use talisman::{observe_board, observe_talisman};
 
 /// Immutable, bounded server content resolved from the active native generation.
 #[derive(Debug, Clone)]
@@ -106,6 +106,22 @@ pub enum TaskBoardRefusal {
     UnavailableItem,
     CapacityExceeded,
     UnsupportedEntitlement,
+}
+
+/// Whether the receipt of `action` proves the step a quest asks of the board: an accepted
+/// weekly programme, or a shop offer the player owns. An offer bought before the quest asked for
+/// it cannot be bought again, so the refusal that names it as owned proves it too.
+pub fn proves_quest_step(action: &TaskBoardAction, refusal: Option<&TaskBoardRefusal>) -> bool {
+    matches!(
+        (action, refusal),
+        (
+            TaskBoardAction::StartWeekly { .. } | TaskBoardAction::BuyShop { .. },
+            None
+        ) | (
+            TaskBoardAction::BuyShop { .. },
+            Some(TaskBoardRefusal::Rule(RuleRefusal::AlreadyPurchased))
+        )
+    )
 }
 
 #[derive(Debug, Clone)]

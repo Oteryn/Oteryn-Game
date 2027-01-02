@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.fire_axe_quest",
+      "recipe_sha256": "6522d87635f4401afb7cb8f08ae2430334a82d2e54057bf56bc92db8a365b6c2",
+      "admission": {
+        "minimum_level": 60,
+        "premium": true
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/36/definition/oteryn_recipe/payload/recipe:sha256:6522d87635f4401afb7cb8f08ae2430334a82d2e54057bf56bc92db8a365b6c2",
+        "https://tibia.fandom.com/index.php?curid=4851&oldid=855030",
+        "content/world/spawns/spawns-24000-25999.json#/records/647/declaration/points/0",
+        "content/world/placements/region-z09-x129-y123.b3:33082,31648,9-33086,31654,9",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L849-L856",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L1078-L1087"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/chosen-source/fire_axe_quest/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/fire_axe_quest/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/fire_axe_quest/s3",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2-pick",
+          "completes": false,
+          "trigger": {
+            "kind": "terrain_use",
+            "usage": {
+              "key": "oteryn:quest-terrain-use/fire-axe-pick",
+              "placement_key": 142083887401728,
+              "result": 394,
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=4851&oldid=855030",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/tile_pick.lua#L6-L12",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/lib/register_actions.lua#L611-L616",
+                "content/world/placements/region-z11-x129-y123.b3:33081,31651,11",
+                "content/interactions/terrain-tools.json:15-33"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/fire_axe_quest/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/chosen-source/fire_axe_quest/s2",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "tools": [
+                {
+                  "key": "oteryn:item.tibia.i3456",
+                  "revision": "definition-r1"
+                },
+                {
+                  "key": "oteryn:item.tibia.i9594",
+                  "revision": "definition-r1"
+                },
+                {
+                  "key": "oteryn:item.tibia.i9596",
+                  "revision": "definition-r1"
+                },
+                {
+                  "key": "oteryn:item.tibia.i9598",
+                  "revision": "definition-r1"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3-dragon-lord",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/cqj/fire_axe_quest/dragon_lord",
+              "creature": "oteryn:creature.dragon_lord",
+              "track": "oteryn:quest-progress/chosen-source/fire_axe_quest/s3",
+              "gate": "oteryn:quest-progress/chosen-source/fire_axe_quest/s1",
+              "gate_value": 1,
+              "maximum": 1,
+              "death_area": {
+                "minimum": [
+                  33082,
+                  31648,
+                  9
+                ],
+                "maximum": [
+                  33086,
+                  31654,
+                  9
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

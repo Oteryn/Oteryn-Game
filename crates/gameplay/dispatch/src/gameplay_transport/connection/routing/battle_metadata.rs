@@ -12,10 +12,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
     }
-    let Some(refs) = oteryn_protocol_oteryn::battle_metadata::decode_query(command.payload) else {
+    let Some((refs, include_summons)) =
+        oteryn_protocol_oteryn::battle_metadata::decode_filter_query(command.payload)
+    else {
         return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
     };
-    match authority.battle_metadata_query(*admitted, &refs).await {
+    match authority
+        .battle_metadata_query(*admitted, &refs, include_summons)
+        .await
+    {
         Some(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
         None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
     }

@@ -11,6 +11,7 @@ use crate::gameplay_transport::item_view::{ItemViewContinuity, SessionItemView};
 use crate::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::item_look::ItemLookResult;
+use oteryn_protocol_oteryn::presentation::PresentationEventKind;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
 /// The store of the node. It notes of each save with item actions how many it was given, how many
@@ -23,6 +24,10 @@ struct Noted<'a, 'f, 's> {
 impl ChannelStore for Noted<'_, '_, '_> {
     fn streams(&self) -> usize {
         self.store.streams()
+    }
+
+    fn lost_at(&self) -> &'static str {
+        self.store.lost_at()
     }
 
     async fn open(
@@ -154,6 +159,11 @@ pub(super) async fn verify(
         oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::Committed)
             .map_err(debug)?;
 
+    owner.states.chat.admit(
+        game_session,
+        "Eater",
+        oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1),
+    );
     // Nothing saves here, so an answer that waited for a commit would never come.
     let (retained, output) =
         wire_dispatch::exchange_retained(owner, admitted, (1..).zip(&payloads)).await?;
@@ -206,6 +216,37 @@ pub(super) async fn verify(
         .ok_or("memory answers its own command")?;
     assert_eq!(again.disposition, UseDisposition::Committed);
     assert_eq!(left(&journal)?, [2, 1], "a repeated command uses nothing");
+    // The food said its word and the potion showed its effect, each once.
+    let said: Vec<_> = owner
+        .states
+        .chat
+        .drain(game_session)
+        .into_iter()
+        .filter_map(|line| match line {
+            oteryn_protocol_oteryn::chat::ChatLine::Local { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    let word = oteryn_gameplay_items::food_words::food_words(keys[0]).ok_or("a spoken food")?;
+    assert_eq!(said, [word]);
+    let cues = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states
+            .sounds
+            .observe(&runtime, actor, game_session, 0, true)
+            .ok_or("the player sees the cues")?
+            .1
+    };
+    let shown: Vec<_> = cues
+        .iter()
+        .filter_map(|event| match event.kind {
+            PresentationEventKind::MagicEffect { effect_id, .. } => Some(("effect", effect_id)),
+            PresentationEventKind::Sound { cue_id, .. } => Some(("sound", cue_id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, [("sound", 2803), ("effect", 13), ("sound", 2787)]);
 
     // The food comes out of the nested bag while its use is not saved either. A move from
     // memory changes the place that the next action starts from.

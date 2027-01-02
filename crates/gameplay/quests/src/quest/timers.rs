@@ -13,24 +13,32 @@ pub struct Recipe {
     pub maximum_before: i64,
     pub value_after: i64,
 }
-pub const RECIPES: &[Recipe] = &[
-    Recipe {
-        key: "oteryn:quest-timer/ancient-tombs-thalas-treasure",
-        quest: "oteryn:quest.the_ancient_tombs_quest",
-        source_lease_recipe: "oteryn:quest-callback/ancient-tombs-thalas-switch",
-        track: "oteryn:quest-track/ancient-tombs/thalas-treasure",
-        maximum_before: 0,
-        value_after: 1,
-    },
-    Recipe {
-        key: "oteryn:quest-timer/ancient-tombs-diprath-treasure",
-        quest: "oteryn:quest.the_ancient_tombs_quest",
-        source_lease_recipe: "oteryn:quest-callback/ancient-tombs-diprath-switch",
-        track: "oteryn:quest-track/ancient-tombs/diprath-treasure",
-        maximum_before: 1,
-        value_after: 2,
-    },
-];
+
+use super::native_facts::{Reader, facts, record, rows, same_key};
+
+const fn read_recipe(reader: &mut Reader) -> Recipe {
+    record!(
+        reader,
+        Recipe {
+            key: text,
+            quest: text,
+            source_lease_recipe: text,
+            track: text,
+            maximum_before: i64,
+            value_after: i64,
+        }
+    )
+}
+
+pub const RECIPES: &[Recipe] = &rows!(
+    "../../../../../content/quests/native-facts/timers.json",
+    2,
+    read_recipe,
+    |a, b| same_key(a.key, b.key)
+        || same_key(a.track, b.track)
+        || same_key(a.source_lease_recipe, b.source_lease_recipe)
+);
+
 pub fn recipe(key: &str) -> Option<&'static Recipe> {
     RECIPES.iter().find(|r| r.key == key)
 }

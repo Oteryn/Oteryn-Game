@@ -17,6 +17,8 @@ pub struct Panel {
     pub title_filter: super::titles::TitleFilter,
     pub pending: bool,
     pub pending_kind: u32,
+    /// The pending read is the client's own refresh: its answer changes only the titles.
+    pub refreshing: bool,
     pub fields: [String; 4],
     pub feedback: String,
     pub summary: String,
@@ -32,6 +34,7 @@ impl Panel {
             return false;
         }
         self.pending = true;
+        self.refreshing = false;
         self.pending_kind = kind;
         self.feedback.clear();
         true

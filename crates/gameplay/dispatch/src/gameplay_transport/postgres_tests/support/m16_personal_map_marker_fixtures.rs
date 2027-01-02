@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug, id};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -15,7 +15,8 @@ use oteryn_protocol_oteryn::quest_log::{QuestLog, QuestMapMark, decode_quest_log
 
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
-pub(super) const PREFIX: &str = "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/";
+pub(super) const PREFIX: &str =
+    "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/long_lost_treasure/";
 
 const QUEST: &str = "oteryn:quest.targuna_quest";
 
@@ -44,7 +45,8 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_PERSONAL_MAP_MARKS_V1)
     );
-    let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.sterling"]).await?;
+    let [npc] =
+        super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.sterling"]).await?;
     // No predecessor progress: confirmation cannot create a personal marker.
     let (snapshot, _) =
         conversation(owner, admitted, npc, 1, &["hi", "mission", "yes"], false).await?;
@@ -165,6 +167,21 @@ async fn counts(h: &Harness) -> TestResult<(i64, i64)> {
         .fetch_one(&h.pool).await?)
 }
 
+/// The quest log of a delta that carries a map marker.
+fn marked_log(
+    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+) -> TestResult<Option<QuestLog>> {
+    if envelope.message_type() != oteryn_protocol_oteryn::MessageType::StateDelta {
+        return Ok(None);
+    }
+    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+    if delta.domain_id != 16 {
+        return Ok(None);
+    }
+    let log = decode_quest_log(delta.payload).map_err(debug)?;
+    Ok((!log.map_marks.is_empty()).then_some(log))
+}
+
 async fn conversation(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -178,7 +195,7 @@ async fn conversation(
     use oteryn_protocol_oteryn::npc_service::{NpcTalkIntent, encode_npc_talk_intent};
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType, decode_command_result,
-        decode_snapshot_chunk, decode_state_delta, decode_wire_envelope, encode_client_command,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command,
     };
     use tokio::io::AsyncWriteExt;
     owner.clock_origin = owner
@@ -186,6 +203,7 @@ async fn conversation(
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("clock")?;
     let before = *admitted;
+    let owner = &*owner;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
@@ -232,6 +250,10 @@ async fn conversation(
             loop {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                // The cadence can publish the committed marker before the command is answered.
+                if let Some(log) = marked_log(&envelope)? {
+                    marker_delta = Some(log);
+                }
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, command_id);
@@ -239,8 +261,9 @@ async fn conversation(
                         result.status,
                         if command_id < before.continuity.next_command_id {
                             CommandStatus::DuplicateReplay
-                        } else if matches!(command_id, 3 | 10) {
-                            // Missing or already advanced storage cannot confirm this transition.
+                        } else if command_id == 3 {
+                            // Missing storage cannot confirm this transition. After it (command
+                            // 10) Sterling no longer asks, so "yes" is plain talk.
                             CommandStatus::Rejected
                         } else {
                             CommandStatus::Accepted
@@ -254,24 +277,27 @@ async fn conversation(
         while wait_marker && marker_delta.is_none() {
             let frame = read_frame(&mut client).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            if envelope.message_type() == MessageType::StateDelta {
-                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id == 16 {
-                    let log = decode_quest_log(delta.payload).map_err(debug)?;
-                    if !log.map_marks.is_empty() {
-                        marker_delta = Some(log);
-                    }
-                }
+            if let Some(log) = marked_log(&envelope)? {
+                marker_delta = Some(log);
             }
         }
         client.shutdown().await?;
         Ok((snapshot.ok_or("quest snapshot")?, marker_delta))
     };
-    let (ended, result): (_, TestResult<_>) = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        super::fixture::join_two(serving, driving),
-    )
-    .await?;
+    // The node's cadence repeats a quest refresh whose read of the marks was not answered.
+    let cadence = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async {
+        loop {
+            owner.refresh_due_quest_sessions().await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }));
+    let (ended, result): (_, TestResult<_>) = tokio::select! {
+        ended = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            super::fixture::join_two(serving, driving),
+        ) => ended?,
+        () = cadence => return Err("the quest cadence ended".into()),
+    };
     if let ConnectionEnd::AdmittedThenDisconnected(current)
     | ConnectionEnd::AdmittedThenClosed(current, _) = ended
     {

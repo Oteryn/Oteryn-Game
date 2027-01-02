@@ -5,6 +5,7 @@
 pub mod achievements;
 #[path = "cyclopedia_character/profile.rs"]
 pub mod profile;
+mod guide;
 
 #[path = "cyclopedia_character/combat.rs"]
 pub mod combat;
@@ -14,18 +15,14 @@ pub mod offence;
 #[path = "cyclopedia_character/items.rs"]
 pub mod items;
 
-use crate::durability::db::commit_semantic_read;
 use super::DurabilityRoot;
-use super::character_authority::{
-    CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
-};
-use super::db::{
-    begin_semantic_transaction, lock_admission_relations,
-};
+use super::character_authority::{CharacterAuthorityError, ReconciledCharacterAuthority};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest};
+use oteryn_protocol_oteryn::character_info::{
+    HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest,
+};
 use oteryn_protocol_oteryn::cyclopedia_character::{
     CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary,
     TabExtension, TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
@@ -66,32 +63,28 @@ impl DurabilityRoot {
         let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_item_only_fence(&mut tx, &viewer_fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::character_progression::observe_item_only_fence(tx, &viewer_fence, &node).await?.is_err() {
                 return Ok(false);
             }
             let allowed = match target {
                 Some(target) => {
                     let visible = if profile {
-                        profile::profile_visible(&mut tx, viewer_fence.character_id, target).await?
+                        profile::profile_visible(tx, viewer_fence.character_id, target).await?
                     } else {
-                        character_visible(&mut tx, viewer_fence.character_id, target).await?
+                        character_visible(tx, viewer_fence.character_id, target).await?
                     };
                     if !visible {
                         false
                     } else if badges.is_empty() || target == viewer_fence.character_id {
                         true
                     } else {
-                        let visible = profile::visible_badge_ids(&mut tx, target, false).await?;
+                        let visible = profile::visible_badge_ids(tx, target, false).await?;
                         badges.iter().all(|badge| visible.contains(badge))
                     }
                 }
                 None => badges.is_empty(),
             };
-            crate::durability::db::commit_semantic_read(tx, deadline).await?;
             Ok(allowed)
         })).await.map_err(Into::into)
     }
@@ -136,6 +129,20 @@ const ACHIEVEMENTS_SQL: &str = "SELECT (SELECT count(*) FROM game_account_achiev
 const APPEARANCES_SQL: &str = "SELECT (SELECT count(*) FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid) AS total, \
  ARRAY(SELECT a.unlock_key FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid ORDER BY a.unlock_key OFFSET $2 LIMIT $3) AS keys";
 
+// One immutable receipt per delivered furniture piece, including kits already unwrapped.
+// The binding's character index bounds the scan to this buyer. Exclude restore conflicts.
+const PURCHASED_FURNITURE_SQL: &str = r#"
+SELECT count(*) FROM game_item_bindings b
+JOIN game_character_roots c USING (character_id,world_id)
+JOIN game_house_store_kits k ON k.item_instance_id=b.item_instance_id
+JOIN store_delivery_receipts r ON r.operation_id=k.operation_id AND r.item_instance_id=b.item_instance_id
+WHERE b.character_id=encode($1,'hex')::uuid AND b.cause='STORE_PURCHASE'
+  AND r.character_id=b.character_id AND r.account_id=c.account_id AND r.world_id=b.world_id
+  AND r.result='COMMITTED'
+  AND NOT EXISTS (SELECT 1 FROM game_store_restore_conflicts f
+                  WHERE f.delivery_operation_id=r.operation_id OR f.operation_id=r.operation_id)
+"#;
+
 const STORE_SUMMARY_SQL: &str = "WITH me AS (SELECT account_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid) SELECT \
  ARRAY(SELECT blessing_key FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid ORDER BY blessing_key) AS blessings, \
  (SELECT count(*) FROM game_account_prey_unlocks u JOIN me ON me.account_id=u.account_id AND me.world_id=u.world_id) AS prey_slots, \
@@ -164,11 +171,8 @@ impl DurabilityRoot {
         };
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::character_progression::observe_session_fence(tx, &fence, &node).await?.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
             let rows = sqlx::query(
@@ -184,7 +188,7 @@ impl DurabilityRoot {
             .bind(PVP_KILL_HISTORY_WINDOW_MS)
             .bind(i64::from(page.offset))
             .bind(i64::from(page.limit))
-            .fetch_all(&mut *tx).await?;
+            .fetch_all(&mut **tx).await?;
             let credits = rows.into_iter().map(|row| {
                 let occurrence: Vec<u8> = row.try_get("occurrence")?;
                 let victim: Vec<u8> = row.try_get("victim")?;
@@ -195,7 +199,6 @@ impl DurabilityRoot {
                     final_blow: row.try_get("final_blow")?,
                 })
             }).collect::<Result<Vec<_>, super::DurabilityError>>()?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(credits))
         })).await?
     }
@@ -249,21 +252,18 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let viewer = viewer_fence.character_id;
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_item_only_fence(&mut tx, &viewer_fence, &node).await?.is_err() {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::character_progression::observe_item_only_fence(tx, &viewer_fence, &node).await?.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
-            let allowed: bool = character_visible(&mut tx, viewer, target).await?;
+            let allowed: bool = character_visible(tx, viewer, target).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             let id = target.as_bytes().to_vec();
             let (offset, limit) = (i64::from(page.offset), i64::from(page.limit));
             let mut extension = TabExtension::default();
             let view = match tab {
                 CharacterTab::GeneralStats => {
-                    let Some(row) = sqlx::query(GENERAL_STATS_SQL).bind(&id).fetch_optional(&mut *tx).await? else {
+                    let Some(row) = sqlx::query(GENERAL_STATS_SQL).bind(&id).fetch_optional(&mut **tx).await? else {
                         return Ok(Err(CharacterAuthorityError::Rejected));
                     };
                     let mut skills = [0; 7];
@@ -301,7 +301,7 @@ impl DurabilityRoot {
                 }
                 CharacterTab::RecentDeaths => {
                     let window = now_unix_ms.saturating_sub(HISTORY_WINDOW_MS);
-                    let rows = sqlx::query(DEATHS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut *tx).await?;
+                    let rows = sqlx::query(DEATHS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut **tx).await?;
                     let mut entries = Vec::with_capacity(rows.len());
                     let mut details = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -322,7 +322,7 @@ impl DurabilityRoot {
                 }
                 CharacterTab::RecentPvpKills => {
                     let window = now_unix_ms.saturating_sub(PVP_KILL_HISTORY_WINDOW_MS);
-                    let rows = sqlx::query(KILLS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut *tx).await?;
+                    let rows = sqlx::query(KILLS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut **tx).await?;
                     let mut entries = Vec::with_capacity(rows.len());
                     for row in rows {
                         let status = if row.try_get::<i16, _>("status")? == 2 { KillStatus::GuildWar } else { KillStatus::Unjustified };
@@ -333,14 +333,18 @@ impl DurabilityRoot {
                 }
                 CharacterTab::Achievements | CharacterTab::Appearances => {
                     let sql = if tab == CharacterTab::Achievements { ACHIEVEMENTS_SQL } else { APPEARANCES_SQL };
-                    let row = sqlx::query(sql).bind(&id).bind(offset).bind(limit).fetch_one(&mut *tx).await?;
+                    let row = sqlx::query(sql).bind(&id).bind(offset).bind(limit).fetch_one(&mut **tx).await?;
                     let total = narrow(row.try_get::<i64, _>("total")?)?;
                     let keys = row.try_get("keys")?;
                     if tab == CharacterTab::Achievements { TabView::Achievements { total, keys } } else { TabView::Appearances { total, keys } }
                 }
                 CharacterTab::StoreSummary => {
-                    let row = sqlx::query(STORE_SUMMARY_SQL).bind(&id).fetch_one(&mut *tx).await?;
+                    let row = sqlx::query(STORE_SUMMARY_SQL).bind(&id).fetch_one(&mut **tx).await?;
                     TabView::StoreSummary(StoreSummary {
+                        purchased_furniture: if viewer == target {
+                            let count: i64 = sqlx::query_scalar(PURCHASED_FURNITURE_SQL).bind(&id).fetch_one(&mut **tx).await?;
+                            Some(narrow(count)?)
+                        } else { None },
                         blessings: row.try_get("blessings")?,
                         permanent_prey_slots: narrow(row.try_get::<i64, _>("prey_slots")?)?,
                         prey_wildcards: narrow(row.try_get::<i64, _>("wildcards")?)?,
@@ -348,7 +352,7 @@ impl DurabilityRoot {
                     })
                 }
                 CharacterTab::Inspection => {
-                    let rows = sqlx::query(INSPECTION_SQL).bind(&id).fetch_all(&mut *tx).await?;
+                    let rows = sqlx::query(INSPECTION_SQL).bind(&id).fetch_all(&mut **tx).await?;
                     let mut items = Vec::with_capacity(rows.len());
                     for row in rows {
                         items.push(EquippedItem {
@@ -363,7 +367,7 @@ impl DurabilityRoot {
                     let bytes: Option<Vec<u8>> = sqlx::query_scalar(
                         "SELECT CASE $2 WHEN 8 THEN offence WHEN 9 THEN defence WHEN 10 THEN misc END \
                          FROM game_character_cyclopedia_combat WHERE character_id=encode($1,'hex')::uuid",
-                    ).bind(&id).bind(i32::from(tab as u8)).fetch_optional(&mut *tx).await?;
+                    ).bind(&id).bind(i32::from(tab as u8)).fetch_optional(&mut **tx).await?;
                     let Some(bytes) = bytes else {
                         return Ok(Err(CharacterAuthorityError::Rejected));
                     };
@@ -375,7 +379,6 @@ impl DurabilityRoot {
                     TabView::Combat(value)
                 }
             };
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok((view, extension)))
         })).await?
     }

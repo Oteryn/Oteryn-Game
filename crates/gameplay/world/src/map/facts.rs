@@ -23,6 +23,18 @@
 //!   facts and revision in the same per-Channel fact overlay. Snapshots pin both together.
 //!   House tiles and durable/pickupable items are refused; restart restores base orientations.
 
+oteryn_gameplay_world_change::content_constants! {
+    "../../../../../content/movement/terrain-actions.json",
+    cask_action: u16,
+    opened_cask: u16,
+    cask: u16,
+    silver_key: u16,
+}
+const SILVER_KEY: u16 = FACTS.silver_key;
+const CASK_ACTION: u16 = FACTS.cask_action;
+const OPENED_CASK: u16 = FACTS.opened_cask;
+const CASK: u16 = FACTS.cask;
+
 mod journal;
 
 use super::door::{self, DoorBook, DoorStates, PaletteDoor};
@@ -34,7 +46,9 @@ use super::{LoadError, TileView, palette_appearance};
 use oteryn_gameplay_content::content::world_reward_claims::{
     BoundCell, is_fixed_native_reward_fixture,
 };
-use oteryn_protocol_oteryn::world_map::{MAX_BASE_ORDINAL, MapDefinition};
+use oteryn_protocol_oteryn::world_map::{
+    MAX_BASE_ORDINAL, MapDefinition, VIEW_HEIGHT, VIEW_WIDTH, floors_in_view,
+};
 use oteryn_world_bundle::bundle::{Family, Manifest, PaletteEntry, Sector, TerrainKind};
 use oteryn_world_bundle::sector::Attrs;
 mod source_bindings;
@@ -49,9 +63,11 @@ pub use source_container_capacity::captured_source_capacity;
 mod source_containers;
 pub use source_containers::CapturedMapItem;
 
+mod creature_race;
 mod creature_visuals;
 mod feroxa_map_phases;
 mod flat_ground_push;
+pub use creature_race::CreatureRace;
 pub use creature_visuals::{CreatureMeleeDamage, CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;
@@ -61,7 +77,7 @@ pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
     PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
     QuestPortalStep, QuestSceneMutation, QuestTimedPassage, RafzaneElevator,
-    SourceBossLeverProjection, TemporaryQuestPortal, TimedSwapOwner, TimedSwapTile,
+    SourceBossLeverProjection, TemporaryQuestPortal, TimedSwapOwner, TimedSwapTile, cake_bridge,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -81,7 +97,7 @@ impl MovementSpeech {
         runtime: &crate::foundation::ChannelRuntimeV1,
         actor: crate::foundation::ExactActorRef,
         talk_type: u8,
-        text: &'static str,
+        text: &str,
     ) -> Option<Self> {
         runtime.owner_fence().ok()?;
         if !runtime.contains_live_creature(actor)
@@ -197,7 +213,8 @@ struct PlacedDoorEntry {
 #[derive(Debug, Default)]
 pub struct BundleFacts {
     daily_variant_passages: BTreeSet<(u16, u16, i8)>,
-    palette: Vec<PaletteFacts>,
+    // The large facts that boot settles are shared by every Channel and copy of this map.
+    palette: Arc<Vec<PaletteFacts>>,
     /// Movement targets may be unplaced; these are resolved by the same served Item index.
     movement_definitions: BTreeMap<u16, EntryFacts>,
     /// Blocking facts retained from the same native owner as unplaced states.
@@ -206,13 +223,13 @@ pub struct BundleFacts {
     /// `(compact id, palette index)` ascending by id, for the ids only one palette entry has.
     ids: Vec<(u32, u32)>,
     /// `(placement key, placement)` ascending by key.
-    placements: Vec<(u64, Placement)>,
+    placements: Arc<Vec<(u64, Placement)>>,
     depot_towns: BTreeSet<u16>,
-    map_source_items: BTreeMap<u64, CapturedMapItem>,
-    map_source_children: BTreeMap<u64, Vec<u64>>,
+    map_source_items: Arc<BTreeMap<u64, CapturedMapItem>>,
+    map_source_children: Arc<BTreeMap<u64, Vec<u64>>>,
     unsupported_source_containers: BTreeSet<u64>,
     /// Ascending `(tile, source House id)`, retained from the bundle's tile fact.
-    houses: Vec<(TilePos, u32)>,
+    houses: Arc<Vec<(TilePos, u32)>>,
     house_doors: Vec<(TilePos, u32, u8, Option<u64>)>,
     doors: DoorBook,
     door_entry: BTreeMap<TilePos, Vec<PlacedDoorEntry>>,
@@ -234,8 +251,9 @@ impl BundleFacts {
     ) {
         self.daily_variant_passages.extend(positions);
     }
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn fresh_for_test(&self) -> Self {
+    /// The same settled facts for another Channel, with doors and every other changing fact as
+    /// they were when the bundle was booted.
+    pub(super) fn for_channel(&self) -> Self {
         Self {
             palette: self.palette.clone(),
             movement_definitions: self.movement_definitions.clone(),
@@ -250,9 +268,21 @@ impl BundleFacts {
             houses: self.houses.clone(),
             daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self.house_doors.clone(),
-            doors: self.doors.fresh_for_test(),
-            ..Self::default()
+            doors: self.doors.for_channel(),
+            door_entry: self.door_entry.clone(),
+            rotations: Mutex::default(),
+            callbacks: Arc::default(),
+            monster_steps: Mutex::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn shares_settled_facts(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.palette, &other.palette)
+            && Arc::ptr_eq(&self.placements, &other.placements)
+            && Arc::ptr_eq(&self.map_source_items, &other.map_source_items)
+            && Arc::ptr_eq(&self.map_source_children, &other.map_source_children)
+            && Arc::ptr_eq(&self.houses, &other.houses)
     }
 
     /// A qualified Source owner may use the same bounded volatile-item model
@@ -290,6 +320,41 @@ impl BundleFacts {
         )
     }
 
+    /// The placements of every tile that a client inside `bounds` sees. The private map keeps
+    /// the whole base map, so a tile past the bounds is still in the window, and a compact id
+    /// shared by several palette rows has no facts without its placement.
+    fn viewed_placements(&self, bounds: [i32; 6]) -> Vec<(u64, Placement)> {
+        let floor = |z: i32| i16::try_from(z).ok().and_then(floors_in_view);
+        let (Some(top), Some(bottom)) = (floor(bounds[4]), floor(bounds[5])) else {
+            return Vec::new();
+        };
+        // A window is shifted by one tile for each floor away from the player's.
+        let shift = i32::from(*bottom.end() - *top.start());
+        let (across, down) = (VIEW_WIDTH + shift, VIEW_HEIGHT + shift);
+        let edge = |at: i32| at.clamp(0, i32::from(u16::MAX)) as u16;
+        let (first_y, last_y) = (edge(bounds[1] - down), edge(bounds[3] + down));
+        let mut placements = Vec::new();
+        // Keys ascend by x, then y, so each column is one contiguous range.
+        for x in edge(bounds[0] - across)..=edge(bounds[2] + across) {
+            let at = |y, floor| TilePos { x, y, floor };
+            let (Some(low), Some(high)) = (
+                view::placement_key(at(first_y, 0), 0),
+                view::placement_key(at(last_y, -15), MAX_BASE_ORDINAL),
+            ) else {
+                continue;
+            };
+            let start = self.placements.partition_point(|(key, _)| *key < low);
+            let end = self.placements.partition_point(|(key, _)| *key <= high);
+            let column = self.placements[start..end].iter().filter(|(key, _)| {
+                view::placement_of(*key).is_some_and(|(pos, _)| {
+                    (*top.start()..=*bottom.end()).contains(&-i16::from(pos.floor))
+                })
+            });
+            placements.extend(column.cloned());
+        }
+        placements
+    }
+
     /// Share immutable palette identities, copying only this bounded activity's
     /// placement provenance. Scope-ephemeral facts always start empty.
     pub(super) fn activity_copy(&self, bounds: [i32; 6]) -> Self {
@@ -302,61 +367,46 @@ impl BundleFacts {
                 && bounds[4] <= z
                 && z <= bounds[5]
         };
-        let mut placements = Vec::new();
-        for z in bounds[4]..=bounds[5] {
-            for y in bounds[1]..=bounds[3] {
-                for x in bounds[0]..=bounds[2] {
-                    let (Ok(x), Ok(y), Ok(floor)) =
-                        (u16::try_from(x), u16::try_from(y), i8::try_from(-z))
-                    else {
-                        continue;
-                    };
-                    let pos = TilePos { x, y, floor };
-                    let (Some(low), Some(high)) = (
-                        view::placement_key(pos, 0),
-                        view::placement_key(pos, MAX_BASE_ORDINAL),
-                    ) else {
-                        continue;
-                    };
-                    let start = self.placements.partition_point(|(key, _)| *key < low);
-                    let end = self.placements.partition_point(|(key, _)| *key <= high);
-                    placements.extend_from_slice(&self.placements[start..end]);
-                }
-            }
-        }
-        placements.sort_unstable_by_key(|(key, _)| *key);
+        let placements = self.viewed_placements(bounds);
         Self {
             palette: self.palette.clone(),
             movement_definitions: self.movement_definitions.clone(),
             movement_solidities: self.movement_solidities.clone(),
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
-            placements,
+            placements: Arc::new(placements),
             depot_towns: self.depot_towns.clone(),
-            map_source_items: self
-                .map_source_items
-                .iter()
-                .filter(|(key, _)| view::placement_of(**key).is_some_and(|(pos, _)| inside(pos)))
-                .map(|(key, node)| (*key, node.clone()))
-                .collect(),
-            map_source_children: self
-                .map_source_children
-                .iter()
-                .filter(|(key, _)| view::placement_of(**key).is_some_and(|(pos, _)| inside(pos)))
-                .map(|(key, children)| (*key, children.clone()))
-                .collect(),
+            map_source_items: Arc::new(
+                self.map_source_items
+                    .iter()
+                    .filter(|(key, _)| {
+                        view::placement_of(**key).is_some_and(|(pos, _)| inside(pos))
+                    })
+                    .map(|(key, node)| (*key, node.clone()))
+                    .collect(),
+            ),
+            map_source_children: Arc::new(
+                self.map_source_children
+                    .iter()
+                    .filter(|(key, _)| {
+                        view::placement_of(**key).is_some_and(|(pos, _)| inside(pos))
+                    })
+                    .map(|(key, children)| (*key, children.clone()))
+                    .collect(),
+            ),
             unsupported_source_containers: self
                 .unsupported_source_containers
                 .iter()
                 .filter(|key| view::placement_of(**key).is_some_and(|(pos, _)| inside(pos)))
                 .copied()
                 .collect(),
-            houses: self
-                .houses
-                .iter()
-                .filter(|(pos, _)| inside(*pos))
-                .copied()
-                .collect(),
+            houses: Arc::new(
+                self.houses
+                    .iter()
+                    .filter(|(pos, _)| inside(*pos))
+                    .copied()
+                    .collect(),
+            ),
             daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
@@ -393,19 +443,21 @@ impl BundleFacts {
             movement_solidities: self.movement_solidities.clone(),
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
-            placements: self
-                .placements
-                .iter()
-                .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
-                .cloned()
-                .collect(),
+            placements: Arc::new(
+                self.placements
+                    .iter()
+                    .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
+                    .cloned()
+                    .collect(),
+            ),
             depot_towns: self.depot_towns.clone(),
-            houses: self
-                .houses
-                .iter()
-                .filter(|(pos, _)| inside(*pos))
-                .copied()
-                .collect(),
+            houses: Arc::new(
+                self.houses
+                    .iter()
+                    .filter(|(pos, _)| inside(*pos))
+                    .copied()
+                    .collect(),
+            ),
             daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
@@ -555,9 +607,9 @@ impl BundleFacts {
         let bound_allowed = !after.bound
             || match self.terrain_tool_action(key) {
                 Some(Some(101)) => true,
-                Some(Some(40041))
+                Some(Some(CASK_ACTION))
                     if matches!(after.definition, MapDefinition::Item(_))
-                        && matches!(after.appearance_id, 3134 | 4848) =>
+                        && matches!(after.appearance_id, OPENED_CASK | CASK) =>
                 {
                     // M08's quest cask keeps its authored action through opening
                     // and regrowth. That action never admits another bound item.
@@ -566,7 +618,7 @@ impl BundleFacts {
                         .ok()
                         .and_then(|i| self.palette.get(self.placements[i].1.palette as usize))
                         .is_some_and(|source| {
-                            source.family == Family::Item && source.facts.appearance_id == 4848
+                            source.family == Family::Item && source.facts.appearance_id == CASK
                         })
                 }
                 _ => false,
@@ -735,7 +787,8 @@ impl BundleFacts {
         }
         let facts = EntryFacts {
             bound: placement.bound
-                && (entry.facts.appearance_id != 2969 || self.loose_source_key(key).is_none()),
+                && (entry.facts.appearance_id != SILVER_KEY
+                    || self.loose_source_key(key).is_none()),
             pickupable: entry.facts.pickupable && !placement.fixed_reward,
             count: u32::from(placement.count),
             sub_type: u32::from(placement.sub_type),
@@ -790,7 +843,7 @@ impl BundleFacts {
             .ok()?;
         let placement = &self.placements[found].1;
         let entry = self.palette.get(placement.palette as usize)?;
-        if entry.facts.appearance_id != 2969
+        if entry.facts.appearance_id != SILVER_KEY
             || !entry.facts.pickupable
             || placement.dropped
             || self.house_tile(pos)

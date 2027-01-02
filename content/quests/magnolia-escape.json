@@ -1,0 +1,16 @@
+{
+  "magnolia_torch": "oteryn:quest-callback/authored-shards/magnolia-torch",
+  "magnolia_icicles": "oteryn:quest-callback/authored-shards/magnolia-icicles",
+  "torch": [
+    33934,
+    32757,
+    -9
+  ],
+  "icicles": [
+    33925,
+    32758,
+    -9
+  ],
+  "torch_id": 216,
+  "icicles_id": 6966
+}

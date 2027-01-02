@@ -1004,8 +1004,8 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
 
-        // Both quests' authored admissions require a live Premium activation.
-        let premium = if matches!(case, Case::Koshei | Case::Wine) {
+        // Every listed quest's authored admission or chest requires live Premium.
+        let premium = if fire_axe || matches!(case, Case::DoubleHero | Case::Koshei | Case::Wine) {
             use crate::gameplay_transport::spell_premium_coordinator::{
                 SpellPremiumCoordinator, purchase_fixture,
             };
@@ -1065,6 +1065,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 &mut command,
                 &mut position,
                 local(entry),
+                0,
             )
             .await?;
             assert_eq!(
@@ -1101,6 +1102,38 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                     .fetch_one(&h.pool)
                     .await?;
+        }
+        if fire_axe {
+            // The authored admission asks for level 60, and completion for the guardian kill
+            // and the pick passage; the full journey earns both, here they are before-state.
+            let mut owner = deps.owner(&h, &authority);
+            owner.states = std::sync::Arc::clone(&channel_states);
+            owner.clock_origin = clock_origin;
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = catalogue.clone();
+            admitted.runtime_actor = Some(deps.actor);
+            super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+                &h,
+                &owner,
+                admitted.game_session_id,
+            )
+            .await?;
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
+            deps.initialize(&owner).await;
+            super::questpc6_fibula_route_fixtures::level(&owner, &mut admitted, 60).await?;
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                &h,
+                &owner,
+                &admitted,
+                &["s2", "s3"].map(|stage| {
+                    let quest = "oteryn:quest-progress/chosen-source/fire_axe_quest";
+                    (format!("{quest}/{stage}"), 1)
+                }),
+                61,
+            )
+            .await?;
         }
         for index in 0..choices.len() {
             let position_index = if reverse {
@@ -1189,7 +1222,13 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 &mut admitted,
                 &mut command,
                 &mut position,
-                destination,
+                // Beside the chest: its own tile and those of its neighbours send a player back.
+                MovementLocalPosition {
+                    x: i32::from(x),
+                    y: i32::from(y),
+                    floor: -i16::from(floor),
+                },
+                1,
             )
             .await?;
             let key = if fire_axe || alawar || skull {
@@ -1783,23 +1822,19 @@ async fn walk(
     stream: &mut crate::gameplay_transport::connection::AdmittedSession,
     command: &mut u64,
     position: &mut MovementLocalPosition,
-    destination: MovementLocalPosition,
+    target: MovementLocalPosition,
+    reach: u32,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDisposition, decode_step_result,
         encode_step_intent,
     };
-    assert_eq!(position.floor, destination.floor);
-    while *position != destination {
-        let (direction, dx, dy) = if position.x < destination.x {
-            (StepDirection::East, 1, 0)
-        } else if position.x > destination.x {
-            (StepDirection::West, -1, 0)
-        } else if position.y < destination.y {
-            (StepDirection::South, 0, 1)
-        } else {
-            (StepDirection::North, 0, -1)
-        };
+    assert_eq!(position.floor, target.floor);
+    let path = super::desert_earned_route_fixtures::source_path(owner, stream, target, |cell| {
+        cell.x.abs_diff(target.x).max(cell.y.abs_diff(target.y)) <= reach
+    })
+    .await?;
+    for (direction, next) in path {
         let reply = super::quest_world_callbacks_fixtures::wire(
             owner,
             stream,
@@ -1813,8 +1848,7 @@ async fn walk(
             StepDisposition::Moved
         );
         *command += 1;
-        position.x += dx;
-        position.y += dy;
+        *position = next;
     }
     Ok(())
 }

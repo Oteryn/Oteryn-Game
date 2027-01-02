@@ -1,0 +1,2896 @@
+{
+  "schema": 1,
+  "provenance": "authored",
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-access/plagirath",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33201,
+          "y": 31425,
+          "floor": -11
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/defeat/the_lord_of_the_lice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33238,
+        "y": 31477,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/defeat/the_lord_of_the_lice": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/access/plagirath",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_plagirath_access.lua:3-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:275-278",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:2-7"
+      ],
+      "failure_teleport": {
+        "x": 33199,
+        "y": 31425,
+        "floor": -11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-access/razzagorn",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33395,
+          "y": 32460,
+          "floor": -13
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/defeat/the_shatterer",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33437,
+        "y": 32443,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/defeat/the_shatterer": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/access/razzagorn",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_razzagorn_access.lua:3-24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:280-283",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_the_shatterer_kill.lua:82-108"
+      ],
+      "failure_teleport": {
+        "x": 33397,
+        "y": 32460,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-colour/54381",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 32779,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33451,
+            "y": 32779,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/colour/54381",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:2-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:43-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:366-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-colour/54382",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33448,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33448,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/colour/54382",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:2-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:43-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:371-374",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-colour/54383",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33450,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33450,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/colour/54383",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:2-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:43-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:376-379",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-colour/54384",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33452,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33452,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/colour/54384",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:2-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:43-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:381-384",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-colour/54385",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33454,
+          "y": 32804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33454,
+            "y": 32804,
+            "floor": -10
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/first_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/colour/54385",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:2-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_color_levers.lua:43-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:386-389",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:102"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-entrance",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33275,
+          "y": 32388,
+          "floor": -8
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33319,
+        "y": 32317,
+        "floor": -13
+      },
+      "minimum_level": 150,
+      "failure_teleport": {
+        "x": 33275,
+        "y": 32390,
+        "floor": -8
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/access": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/entrance",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:18-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1897-1902",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-105",
+        "docs/agents/tasks/QCX-ferumbras-ascension.md:15"
+      ],
+      "requires_premium": true,
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/mazoran",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33585,
+          "y": 32699,
+          "floor": -14
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/mazoran",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33614,
+        "y": 32679,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/mazoran": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/mazoran",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:38-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/plagirath",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33174,
+          "y": 31511,
+          "floor": -13
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/plagirath",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33204,
+        "y": 31510,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/plagirath": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/plagirath",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:20-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/ragiaz",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33482,
+          "y": 32345,
+          "floor": -13
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/ragiaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33466,
+        "y": 32392,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/ragiaz": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/ragiaz",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:14-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/razzagorn",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33413,
+          "y": 32467,
+          "floor": -14
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/razzagorn",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33357,
+        "y": 32440,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/razzagorn": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/razzagorn",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:26-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/shulgrax",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33486,
+          "y": 32796,
+          "floor": -13
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/shulgrax",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33459,
+        "y": 32820,
+        "floor": -14
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/shulgrax": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/shulgrax",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:44-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/tarbaz",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33460,
+          "y": 32853,
+          "floor": -11
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/tarbaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33427,
+        "y": 32852,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/tarbaz": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/tarbaz",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:8-13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/the_lord_of_the_lice",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33226,
+          "y": 31478,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/the_lord_of_the_lice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33237,
+        "y": 31477,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/the_lord_of_the_lice": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/the_lord_of_the_lice",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:2-7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/the_shatterer",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33393,
+          "y": 32438,
+          "floor": -14
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/the_shatterer",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33436,
+        "y": 32443,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/the_shatterer": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/the_shatterer",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_the_shatterer_kill.lua:82-108",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_lever.lua:1-23"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-exit/zamulosh",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33644,
+          "y": 32764,
+          "floor": -11
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/zamulosh",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33678,
+        "y": 32758,
+        "floor": -13
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/exit/zamulosh": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/exit/zamulosh",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ],
+      "failure_teleport": {
+        "x": 33319,
+        "y": 32318,
+        "floor": -13
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-grave-flower/33384-32324",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33384,
+            "y": 32324,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22873
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/grave-flower/33384-32324",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 22874,
+        "reset_after_ms": 120000,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3661",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/grave-flower/33384-32324",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_grave_flower.lua:10-17",
+        "content/world/placements/region-z10-x130-y126.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-grave-flower/33392-32393",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33392,
+            "y": 32393,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 22873
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/grave-flower/33392-32393",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 22874,
+        "reset_after_ms": 120000,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3661",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/grave-flower/33392-32393",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_grave_flower.lua:10-17",
+        "content/world/placements/region-z11-x130-y126.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-grave-flower/33395-32351",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33395,
+            "y": 32351,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 22873
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/grave-flower/33395-32351",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 22874,
+        "reset_after_ms": 120000,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3661",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/grave-flower/33395-32351",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_grave_flower.lua:10-17",
+        "content/world/placements/region-z11-x130-y126.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-grave-flower/33411-32397",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33411,
+            "y": 32397,
+            "floor": -11
+          },
+          "ordinal": 4,
+          "appearance": 22873
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/grave-flower/33411-32397",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 22874,
+        "reset_after_ms": 120000,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3661",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/grave-flower/33411-32397",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_grave_flower.lua:10-17",
+        "content/world/placements/region-z11-x130-y126.b3:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/corrupted",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32719,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 32719,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/corrupted/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/corrupted",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33628,
+                "y": 32721,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32721,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/corrupted",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:1-426",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:308-313",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/desert",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32683,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 32683,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/desert/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/desert",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33631,
+                "y": 32685,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32685,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/desert",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_desert.lua:1-405",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:290-295",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/dimension",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32719,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 32719,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/dimension/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/dimension",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33631,
+                "y": 32721,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32721,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/dimension",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_dimension.lua:1-441",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:314-319",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/entry-1",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33666,
+          "y": 32624,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33666,
+            "y": 32624,
+            "floor": -11
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33630,
+        "y": 32651,
+        "floor": -12
+      },
+      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/access": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/entry-1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_habitats_access.lua:1-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2326-2332",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "failure_teleport": {
+        "x": 33666,
+        "y": 32626,
+        "floor": -11
+      },
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/entry-2",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33629,
+          "y": 32621,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33629,
+            "y": 32621,
+            "floor": -11
+          },
+          "appearance": 1949,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33630,
+        "y": 32651,
+        "floor": -12
+      },
+      "failure_message": "You not proven your worth. There is no escape for you here.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/access": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/entry-2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_habitats_access.lua:1-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2326-2332",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "failure_teleport": {
+        "x": 33629,
+        "y": 32623,
+        "floor": -11
+      },
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/grass",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32665,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 32665,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/grass/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/grass",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33631,
+                "y": 32667,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32667,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/grass",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_grass.lua:1-473",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:278-283",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/ice",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33631,
+          "y": 32701,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33631,
+            "y": 32701,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/ice/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/ice",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33631,
+                "y": 32703,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33631,
+            "y": 32703,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/ice",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_ice.lua:1-488",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:302-307",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/lever-1",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32616,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 32616,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/access": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/lever-1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_lever.lua:2-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:320-325"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/lever-2",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33671,
+          "y": 32623,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 33671,
+            "y": 32623,
+            "floor": -11
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/access",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "lever": [
+        9125,
+        9126
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/access": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/lever-2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_lever.lua:2-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:320-325"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/mushroom",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32683,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 32683,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/mushroom/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/mushroom",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33628,
+                "y": 32685,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32685,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/mushroom",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_mushroom.lua:1-441",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:284-289",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/roshamuul",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32665,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 32665,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/roshamuul/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/roshamuul",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33628,
+                "y": 32667,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32667,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/roshamuul",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_roshamuul.lua:1-514",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:272-277",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/venom",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33628,
+          "y": 32701,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33628,
+            "y": 32701,
+            "floor": -12
+          },
+          "appearance": 9125,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/count",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/venom/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 3600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "transform": 9126,
+        "reset_after_ms": 3600000,
+        "timed_swap": {
+          "swap": "fa/habitat/venom",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33628,
+                "y": 32703,
+                "floor": -12
+              },
+              "items": [
+                22196
+              ],
+              "blocked": true
+            }
+          ]
+        },
+        "magic": {
+          "position": {
+            "x": 33628,
+            "y": 32703,
+            "floor": -12
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The room transforms into a completely different landscape.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/venom",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_venom.lua:1-497",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:296-301",
+        "content/world/placements/region-z12-x131-y127.b3:1",
+        "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/count": 0
+      },
+      "failure_message": "The lever are stuck, need some time to it can be movable again."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-notes/1",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32795,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22253
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/fa/notes",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Suddenly, you see the big picture. It all makes sense now. And then you despair.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/fa/notes": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/notes/1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz_notes.lua:2-21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3470-3478",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-notes/2",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33492,
+            "y": 32783,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 22252
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/fa/notes",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Suddenly, you see the letter A. It all makes sense now. And then you know the secret.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/fa/notes": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/notes/2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz_notes.lua:2-21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3470-3478",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/mazoran",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33614,
+            "y": 32672,
+            "floor": -15
+          },
+          "ordinal": 3,
+          "appearance": 22177
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/mazoran",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/mazoran": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/mazoran",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z15-x131-y127.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/plagirath",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33204,
+            "y": 31503,
+            "floor": -13
+          },
+          "ordinal": 3,
+          "appearance": 22180
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/plagirath",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/plagirath": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/plagirath",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z13-x129-y123.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/ragiaz",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33466,
+            "y": 32385,
+            "floor": -13
+          },
+          "ordinal": 3,
+          "appearance": 22175
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/ragiaz",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/ragiaz": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/ragiaz",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z13-x130-y126.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/razzagorn",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33357,
+            "y": 32433,
+            "floor": -13
+          },
+          "ordinal": 3,
+          "appearance": 22174
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/razzagorn",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/razzagorn": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/razzagorn",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z13-x130-y126.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/shulgrax",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33459,
+            "y": 32813,
+            "floor": -14
+          },
+          "ordinal": 3,
+          "appearance": 22179
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/shulgrax",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/shulgrax": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/shulgrax",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z14-x130-y128.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/tarbaz",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33427,
+            "y": 32845,
+            "floor": -13
+          },
+          "ordinal": 3,
+          "appearance": 22178
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/tarbaz",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/tarbaz": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/tarbaz",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z13-x130-y128.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-piece/zamulosh",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33678,
+            "y": 32751,
+            "floor": -13
+          },
+          "ordinal": 3,
+          "appearance": 22176
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/zamulosh",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22182",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "failure_message": "You already teleported this part of the Godbreaker to Mazarius.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/zamulosh": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/piece/zamulosh",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "content/world/placements/region-z13-x131-y127.b3:1"
+      ],
+      "success_message": "You send this part of the Godbreaker to Mazarius."
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-return",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33317,
+          "y": 32315,
+          "floor": -13
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/razzagorn",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/ragiaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/zamulosh",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/mazoran",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/tarbaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/shulgrax",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/plagirath",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33275,
+        "y": 32390,
+        "floor": -9
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/razzagorn": 0,
+        "oteryn:quest-progress/fa/piece/ragiaz": 0,
+        "oteryn:quest-progress/fa/piece/zamulosh": 0,
+        "oteryn:quest-progress/fa/piece/mazoran": 0,
+        "oteryn:quest-progress/fa/piece/tarbaz": 0,
+        "oteryn:quest-progress/fa/piece/shulgrax": 0,
+        "oteryn:quest-progress/fa/piece/plagirath": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/return",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:1-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1891-1896"
+      ],
+      "failure_teleport": {
+        "x": 33275,
+        "y": 32390,
+        "floor": -8
+      },
+      "minimum_level": 150,
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/final",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33324,
+          "y": 31372,
+          "floor": -14
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33270,
+        "y": 31474,
+        "floor": -14
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/final",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:44-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:60-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1945-1950"
+      ],
+      "success_message": "The portal leads you to the final challenge.",
+      "failure_teleport": {
+        "x": 33324,
+        "y": 31374,
+        "floor": -14
+      },
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/plagirath",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33199,
+          "y": 31439,
+          "floor": -13
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33230,
+        "y": 31493,
+        "floor": -13
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/plagirath",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:14-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:60-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1915-1920"
+      ],
+      "failure_teleport": {
+        "x": 33197,
+        "y": 31438,
+        "floor": -13
+      },
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/ragiaz",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33432,
+          "y": 32332,
+          "floor": -14
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33452,
+        "y": 32356,
+        "floor": -13
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/ragiaz",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:8-13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:60-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1909-1914"
+      ],
+      "failure_teleport": {
+        "x": 33432,
+        "y": 32330,
+        "floor": -14
+      },
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/razzagorn",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33402,
+          "y": 32406,
+          "floor": -15
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33380,
+        "y": 32454,
+        "floor": -14
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/razzagorn",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:20-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:60-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1921-1926"
+      ],
+      "failure_teleport": {
+        "x": 33399,
+        "y": 32402,
+        "floor": -15
+      },
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/shulgrax",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33477,
+          "y": 32698,
+          "floor": -14
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/flower/timer",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33436,
+        "y": 32800,
+        "floor": -13
+      },
+      "failure_teleport": {
+        "x": 33477,
+        "y": 32700,
+        "floor": -14
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/flower/timer": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/shulgrax",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:38-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:94-119",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1939-1944",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:38-44"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/tarbaz",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33482,
+          "y": 32775,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33419,
+        "y": 32841,
+        "floor": -11
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/tarbaz",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:60-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1903-1908"
+      ],
+      "failure_teleport": {
+        "x": 33484,
+        "y": 32775,
+        "floor": -12
+      },
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-seal/zamulosh",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33662,
+          "y": 32682,
+          "floor": -10
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33680,
+        "y": 32736,
+        "floor": -11
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/seal/zamulosh",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:26-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:60-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1927-1932"
+      ],
+      "failure_teleport": {
+        "x": 33664,
+        "y": 32682,
+        "floor": -10
+      },
+      "effects": {
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-stair/down",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33271,
+          "y": 32395,
+          "floor": -7
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/piece/razzagorn",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/ragiaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/zamulosh",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/mazoran",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/tarbaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/shulgrax",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/piece/plagirath",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33271,
+        "y": 32396,
+        "floor": -9
+      },
+      "effects": {
+        "facing": "south"
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/piece/razzagorn": 0,
+        "oteryn:quest-progress/fa/piece/ragiaz": 0,
+        "oteryn:quest-progress/fa/piece/zamulosh": 0,
+        "oteryn:quest-progress/fa/piece/mazoran": 0,
+        "oteryn:quest-progress/fa/piece/tarbaz": 0,
+        "oteryn:quest-progress/fa/piece/shulgrax": 0,
+        "oteryn:quest-progress/fa/piece/plagirath": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/stair/down",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_stair.lua:1-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:26-44"
+      ],
+      "failure_teleport": {
+        "x": 33271,
+        "y": 32396,
+        "floor": -8
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-stair/up",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33271,
+          "y": 32395,
+          "floor": -9
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "teleport": {
+        "x": 33271,
+        "y": 32394,
+        "floor": -7
+      },
+      "effects": {
+        "facing": "north"
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/stair/up",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_stair.lua:34-43"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-zamulosh/34313",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33637,
+          "y": 32650,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33637,
+            "y": 32650,
+            "floor": -12
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33618,
+        "y": 32620,
+        "floor": -10
+      },
+      "failure_teleport": {
+        "x": 33635,
+        "y": 32650,
+        "floor": -12
+      },
+      "failure_message": "You don't have access to this teleport yet.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/zamulosh/34313",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "success_message": "What was wrong is not necessarily right now. Nevertheless you nade it further.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-zamulosh/34314",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33629,
+          "y": 32739,
+          "floor": -12
+        },
+        "native": {
+          "position": {
+            "x": 33629,
+            "y": 32739,
+            "floor": -12
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 8,
+          "maximum": 9,
+          "set": 9
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "teleport": {
+        "x": 33618,
+        "y": 32620,
+        "floor": -10
+      },
+      "failure_teleport": {
+        "x": 33627,
+        "y": 32739,
+        "floor": -12
+      },
+      "failure_message": "You don't have access to this teleport yet.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0
+      },
+      "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Bazir - Zamulosh's Seal",
+        "oteryn-authored:ferumbras-ascension/zamulosh/34314",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2314-2325",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "success_message": "What was wrong is not necessarily right now. Nevertheless you nade it further.",
+      "requires_world_admission": true,
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      }
+    }
+  ]
+}

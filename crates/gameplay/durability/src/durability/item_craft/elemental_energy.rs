@@ -1,5 +1,6 @@
 //! Energy soil's Ground mint shares the carried craft's physical transaction.
 use super::*;
+use crate::durability::item_imbuement::CRAFT_ITEMS;
 
 /// Resource admission only. The craft owner has already checked the actual
 /// recovery, Node, scope and current equipment fence in this transaction.
@@ -58,7 +59,7 @@ pub(super) async fn create(
 ) -> Result<(), DurabilityError> {
     permit.check_scope(fence.runtime_scope)?;
     let policy = native
-        .item_policy("oteryn:item.tibia.i2126", "definition-r1")
+        .item_policy(CRAFT_ITEMS.soil, "definition-r1")
         .ok_or(DurabilityError::InvalidStoredState)?;
     if !matches!(
         super::super::native_world_items::source_magic_field(policy),
@@ -81,7 +82,7 @@ pub(super) async fn create(
         fence,
         request.command,
         json!({"recipe":"oteryn:elemental_energy_field.crystal","craft_transaction":parent,
-            "item":item,"key":"oteryn:item.tibia.i2126","revision":"definition-r1","count":1,
+            "item":item,"key":CRAFT_ITEMS.soil,"revision":"definition-r1","count":1,
             "source":request.source,"content_digest":native.source_digest(),
             "placement":request.gathering.as_ref().map(|g|&g.mutation.placement)}),
         &transaction,
@@ -93,8 +94,8 @@ pub(super) async fn create(
         .bind(&transaction).bind(&event).bind(&item).bind(parent)
         .bind(fence.scope_ownership_generation.get().to_string()).bind(&envelope)
         .execute(&mut ***tx).await?;
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT item_instance_id,world_id,'Item','oteryn:item.tibia.i2126','definition-r1',1,1,transaction_id FROM game_elemental_energy_field_receipts WHERE transaction_id=$1::uuid")
-        .bind(&transaction).execute(&mut ***tx).await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT item_instance_id,world_id,'Item',$2,'definition-r1',1,1,transaction_id FROM game_elemental_energy_field_receipts WHERE transaction_id=$1::uuid")
+        .bind(&transaction).bind(CRAFT_ITEMS.soil).execute(&mut ***tx).await?;
     sqlx::query("INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context) SELECT item_instance_id,world_id,channel_id,scope_generation,spatial_position,convert_to('elemental-energy-soil','UTF8'),map_revision,content_revision,placement_context FROM game_elemental_energy_field_receipts WHERE transaction_id=$1::uuid")
         .bind(&transaction).execute(&mut ***tx).await?;
     sqlx::query("INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,event_type_id,schema_revision,retention_profile_id,item_instance_id,occurred_at,expires_at,envelope,envelope_sha256,publication_state) VALUES($1::uuid,$2::uuid,1,1,2,$3,$4,$5::uuid,$6,$6+$7,$8,sha256($8),1)")

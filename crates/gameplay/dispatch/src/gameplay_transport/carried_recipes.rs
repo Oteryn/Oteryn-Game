@@ -6,6 +6,7 @@ use super::item_view::ItemKey;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::durability::reward_claim_mint::{QuestCarriedUse, QuestRewardAdmission};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_tool_use::carried_refusal;
 use oteryn_gameplay_quests::quest::reward_callbacks;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent};
 
@@ -124,6 +125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         }
+        let refused = carried_refusal(&bound);
         let callback = {
             let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
             let tracks = sessions
@@ -154,13 +156,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .all(|op| op.advisory_holds(catalogue, tracks))
                     })
             });
-            let Some(callback) = selected.next() else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
+            let callback = selected.next().cloned();
             if selected.next().is_some() {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            callback.clone()
+            callback
+        };
+        let quests = self.quests();
+        let Some(callback) = callback else {
+            quests.say_use_lines(command, refused);
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        let Some(scripted) = quests
+            .admit_reward_scripts(&callback.key, actor, command_ref, intent)
+            .await
+        else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -193,7 +204,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 QuestTransitionRequest {
-                    transition_key: callback.key,
+                    transition_key: callback.key.clone(),
                     cause: QuestCause::Command(command_ref),
                 },
                 std::sync::Arc::clone(catalogue),
@@ -220,10 +231,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
         }
-        Ok(Some(outcome(if committed {
+        if matches!(result, QuestTransitionOutcome::Committed(_)) {
+            quests.say_use_lines(command, &callback.reply);
+            quests.show_use_cues(actor, &callback.magic_effects).await;
+        } else if !committed {
+            quests.say_use_lines(command, &callback.failure_reply);
+        }
+        let disposition = if committed {
             UseDisposition::Committed
         } else {
             UseDisposition::Rejected
-        })))
+        };
+        quests.settle_reward_scripts(scripted, disposition).await;
+        Ok(Some(outcome(disposition)))
     }
 }

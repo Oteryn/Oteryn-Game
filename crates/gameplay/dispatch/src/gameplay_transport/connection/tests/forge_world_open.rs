@@ -626,7 +626,8 @@ fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + S
 #[test]
 fn forge_world_open_lookup_returns_busy_without_running_recovery()
 -> Result<(), Box<dyn Error + Send + Sync>> {
-    let source = include_str!("../../forge_world_open.rs");
+    let source =
+        include_str!("../../../../../dispatch-items/src/gameplay_transport/forge_world_open.rs");
     assert!(!source.contains("spell_lane_permit("));
     assert!(!source.contains("loop_ground("));
     // The held and parked states are rejected by both checks. The second check

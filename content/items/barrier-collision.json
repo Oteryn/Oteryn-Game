@@ -1,0 +1,5 @@
+{
+  "barriers": [2128, 2130, 10181, 10182],
+  "blocks_movement": [2128, 2130],
+  "blocks_projectile": [2128, 10181]
+}

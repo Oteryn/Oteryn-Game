@@ -1,23 +1,34 @@
 //! Source guards for the cross-crate holder contract. PostgreSQL and wire
 //! behavior is exercised by the separately mounted integration regressions.
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "three source scans share one package list"
+)]
+#[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 #[test]
 fn creature_push_can_name_spell_state_without_test_reexports() {
-    let push = include_str!("creature_push.rs");
+    let push = include_str!("../../../dispatch-movement/src/gameplay_transport/creature_push.rs");
     let imports = push
         .split_once("enum Target")
         .map_or("", |(imports, _)| imports);
     assert!(
-        imports.contains("use super::actor_spell::ChannelSpellStates;"),
+        imports.contains("\nuse oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;"),
         "creature push needs the production spell state import"
     );
 }
 
 #[test]
 fn house_acl_contention_retries_the_required_appearance_read() {
-    let observation = include_str!("appearance_change/observation.rs");
+    let observation = include_str!(
+        "../../../dispatch-items/src/gameplay_transport/appearance_change/observation.rs"
+    );
     let house = include_str!("connection/serve/house_hireling/mod.rs");
-    let house_read = include_str!("appearance_change/observation/house.rs");
+    let house_read = include_str!(
+        "../../../dispatch-items/src/gameplay_transport/appearance_change/observation/house.rs"
+    );
     assert!(observation.contains("retry.retries_changed_snapshot().await"));
     assert!(house_read.contains("AppearanceWriteError::HouseAccessChanged"));
     assert!(
@@ -47,7 +58,8 @@ fn house_move_checkout_and_receipt_failures_have_distinct_exits() {
     assert!(retry.contains("write.is_not_issued()"));
     assert!(retry.contains("ItemMutationReceipt::UnissuedMove"));
 
-    let equipment = include_str!("equipment_move.rs");
+    let equipment =
+        include_str!("../../../dispatch-movement/src/gameplay_transport/equipment_move.rs");
     let (_, busy) = equipment
         .split_once("super::CheckoutOutcome::Busy(_) if house =>")
         .unwrap_or_default();
@@ -76,7 +88,10 @@ fn house_move_probe_parks_and_conflicts_keep_the_original_owner_evidence() {
     assert!(probe.contains("return Err(busy)"));
     assert!(live.contains("return Dispatch::Retry(busy)"));
 
-    let recovery = include_str!("use_receipt_recovery.rs");
+    let recovery = concat!(
+        include_str!("use_receipt_recovery.rs"),
+        include_str!("../../../dispatch-items/src/gameplay_transport/use_receipt_recovery.rs")
+    );
     assert!(recovery.contains("ItemMutationReceipt::UnissuedMove =>"));
     assert!(recovery.contains("ReceiptOutcome::NotIssued => return absent()"));
     let (_, house_receipt) = recovery
@@ -113,7 +128,9 @@ fn kept_logout_session_read_uses_the_foreground_holder_queue() {
 
 #[test]
 fn field_step_reproves_its_predecessor_after_detached_sql() {
-    let ingress = include_str!("field_step_ingress.rs");
+    let ingress = include_str!(
+        "../../../dispatch-movement/src/gameplay_transport/actor_spell/field_step_ingress.rs"
+    );
     let (before, detached) = ingress.split_once("drop(previous);").unwrap_or_default();
     assert!(before.contains("previous.permit.read_fence()"));
     let (sql, publish) = detached
@@ -125,7 +142,10 @@ fn field_step_reproves_its_predecessor_after_detached_sql() {
 
 #[test]
 fn carried_and_equipped_inspection_share_a_detached_read_fence() {
-    let inspection = include_str!("inspection.rs");
+    let inspection = concat!(
+        include_str!("inspection.rs"),
+        include_str!("../../../dispatch-items/src/gameplay_transport/inspection.rs")
+    );
     assert!(inspection.contains("struct InspectionRead(SpellLaneReadFence)"));
     assert!(inspection.contains(".try_observe_unchanged(&self.0)"));
     assert!(inspection.contains("InspectionRetry::Changed => budget.retries_changed_snapshot()"));
@@ -133,7 +153,8 @@ fn carried_and_equipped_inspection_share_a_detached_read_fence() {
 
 #[test]
 fn movement_preflight_refusals_have_closed_operator_evidence() {
-    let source = include_str!("paced_movement.rs");
+    let source =
+        include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs");
     let (_, after_rotten) = source
         .split_once("runtime.note_rotten_movement_time(now).is_err()")
         .unwrap_or_default();
@@ -150,13 +171,20 @@ fn movement_preflight_refusals_have_closed_operator_evidence() {
 #[test]
 fn initial_join_appearance_uses_bounded_required_observation() {
     let initial = include_str!("connection/appearance_change.rs");
-    let observation = include_str!("appearance_change/observation.rs");
+    let observation = include_str!(
+        "../../../dispatch-items/src/gameplay_transport/appearance_change/observation.rs"
+    );
     assert!(
         initial.contains("let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;")
     );
     assert!(initial.contains("with_join_deadline(deadline, projected)"));
     assert!(!initial.contains("crate::durability::holder_deadline().is_some(),"));
-    assert!(observation.contains(".scope((), super::super::within_operation(deadline, read))"));
+    assert!(
+        observation
+            .split_whitespace()
+            .collect::<String>()
+            .contains(".scope((),oteryn_gameplay_dispatch_core::gameplay_transport::within_operation(deadline,read),)")
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -199,33 +227,76 @@ async fn cancelled_logout_hands_its_fence_to_control_loss() -> Result<(), Box<dy
 /// The busy-holder routes: a refused holder checkout issued nothing, so it is mapped
 /// only by `checkout_outcome` (to `HolderBusy`) and never matched, swallowed, retried
 /// as a stale move or reported as an unknown outcome at a call site.
-const CHECKOUT_ROUTES: [(&str, &str); 12] = [
+const CHECKOUT_ROUTES: [(&str, &str); 19] = [
     ("field_removal.rs", include_str!("field_removal.rs")),
+    (
+        "field_removal.rs",
+        include_str!("../../../dispatch-combat/src/gameplay_transport/field_removal.rs"),
+    ),
     ("item_craft.rs", include_str!("item_craft.rs")),
     (
+        "item_craft.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft.rs"),
+    ),
+    (
         "item_craft/conversion.rs",
-        include_str!("item_craft/conversion.rs"),
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/conversion.rs"),
     ),
     ("item_craft/rope.rs", include_str!("item_craft/rope.rs")),
+    (
+        "rope.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/rope.rs"),
+    ),
     (
         "item_craft/skinning.rs",
         include_str!("item_craft/skinning.rs"),
     ),
     (
+        "item_craft/skinning.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/skinning.rs"),
+    ),
+    (
         "item_craft/terrain.rs",
         include_str!("item_craft/terrain.rs"),
     ),
+    (
+        "item_craft/terrain.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_craft/terrain.rs"),
+    ),
     ("item_move.rs", include_str!("item_move.rs")),
-    ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
-    ("loop_move.rs", include_str!("loop_move.rs")),
-    ("paced_movement.rs", include_str!("paced_movement.rs")),
+    (
+        "item_move.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_move.rs"),
+    ),
+    (
+        "loop_map_pickup.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs"),
+    ),
+    (
+        "loop_move.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_move.rs"),
+    ),
+    (
+        "paced_movement.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs"),
+    ),
     (
         "paced_movement/special_movement.rs",
-        include_str!("paced_movement/special_movement.rs"),
+        include_str!(
+            "../../../dispatch-core/src/gameplay_transport/paced_movement/special_movement.rs"
+        ),
+    ),
+    (
+        "paced_movement/special_movement.rs",
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement.rs"
+        ),
     ),
     (
         "paced_movement/special_movement/door.rs",
-        include_str!("paced_movement/special_movement/door.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement/door.rs"
+        ),
     ),
 ];
 
@@ -242,14 +313,33 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
         "connection/routing/item_move.rs",
         include_str!("connection/routing/item_move.rs"),
     ),
-    ("equipment_move.rs", include_str!("equipment_move.rs")),
+    (
+        "equipment_move.rs",
+        include_str!("../../../dispatch-core/src/gameplay_transport/equipment_move.rs"),
+    ),
+    (
+        "equipment_move.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/equipment_move.rs"),
+    ),
     (
         "loop_move/house_container.rs",
-        include_str!("loop_move/house_container.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/loop_move/house_container.rs"
+        ),
     ),
     ("item_move.rs", include_str!("item_move.rs")),
-    ("loop_map_pickup.rs", include_str!("loop_map_pickup.rs")),
-    ("loop_move.rs", include_str!("loop_move.rs")),
+    (
+        "item_move.rs",
+        include_str!("../../../dispatch-items/src/gameplay_transport/item_move.rs"),
+    ),
+    (
+        "loop_map_pickup.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_map_pickup.rs"),
+    ),
+    (
+        "loop_move.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/loop_move.rs"),
+    ),
     (
         "composed_admission/objects.rs",
         include_str!("composed_admission/objects.rs"),
@@ -260,17 +350,36 @@ const FIFO_CONSUMERS: &[(&str, &str)] = &[
     ),
     (
         "quest_callbacks/rafzane_elevator.rs",
-        include_str!("quest_callbacks/rafzane_elevator.rs"),
+        include_str!(
+            "../../../dispatch-quests/src/gameplay_transport/quest_callbacks/rafzane_elevator.rs"
+        ),
     ),
     ("quest_callbacks.rs", include_str!("quest_callbacks.rs")),
-    ("paced_movement.rs", include_str!("paced_movement.rs")),
+    (
+        "quest_callbacks.rs",
+        include_str!("../../../dispatch-quests/src/gameplay_transport/quest_callbacks.rs"),
+    ),
+    (
+        "paced_movement.rs",
+        include_str!("../../../dispatch-movement/src/gameplay_transport/paced_movement.rs"),
+    ),
     (
         "paced_movement/special_movement.rs",
-        include_str!("paced_movement/special_movement.rs"),
+        include_str!(
+            "../../../dispatch-core/src/gameplay_transport/paced_movement/special_movement.rs"
+        ),
+    ),
+    (
+        "paced_movement/special_movement.rs",
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement.rs"
+        ),
     ),
     (
         "paced_movement/special_movement/door.rs",
-        include_str!("paced_movement/special_movement/door.rs"),
+        include_str!(
+            "../../../dispatch-movement/src/gameplay_transport/paced_movement/special_movement/door.rs"
+        ),
     ),
 ];
 
@@ -463,8 +572,9 @@ fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
 
 #[test]
 fn holder_fifo_checkout_refusals_are_not_erased_by_transport_source() -> std::io::Result<()> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gameplay_transport");
-    let mut pending = vec![root.clone()];
+    let gameplay = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let roots = dispatch_packages::transport_roots(&gameplay)?;
+    let mut pending = roots.clone();
     let mut violations = Vec::new();
     while let Some(directory) = pending.pop() {
         for entry in std::fs::read_dir(directory)? {
@@ -482,9 +592,12 @@ fn holder_fifo_checkout_refusals_are_not_erased_by_transport_source() -> std::io
                     .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
             {
                 let code = compact_code(&std::fs::read_to_string(&path)?);
-                let check_legacy = CHECKOUT_ROUTES
-                    .iter()
-                    .any(|(name, _)| path == root.join(name));
+                let check_legacy = CHECKOUT_ROUTES.iter().any(|(name, _)| {
+                    roots.iter().any(|root| {
+                        path == root.join(name)
+                            || path == root.join("gameplay_transport").join(name)
+                    })
+                });
                 violations.extend(
                     swallowed_checkout_offsets(&code, check_legacy)
                         .into_iter()
@@ -718,12 +831,11 @@ mod checkout_sources {
     fn audit_sources() -> std::io::Result<CheckoutAudit> {
         let dispatch = Path::new(env!("CARGO_MANIFEST_DIR"));
         let server = dispatch.join("../../../apps/game-server");
-        let mut pending = vec![
-            dispatch.join("src"),
-            dispatch.join("tests"),
-            server.join("src"),
-            server.join("tests"),
-        ];
+        let mut pending = vec![server.join("src"), server.join("tests")];
+        for package in super::dispatch_packages::dispatch_packages(&dispatch.join(".."))? {
+            pending.push(package.join("src"));
+            pending.extend(Some(package.join("tests")).filter(|tests| tests.is_dir()));
+        }
         let mut results = CheckoutAudit::default();
         while let Some(directory) = pending.pop() {
             for entry in std::fs::read_dir(directory)? {

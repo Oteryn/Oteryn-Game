@@ -288,6 +288,7 @@ impl ChannelActorCarrier {
             .map(|entry| RewardDamageShare {
                 character: entry.character,
                 total: entry.total,
+                summon: entry.summon_total,
                 lease_generation: entry.high_water.map(|(lease, _, _, _)| lease),
                 session: entry.high_water.map(|(_, session, _, _)| session),
                 last_damage_at_ms: entry.last_damage_at_ms,
@@ -520,7 +521,9 @@ impl ChannelActorCarrier {
             if position.floor != content.entry_start().floor
                 || !ARENA_X.contains(&position.x)
                 || !ARENA_Y.contains(&position.y)
-                || (stack == SoulpitStack::Boss && (position.x, position.y) != (32376, 31144))
+                || (stack == SoulpitStack::Boss
+                    && [position.x, position.y]
+                        != oteryn_gameplay_content::content::soulpit_activity::layout::BOSS)
             {
                 return Err(CarrierError::PositionSnapshotMismatch);
             }

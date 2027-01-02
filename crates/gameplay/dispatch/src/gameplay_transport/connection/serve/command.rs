@@ -3,6 +3,7 @@ use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
 
 use super::*;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
+use crate::gameplay_transport::connection::routing::DecidedRoute as _;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
     item_use::from_memory::StoredItems,
@@ -42,6 +43,16 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
         });
     }
     ServeEnd::Disconnected
+}
+
+/// Names the cause of a logout that ended before its owner saw it. The client only learns that
+/// it can try again.
+pub(super) fn note_unserved_logout(command: ClientCommandView<'_>, stage: &'static str) {
+    if command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+        && crate::gameplay_transport::current_write().is_not_issued()
+    {
+        operator_event(&format!("event=logout_busy stage={stage}"));
+    }
 }
 
 /// [`disconnected`] for the House loop, which runs its commands outside the command future: it
@@ -547,7 +558,7 @@ where
     let command = decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
         .ok();
-    // Any command may write what a step reads, but for a plain step and the three that change
+    // Any command may write what a step reads, but for a plain step and those that change
     // runtime state only. This one place covers every write a command makes for its own
     // Character; other writers drop the copy themselves.
     let _copies = command
@@ -557,6 +568,7 @@ where
                 COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
                     | wire::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
                     | wire::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+                    | wire::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
                     | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
             )
         })
@@ -666,13 +678,23 @@ where
             {
                 view.remember_plain_use(command.command_id, handle);
             }
-            session.commands.track_reply_receipt(command);
+            session
+                .commands
+                .track_reply_receipt(session.admitted.game_session_id, command);
             let selected = session.selected_capabilities;
             if !answers_from_memory(command.command_type)
                 && !looks_past_memory(command, &selected)
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
-                return Ok(integrity::refusal(&selected, command.command_type));
+                // The save of earlier actions is late: the database is busy, and nothing ran.
+                note_unserved_logout(command, "stored_items");
+                let refused = integrity::refusal(&selected, command.command_type);
+                return Ok(busy_after_expiry(
+                    selected,
+                    command,
+                    crate::gameplay_transport::current_write(),
+                    refused,
+                ));
             }
             let route = crate::durability::track_holder_use(async {
                 let entered = crate::gameplay_transport::current_write();
@@ -681,6 +703,12 @@ where
                 let settled = matches!(&dispatch, Ok(Dispatch::Use(use_outcome))
                     if session.commands.has_proven_item_use(command, use_outcome.disposition));
                 let dispatch = if settled {
+                    if matches!(&dispatch, Ok(Dispatch::Use(use_outcome))
+                        if use_outcome.disposition
+                            == oteryn_protocol_oteryn::world_object::UseDisposition::Committed)
+                    {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::forget_parking();
+                    }
                     dispatch
                 } else {
                     park_refused_route(command, &selected, entered, dispatch)
@@ -718,6 +746,8 @@ where
 /// the item move, the equipment hotkey, Quick Loot, a look and an open container. The last two
 /// only read. They show what memory knows, wait for the save when they need more, and leave the
 /// copy in memory as it is.
+/// The rest neither reads nor writes a stored item: riding, VIP lists, status, map marks, console
+/// chat, raids, party skulls, the sanction record and the highscores.
 /// Before every other command the actions of the session are saved, so an owner that reads and
 /// writes the database never meets rows that are behind what the player was shown. Without a list
 /// of the Channel that costs nothing.
@@ -751,6 +781,20 @@ fn answers_from_memory(command_type: u32) -> bool {
             | wire::condition_status::COMMAND_TYPE_CONDITION_STATUS_QUERY
             | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
             | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
+            | wire::actor_motion::COMMAND_TYPE_MOUNT
+            | wire::vip::COMMAND_TYPE_VIP_LIST
+            | wire::vip::COMMAND_TYPE_VIP_CONSENT
+            | wire::vip::COMMAND_TYPE_VIP_QUERY
+            | wire::zones_nologout::COMMAND_TYPE_PLAYER_STATUS_QUERY
+            | wire::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY
+            | wire::chat::console::COMMAND
+            | wire::raid_schedule::COMMAND_TYPE_RAID_SCHEDULE_QUERY
+            | wire::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+            | wire::sanction_record::COMMAND_TYPE_SANCTION_RECORD_QUERY
+            | wire::highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+            | wire::highscores_catalogue::COMMAND_CATALOGUE
+            | wire::highscores_catalogue::COMMAND_QUERY
+            | wire::highscores_catalogue::COMMAND_BATTLEYE_CATALOGUE
     )
 }
 
@@ -772,7 +816,9 @@ fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabili
         | wire::store::browse::COMMAND_TYPE_BANNERS
         | wire::house::COMMAND_TYPE_HOUSE_QUERY
         | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST
-        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => true,
+        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        | wire::party::COMMAND_TYPE_PARTY_QUERY => true,
+        COMMAND_TYPE_CHAT_INTENT => chat_needs_no_item(command.payload),
         wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         wire::item_forge::COMMAND_TYPE_ITEM_FORGE => {
             wire::item_forge::Request::decode(command.payload).is_some_and(|request| {
@@ -781,6 +827,21 @@ fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabili
         }
         _ => false,
     }
+}
+
+/// Chat that only a player or a channel hears. A plain `Say` may greet an NPC, whose answer reads
+/// carried items, so it waits; so does a payload that does not decode.
+fn chat_needs_no_item(payload: &[u8]) -> bool {
+    wire::chat::guild_guest::is_extension(payload)
+        || wire::chat::decode_chat_intent(payload).is_ok_and(|intent| {
+            !matches!(
+                intent,
+                wire::chat::ChatIntent::Say {
+                    mode: wire::chat::ChatSpeechMode::Say,
+                    ..
+                }
+            )
+        })
 }
 
 fn looks_at_npc_shop(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
@@ -826,15 +887,13 @@ fn park_refused_route(
         Ok(Dispatch::ContainerView(wire::container_tree::ContainerViewOutcome::Stale, None)) => {
             true
         }
-        // A USE owner reports a refused lane or read as a receipt it could not read, and the
-        // legacy owners report every failure as a write that may have been issued. The checks
-        // below decide that from the passes this attempt really made.
-        Ok(Dispatch::Interrupted(
-            WriteState::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-            )
-            | WriteState::IssuedUnknown(_),
-        )) => item_use,
+        // An owner reports a refused lane or read as a receipt it could not read, and the legacy
+        // USE owners report every failure as a write that may have been issued. The checks below
+        // decide that from the passes this attempt really made.
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        ))) => true,
+        Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => item_use,
         Ok(dispatch) if rejected_without_reason(dispatch) => true,
         // The serve loop would replace this answer of an owner that could not read.
         Ok(Dispatch::Use(_)) => item_use && read_failed_here,
@@ -1211,6 +1270,7 @@ where
         return Ok(());
     }
     if recovering && !issued_item {
+        note_unserved_logout(command, "receipt_recovery");
         let dispatch = wake_exit::resolve(
             &session.admitted,
             command,
@@ -1251,14 +1311,27 @@ where
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
+        note_unserved_logout(
+            command,
+            match (woken, park) {
+                (false, _) => "command_rate",
+                (true, Some(ParkWake::Expired)) => "parked_expired",
+                (true, _) => "input_permit",
+            },
+        );
         let dispatch = if woken {
-            resolve_input_unavailable(
+            let refused = resolve_input_unavailable(
                 &session.admitted,
                 command,
                 write,
                 park == Some(ParkWake::Expired),
                 session.item_view.as_mut(),
-            )?
+            )?;
+            if park == Some(ParkWake::Expired) {
+                busy_after_expiry(session.selected_capabilities, command, write, refused)
+            } else {
+                refused
+            }
         } else if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
             routing::forge_world_open::refusal(session.admitted, command.payload)
         } else {
@@ -1527,6 +1600,14 @@ where
     } else if guard_deferred
         || (woken && (input_permit.is_none() || tokio::time::Instant::now() >= execution_deadline))
     {
+        note_unserved_logout(
+            command,
+            if guard_deferred {
+                "input_guard"
+            } else {
+                "input_permit"
+            },
+        );
         resolve_input_unavailable(
             &session.admitted,
             command,
@@ -1544,6 +1625,7 @@ where
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
+        note_unserved_logout(command, "input_permit");
         resolve_input_unavailable(
             &session.admitted,
             command,
@@ -1568,6 +1650,7 @@ where
                 session,
                 command,
                 arrived_while_buffered,
+                buffered_original.then_some(received_at),
             )),
         )
         .await
@@ -2110,6 +2193,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => matches!(
             wire::container_tree::decode_container_view_intent(payload),
             Ok(wire::container_tree::ContainerViewIntent::Open { .. }
+                | wire::container_tree::ContainerViewIntent::OpenDestination { .. }
                 | wire::container_tree::ContainerViewIntent::Up { .. })
         ),
         wire::depot::COMMAND_TYPE_DEPOT_INTENT => {
@@ -2159,7 +2243,12 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         | wire::cyclopedia_tracker::COMMAND_TYPE_BESTIARY_TRACKER
         | wire::cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER => payload.is_empty(),
         wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS => wire::exiva::Request::decode(payload)
-            .is_some_and(|request| request.operation == wire::exiva::Operation::List),
+            .is_some_and(|request| {
+                matches!(
+                    request.operation,
+                    wire::exiva::Operation::List | wire::exiva::Operation::GuildList
+                )
+            }),
         wire::item_forge::COMMAND_TYPE_ITEM_FORGE => wire::item_forge::Request::decode(payload)
             .is_some_and(|request| request.operation == wire::item_forge::Operation::QueryHistory),
         wire::hireling::COMMAND_TYPE_HIRELING => matches!(
@@ -2258,7 +2347,9 @@ fn retain_walk_failure(
     Ok(())
 }
 
-fn resolve_input_unavailable(
+/// The answer to a command that got no input permit because its guard was busy. The party and VIP
+/// commands say so, like the charm queries, so that the client asks again.
+pub(super) fn resolve_input_unavailable(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
     write: WriteState,
@@ -2268,11 +2359,17 @@ fn resolve_input_unavailable(
     use oteryn_protocol_oteryn::charm_progression::{
         COMMAND_TYPE_CHARM_PROGRESSION, catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY,
     };
+    use oteryn_protocol_oteryn::party::{COMMAND_TYPE_PARTY_INTENT, COMMAND_TYPE_PARTY_QUERY};
+    use oteryn_protocol_oteryn::vip::COMMAND_TYPE_VIP_QUERY;
 
     if write.is_not_issued()
         && matches!(
             command.command_type,
-            COMMAND_TYPE_CHARM_PROGRESSION | COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+            COMMAND_TYPE_CHARM_PROGRESSION
+                | COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+                | COMMAND_TYPE_PARTY_QUERY
+                | COMMAND_TYPE_PARTY_INTENT
+                | COMMAND_TYPE_VIP_QUERY
         )
     {
         return Ok(Dispatch::Reply(
@@ -2442,6 +2539,68 @@ pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) ->
             || result::unavailable_payload(command_type, selected)
                 .is_ok_and(|typed| typed.is_empty())))
     .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
+}
+
+/// A parked command that ran out of time before it wrote anything only met the busy holder. It
+/// says so in place of the empty or plain refusal of its codec. A command that names its busy
+/// refusal itself, or that has another contract for it (see [`busy_refusal`]), keeps its answer.
+pub(super) fn busy_after_expiry(
+    selected: SelectedCapabilities,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    refused: Dispatch,
+) -> Dispatch {
+    use oteryn_protocol_oteryn::{
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT, house::COMMAND_TYPE_GUILDHALL_LEADERSHIP,
+        logout::COMMAND_TYPE_LOGOUT_INTENT,
+    };
+    let kind = command.command_type;
+    let names_busy = matches!(
+        kind,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | COMMAND_TYPE_GUILDHALL_LEADERSHIP
+            | COMMAND_TYPE_LOGOUT_INTENT
+    ) && matches!(&refused, Dispatch::Reply(_, reason) if !reason.is_empty());
+    if !write.is_not_issued()
+        || names_busy
+        || !selected.command_selected(kind)
+        || routing::npc_trade::packed_command(&selected, command)
+    {
+        return refused;
+    }
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Dispatch::Reply(CommandStatus::Accepted, payload);
+    }
+    match busy_refusal(selected, kind) {
+        Some(payload) => Dispatch::Reply(CommandStatus::Rejected, payload),
+        None => refused,
+    }
+}
+
+/// What a route answers when the busy holder took its result: the attempt repeats if the holder
+/// was refused, and a pass that ran out of time is told as busy. `None` when the error is the
+/// command's own, or when a write may have been sent.
+pub(in crate::gameplay_transport::connection) fn busy_attempt(
+    error: &crate::durability::DurabilityError,
+    read_only: bool,
+) -> Option<Dispatch> {
+    if crate::gameplay_transport::current_write().has_issued_write() {
+        return None;
+    }
+    if let Some(busy) = crate::durability::checkout_refusal_ended_attempt(read_only) {
+        return Some(Dispatch::Retry(busy));
+    }
+    let transient = error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        );
+    (transient && (read_only || crate::durability::attempt_only_read())).then(|| {
+        Dispatch::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
 }
 
 pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
@@ -2673,7 +2832,9 @@ mod consumable_recovery_tests {
                 .is_some_and(|(before, _)| before.contains("read_receipt("))
         );
 
-        let owner = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        let owner = include_str!(
+            "../../../../../dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs"
+        );
         let (_, recovery) = owner
             .split_once("Err(error) if item_use_commit_unknown(&error)")
             .unwrap_or_default();
@@ -2686,11 +2847,14 @@ mod consumable_recovery_tests {
 
     #[test]
     fn issued_consumables_preserve_the_use_ordinal_for_receipt_recovery() {
-        let item_use = include_str!("../../item_use.rs");
-        let (wealth, fluid) = item_use
-            .split_once("async fn commit_fluid_at")
-            .unwrap_or_default();
-        let aid = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        let (wealth, fluid) =
+            include_str!("../../../../../dispatch-items/src/gameplay_transport/item_use.rs")
+                .split_once("async fn commit_fluid_at")
+                .unwrap_or_default();
+        let (_, wealth) = wealth.split_once("async fn item_use(").unwrap_or_default();
+        let aid = include_str!(
+            "../../../../../dispatch-items/src/gameplay_transport/item_use/drome_cube/ports/kooldown_aid.rs"
+        );
         for owner in [wealth, fluid, aid] {
             assert!(
                 owner.contains("ConsumableSettlement::IssuedUnknown"),
@@ -2704,6 +2868,104 @@ mod consumable_recovery_tests {
         let (guard, _) = channel.split_once("fn guards").unwrap_or_default();
         assert!(guard.contains("ledger.awaiting_use_receipt("));
         assert!(include_str!("house_transfer.rs").contains("check_pending_use_receipt("));
+    }
+}
+
+#[cfg(test)]
+mod item_save_gate_tests {
+    use super::*;
+    use wire::chat::{ChatIntent, ChatRoom, ChatSpeechMode};
+
+    fn waits(command_type: u32, payload: &[u8]) -> bool {
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type,
+            payload,
+        };
+        !answers_from_memory(command_type)
+            && !looks_past_memory(command, &SelectedCapabilities::NONE)
+    }
+
+    #[test]
+    fn commands_that_meet_no_stored_item_wait_for_no_save() {
+        for command_type in [
+            wire::actor_motion::COMMAND_TYPE_MOUNT,
+            wire::vip::COMMAND_TYPE_VIP_LIST,
+            wire::vip::COMMAND_TYPE_VIP_CONSENT,
+            wire::vip::COMMAND_TYPE_VIP_QUERY,
+            wire::zones_nologout::COMMAND_TYPE_PLAYER_STATUS_QUERY,
+            wire::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY,
+            wire::chat::console::COMMAND,
+            wire::raid_schedule::COMMAND_TYPE_RAID_SCHEDULE_QUERY,
+            wire::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
+            wire::sanction_record::COMMAND_TYPE_SANCTION_RECORD_QUERY,
+            wire::highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1,
+            wire::highscores_catalogue::COMMAND_CATALOGUE,
+            wire::highscores_catalogue::COMMAND_QUERY,
+            wire::highscores_catalogue::COMMAND_BATTLEYE_CATALOGUE,
+        ] {
+            assert!(!waits(command_type, &[]), "command {command_type}");
+        }
+    }
+
+    #[test]
+    fn value_commands_wait_for_the_save() {
+        for command_type in [
+            wire::npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
+            wire::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT,
+            wire::npc_shop::COMMAND_TYPE_NPC_SHOP,
+            wire::market::COMMAND_TYPE_MARKET,
+            u32::from(wire::mail::COMMAND_TYPE_MAIL),
+            wire::player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT,
+            wire::depot::COMMAND_TYPE_DEPOT_INTENT,
+            wire::stash::COMMAND_TYPE_STASH_INTENT,
+            wire::item_forge::COMMAND_TYPE_ITEM_FORGE,
+            wire::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+            wire::house::COMMAND_TYPE_HOUSE_INTENT,
+            wire::coin_transfer::COMMAND,
+            // It raises the stored revision that the copies in memory were read under.
+            wire::appearance::COMMAND_TYPE_APPEARANCE_CHANGE,
+        ] {
+            assert!(waits(command_type, &[]), "command {command_type}");
+        }
+    }
+
+    #[test]
+    fn only_chat_that_an_npc_may_answer_waits_for_the_save() {
+        let text = || "hi".to_owned();
+        let say = |mode| ChatIntent::Say { mode, text: text() };
+        for (intent, expected) in [
+            (say(ChatSpeechMode::Say), true),
+            (say(ChatSpeechMode::Whisper), false),
+            (say(ChatSpeechMode::Yell), false),
+            (
+                ChatIntent::Private {
+                    recipient_name: "Other".to_owned(),
+                    text: text(),
+                },
+                false,
+            ),
+            (
+                ChatIntent::Room {
+                    room: ChatRoom::Help,
+                    text: text(),
+                },
+                false,
+            ),
+            (ChatIntent::OpenRoom(ChatRoom::Help), false),
+            (ChatIntent::CloseRoom(ChatRoom::Help), false),
+            (ChatIntent::Guild { text: text() }, false),
+            (ChatIntent::Party { text: text() }, false),
+        ] {
+            let payload = wire::chat::encode_chat_intent(&intent).unwrap_or_default();
+            assert!(!payload.is_empty(), "{intent:?} encodes");
+            assert_eq!(
+                waits(COMMAND_TYPE_CHAT_INTENT, &payload),
+                expected,
+                "{intent:?}"
+            );
+        }
+        assert!(waits(COMMAND_TYPE_CHAT_INTENT, &[0xFF]));
     }
 }
 
@@ -2806,7 +3068,9 @@ mod refused_route_tests {
                 .await
                 .0
         );
-        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
+        // A receipt that could not be read behind the busy holder issued nothing, so every command
+        // repeats it; `park_refused_route` proves that from the passes of the attempt.
+        assert!(parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
         // A USE or a move refused without a rule may only have met the busy holder.
         let refused = || Ok(Dispatch::Use(UseOutcome::rejected()));
         assert!(parks(item_use, refused).await);

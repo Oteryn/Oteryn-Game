@@ -9,7 +9,6 @@ projection in its own migration before that policy can mutate durable value.
 import argparse
 import hashlib
 import json
-import re
 from pathlib import Path
 
 from forge_item_profiles import owners
@@ -72,7 +71,12 @@ def policy():
         # admission must exclude them without changing their existing custody.
         if row["admission"]["stack_class"] != "NonStackable":
             continue
-        patterns = row["semantics"]["equipment"]["value"]["patterns"]["value"]
+        # A ware without an equipment slot (the mayhem, remedy and carving weapons) is traded,
+        # never forged: ForgeItemShape finds no slot for it either.
+        equipment = row["semantics"].get("equipment", {})
+        if equipment.get("state") != "KNOWN":
+            continue
+        patterns = equipment["value"]["patterns"]["value"]
         slots = {SLOTS[p["primary_slot"]["value"]] for p in patterns}
         if len(slots) != 1:
             raise ValueError("FORGE_SQL_PROFILE_SLOT")
@@ -92,18 +96,8 @@ def policy():
     if len(materials) != 2:
         raise ValueError("FORGE_SQL_MATERIAL_SET")
 
-    text = (ROOT / "crates/gameplay/items/src/forge/prices.rs").read_text()
-    prices = []
-    for kind, values in re.findall(
-        r"^    (row|convergence)\(([\d_, ]+)\),$", text, re.MULTILINE
-    ):
-        values = [int(value.replace("_", "")) for value in values.split(",")]
-        if kind == "row":
-            classification, tier, gold, cores = values
-            prices.append((classification, tier, gold, cores, 0, 0))
-        else:
-            tier, gold, cores, fusion, transfer = values
-            prices.append((4, tier, gold, cores, fusion, transfer))
+    source = json.loads((ROOT / "content/items/forge-prices.json").read_text())
+    prices = [tuple(row) for row in source["prices"]]
     if len(prices) != 16 or len({row[:2] for row in prices}) != 16:
         raise ValueError("FORGE_SQL_PRICE_SET")
     return profiles, prices, materials

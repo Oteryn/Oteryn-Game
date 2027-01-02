@@ -4,7 +4,7 @@
     {
       "key": "oteryn:quest.hidden_threats_quest",
       "title": "Hidden Threats Quest",
-      "kind": "reward_only",
+      "kind": "storyline",
       "replaces_source": true,
       "start": {
         "track": "oteryn:quest-progress/questpc7/hidden/programme",

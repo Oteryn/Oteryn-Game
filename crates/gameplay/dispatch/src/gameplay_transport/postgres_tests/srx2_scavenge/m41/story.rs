@@ -16,7 +16,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     let catalogue = q::catalogue()?;
     // Only Hartford's owned boundary is exercised; earlier phases are prerequisites.
-    q::ready(owner, catalogue.clone(), 1, 8999, q::STAG_START).await?;
+    q::ready(h, owner, catalogue.clone(), 1, 8999, q::STAG_START).await?;
     eprintln!("M41_PHASE physical-skin-before-mission");
     assert_eq!(
         skinning::quantity(h, "oteryn:item.tibia.i52632").await?,

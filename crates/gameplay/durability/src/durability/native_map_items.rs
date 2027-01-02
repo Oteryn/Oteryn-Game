@@ -14,6 +14,12 @@ use std::collections::BTreeSet;
 mod elemental_energy;
 
 type Result<T> = std::result::Result<T, SpellItemError>;
+
+/// The placements one pass writes. A first start writes the whole map section, which does not
+/// fit into one pass on a slow database; each group commits by itself and its receipts let a
+/// repeated start go on where the last one stopped.
+const PLACEMENTS_PER_PASS: usize = 16;
+
 fn hex(v: &[u8]) -> String {
     v.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -44,6 +50,28 @@ pub async fn initialize_in_transaction(
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     proof: &(impl NativeMapInitializationProof + ?Sized),
+) -> Result<Vec<MaterializedNativeMapItem>> {
+    initialize_placements(
+        tx,
+        permit,
+        root,
+        recovery,
+        node,
+        (proof, proof.placements()),
+    )
+    .await
+}
+
+async fn initialize_placements(
+    tx: &mut Transaction<'_, Postgres>,
+    permit: &SpellLanePermit,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    (proof, placements): (
+        &(impl NativeMapInitializationProof + ?Sized),
+        &[NativeMapItemPlacement],
+    ),
 ) -> Result<Vec<MaterializedNativeMapItem>> {
     let binding = proof.current_binding().map_err(SpellItemError::Rejected)?;
     if binding.scope_generation == 0 || proof.placements().len() > 128 {
@@ -89,7 +117,7 @@ pub async fn initialize_in_transaction(
     elemental_energy::adopt(tx, permit, &binding, node, epoch).await?;
     let mut keys = BTreeSet::new();
     let mut out = Vec::new();
-    for p in proof.placements() {
+    for p in placements {
         if !keys.insert(&p.placement_key)
             || p.definition.family != "Item"
             || p.quantity == 0
@@ -225,13 +253,44 @@ impl DurabilityRoot {
     where
         P: NativeMapInitializationProof + Sync,
     {
-        let mut context = (self.clone(), recovery, node.clone(), proof, permit);
+        let placements = proof.placements();
+        let mut keys = BTreeSet::new();
+        if !placements.iter().all(|p| keys.insert(&p.placement_key)) {
+            return Err(SpellItemError::Rejected("map placement binding"));
+        }
+        let mut items = Vec::with_capacity(placements.len());
+        let mut rest = placements;
+        // A map section without placements still proves and adopts its scope once.
+        loop {
+            let (group, later) = rest.split_at(rest.len().min(PLACEMENTS_PER_PASS));
+            items.extend(
+                self.initialize_native_map_group(permit, recovery, node, (proof, group))
+                    .await?,
+            );
+            if later.is_empty() {
+                return Ok(items);
+            }
+            rest = later;
+        }
+    }
+
+    async fn initialize_native_map_group<P>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        group: (&P, &[NativeMapItemPlacement]),
+    ) -> Result<Vec<MaterializedNativeMapItem>>
+    where
+        P: NativeMapInitializationProof + Sync,
+    {
+        let mut context = (self.clone(), recovery, node.clone(), group, permit);
         self.issue_semantic_pass_in_turn()
             .await?
             .run_with_context(&mut context, |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    let outcome = initialize_in_transaction(
+                    let outcome = initialize_placements(
                         &mut tx, context.4, &context.0, context.1, &context.2, context.3,
                     )
                     .await;

@@ -32,6 +32,7 @@ enum Case {
     WarSpell,
     FieldRuse,
     FieldDrownRuse,
+    FieldHold,
 }
 
 impl Case {
@@ -40,6 +41,7 @@ impl Case {
             Self::WarSpell => "live_war_spell",
             Self::FieldRuse => "field_ruse_charge",
             Self::FieldDrownRuse => "field_drown_ruse",
+            Self::FieldHold => "field_hold",
         }
     }
 }
@@ -222,6 +224,36 @@ fn scenario(case: Case) -> TestResult {
                     "both actors must be PZ-locked before a durable refresh"
                 );
             }
+            Case::FieldHold => {
+                seed_ring(&h, native).await?;
+                let (now, before) = seed_field_pulse(&owner, actor, target, false).await?;
+                let stood = {
+                    let mut tick =
+                        std::pin::pin!(owner.tick_spell_periodic_at(target.0, target.1, now));
+                    // The tick reads its tile now. The Channel comes to a stand meanwhile.
+                    assert!(
+                        std::future::poll_fn(|context| {
+                            std::task::Poll::Ready(tick.as_mut().poll(context).is_pending())
+                        })
+                        .await,
+                        "the tick waits for its read"
+                    );
+                    owner.states.input_gate.stand_still();
+                    tick.await
+                };
+                assert!(stood.is_none(), "nobody is hurt while the Channel stands");
+                let harms: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
+                    .fetch_one(&h.pool)
+                    .await?;
+                let states = owner.states.spell_states.lock().await;
+                let runtime = deps.runtime.lock().await;
+                let health = states
+                    .get(&runtime, target.0, target.1)
+                    .ok_or("defender")?
+                    .vitals()
+                    .health;
+                assert_eq!((harms, health), (0, before));
+            }
             Case::FieldRuse | Case::FieldDrownRuse => {
                 seed_ring(&h, native).await?;
                 let underwater = case == Case::FieldDrownRuse;
@@ -250,6 +282,11 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+#[test]
+fn a_player_field_commits_nothing_once_the_channel_stands_still() -> TestResult {
+    large_stack(|| scenario(Case::FieldHold))
 }
 
 type Player = (ExactActorRef, GameSessionId);

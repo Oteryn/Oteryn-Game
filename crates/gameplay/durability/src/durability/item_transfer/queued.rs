@@ -222,7 +222,9 @@ fn plan(
     }
     let bag = carried.backpack.as_ref()?;
     // A refusal is told by the transaction as well. It costs one look and changes nothing.
-    let plan = plan_transfer(&PlanInput {
+    // Nobody is bound to loot, so a bound stack does not take it.
+    let bound: Vec<_> = carried.bound.iter().copied().collect();
+    let input = PlanInput {
         destination: request.destination,
         item: &request.item,
         backpack: request.backpack.as_ref(),
@@ -230,8 +232,20 @@ fn plan(
         source_has_entries: false,
         slot: Some(&bag.backpack),
         entries: &bag.entries,
-    })
-    .ok()?;
+    };
+    let plan = plan_transfer_beside(&input, &bound).ok()?;
+    if let TransferPlan::FullMerge { receiver, .. } | TransferPlan::TopUp { receiver, .. } = &plan
+        && carried.clock_runs(&receiver.item_instance_id)
+    {
+        return None;
+    }
+    // A new carried item must leave the tree within what its reader accepts.
+    if !matches!(plan, TransferPlan::FullMerge { .. })
+        && bag.entries.len().checked_add(carried.nested.len())?
+            >= usize::try_from(crate::durability::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX).ok()?
+    {
+        return None;
+    }
     let unit = weights.weight_of(&source.definition).ok()?;
     let weight = carried_weight(carried, weights)?
         .checked_add(u64::from(unit) * u64::from(source.quantity))?;
@@ -375,7 +389,7 @@ impl std::fmt::Debug for QueuedLoot {
 fn refused(error: ItemTransferError) -> QueuedItemError {
     match error {
         ItemTransferError::Unavailable(error) => QueuedItemError::Unavailable(error),
-        _ => QueuedItemError::Refused,
+        other => QueuedItemError::because(format!("{other:?}")),
     }
 }
 
@@ -491,21 +505,17 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.issue_ready_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let mut read = Vec::with_capacity(corpses.len());
-                    for corpse in corpses {
-                        read.push(corpse_copy(&mut tx, scope, corpse).await?);
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(read))
-                })
+        self.run_look(recovery, move |tx| {
+            Box::pin(async move {
+                let mut read = Vec::with_capacity(corpses.len());
+                for corpse in corpses {
+                    read.push(corpse_copy(tx, scope, corpse).await?);
+                }
+                Ok(read)
             })
-            .await?
+        })
+        .await
+        .map_err(ItemTransferError::from)
     }
 }
 

@@ -1,0 +1,38 @@
+//! Stations that need one player each: the last step credits the players and moves all of them,
+//! such as the four symbols before Vengoth castle.
+#[cfg(test)]
+use super::*;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::gathering::admits;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Crystal blood_brothers_quest/movements_unlock_entrace.lua:91-99.
+    #[test]
+    fn a_player_needs_the_mission_and_keeps_an_earlier_entrance() -> Result<(), serde_json::Error> {
+        let callback: Callback = serde_json::from_value(serde_json::json!({
+            "key": "oteryn:quest-callback/fixture/gathering", "quest": "oteryn:quest.fixture",
+            "trigger": "step_in", "selector": {}, "lever": null, "reversible": false,
+            "passages": [], "teleport": null, "offerings": [], "return_on_failure": false,
+            "storage": [
+                {"track": "mission", "minimum": 3, "maximum": 5, "set": 3, "preserve": true},
+                {"track": "entrance", "minimum": 0, "maximum": 1, "set": 1, "at_least": true}
+            ],
+            "sources": ["fixture"]
+        }))?;
+        let allowed = |tracks: &[(&str, i64)]| {
+            let tracks = tracks
+                .iter()
+                .map(|(track, value)| ((*track).to_owned(), *value))
+                .collect();
+            admits(&callback, &tracks, |_| 0)
+        };
+        assert!(!allowed(&[]));
+        assert!(!allowed(&[("mission", 2)]));
+        assert!(allowed(&[("mission", 3)]));
+        assert!(allowed(&[("mission", 4), ("entrance", 1)]));
+        Ok(())
+    }
+}

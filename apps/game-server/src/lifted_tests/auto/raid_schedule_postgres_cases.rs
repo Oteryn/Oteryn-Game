@@ -578,10 +578,10 @@ async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
         } else {
             assert_eq!(step.action, CommittedRaidAction::Lost, "Cake claim at offset {delay}");
         }
-        let stored: (i64, i64) = sqlx::query_as(
-            "SELECT fired_at_ms,deadline_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+        let stored: (i64, i64, i16, Option<i64>) = sqlx::query_as(
+            "SELECT fired_at_ms,deadline_ms,public_daily_policy,public_fixed_slot_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
         ).bind(firing.as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(stored, (fired_at, fired_at + CHECK_INTERVAL_MS));
+        assert_eq!(stored, (fired_at, fired_at + CHECK_INTERVAL_MS, 2, None));
     }
     Ok(())
 }
@@ -843,6 +843,16 @@ async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> Test
     let started = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
     assert_eq!(started.firings.len(), 1);
     assert_eq!(started.firings[0].0, id(81));
+    // Only the catalogue's calendar class may reach the public World daily
+    // snapshot, and an interval cadence commits no exact slot (migration 5240).
+    let class: (i16, Option<i64>) = sqlx::query_as(
+        "SELECT public_daily_policy,public_fixed_slot_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(81).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let calendar = matches!(case, SourceScheduleCase::Calendar);
+    assert_eq!(class, (if calendar { 2 } else { 1 }, None));
     assert!(h.root.check_raid_schedules(&authority, &h.node, request).await?.firings.is_empty());
     if matches!(case, SourceScheduleCase::Lua | SourceScheduleCase::LuaInstance) {
         let raw: String = sqlx::query_scalar("SELECT state::text FROM game_world_raid_lua_states").fetch_one(&h.pool).await?;

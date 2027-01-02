@@ -17,6 +17,49 @@ pub enum CalendarRaidCadence {
         repeat: bool,
     },
     PostSave,
+    /// One firing in each interval counted from the activated Server Save.
+    SaveInterval {
+        interval_ms: u32,
+    },
+}
+
+impl CalendarRaidCadence {
+    /// Start of the slot that `now_ms` lies in, for a cadence bound to the activated save.
+    /// The raid is due when it has not fired since that moment.
+    pub(super) fn save_slot(self, save_start_ms: i64, now_ms: i64) -> Option<i64> {
+        match self {
+            Self::Interval { .. } => None,
+            Self::PostSave => Some(save_start_ms),
+            Self::SaveInterval { interval_ms } => {
+                let elapsed = now_ms.checked_sub(save_start_ms).filter(|ms| *ms >= 0)?;
+                let into_slot = elapsed.checked_rem(i64::from(interval_ms))?;
+                now_ms.checked_sub(into_slot)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_save_interval_opens_one_slot_at_the_save_and_then_each_interval() {
+    const HOUR: i64 = 3_600_000;
+    let save = 5 * HOUR + 17;
+    let four_hours = CalendarRaidCadence::SaveInterval {
+        interval_ms: 14_400_000,
+    };
+    for (now, slot) in [
+        (save - 1, None),
+        (save, Some(save)),
+        (save + 4 * HOUR - 1, Some(save)),
+        (save + 4 * HOUR, Some(save + 4 * HOUR)),
+        (save + 23 * HOUR, Some(save + 20 * HOUR)),
+    ] {
+        assert_eq!(four_hours.save_slot(save, now), slot, "{now}");
+    }
+    let broken = CalendarRaidCadence::SaveInterval { interval_ms: 0 };
+    assert_eq!(broken.save_slot(save, save), None);
+    let post_save = CalendarRaidCadence::PostSave;
+    assert_eq!(post_save.save_slot(save, save + 9 * HOUR), Some(save));
 }
 
 #[derive(Debug, Clone, Copy)]

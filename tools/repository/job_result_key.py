@@ -427,21 +427,23 @@ def command_junit_passed(args: argparse.Namespace) -> int:
         return 0
     for suite in tree.iter("testsuite"):
         package = suite.get("name", "").split("::", 1)[0]
+        # The scenario package holds the tests of the dispatch package.
+        packages = {package, "oteryn-gameplay-dispatch"} if package == "oteryn-gameplay-dispatch-scenarios" else {package}
         cases = list(suite.iter("testcase"))
         bad = any(int(suite.get(field, "0") or 0) for field in ("failures", "errors"))
         bad = bad or any(case.find(tag) is not None for case in cases for tag in ("failure", "error", "flakyFailure", "rerunFailure"))
         if bad or not package:
-            failed.add(package)
+            failed |= packages
         declared_tests = suite.get("tests")
         if declared_tests is not None and int(declared_tests) != len(cases):
-            incomplete.add(package)
+            incomplete |= packages
         elif any(case.find("skipped") is None for case in cases) or (
             declared_tests is not None and int(declared_tests) == 0
             and not int(suite.get("skipped", "0") or 0)
         ):
             # An explicit zero-test suite is an observed empty shard. An absent
             # suite, an empty container or only skipped cases proves no pass.
-            observed.add(package)
+            observed |= packages
     if "" in failed:
         Path(args.out).write_text("", encoding="utf-8")
         return 0

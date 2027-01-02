@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    MAX_NPC_EFFECTS, NpcComparison, NpcRuleCatalog, NpcRuleEffect, NpcRuleError, NpcRuleGuard,
-    NpcRuleTrigger, SOURCE_PIN, keyword,
+    MAX_NPC_EFFECTS, NPC_RULES, NpcComparison, NpcRuleCatalog, NpcRuleEffect, NpcRuleError,
+    NpcRuleGuard, NpcRuleTrigger, SOURCE_PIN, keyword,
 };
 use crate::quest::valid_quest_key;
 
@@ -19,7 +19,7 @@ fn sources(sources: &[String], quest: &str) -> bool {
                     source
                         .strip_prefix("crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:")
                         .filter(|reference| {
-                            quest == "oteryn:quest.marlin_trophy_quest"
+                            quest == NPC_RULES.marlin
                                 && reference.starts_with("data-global/npc/pemaret.lua:")
                         })
                 })
@@ -57,7 +57,7 @@ fn program_sources(sources_list: &[String], schema: u32, quest: &str) -> bool {
     if schema == 1 {
         return sources(sources_list, quest);
     }
-    let Some(name) = quest.strip_prefix("oteryn:quest.authored.") else {
+    let Some(name) = quest.strip_prefix(NPC_RULES.authored) else {
         return false;
     };
     let marker = format!(
@@ -108,7 +108,7 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
             return Err(invalid("Oldrak source custody"));
         }
         if !matches!(document.schema, 1 | 2)
-            || (document.schema == 2 && !document.quest.starts_with("oteryn:quest.authored."))
+            || (document.schema == 2 && !document.quest.starts_with(NPC_RULES.authored))
             || !valid_quest_key(&document.quest)
             || !quests.insert(document.program_key.as_ref().unwrap_or(&document.quest))
             || document
@@ -151,7 +151,7 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                         &file.revision,
                         &file.sha256,
                     )
-                    && !(document.quest == "oteryn:quest.marlin_trophy_quest"
+                    && !(document.quest == NPC_RULES.marlin
                         && file.revision == "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
                         && file.path == "data-global/npc/pemaret.lua"
                         && file.sha256
@@ -282,24 +282,41 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
             for effect in &rule.effects {
                 let valid = match effect {
                     NpcRuleEffect::GnomallyRenown { action } => {
-                        document.quest == "oteryn:quest.bigfoot_s_burden_quest"
-                          && rule.npc == "oteryn:npc.gnomally"
-                          && rule.key == format!("oteryn:quest-npc/gnomally-renown/{action:?}").to_ascii_lowercase()
+                        document.quest == NPC_RULES.bigfoot
+                            && rule.npc == NPC_RULES.gnomally
+                            && rule.key
+                                == format!("{}{action:?}", NPC_RULES.renown_prefix)
+                                    .to_ascii_lowercase()
                     }
                     NpcRuleEffect::BigfootMatchmakerTarget => {
-                        document.quest == "oteryn:quest.bigfoot_s_burden_quest"
-                            && tracks.keys().any(|key| key.as_str() == "oteryn:quest-progress/quest/u9_60/bigfoots_burden/matchmaker_id_needed")
+                        document.quest == NPC_RULES.bigfoot
+                            && tracks
+                                .keys()
+                                .any(|key| key.as_str() == NPC_RULES.matchmaker)
                     }
                     NpcRuleEffect::BigfootSoulMelody => {
-                        document.quest == "oteryn:quest.bigfoot_s_burden_quest"
-                            && (1..=7).all(|tone| tracks.contains_key(&format!("oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone{tone}")))
+                        document.quest == NPC_RULES.bigfoot
+                            && (1..=NPC_RULES.notes).all(|tone| {
+                                tracks.contains_key(&super::evaluate::soul_melody_track(tone))
+                            })
                     }
                     NpcRuleEffect::CompleteSource { track } => {
-                        let prefix = format!("oteryn:quest-progress/source-completion/{}/",
-                            document.quest.strip_prefix("oteryn:quest.").unwrap_or(""));
-                        track.strip_prefix(&prefix).is_some_and(|scope| !scope.is_empty() && !scope.contains('/'))
-                            && tracks.get(track).is_some_and(|definition|
-                                definition.initial == 0 && definition.min == 0 && definition.max == 1)
+                        let prefix = format!(
+                            "{}{}/",
+                            NPC_RULES.completion_prefix,
+                            document
+                                .quest
+                                .strip_prefix(NPC_RULES.quest_prefix)
+                                .unwrap_or("")
+                        );
+                        track
+                            .strip_prefix(&prefix)
+                            .is_some_and(|scope| !scope.is_empty() && !scope.contains('/'))
+                            && tracks.get(track).is_some_and(|definition| {
+                                definition.initial == 0
+                                    && definition.min == 0
+                                    && definition.max == 1
+                            })
                     }
                     NpcRuleEffect::Set { track, value } => {
                         tracks.get(track).is_some_and(|definition| {
@@ -315,19 +332,30 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     | NpcRuleEffect::GiveItem { item, count, .. } => {
                         valid_quest_key(item) && *count > 0
                     }
-                    NpcRuleEffect::TakeAllItems { items: [first, second] } => {
-                        first != second && valid_quest_key(first) && valid_quest_key(second)
-                    }
+                    NpcRuleEffect::TakeAllItems {
+                        items: [first, second],
+                    } => first != second && valid_quest_key(first) && valid_quest_key(second),
                     NpcRuleEffect::TakeMoney { amount, .. }
                     | NpcRuleEffect::GiveMoney { amount, .. } => *amount > 0,
-                    NpcRuleEffect::DamagePlayer { amount, tutorial_hint } => {
+                    NpcRuleEffect::DamagePlayer {
+                        amount,
+                        tutorial_hint,
+                    } => {
                         *amount > 0
                             && *tutorial_hint != Some(0)
                             && !rule.continue_matching
-                            && rule.effects.iter().filter(|effect| {
-                                matches!(effect, NpcRuleEffect::DamagePlayer { .. })
-                            }).count() == 1
-                            && !rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. }))
+                            && rule
+                                .effects
+                                .iter()
+                                .filter(|effect| {
+                                    matches!(effect, NpcRuleEffect::DamagePlayer { .. })
+                                })
+                                .count()
+                                == 1
+                            && !rule
+                                .effects
+                                .iter()
+                                .any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. }))
                     }
                     NpcRuleEffect::Experience { amount } => *amount > 0 && *amount <= 100_000_000,
                     NpcRuleEffect::Achievement { name } => !name.is_empty() && name.len() <= 256,

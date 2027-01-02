@@ -1,0 +1,7 @@
+{
+  "ordinary": {
+    "oteryn:npc.esrik": "oteryn:service.trade.esrik",
+    "oteryn:npc.pompan": "oteryn:service.trade.pompan"
+  },
+  "unconditional": "oteryn:npc.gnomux"
+}

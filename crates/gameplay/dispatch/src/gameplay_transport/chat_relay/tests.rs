@@ -4,6 +4,7 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering as SeqOrdering};
 
+use oteryn_gameplay_dispatch_core::logging_pinned_off;
 use oteryn_protocol_oteryn::chat::{ChatIntent, ChatLine, ChatRoom};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use sqlx::{Connection as _, PgConnection};

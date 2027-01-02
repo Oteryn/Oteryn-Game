@@ -1,0 +1,15 @@
+{
+  "surprise_price": 15000,
+  "specific_price": 90000,
+  "gourmet_cooldown_seconds": 600,
+  "gourmet_buff_seconds": 3600,
+  "shielding": [29408, 7],
+  "distance": [29409, 7],
+  "magic": [29410, 3],
+  "melee": [29411, 3],
+  "speed": [29412, 80],
+  "fishing": [29413, 30],
+  "restore_health_percent": [29414, 30],
+  "restore_mana_percent": [29415, 30],
+  "none": 29416
+}

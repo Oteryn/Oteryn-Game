@@ -93,6 +93,7 @@ fn carried() -> ItemUseInventory {
         keys: Vec::new(),
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: Default::default(),
     }
 }
@@ -192,6 +193,26 @@ fn a_stack_that_fits_is_merged() {
     assert_eq!(entries(&planned.after), [(2, 100, 5)]);
     assert_eq!(left(&planned.corpse), [11, 13]);
     assert_eq!(planned.touches(), [id(12), id(10), id(2), id(1)]);
+}
+
+#[test]
+fn a_bound_stack_takes_no_loot() {
+    let mut carried = carried();
+    carried.bound.insert(id(2));
+    let planned = plan_corpse_loot(
+        (&carried, &corpse()),
+        request(12, "arrow"),
+        facts_of(100, false, 1_000),
+        &Content,
+        LootIds {
+            transaction: id(200),
+            event: id(201),
+        },
+    );
+    assert!(matches!(
+        planned,
+        CorpseLoot::Planned(planned) if entries(&planned.after) == [(12, 40, 6), (2, 60, 5)]
+    ));
 }
 
 #[test]
@@ -299,4 +320,26 @@ fn hidden_weight_lowers_the_limit() {
 fn bonuses_that_can_end_do_not_count() {
     assert!(!LastingCapacity(&Content).wheel_premium_current([0; 16]));
     assert!(LastingCapacity(&Content).imbuement_suspended("any"));
+}
+
+#[test]
+fn only_a_full_merge_fits_a_tree_of_500_items() {
+    let of = |nested: usize, item: u8, key: &str| {
+        let mut full = carried();
+        full.nested = vec![(id(2), entry(9, "sword", 1, 1)); nested];
+        plan_corpse_loot(
+            (&full, &corpse()),
+            request(item, key),
+            facts_of(100, false, 1_000),
+            &Content,
+            LootIds {
+                transaction: id(200),
+                event: id(201),
+            },
+        )
+    };
+    assert!(matches!(of(498, 11, "sword"), CorpseLoot::Planned(_)));
+    assert!(matches!(of(499, 11, "sword"), CorpseLoot::NotFromMemory));
+    assert!(matches!(of(499, 13, "arrow"), CorpseLoot::NotFromMemory));
+    assert!(matches!(of(499, 12, "arrow"), CorpseLoot::Planned(_)));
 }

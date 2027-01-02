@@ -5,11 +5,6 @@ use std::{collections::BTreeMap, sync::OnceLock};
 
 pub(super) const DATA: &str = include_str!("../../../../../content/npcs/regional-dialogue.json");
 
-// Crystal's pinned default messages in data/npclib/npc_system/npc_handler.lua:81–90.
-pub(super) const GREET: &str = "Greetings, |PLAYERNAME|.";
-pub(super) const FAREWELL: &str = "Good bye, |PLAYERNAME|.";
-pub(super) const WALKAWAY: &str = "Good bye.";
-
 #[derive(Deserialize)]
 struct Catalogue {
     contacts: BTreeMap<String, Contact>,

@@ -260,6 +260,11 @@ pub(super) struct Bench {
     pub world: HostId,
 }
 
+/// The approval by another admin that an R4 command of two admins carries.
+fn second_admin(approved_at: u64) -> serde_json::Value {
+    json!([{ "admin_id": "second-admin", "approval_id": "approval-1", "approved_at": approved_at }])
+}
+
 impl Bench {
     pub fn new() -> Result<Self, WireError> {
         Ok(Self {
@@ -306,15 +311,18 @@ impl Bench {
         value["action"]["arguments"] = arguments;
         value["controls"]["step_up_at"] = json!(now - 1);
         if !dry_run {
-            value["controls"]["approvals"] = json!([{
-                "admin_id": "second-admin", "approval_id": "approval-1", "approved_at": now - 1
-            }]);
+            // One admin stops or restarts a node; such a command carries no approval.
+            if !matches!(verb, "stop" | "restart") {
+                value["controls"]["approvals"] = second_admin(now - 1);
+            }
             value["controls"]["target_confirmation"] = json!(self.authority.node_id);
         }
         Ok(value)
     }
 
+    /// Sign the draft as a command of its own: a refused command id is never usable again.
     pub fn sign(&self, mut value: serde_json::Value) -> Result<Vec<u8>, WireError> {
+        value["command_id"] = json!(Uuid::now_v7());
         value["signature"] = sign(&value, &self.authority.signer)?.into();
         Ok(serde_json::to_vec(&value)?)
     }
@@ -523,13 +531,11 @@ async fn transitions_require_every_r4_control_before_a_host_read() -> Result<(),
         let good = parse_json(&good)?;
         let entries = state.journal.entries.len();
         let reads = host.reads.get();
-        let requester = good["controls"]["requester"].clone();
         for (pointer, value, error) in [
-            ("/controls/approvals", json!([]), HostError::ControlMissing),
             (
-                "/controls/approvals/0/admin_id",
-                requester,
-                HostError::ControlMissing,
+                "/controls/approvals",
+                second_admin(unix_now()? - 1),
+                HostError::InvalidParams,
             ),
             (
                 "/controls/step_up_at",
@@ -578,7 +584,8 @@ async fn a_changed_host_or_action_invalidates_the_preview() -> Result<(), WireEr
     assert!(stale(&outcome), "{outcome:?}");
     host.sessions.set(0);
     host.unit.replace(UnitState::Running("invocation-9".into()));
-    let outcome = bench.send(&mut state, &host, &sessions).await;
+    let reissued = bench.sign(parse_json(&sessions)?)?;
+    let outcome = bench.send(&mut state, &host, &reissued).await;
     assert!(stale(&outcome), "{outcome:?}");
     host.unit.replace(UnitState::Running("invocation-1".into()));
 

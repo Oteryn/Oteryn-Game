@@ -453,7 +453,7 @@ async fn browse_command(
     let payload = browse::encode_browse_field_intent(&intent)
         .map_err(|error| format!("step=browse-encode observed={error:?}"))?;
     let reply = client
-        .gated_command(
+        .settled_reply(
             browse::CAPABILITY_BROWSE_FIELD_V1,
             browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
             &payload,
@@ -1005,7 +1005,7 @@ async fn close_browse(client: &mut BrowseSession, view_id: u8) -> TestResult {
     let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id })
         .map_err(|error| format!("step=browse-close {error:?}"))?;
     let reply = client
-        .gated_command(
+        .settled_reply(
             tree::CAPABILITY_CONTAINER_TREE_V1,
             tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
             &payload,

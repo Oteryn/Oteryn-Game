@@ -106,7 +106,7 @@ impl NativeBindings {
                 exit_only: false,
             });
             result.bindings.push(Binding::Npc {
-                key: "oteryn:npc.yasir".into(),
+                key: crate::daily::TRADER_NPC.into(),
                 position: town.yasir_position(),
             });
         }
