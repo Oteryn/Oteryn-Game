@@ -15,6 +15,7 @@ fn changed_view(intent: ContainerViewIntent) -> Option<u8> {
         ContainerViewIntent::Up { view_id } | ContainerViewIntent::Close { view_id } => {
             Some(view_id)
         }
+        ContainerViewIntent::OpenDestination { .. } => None,
     }
 }
 

@@ -108,8 +108,7 @@ pub fn prepare_request_with_visible(
         }),
     ) else {
         panel.feedback = Some(
-            tr!("Each filter must contain at most 128 characters and no control characters")
-                .into(),
+            tr!("Each filter must contain at most 128 characters and no control characters").into(),
         );
         return None;
     };

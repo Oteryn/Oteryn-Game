@@ -1,6 +1,4 @@
 //! Play view after admission: map, overlays, vitals and movement.
-//!
-//! The view projects server-owned positions, overlays and live map tiles.
 
 #[path = "tutorial_overlay.rs"]
 mod tutorial_overlay;
@@ -170,10 +168,10 @@ mod audit_c10_tests;
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
 
-/// The picture over NPCs that talk, from the player's own pictures; the window has the folder.
+/// The player's own picture over NPCs that talk.
 static NPC_MARK: std::sync::OnceLock<fn() -> Option<Vec<u8>>> = std::sync::OnceLock::new();
 
-/// The window gives its NPC mark before the first map is drawn.
+/// Called before the first map is drawn.
 pub fn set_npc_mark(mark: fn() -> Option<Vec<u8>>) {
     let _ = NPC_MARK.set(mark);
 }

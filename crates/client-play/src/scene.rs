@@ -224,7 +224,6 @@ impl Scene {
         self.world = world;
     }
 
-    /// The cells of the session, for what is drawn beside the map.
     pub fn open_cells(&mut self) {
         self.cache.open(&self.world);
     }
