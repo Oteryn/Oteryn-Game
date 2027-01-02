@@ -41,7 +41,8 @@ pub const SIDES: [(&str, IVec2, SystemCursorIcon); 8] = [
     ("nw", IVec2::new(-1, -1), SystemCursorIcon::NwseResize),
 ];
 
-fn handle(side: IVec2) -> Node {
+/// The place of the handle of `side` in its window.
+pub fn handle(side: IVec2) -> Node {
     let mut node = Node {
         position_type: PositionType::Absolute,
         ..default()

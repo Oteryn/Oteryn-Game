@@ -13,14 +13,15 @@ use oteryn_renderer::{
 use std::sync::Arc;
 
 /// Compatibility exports for the deterministic viewport policy.
-pub use oteryn_client_simulation::scene::{SCENE_COLUMNS, SCENE_ROWS, SCENE_TILE_PX};
+pub use oteryn_client_simulation::scene::{SCENE_COLUMNS, SCENE_ROWS, SCENE_TILE_PX, SceneSize};
 
 // A full view plus the minimap (background, terrain, creature and user marker per cell, plus own marker)
 // fits one sprite batch.
 // One floor (map cells, a marker per tile, the player and the target) fits one sprite batch.
 // The renderer also bounds the aggregate draws from the visible floors.
 const _: () = assert!(
-    ((SCENE_COLUMNS + SCAN_MARGIN as u32) * (SCENE_ROWS + SCAN_MARGIN as u32)) as usize
+    ((SceneSize::MAX.columns + SCAN_MARGIN as u32) * (SceneSize::MAX.rows + SCAN_MARGIN as u32))
+        as usize
         * (MAX_TILE_DRAWS + 1)
         + MAX_TILE_DRAWS
         + (31 * 29 * 4 + 1)
@@ -143,7 +144,8 @@ impl Scene {
     ) -> Result<Self, BatchError> {
         let (x, y) = scene_origin((own.x, own.y));
         let origin = TileCoord::new(x, y);
-        let view = TileView::new(origin, SCENE_TILE_PX, SCENE_COLUMNS, SCENE_ROWS)?;
+        let SceneSize { columns, rows } = SceneSize::MAX;
+        let view = TileView::new(origin, SCENE_TILE_PX, columns, rows)?;
         let tiles = blank_tiles(&view, world.atlas())?;
         let tiled = (world.atlas().width(), world.atlas().height());
         let visible = markers
@@ -254,11 +256,13 @@ impl Scene {
         self.cache = cells.0;
     }
 
-    pub fn set_tile_px(&mut self, tile_px: u32) -> Result<(), BatchError> {
-        if self.view.tile_px() == tile_px {
+    /// How many tiles the view shows, with the own actor in the middle, and how large they are.
+    pub fn set_zoom(&mut self, tile_px: u32, size: SceneSize) -> Result<(), BatchError> {
+        if self.view.tile_px() == tile_px && self.size() == size {
             return Ok(());
         }
-        self.view = TileView::new(self.view.origin(), tile_px, SCENE_COLUMNS, SCENE_ROWS)?;
+        let (x, y) = size.origin((self.own.x, self.own.y));
+        self.view = TileView::new(TileCoord::new(x, y), tile_px, size.columns, size.rows)?;
         self.tiles = blank_tiles(&self.view, self.atlas())?;
         self.tiled = (self.atlas().width(), self.atlas().height());
         self.rebuild_sprites()
@@ -328,6 +332,15 @@ impl Scene {
         &self.view
     }
 
+    /// The columns and rows of tiles that the view shows.
+    #[must_use]
+    pub const fn size(&self) -> SceneSize {
+        SceneSize {
+            columns: self.view.columns(),
+            rows: self.view.rows(),
+        }
+    }
+
     #[must_use]
     pub const fn tiles(&self) -> &TileBatch {
         &self.tiles
@@ -362,7 +375,7 @@ impl Scene {
 pub(crate) struct SceneCells(appearance_cache::PresentationCache);
 
 fn blank_tiles(view: &TileView, atlas: &AtlasImage) -> Result<TileBatch, BatchError> {
-    let cells = vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize];
+    let cells = vec![BLACK_CELL; (view.columns() * view.rows()) as usize];
     TileBatch::from_cells(view, atlas, &cells)
 }
 

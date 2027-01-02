@@ -10,6 +10,7 @@ pub mod inspect_player;
 pub mod item_facts;
 pub mod layout;
 pub mod loot_pick;
+pub mod map_window;
 pub mod modal;
 pub mod open;
 pub mod otui;

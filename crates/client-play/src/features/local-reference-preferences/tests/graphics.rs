@@ -306,3 +306,23 @@ fn fitted_map_uses_the_largest_square_tiles_after_resize() -> Result<(), Box<dyn
     }
     Ok(())
 }
+
+#[test]
+fn a_closer_map_keeps_its_place_and_draws_fewer_and_larger_tiles()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut play = view()?;
+    let mut preferences = play.preferences().clone();
+    preferences.graphics.fit_viewport = true;
+    preferences.graphics.integer_scaling = false;
+    preferences.graphics.even_scaling = false;
+    play.set_world_viewport([960, 704])?;
+    for (percent, columns, rows, tile) in [(100, 15, 11, 64), (122, 13, 9, 73), (157, 9, 7, 100)] {
+        preferences.ui_scale = percent;
+        play.set_preferences(preferences.clone())?;
+        let scene = play.scene();
+        assert_eq!((scene.size().columns, scene.size().rows), (columns, rows));
+        assert_eq!(scene.view().tile_px(), tile);
+        assert_eq!(scene.view().viewport_px(), (columns * tile, rows * tile));
+    }
+    Ok(())
+}
