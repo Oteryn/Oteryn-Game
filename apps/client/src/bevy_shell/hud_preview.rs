@@ -6,7 +6,7 @@ use super::{preview_mode::Preview, *};
 #[path = "hud_snapshot.rs"]
 mod snapshot;
 #[path = "hud_preview_windows.rs"]
-pub(in crate::bevy_shell) mod windows;
+mod windows;
 
 fn parse_toolbar(raw: &str) -> Option<Vec<String>> {
     let ids: Vec<String> = serde_json::from_str(raw).ok()?;

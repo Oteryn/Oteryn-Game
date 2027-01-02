@@ -5,7 +5,7 @@ use super::super::{Control, Kind, Round, Step, WheelChange, round};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{Live, batch23_answers::text_where},
-    hud_preview::windows::knight_slices,
+    knight_slices::knight_slices,
 };
 use bevy::{prelude::*, ui::InteractionDisabled};
 use oteryn_client_runtime::{

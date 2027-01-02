@@ -31,6 +31,8 @@ pub(crate) mod hints;
 mod hud_preview;
 pub(crate) mod input;
 mod input_route;
+#[cfg(any(test, feature = "live-ui"))]
+mod knight_slices;
 pub(crate) mod local_art;
 mod login;
 pub(crate) mod maintenance;
