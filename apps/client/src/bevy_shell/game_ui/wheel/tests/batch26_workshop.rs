@@ -311,8 +311,10 @@ fn the_third_gem_is_reshaped_upgraded_and_moved_once_per_click() -> TestResult {
             played.press("Divine Empowerment (I)")?;
             for grade in [1, 2] {
                 ready(&mut played, "the next grade", &Kind::Enhance((1, 7), 1))?;
-                shows(&mut played, "2,000,001 gold")?;
-                shows(&mut played, "5 greater fragments")?;
+                shows(&mut played, "2,000,001")?;
+                played.texts("the fragments", |texts| {
+                    texts.iter().any(|text| text == "5")
+                })?;
                 played.press("Enhance")?;
                 let request =
                     decode_mutate(&played.sent(COMMAND_TYPE_ATELIER_V2_MUTATE)?).map_err(fault)?;

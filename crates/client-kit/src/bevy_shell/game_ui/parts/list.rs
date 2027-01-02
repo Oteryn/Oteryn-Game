@@ -55,6 +55,9 @@ impl List {
         self.selected = index.filter(|index| *index < self.count);
         self.reveal = true;
     }
+    pub fn count(&self) -> usize {
+        self.count
+    }
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
@@ -101,6 +104,17 @@ pub struct Opened {
 
 /// A list that fills its parent. The player's choice arrives as `ValueChange<usize>`.
 pub fn list(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
+    let (entity, viewport) = bare(commands, parent, spec);
+    scrollbar(commands, entity, viewport);
+    entity
+}
+
+/// A list without a scroll bar, for a window that turns pages which fit its height.
+pub fn grid(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
+    bare(commands, parent, spec).0
+}
+
+fn bare(commands: &mut Commands, parent: Entity, spec: ListSpec) -> (Entity, Entity) {
     let content = commands
         .spawn(sheet::styled(
             "part.list.content",
@@ -141,8 +155,7 @@ pub fn list(commands: &mut Commands, parent: Entity, spec: ListSpec) -> Entity {
         .add_child(viewport)
         .observe(key)
         .id();
-    scrollbar(commands, entity, viewport);
-    entity
+    (entity, viewport)
 }
 
 pub fn project(

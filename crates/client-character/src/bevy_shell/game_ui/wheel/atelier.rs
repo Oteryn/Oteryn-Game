@@ -2,9 +2,9 @@
 //! can do at the left, the revealed gems in the middle and the unrevealed ones at the right.
 use super::{
     parts::{
-        Cells, FillCell, HoverText, ListSpec, SearchSpec, check_box, combo, list, picture, search,
+        Cells, FillCell, HoverText, ListSpec, SearchSpec, check_box, combo, grid, picture, search,
     },
-    shell::{DIM, SHORT, boxed, button, group, label, scrolling},
+    shell::{DIM, button, explained_box, group, label, pager, scrolling},
     *,
 };
 use crate::bevy_shell::{gameplay_dialogs::popup::context_caption as words, ui::sheet};
@@ -23,8 +23,9 @@ struct Entry {
 /// The height of the boxes below the vessels and the width of the two at the sides.
 const LOWER: f32 = 369.;
 const SIDE: f32 = 146.;
-/// Four columns and three rows of gems, beside the scroll bar.
-const CELL: Vec2 = Vec2::new(162., 113.);
+/// Four columns and three rows of gems are a page.
+const CELL: Vec2 = Vec2::new(165., 113.);
+const PAGE: usize = 12;
 /// The room of a full-width button in a box at the side, and of one beside a scroll bar.
 const WIDE: f32 = 132.;
 const NARROW: f32 = 120.;
@@ -68,9 +69,10 @@ pub struct View {
     details: Region<Option<Details>>,
     list: Entity,
     entries: Vec<Entry>,
+    page: usize,
     empty: Region<bool>,
-    /// How many gems are shown.
-    count: Region<(usize, usize)>,
+    /// The page, the number of pages and how many gems they hold.
+    count: Region<(usize, usize, usize)>,
 }
 
 /// The gems that pass the search and the filters, in the server's order.
@@ -169,11 +171,48 @@ fn position(entries: &[Entry], gem: Option<Gem>) -> Option<usize> {
     entries.iter().position(|entry| Some(entry.id) == gem)
 }
 
+/// The page of `entries` that is shown, and how many there are.
+fn turned(entries: &[Entry], filter: &GemFilter) -> (usize, usize) {
+    page(
+        entries.len(),
+        PAGE,
+        filter.page,
+        position(entries, filter.gem),
+    )
+}
+/// The gem in a cell of the page that is shown.
+fn on_page<'a>(
+    panel: &'a WheelPanel,
+    filter: &GemFilter,
+    index: usize,
+) -> Option<&'a model::atelier::GemView> {
+    let all: Vec<_> = shown(panel, filter).collect();
+    let selected = all.iter().position(|gem| Some(gem.id) == filter.gem);
+    let (page, _) = page(all.len(), PAGE, filter.page, selected);
+    all.get(page * PAGE + index).copied()
+}
+/// How many of `count` cells stand on `page`, and which of them is `selected`.
+pub(super) fn cells(
+    count: usize,
+    selected: Option<usize>,
+    (page, size): (usize, usize),
+) -> (usize, Option<usize>) {
+    let first = page * size;
+    let selected = selected
+        .and_then(|index| index.checked_sub(first))
+        .filter(|index| *index < size);
+    (count.saturating_sub(first).min(size), selected)
+}
+
 pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let skins = draw.skins;
     let column = group(commands, page, sheet::named("wheel.atelier"));
     let head = group(commands, column, sheet::named("wheel.atelier.title"));
-    label(commands, skins, head, tr!("Vessels"), None);
+    let title = words(
+        "Select a Vessel to Modify Gems",
+        "Wybierz naczynie, aby zmienić klejnoty",
+    );
+    label(commands, skins, head, title, None);
     let vessels = group(commands, column, sheet::named("wheel.vessels"));
     commands
         .entity(vessels)
@@ -190,17 +229,27 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         ),
     );
     let size = Vec2::new(SIDE, LOWER);
-    let details = boxed(commands, skins, lower, tr!("Gem"), size);
+    let help = words(
+        "The chosen gem. Put it into a vessel, give it other mods or dismantle it for fragments.",
+        "Wybrany klejnot. Umieść go w naczyniu, zmień jego modyfikacje albo rozbij na fragmenty.",
+    );
+    let title = words("Modify Gem", "Zmiana klejnotu");
+    let details = explained_box(commands, skins, lower, title, size, (help, true));
     let middle = group(commands, lower, sheet::named("wheel.atelier.middle"));
-    let unrevealed = boxed(commands, skins, lower, tr!("Gem Revelation"), size);
+    let help = words(
+        "Your gems that are not revealed yet. Reveal one in a temple to learn its mods.",
+        "Twoje nieodkryte klejnoty. Odkryj je w świątyni, aby poznać ich modyfikacje.",
+    );
+    let title = tr!("Gem Revelation");
+    let unrevealed = explained_box(commands, skins, lower, title, size, (help, true));
     let bar = group(commands, middle, sheet::named("wheel.atelier.bar"));
     let filter = &draw.state.gems;
-    label(commands, skins, bar, tr!("Type to search"), Some(DIM));
     let spec = SearchSpec {
         text: &filter.search,
         width: px(155.),
         max: 50,
         clear: true,
+        hint: words("Type to search", "Szukaj"),
         ..default()
     };
     let field = search(commands, skins, bar, spec);
@@ -216,7 +265,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     commands.entity(field).observe(quality);
     let field = check_box(commands, skins, bar, tr!("Locked only"), filter.locked);
     commands.entity(field).observe(locked);
-    let count = group(commands, bar, sheet::named("wheel.atelier.count"));
+    let pages = group(commands, bar, sheet::named("wheel.atelier.count"));
     let holder = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
@@ -226,13 +275,16 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         .id();
     let empty = group(commands, holder, Node::default());
     let entries = entries(draw);
-    let list = list(
+    let (page, _) = turned(&entries, filter);
+    let selected = position(&entries, filter.gem);
+    let (count, selected) = cells(entries.len(), selected, (page, PAGE));
+    let list = grid(
         commands,
         holder,
         ListSpec {
             cells: Cells::Tiles(CELL),
-            count: entries.len(),
-            selected: position(&entries, filter.gem),
+            count,
+            selected,
             remember: None,
         },
     );
@@ -243,8 +295,9 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         details: Region::new(details),
         list,
         entries,
+        page,
         empty: Region::new(empty),
-        count: Region::new(count),
+        count: Region::new(pages),
     }
 }
 
@@ -395,37 +448,32 @@ impl View {
                 }
             });
         let entries = entries(draw);
+        let (page, pages) = turned(&entries, &state.gems);
         let selected = position(&entries, state.gems.gem);
+        let (count, selected) = cells(entries.len(), selected, (page, PAGE));
         if let Ok(mut list) = lists.get_mut(self.list) {
-            if entries != self.entries {
-                list.show(entries.len(), selected);
+            if entries != self.entries || page != self.page {
+                list.show(count, selected);
                 self.entries = entries;
+                self.page = page;
             } else if list.selected() != selected {
                 list.select(selected);
             }
         }
-        let all = panel
-            .confirmed_atelier
-            .as_ref()
-            .map_or(0, |atelier| atelier.gems.len());
         let holder = self.count.entity;
-        self.count.show(
-            commands,
-            (self.entries.len(), all),
-            |commands, (count, all)| {
-                let text = if count == all {
-                    format!("{all} / {MOST_GEMS}")
-                } else {
-                    format!("{count} ({all} / {MOST_GEMS})")
-                };
-                let line = label(commands, skins, holder, text, Some(DIM));
+        let next = (page, pages, self.entries.len());
+        self.count
+            .show(commands, next, |commands, (page, pages, count)| {
+                let text = words("Page {} / {} ({} Gems)", "Strona {} / {} (klejnoty: {})")
+                    .replacen("{}", &(page + 1).to_string(), 1)
+                    .replacen("{}", &pages.to_string(), 1)
+                    .replacen("{}", &count.to_string(), 1);
                 let hint = words(
                     "The number of your revealed gems. You can carry a maximum of 225.",
                     "Liczba twoich odkrytych klejnotów. Możesz mieć ich najwyżej 225.",
                 );
-                commands.entity(line).try_insert(HoverText(hint.to_owned()));
-            },
-        );
+                pager(commands, skins, holder, (*page, *pages), text, hint);
+            });
         let holder = self.empty.entity;
         self.empty
             .show(commands, self.entries.is_empty(), |commands, empty| {
@@ -496,13 +544,14 @@ fn reveal(
     commands
         .entity(name)
         .try_insert(TextLayout::justify(Justify::Center));
+    let row = group(commands, block, sheet::named("wheel.atelier.reveal.row"));
     let entity = button(
         commands,
         skins,
-        block,
+        row,
         Kind::Reveal(quality),
         tr!("Reveal"),
-        64.,
+        60.,
         ready && price.is_some() && obstacles.is_empty(),
     );
     let mods = match quality {
@@ -518,16 +567,8 @@ fn reveal(
     hint.push(mods.into());
     let hint = hint.join("\n");
     commands.entity(entity).try_insert(HoverText(hint));
-    let line = art::priced(commands, skins, block, art::GOLD);
-    label(
-        commands,
-        skins,
-        line,
-        price.map_or("-".to_owned(), |price| {
-            lfmt!("{} gold", wording::price(price))
-        }),
-        short.then_some(SHORT),
-    );
+    let price = price.map_or("-".to_owned(), wording::price);
+    art::priced(commands, skins, row, art::GOLD, (price, *short, 69.));
 }
 
 /// A text in the middle of its line.
@@ -615,7 +656,7 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
         skins,
         holder,
         Kind::Destroy(gem.id),
-        tr!("Destroy"),
+        words("Dismantle", "Rozbij"),
         WIDE,
         gem.ready && !gem.locked && gem.held.is_none(),
     );
@@ -690,12 +731,40 @@ fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details,
         }));
 }
 
+/// The small lock of a gem; a click opens or closes it.
+fn lock(commands: &mut Commands, skins: &Skins, frame: Entity, gem: &model::atelier::GemView) {
+    let hint = if gem.locked {
+        tr!("Locked. Click to unlock the gem.")
+    } else {
+        tr!("Click to lock the gem.")
+    };
+    let entity = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            Control(Kind::Lock(gem.id, !gem.locked)),
+            HoverText(hint.into()),
+            sheet::named("wheel.atelier.lock"),
+            ChildOf(frame),
+        ))
+        .observe(activate)
+        .id();
+    // Without the pictures a letter tells the two apart.
+    let (letter, color) = if gem.locked {
+        ("L", Color::WHITE)
+    } else {
+        ("U", DIM)
+    };
+    let letter = Picture::Letters(letter.into(), color);
+    let icon = Picture::Local(art::LOCKS[usize::from(gem.locked)], Box::new(letter));
+    picture(commands, skins, entity, &icon, 12.);
+}
+
 /// A cell of the grid: the gem, its lock and its mods.
 fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands: Commands) {
     let Some(panel) = &state.seen else {
         return;
     };
-    let Some(gem) = shown(panel, &state.gems).nth(event.index) else {
+    let Some(gem) = on_page(panel, &state.gems, event.index) else {
         return;
     };
     let draw = Draw {
@@ -719,41 +788,13 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         ))
         .id();
     picture(&mut commands, &skins, frame, &draw.gem(gem.quality), 32.);
-    let lock = button(
-        &mut commands,
-        &skins,
-        frame,
-        Kind::Lock(gem.id, !gem.locked),
-        if gem.locked {
-            tr!("Unlock")
-        } else {
-            tr!("Lock")
-        },
-        44.,
-        true,
-    );
-    commands
-        .entity(lock)
-        .try_insert(HoverText(if gem.locked {
-            tr!("Locked. Click to unlock the gem.").into()
-        } else {
-            tr!("Click to lock the gem.").into()
-        }))
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.position_type = PositionType::Absolute;
-            node.left = px(4.);
-            node.top = px(4.);
-            // A longer word makes the button wider.
-            node.width = auto();
-            node.min_width = px(44.);
-            node.padding = px(3.).horizontal();
-        });
+    lock(&mut commands, &skins, frame, gem);
     if gem.vessel {
-        let line = label(&mut commands, &skins, frame, tr!("In vessel"), Some(DIM));
-        commands
-            .entity(line)
-            .try_insert((Pickable::IGNORE, sheet::named("wheel.atelier.held")));
+        let held = group(&mut commands, frame, sheet::named("wheel.atelier.held"));
+        commands.entity(held).try_insert(Pickable::IGNORE);
+        let line = label(&mut commands, &skins, held, tr!("In vessel"), Some(DIM));
+        commands.entity(line).try_insert(Pickable::IGNORE);
+        parts::local_over(&mut commands, held, line, art::SOCKETED, 12., Color::WHITE);
     }
     let row = group(&mut commands, frame, sheet::named("wheel.atelier.gem.mods"));
     commands.entity(row).try_insert(Pickable::IGNORE);
@@ -794,7 +835,7 @@ fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
     let gem = state
         .seen
         .as_ref()
-        .and_then(|panel| shown(panel, &state.gems).nth(event.value).map(|gem| gem.id));
+        .and_then(|panel| on_page(panel, &state.gems, event.value).map(|gem| gem.id));
     if gem.is_some() {
         state.gems.gem = gem;
         state.touched = true;
@@ -802,6 +843,7 @@ fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
 }
 fn searched(event: On<ValueChange<String>>, mut state: ResMut<State>) {
     state.gems.search.clone_from(&event.value);
+    state.gems.page = None;
     state.touched = true;
 }
 fn quality(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
@@ -809,9 +851,11 @@ fn quality(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
         .value
         .checked_sub(1)
         .and_then(|quality| u8::try_from(quality).ok());
+    state.gems.page = None;
     state.touched = true;
 }
 fn locked(event: On<ValueChange<bool>>, mut state: ResMut<State>) {
     state.gems.locked = event.value;
+    state.gems.page = None;
     state.touched = true;
 }

@@ -50,8 +50,12 @@ pub enum Kind {
     Retry,
     GiftStatus,
     PresetVessel(u8),
-    /// The points of the drawn build, for another player or a planner.
-    CopyCode,
+    /// Closes the window without changes and opens the Store.
+    Store,
+    /// The presets on the tab of the round picture, from any tab.
+    Presets,
+    /// Another page of the gems or mods of the open tab.
+    Page(usize),
     /// The perk lists beside the wheel, or the summary in their place.
     Fold,
     Information(bool),
@@ -108,12 +112,15 @@ pub struct GemFilter {
     pub locked: bool,
     pub gem: Option<Gem>,
     pub vessel: Option<u8>,
+    /// The page the player turned to; without one the chosen gem's page is shown.
+    pub page: Option<usize>,
 }
 #[derive(Default)]
 pub struct ShopFilter {
     pub search: String,
     pub filter: usize,
     pub modifier: Option<Modifier>,
+    pub page: Option<usize>,
 }
 
 /// OK or Apply waits for the server's preview of exactly these points and vessels, and then for
@@ -198,6 +205,18 @@ impl Draw<'_> {
     }
 }
 
+/// Which page is shown and how many there are, for `count` cells of which one may be selected.
+fn page(
+    count: usize,
+    size: usize,
+    wanted: Option<usize>,
+    selected: Option<usize>,
+) -> (usize, usize) {
+    let pages = count.div_ceil(size).max(1);
+    let page = wanted.or(selected.map(|index| index / size)).unwrap_or(0);
+    (page.min(pages - 1), pages)
+}
+
 /// A part of the window that is built again only when what it shows changes.
 struct Region<T> {
     entity: Entity,
@@ -269,7 +288,9 @@ fn alters(kind: &Kind) -> bool {
         Kind::Close
         | Kind::Retry
         | Kind::GiftStatus
-        | Kind::CopyCode
+        | Kind::Store
+        | Kind::Presets
+        | Kind::Page(_)
         | Kind::Fold
         | Kind::Information(_)
         | Kind::Perk(_)
@@ -527,7 +548,6 @@ fn activate(
         return;
     }
     let text = match kind {
-        Kind::CopyCode => state.seen.as_ref().map(WheelPanel::build_code),
         Kind::Preset(presets::Action::Copy(line)) => {
             presets::copied_line(&state, *line).map(str::to_owned)
         }
@@ -575,7 +595,27 @@ fn perform(
         link.wheel_control_bound(&link.wheel_panel(), action);
     };
     match kind {
-        Kind::Close | Kind::CopyCode => {}
+        Kind::Close => {}
+        Kind::Store => {
+            // Points that are not saved yet are never thrown away by a look into the Store.
+            if !link.wheel_panel().dirty() && state.saving.is_none() {
+                server(WheelControl::Close);
+                link.store_open_products();
+            }
+        }
+        Kind::Presets => {
+            if state.tab != WHEEL {
+                state.show_tab(WHEEL);
+            }
+            state.presets = true;
+        }
+        Kind::Page(page) => {
+            if state.tab == GEMS {
+                state.gems.page = Some(page);
+            } else {
+                state.shop.page = Some(page);
+            }
+        }
         Kind::Ok | Kind::Apply => {
             let panel = link.wheel_panel();
             state.hold = None;

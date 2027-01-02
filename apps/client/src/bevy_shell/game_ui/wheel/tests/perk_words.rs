@@ -85,11 +85,11 @@ fn a_spell_augment_lights_the_levels_its_full_slices_reach() -> TestResult {
     // The chosen slice is empty; the other one of the same spell gives level I.
     click(&mut app, 15, PointerButton::Primary)?;
     app.update();
-    let lit = colour(&mut app, "I: +40% Base Damage")?;
-    assert_ne!(lit, colour(&mut app, "II: Expanded Shape")?);
+    let lit = colour(&mut app, ": +40% Base Damage")?;
+    assert_ne!(lit, colour(&mut app, ": Expanded Shape")?);
     publish(&outbox, both);
     app.update();
-    assert_eq!(lit, colour(&mut app, "II: Expanded Shape")?);
+    assert_eq!(lit, colour(&mut app, ": Expanded Shape")?);
     Ok(())
 }
 
@@ -110,19 +110,21 @@ fn the_lists_have_four_gains_of_points_and_name_every_perk() -> TestResult {
         "gift of life · flat healing bonus: 9 flat".into(),
     ];
     let (mut app, _commands, _outbox) = fixture(p)?;
-    for line in [
-        "Hit Points +40",
-        "Mana +0",
-        "Capacity +0",
-        "Mitigation Multiplier +0%",
-        "Life Leech +0.75%",
-        "Distance Fighting +1",
-        "Battle Instinct",
-        "Augmented Front Sweep II",
-        // The vessels and the revelation perks tell their own part.
-        "Damage and Healing +2",
-        "Damage and Healing +9",
+    for (name, shown) in [
+        ("Hit Points", "+40"),
+        ("Mana", "0"),
+        ("Capacity", "0"),
+        ("Mitigation Mult.", "0%"),
+        ("Life Leech", "+0.75%"),
+        ("Distance Fighting", "+1"),
+        ("Augmented Front Sweep", "II"),
+        ("Damage and Healing", "+9"),
+        ("Gift of Life", "Stage 2"),
     ] {
+        assert_eq!(value(&mut app, name), [shown], "{name}");
+    }
+    // The vessels tell their own part.
+    for line in ["Battle Instinct", "Damage and Healing +2"] {
         assert!(texts(&mut app).iter().any(|text| text == line), "{line}");
     }
     for raw in [
@@ -232,7 +234,7 @@ fn the_window_tells_the_keys_and_why_points_stay() -> TestResult {
     let reply = fighting.diagram.reply.as_mut().ok_or("reply")?;
     reply.removal_permitted = false;
     let (mut app, _commands, outbox) = fixture(p)?;
-    assert!(says(
+    assert!(explains(
         &mut app,
         "Hold Alt to add 1 point, Shift to add 50 or Ctrl to add 100."
     ));

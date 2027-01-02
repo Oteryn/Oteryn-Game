@@ -3,6 +3,23 @@
 use super::{wording::GRADES, *};
 use crate::bevy_shell::gameplay_dialogs::popup::context_caption as words;
 
+/// A line of a list: what it is, how much of it at the right end, and what it means.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Row {
+    pub name: String,
+    pub value: String,
+    pub about: String,
+}
+impl Row {
+    pub fn new(name: impl Into<String>, value: String, about: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value,
+            about: about.into(),
+        }
+    }
+}
+
 /// What a line of the server gives, in thousandths.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Gain<'a> {
@@ -68,11 +85,24 @@ impl<'a> Gain<'a> {
     }
     fn value(&self) -> String {
         let sign = if self.percent { "%" } else { "" };
-        format!("+{}{sign}", decimal(self.milli))
+        // Nothing gained is a plain zero.
+        let plus = if self.milli > 0 { "+" } else { "" };
+        format!("{plus}{}{sign}", decimal(self.milli))
     }
-    /// The entry of a list: "Hit Points +40".
-    pub fn entry(&self) -> String {
-        format!("{} {}", label(self.name).unwrap_or(""), self.value())
+    /// The entry of a list: "Hit Points" and "+40".
+    pub fn entry(&self) -> Row {
+        let multiplier = self.name == "Mitigation multiplier";
+        let name = if multiplier {
+            // The list has no room for the whole word.
+            words("Mitigation Mult.", "Mnożnik mityg.")
+        } else {
+            label(self.name).unwrap_or("")
+        };
+        Row::new(
+            name,
+            self.value(),
+            if multiplier { mitigation_help() } else { "" },
+        )
     }
     /// What a slice gives: "+40 Hit Points".
     pub fn text(&self) -> String {
@@ -134,17 +164,17 @@ fn proper(key: &str) -> String {
 }
 
 /// An entry of the list of conviction perks and its explanation; `None` where another box tells it.
-pub(super) fn conviction(line: &str) -> Option<(String, String)> {
+pub(super) fn conviction(line: &str) -> Option<Row> {
     if line.starts_with("Gem Vessel nodes: ") {
         return None;
     }
     if let Some(gain) = Gain::read(line) {
-        return Some((gain.entry(), String::new()));
+        return Some(gain.entry());
     }
     if let Some(key) = line.strip_prefix("Conditional perk available: ") {
         let name = proper(key);
         let about = about(&name).to_owned();
-        return Some((name, about));
+        return Some(Row::new(name, String::new(), about));
     }
     if let Some((key, rest)) = line.split_once(": augment stage ") {
         let name = proper(key);
@@ -156,9 +186,9 @@ pub(super) fn conviction(line: &str) -> Option<(String, String)> {
                 .collect::<Vec<_>>()
                 .join("\n")
         });
-        return Some((format!("{name} {}", GRADES[stage - 1]), about));
+        return Some(Row::new(name, GRADES[stage - 1].into(), about));
     }
-    Some((line.to_owned(), String::new()))
+    Some(Row::new(line, String::new(), ""))
 }
 
 /// What the full slices with vessels add, in thousandths.
@@ -189,11 +219,11 @@ pub(super) fn full(line: &str) -> Option<String> {
             .replace("{}", points),
         );
     }
-    let (name, explained) = conviction(line)?;
-    Some(if explained.is_empty() {
-        name
+    let row = conviction(line)?;
+    Some(if row.about.is_empty() {
+        row.name
     } else {
-        explained
+        row.about
     })
 }
 
@@ -656,6 +686,27 @@ pub(super) fn augment(name: &str) -> Option<[&'static str; 2]> {
         .iter()
         .find(|(known, _)| *known == name)
         .map(|(_, stages)| stages.map(|(english, polish)| words(english, polish)))
+}
+
+pub(super) fn damage_and_healing_row(milli: u64) -> Row {
+    let name = words("Damage and Healing", "Obrażenia i leczenie");
+    Row::new(name, format!("+{}", decimal(milli)), "")
+}
+pub(super) fn stage(stage: usize) -> String {
+    words("Stage {}", "Etap {}").replace("{}", &stage.to_string())
+}
+pub(super) fn mitigation_help() -> &'static str {
+    words(
+        "The mitigation multiplier increases your mitigation multiplicatively.",
+        "Mnożnik mitygacji zwiększa mitygację przez mnożenie.",
+    )
+}
+/// Why the wheel of this character cannot be changed.
+pub(super) fn not_eligible() -> &'static str {
+    words(
+        "Only a promoted character with Premium and at least level 51 can use the Wheel of Destiny.",
+        "Z koła przeznaczenia korzysta tylko postać z promocją, Premium i co najmniej 51 poziomem.",
+    )
 }
 
 /// What the headings of the lists mean.

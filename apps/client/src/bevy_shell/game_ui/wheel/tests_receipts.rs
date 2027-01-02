@@ -17,12 +17,23 @@ fn refused_gift_activation_is_visible_with_confirmed_status() -> TestResult {
     gift_status_from_button(true, true)
 }
 
+/// A wheel whose first corner is Gift of Life.
+fn gifted() -> WheelPanel {
+    let mut panel = model();
+    if let Some(reply) = &mut panel.diagram.reply {
+        reply.revelations[0].name = "Gift of Life".into();
+    }
+    panel
+}
+
 fn gift_status_from_button(activation: bool, rejected: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), peer::Error> {
             let (mut app, mut commands, outbox) =
-                fixture(model()).map_err(|error| error.to_string())?;
+                fixture(gifted()).map_err(|error| error.to_string())?;
+            // The corner of the perk shows its button.
+            activate_kind(&mut app, Kind::Perk(0)).map_err(|error| error.to_string())?;
             let button = app
                 .world_mut()
                 .query::<(&ChildOf, &Text)>()

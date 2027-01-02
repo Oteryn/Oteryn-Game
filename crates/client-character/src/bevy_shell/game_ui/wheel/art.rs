@@ -33,6 +33,49 @@ pub(super) const FRAGMENTS: [LocalPicture; 2] = [
     LocalPicture::whole("images/skillwheel/icon-fragments-lesser.png", 12, 12),
     LocalPicture::whole("images/skillwheel/icon-fragments-greater.png", 12, 12),
 ];
+/// The tabs of the lower box: the chosen slice and the presets.
+pub(super) const SELECTION_TAB: LocalPicture =
+    LocalPicture::whole("images/skillwheel/icon-skillwheel-selection.png", 26, 28);
+pub(super) const PRESETS_TAB: LocalPicture =
+    LocalPicture::whole("images/skillwheel/icon-skillwheel-presets.png", 29, 29);
+pub(super) const SUMMARY: LocalPicture = LocalPicture::whole("images/icon-summary.png", 6, 8);
+/// An open and a closed lock.
+pub(super) const LOCKS: [LocalPicture; 2] = [
+    LocalPicture::whole("images/icon-unlocked.png", 8, 12),
+    LocalPicture::whole("images/icon-locked.png", 8, 12),
+];
+/// A gem or mod that is in a vessel.
+pub(super) const SOCKETED: LocalPicture =
+    LocalPicture::whole("images/skillwheel/icon-socketed.png", 12, 12);
+/// The line between two circles of grades.
+pub(super) const GRADE_LINE: LocalPicture =
+    LocalPicture::whole("images/skillwheel/backdrop_grades_line.png", 6, 49);
+/// The two levels of a spell augment: not reached and reached.
+pub(super) const LEVELS: [[LocalPicture; 2]; 2] = [
+    [
+        LocalPicture::whole("images/skillwheel/icon-augmentation1-inactive.png", 11, 11),
+        LocalPicture::whole("images/skillwheel/icon-augmentation1-active.png", 11, 11),
+    ],
+    [
+        LocalPicture::whole("images/skillwheel/icon-augmentation2-inactive.png", 11, 11),
+        LocalPicture::whole("images/skillwheel/icon-augmentation2-active.png", 11, 11),
+    ],
+];
+pub(super) const SOCKET: LocalPicture = LocalPicture::whole(
+    "images/skillwheel/backdrop_skillwheel_socket_active.png",
+    34,
+    39,
+);
+/// The sockets for one, two and three mods, first the empty ones and last the closed ones.
+const SOCKETS: Art = Art::new("images/skillwheel/icons-skillwheel-sockets.png", 612, 39);
+pub(super) fn socket(quality: Option<u8>, open: bool) -> LocalPicture {
+    let first = if open { 0 } else { 15 };
+    let index = first + u32::from(quality.unwrap_or(0).min(2));
+    LocalPicture {
+        art: SOCKETS,
+        cell: Some([index * 34, 0, 34, 39]),
+    }
+}
 const MIDDLE: LocalPicture =
     LocalPicture::whole("images/skillwheel/backdrop_grades_circle_mid.png", 54, 54);
 /// The circles of the grades I to IV in the Fragment Workshop.
@@ -207,16 +250,32 @@ pub(super) fn optional(picture: LocalPicture) -> Picture {
     Picture::Local(picture, Box::default())
 }
 
-/// A small picture and a text in one line.
+/// A dark field with an amount and its picture at the right end; `short` makes the amount red.
 pub(super) fn priced(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
     picture: LocalPicture,
+    (amount, short, width): (String, bool, f32),
 ) -> Entity {
-    let line = shell::group(commands, parent, sheet::named("wheel.priced"));
-    parts::icon(commands, skins, line, picture, 12.);
-    line
+    let node = sheet::styled(
+        "wheel.priced",
+        Node {
+            width: px(width),
+            ..default()
+        },
+    );
+    let ground = oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]);
+    let field = commands.spawn((ground, node, ChildOf(parent))).id();
+    shell::label(
+        commands,
+        skins,
+        field,
+        amount,
+        short.then_some(shell::SHORT),
+    );
+    parts::picture(commands, skins, field, &optional(picture), 12.);
+    field
 }
 
 /// Puts a picture at a fixed place of its parent, over what else is there.

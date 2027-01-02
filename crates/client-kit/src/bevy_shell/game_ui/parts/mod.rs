@@ -19,6 +19,7 @@ pub mod imbuements;
 pub mod list;
 pub mod local;
 pub mod question;
+mod sign;
 mod style;
 pub mod symbol;
 pub mod tabs;
@@ -29,11 +30,12 @@ pub use bars::{POINTERS, Progress, arrow, drawing, mark, progress, progress_art,
 pub use combo::{Combo, combo};
 pub use fields::{SearchSpec, check_box, clear_button, search};
 pub use hover::HoverText;
-pub use list::{Cell, Cells, FillCell, List, ListSpec, Opened, list};
+pub use list::{Cell, Cells, FillCell, List, ListSpec, Opened, grid, list};
 #[cfg(any(test, feature = "test-support"))]
 pub use local::draw_pictures;
 pub use local::{LocalPicture, caption_icon, exact, icon, local_over, local_size, over};
 pub use question::{Answer, ask};
+pub use sign::help_sign;
 pub use symbol::{Pictured, Symbol};
 pub use tabs::{TabsSpec, tabs};
 pub use tile::{Picture, Tile, picture, tile};
@@ -72,7 +74,7 @@ pub fn install(app: &mut App) {
                 bars::project,
                 (combo::keys, combo::paint, combo::project).chain(),
                 fields::changes.in_set(FieldChanges),
-                fields::marks,
+                (fields::marks, fields::hints),
                 (hover::resolve, hover::present).chain(),
                 (list::project, list::paint).chain(),
                 question::keys,

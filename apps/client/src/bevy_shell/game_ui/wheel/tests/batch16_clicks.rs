@@ -102,7 +102,13 @@ fn a_pointed_slice_tells_what_it_gives() -> TestResult {
         let mut live = open(SIZES[0])?;
         slice_says(&mut live, 34, "0 / 150", "Life Leech")?;
         reads(&mut live, "+0% Mitigation Multiplier")?;
-        reads(&mut live, "Each point: +0.03% Mitigation Multiplier")?;
+        live.client.wait("what each point gives", |app| {
+            let world = app.world_mut();
+            let mut hints = world.query::<&super::super::parts::HoverText>();
+            hints
+                .iter(world)
+                .any(|hint| hint.0 == "Each point: +0.03% Mitigation Multiplier")
+        })?;
         reads(&mut live, "+0.75% life leech")
     })
 }

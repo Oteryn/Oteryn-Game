@@ -19,6 +19,8 @@ pub struct SearchSpec<'a> {
     pub rest: Duration,
     /// Whether a button with a cross stands at the right end of `width` and empties the field.
     pub clear: bool,
+    /// The grey words in the empty field.
+    pub hint: &'a str,
 }
 impl Default for SearchSpec<'_> {
     fn default() -> Self {
@@ -28,6 +30,7 @@ impl Default for SearchSpec<'_> {
             max: 80,
             rest: Duration::ZERO,
             clear: false,
+            hint: "",
         }
     }
 }
@@ -60,7 +63,7 @@ pub fn field(skins: &Skins, text: &str, width: Val, max: usize) -> impl Bundle +
 
 /// A search field; the text arrives as `ValueChange<String>` while the player types.
 pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: SearchSpec) -> Entity {
-    let place = if spec.clear {
+    let place = if spec.clear || !spec.hint.is_empty() {
         let line = sheet::styled(
             "part.field.line",
             Node {
@@ -84,6 +87,22 @@ pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Sear
             ChildOf(place),
         ))
         .id();
+    if !spec.hint.is_empty() {
+        let words = commands
+            .spawn((
+                Hinted(entity),
+                Pickable::IGNORE,
+                sheet::named("part.field.hint"),
+                ChildOf(place),
+            ))
+            .id();
+        commands
+            .spawn((
+                source::text(spec.hint, source::font(skins.font.clone(), false)),
+                ChildOf(words),
+            ))
+            .try_insert(sheet::text_color("part.field.hint"));
+    }
     if spec.clear {
         commands
             .entity(entity)
@@ -97,6 +116,21 @@ pub fn search(commands: &mut Commands, skins: &Skins, parent: Entity, spec: Sear
         clear_button(commands, skins, place, entity);
     }
     entity
+}
+
+/// The grey words of the field it names; they go as soon as the player writes.
+#[derive(Component)]
+pub struct Hinted(Entity);
+
+pub(super) fn hints(mut words: Query<(&Hinted, &mut Visibility)>, fields: Query<&EditableText>) {
+    for (hinted, mut seen) in &mut words {
+        let empty = fields.get(hinted.0).is_ok_and(|field| field.value() == "");
+        seen.set_if_neq(if empty {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
 }
 
 /// Empties the text field it names.

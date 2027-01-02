@@ -41,42 +41,14 @@ pub(in super::super) fn heading(
     commands.entity(parent).add_child(line);
 }
 
-/// A sign of 12 pixels with an "i" in it, `gap` away from what stands on its left.
+/// The sign of an option, `gap` away from what stands on its left.
 pub(in super::super) fn sign(commands: &mut Commands, id: &str, gap: Val) -> Entity {
-    let ink = Color::srgb_u8(192, 192, 192);
-    let sign = commands
-        .spawn((
-            bevy::picking::hover::Hovered::default(),
-            Hint(localized(metadata::help(id)).to_owned()),
-            HintAlways,
-            Name::new(format!("{id}.help")),
-            sheet::styled_as(
-                "options.help.sign",
-                Node {
-                    border_radius: BorderRadius::MAX,
-                    align_self: AlignSelf::Center,
-                    margin: UiRect::left(gap),
-                    ..default()
-                },
-            ),
-            BorderColor::all(ink),
-            sheet::background("options.help.sign"),
-        ))
-        .id();
-    for (top, height) in [(1., 1.), (3., 5.)] {
-        commands.spawn((
-            sheet::styled(
-                "options.help.sign.mark",
-                Node {
-                    top: px(top),
-                    height: px(height),
-                    ..default()
-                },
-            ),
-            BackgroundColor(ink),
-            Pickable::IGNORE,
-            ChildOf(sign),
-        ));
-    }
+    let sign = crate::bevy_shell::game_ui::parts::help_sign(commands, gap);
+    commands.entity(sign).try_insert((
+        bevy::picking::hover::Hovered::default(),
+        Hint(localized(metadata::help(id)).to_owned()),
+        HintAlways,
+        Name::new(format!("{id}.help")),
+    ));
     sign
 }

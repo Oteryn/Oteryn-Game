@@ -62,11 +62,18 @@ pub(super) fn frames(commands: &mut Commands, draw: &Draw, parent: Entity, vesse
             commands.entity(frame).try_insert((edge, ZIndex(1)));
         }
         let color = if vessel.open { ACTIVE } else { CLOSED };
-        let gem = vessel.gem.as_ref().map_or_else(
-            || Picture::Letters(letter(vessel.quality).into(), color),
-            |(quality, _)| draw.gem(*quality),
-        );
-        parts::picture(commands, skins, frame, &gem, 34.);
+        if let Some((quality, _)) = &vessel.gem {
+            parts::picture(commands, skins, frame, &draw.gem(*quality), 34.);
+        } else {
+            empty(commands, skins, frame, (vessel.quality, vessel.open), color);
+        }
+        if !vessel.open {
+            // A closed vessel is dimmed as a whole.
+            let shade = group(commands, frame, sheet::named("wheel.vessel.closed"));
+            commands
+                .entity(shade)
+                .try_insert((sheet::background("wheel.vessel.closed"), Pickable::IGNORE));
+        }
         let row = group(commands, frame, Node::default());
         commands.entity(row).try_insert(Pickable::IGNORE);
         // The pictures shrink where many vessels share the row.
@@ -79,6 +86,35 @@ pub(super) fn frames(commands: &mut Commands, draw: &Draw, parent: Entity, vesse
     }
 }
 
+/// The socket of a vessel without a gem; without the pictures the letter of its quality.
+fn empty(
+    commands: &mut Commands,
+    skins: &Skins,
+    frame: Entity,
+    (quality, open): (Option<u8>, bool),
+    color: Color,
+) {
+    let socket = |commands: &mut Commands, parent: Entity, picture, built_in| {
+        let picture = Picture::Local(picture, Box::new(built_in));
+        let entity = parts::picture(commands, skins, parent, &picture, 39.);
+        commands
+            .entity(entity)
+            .entry::<Node>()
+            .and_modify(|mut node| node.width = px(34.));
+        entity
+    };
+    let room = group(commands, frame, sheet::named("wheel.vessel.socket"));
+    commands.entity(room).try_insert(Pickable::IGNORE);
+    if open {
+        socket(commands, room, art::SOCKET, Picture::None);
+    }
+    let layer = group(commands, room, sheet::named("wheel.vessel.socket.front"));
+    commands.entity(layer).try_insert(Pickable::IGNORE);
+    let letter = Picture::Letters(letter(quality).into(), color);
+    socket(commands, layer, art::socket(quality, open), letter);
+}
+
+/// The open vessels beside the wheel; a closed one without a gem is not shown there.
 pub(super) fn tiles(
     commands: &mut Commands,
     draw: &Draw,
@@ -86,13 +122,12 @@ pub(super) fn tiles(
     vessels: &[(Option<u8>, bool, bool, String)],
     held: &[Option<u8>],
 ) {
-    if vessels.is_empty() {
-        label(commands, draw.skins, parent, tr!("No vessels"), Some(DIM));
-        return;
-    }
     let row = group(commands, parent, sheet::named("wheel.vessel.tiles"));
     let size = if vessels.len() > 8 { 26. } else { 30. };
     for (slot, ((quality, open, selected, hint), gem)) in vessels.iter().zip(held).enumerate() {
+        if !open && gem.is_none() {
+            continue;
+        }
         let Ok(slot) = u8::try_from(slot) else {
             continue;
         };

@@ -4,7 +4,7 @@ mod facts;
 mod words;
 use super::{
     parts::{Cells, HoverText, ListSpec, LocalPicture, list, progress},
-    shell::{DIM, FOLD, boxed, button, explained, explained_box, group, label, scrolling},
+    shell::{DIM, boxed, button, explained, explained_box, group, help_sign, label, scrolling},
     *,
 };
 use crate::bevy_shell::ui::sheet;
@@ -17,8 +17,12 @@ use bevy::{
     ui::{Checked, InteractionDisabled},
 };
 pub use facts::presets_of;
-use facts::{Book, Chosen, Gains, Information, Steps, chosen, gains, information, stage, steps};
+use facts::{
+    Book, Chosen, Detail, Gains, Information, Slice, Steps, chosen, gains, information, stage,
+    steps,
+};
 use oteryn_client_ui_bevy as source;
+use words::Row;
 pub use words::{AUGMENTS, about, stage_effects};
 
 /// The lines of an active and of an inactive perk.
@@ -267,7 +271,7 @@ impl View {
                     column,
                     tr!("Vessels"),
                     Vec2::new(213., VESSELS),
-                    words::vessel_help(),
+                    (words::vessel_help(), true),
                 );
                 vessels::tiles(commands, draw, holder, &shown.vessels, &shown.gems);
                 let area = scrolling(commands, holder);
@@ -407,48 +411,72 @@ fn corner_button(commands: &mut Commands, parent: Entity, domain: usize, name: &
         .id()
 }
 
+/// The green of a bar of points.
+const TINT: Color = Color::srgb_u8(74, 116, 74);
+
+/// The name of a kind of perk in the middle of its line, with the sign at the right end.
+fn heading(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str, help: &str) {
+    let line = group(commands, parent, sheet::named("wheel.heading"));
+    label(commands, skins, line, text, None);
+    explained(commands, line, help);
+    let place = group(commands, line, sheet::named("wheel.heading.sign"));
+    help_sign(commands, place, help);
+}
+
+/// The points of a slice and what they give.
+fn show_slice(commands: &mut Commands, skins: &Skins, column: Entity, slice: &Slice) {
+    let (points, capacity) = (slice.points, slice.capacity);
+    progress(
+        commands,
+        skins,
+        column,
+        (u64::from(points), u64::from(capacity)),
+        &format!("{points} / {capacity}"),
+        TINT,
+    );
+    let area = scrolling(commands, column);
+    let given = if points > 0 { ACTIVE } else { DIM };
+    let help = words::dedication_help();
+    heading(commands, skins, area, tr!("Dedication Perk"), help);
+    for line in &slice.dedication {
+        let line = label(commands, skins, area, line.clone(), Some(given));
+        explained(commands, line, &slice.each);
+    }
+    group(commands, area, sheet::named("wheel.heading.room"));
+    let full = if points == capacity { ACTIVE } else { DIM };
+    let help = words::conviction_help();
+    heading(commands, skins, area, tr!("Conviction Perk"), help);
+    let name = label(commands, skins, area, slice.conviction.clone(), Some(full));
+    explained(commands, name, slice.about);
+    for detail in &slice.details {
+        show_detail(commands, skins, area, detail);
+    }
+}
+
+/// A line of a perk, behind the picture of its level if it has one.
+fn show_detail(commands: &mut Commands, skins: &Skins, area: Entity, detail: &Detail) {
+    let color = if detail.reached { ACTIVE } else { DIM };
+    let Some(level) = detail.level else {
+        label(commands, skins, area, detail.text.clone(), Some(color));
+        return;
+    };
+    let line = group(commands, area, sheet::named("wheel.level"));
+    let number = Picture::Letters(wording::GRADES[level].into(), color);
+    let icon = art::LEVELS[level.min(1)][usize::from(detail.reached)];
+    let icon = Picture::Local(icon, Box::new(number));
+    parts::picture(commands, skins, line, &icon, 11.);
+    let text = group(commands, line, sheet::named("wheel.level.text"));
+    let words = format!(": {}", detail.text);
+    label(commands, skins, text, words, Some(color));
+}
+
 fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Chosen) {
     let skins = draw.skins;
-    let tint = Color::srgb_u8(74, 116, 74);
     match chosen {
         Chosen::Nothing(text) => {
             label(commands, skins, column, text.clone(), Some(DIM));
         }
-        Chosen::Slice {
-            points,
-            capacity,
-            dedication,
-            each,
-            conviction,
-            about,
-            details,
-        } => {
-            progress(
-                commands,
-                skins,
-                column,
-                (u64::from(*points), u64::from(*capacity)),
-                &format!("{points} / {capacity}"),
-                tint,
-            );
-            let area = scrolling(commands, column);
-            let given = if *points > 0 { ACTIVE } else { DIM };
-            let head = label(commands, skins, area, tr!("Dedication Perk"), None);
-            explained(commands, head, words::dedication_help());
-            for line in dedication {
-                let line = label(commands, skins, area, line.clone(), Some(given));
-                explained(commands, line, each);
-            }
-            let full = if points == capacity { ACTIVE } else { DIM };
-            let head = label(commands, skins, area, tr!("Conviction Perk"), None);
-            explained(commands, head, words::conviction_help());
-            let name = label(commands, skins, area, conviction.clone(), Some(full));
-            explained(commands, name, about);
-            for (reached, line) in details {
-                let color = if *reached { ACTIVE } else { DIM };
-                label(commands, skins, area, line.clone(), Some(color));
-            }
-        }
+        Chosen::Slice(slice) => show_slice(commands, skins, column, slice),
         Chosen::Vessel {
             slot,
             name,
@@ -481,17 +509,18 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
             points,
             maximum,
             stages,
+            gift,
         } => {
-            let head = label(commands, skins, column, tr!("Revelation Perk"), None);
-            explained(commands, head, words::revelation_help());
             progress(
                 commands,
                 skins,
                 column,
                 (u64::from(*points), u64::from(*maximum)),
                 &format!("{points} / {maximum}"),
-                tint,
+                TINT,
             );
+            let help = words::revelation_help();
+            heading(commands, skins, column, tr!("Revelation Perk"), help);
             label(commands, skins, column, name.clone(), None);
             let area = scrolling(commands, column);
             if !about.is_empty() {
@@ -507,6 +536,17 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
                     label(commands, skins, area, effect.clone(), Some(color));
                 }
             }
+            if let Some(ready) = gift {
+                button(
+                    commands,
+                    skins,
+                    column,
+                    Kind::GiftStatus,
+                    oteryn_client_ui::tr!("Gift of Life status"),
+                    140.,
+                    *ready,
+                );
+            }
         }
     }
 }
@@ -514,12 +554,14 @@ fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Ch
 fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &Steps) {
     if steps.shown {
         let row = group(commands, column, sheet::named("wheel.steps.row"));
-        // Two buttons at each end of the row.
+        // Two buttons at each end of the row, their words without the space of the sign.
+        let empty = tr!("- Max").replacen("- ", "-", 1);
+        let fill = tr!("+ Max").replacen("+ ", "+", 1);
         for (change, caption, width, enabled) in [
-            (WheelChange::Empty, tr!("- Max"), 34., steps.remove),
-            (WheelChange::Remove(1), "-1", 20., steps.remove),
-            (WheelChange::Add(1), "+1", 20., steps.add),
-            (WheelChange::Fill, tr!("+ Max"), 34., steps.add),
+            (WheelChange::Empty, empty.as_str(), 34., steps.remove),
+            (WheelChange::Remove(1), "-1", 34., steps.remove),
+            (WheelChange::Add(1), "+1", 34., steps.add),
+            (WheelChange::Fill, fill.as_str(), 34., steps.add),
         ] {
             let entity = commands
                 .spawn((
@@ -576,19 +618,33 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
     label(commands, skins, foot, steps.left.clone(), None);
 }
 
-/// The two tabs of the lower box; OTClient shows the open one pressed.
+/// The two tabs of the lower box; the open one is pressed. The one of the presets has only its
+/// picture.
 fn switch(commands: &mut Commands, skins: &Skins, column: Entity, presets: bool) {
     let row = group(commands, column, sheet::named("wheel.switch"));
-    for (information, caption) in [(true, tr!("Information")), (false, tr!("Manage Presets"))] {
+    let manage = tr!("Manage Presets");
+    for (information, caption, width) in [(true, tr!("Information"), 163.), (false, "", 35.)] {
         let entity = button(
             commands,
             skins,
             row,
             Kind::Information(information),
             caption,
-            99.,
+            width,
             true,
         );
+        commands
+            .entity(entity)
+            .entry::<Node>()
+            .and_modify(|mut node| node.height = px(32.));
+        if information {
+            art::put(commands, skins, entity, art::SELECTION_TAB, [4., 1., 28.]);
+        } else {
+            commands.entity(entity).try_insert(HoverText(manage.into()));
+            let letter = Picture::Letters("P".into(), ACTIVE);
+            let icon = Picture::Local(art::PRESETS_TAB, Box::new(letter));
+            parts::picture(commands, skins, entity, &icon, 29.);
+        }
         if information != presets {
             commands.entity(entity).try_insert(Checked);
         }
@@ -599,40 +655,29 @@ fn show_information(commands: &mut Commands, skins: &Skins, column: Entity, show
     switch(commands, skins, column, false);
     let text = group(commands, column, sheet::named("wheel.information"));
     if let Some(slice) = &shown.slice {
-        for line in slice {
+        show_slice(commands, skins, text, slice);
+    } else {
+        if !shown.eligible {
+            let color = sheet::text_color("wheel.warning").0;
+            let line = label(commands, skins, text, words::not_eligible(), Some(color));
+            commands.entity(line).try_insert(Name::new("wheel.warning"));
+        }
+        for line in &shown.gift {
             label(commands, skins, text, line.clone(), None);
         }
-    } else {
-        label(
+        button(
             commands,
             skins,
             text,
-            tr!("Fill or empty a slice with a\nright-click."),
-            Some(DIM),
+            Kind::Refresh,
+            oteryn_client_ui::tr!("Refresh"),
+            64.,
+            !shown.waiting,
         );
-        label(commands, skins, text, words::keys(), Some(DIM));
     }
-    button(
-        commands,
-        skins,
-        column,
-        Kind::GiftStatus,
-        oteryn_client_ui::tr!("Gift of Life status"),
-        140.,
-        !shown.waiting,
-    );
-    for line in &shown.gift {
-        label(commands, skins, column, line.clone(), None);
-    }
-    button(
-        commands,
-        skins,
-        column,
-        Kind::Refresh,
-        oteryn_client_ui::tr!("Refresh"),
-        64.,
-        !shown.waiting,
-    );
+    let hint = tr!("Fill or empty a slice with a\nright-click.");
+    let hint = label(commands, skins, column, hint, Some(DIM));
+    explained(commands, hint, words::keys());
 }
 
 fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book) {
@@ -713,87 +758,79 @@ fn show_book(commands: &mut Commands, skins: &Skins, column: Entity, book: &Book
     }
 }
 
-fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Gains) {
-    let none = |text: &[String]| -> Vec<String> {
-        if text.is_empty() {
-            vec![tr!("None").into()]
-        } else {
-            text.to_vec()
-        }
-    };
-    let plain = |text: &[String]| -> Vec<(String, String)> {
-        none(text)
-            .into_iter()
-            .map(|line| (line, String::new()))
-            .collect()
-    };
-    let conviction = if gains.conviction.is_empty() {
-        plain(&[])
-    } else {
-        gains.conviction.clone()
-    };
-    let mut revelations = Vec::new();
-    if gains.damage > 0 {
-        revelations.push((words::damage_and_healing(gains.damage), String::new()));
+/// A line of a list: the name at the left, the value at the right and a sign behind it.
+fn show_row(commands: &mut Commands, skins: &Skins, area: Entity, row: &Row) {
+    let line = group(commands, area, sheet::named("wheel.gain"));
+    let name = group(commands, line, sheet::named("wheel.gain.name"));
+    label(commands, skins, name, row.name.clone(), None);
+    if !row.value.is_empty() {
+        let value = label(commands, skins, line, row.value.clone(), None);
+        commands.entity(value).try_insert(TextLayout::no_wrap());
     }
+    let place = group(commands, line, sheet::named("wheel.gain.sign"));
+    if !row.about.is_empty() {
+        explained(commands, line, &row.about);
+        help_sign(commands, place, &row.about);
+    }
+}
+
+/// The revelation perks with their stage; the sign tells the points.
+fn revelations(gains: &Gains) -> Vec<Row> {
+    let mut rows: Vec<_> = gains
+        .damage
+        .map(words::damage_and_healing_row)
+        .into_iter()
+        .collect();
     for (name, points, wanted, stage) in &gains.revelations {
-        let line = if *stage == 0 {
-            lfmt!(
-                "{name}: Locked ({points} / {wanted})",
-                name = name,
-                points = points,
-                wanted = wanted
-            )
+        let value = if *stage == 0 {
+            tr!("Locked").to_owned()
         } else {
-            lfmt!(
-                "{name}: Stage {stage} ({points} / {wanted})",
-                name = name,
-                stage = stage,
-                points = points,
-                wanted = wanted
-            )
+            words::stage(*stage)
         };
-        revelations.push((line, words::about(name).to_owned()));
+        let about = format!("{points} / {wanted}\n{}", words::about(name));
+        rows.push(Row::new(name.as_str(), value, about.trim_end()));
     }
-    if revelations.is_empty() {
-        revelations = plain(&[]);
-    }
+    rows
+}
+
+fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Gains) {
+    let revelations = revelations(gains);
     let boxes = if gains.summary {
-        let heading = |text: &str, help: &str| (text.to_owned(), help.to_owned());
-        let gap = || (String::new(), String::new());
+        let heading = |text: &str, help: &str| Row::new(text, String::new(), help);
+        let gap = || heading("", "");
         let mut all = vec![heading(tr!("Dedication Perks"), words::dedication_help())];
-        all.extend(plain(&gains.dedication));
+        all.extend(gains.dedication.iter().cloned());
         all.extend([
             gap(),
             heading(tr!("Conviction Perks"), words::conviction_help()),
         ]);
-        all.extend(conviction);
+        all.extend(gains.conviction.iter().cloned());
         all.extend([gap(), heading(tr!("Vessels"), words::vessel_help())]);
-        all.extend(plain(&gains.vessels));
+        all.extend(gains.vessels.iter().map(|line| heading(line, "")));
         all.extend([
             gap(),
             heading(tr!("Revelation Perks"), words::revelation_help()),
         ]);
         all.extend(revelations);
-        vec![(tr!("Summary"), 522., "", all)]
+        vec![(tr!("Summary"), 522., ("", false), all)]
     } else {
         vec![
             (
                 tr!("Dedication Perks"),
                 DEDICATION,
-                words::dedication_help(),
-                plain(&gains.dedication),
+                (words::dedication_help(), false),
+                gains.dedication.clone(),
             ),
             (
                 tr!("Conviction Perks"),
                 CONVICTION,
-                words::conviction_help(),
-                conviction,
+                (words::conviction_help(), true),
+                gains.conviction.clone(),
             ),
             (
                 tr!("Revelation Perks"),
                 REVELATION,
-                words::revelation_help(),
+                (words::revelation_help(), false),
                 revelations,
             ),
         ]
@@ -802,9 +839,8 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
         let size = Vec2::new(213., height);
         let holder = explained_box(commands, skins, column, title, size, help);
         let area = scrolling(commands, holder);
-        for (line, about) in lines {
-            let line = label(commands, skins, area, line, None);
-            explained(commands, line, &about);
+        for row in &lines {
+            show_row(commands, skins, area, row);
         }
         if index == 1 {
             let room = sheet::styled(
@@ -817,13 +853,15 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
             group(commands, column, room);
         }
         if index == 0 {
-            let caption = if gains.summary { "-" } else { "+" };
-            let fold = button(commands, skins, column, Kind::Fold, caption, 14., true);
+            let fold = button(commands, skins, column, Kind::Fold, "", 14., true);
+            let sign = if gains.summary { "-" } else { "+" };
+            let sign = Picture::Letters(sign.into(), ACTIVE);
+            let sum = Picture::Local(art::SUMMARY, Box::new(sign));
+            parts::picture(commands, skins, fold, &sum, 8.);
             commands
                 .entity(fold)
-                .try_insert((
-                    HoverText(tr!("Switch between the lists and the summary").into()),
-                    FOLD[usize::from(gains.summary)],
+                .try_insert(HoverText(
+                    tr!("Switch between the lists and the summary").into(),
                 ))
                 .entry::<Node>()
                 .and_modify(|mut node| {

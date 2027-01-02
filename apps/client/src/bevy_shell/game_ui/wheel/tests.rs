@@ -29,6 +29,8 @@ mod confirmed_saves;
 mod gem_cells;
 #[path = "tests/layout.rs"]
 mod layout;
+#[path = "tests/original.rs"]
+mod original;
 #[path = "tests/perk_words.rs"]
 mod perk_words;
 #[path = "tests/reshape.rs"]
@@ -202,6 +204,24 @@ fn texts(app: &mut App) -> Vec<String> {
 }
 fn says(app: &mut App, part: &str) -> bool {
     texts(app).iter().any(|text| text.contains(part))
+}
+/// What stands behind every line of the lists with this name.
+fn value(app: &mut App, name: &str) -> Vec<String> {
+    let world = app.world_mut();
+    let names: Vec<Entity> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == name)
+        .map(|(_, parent)| parent.parent())
+        .collect();
+    names
+        .into_iter()
+        .filter_map(|holder| {
+            let line = world.get::<ChildOf>(holder)?.parent();
+            let mut beside = world.get::<Children>(line)?.iter();
+            beside.find_map(|child| Some(world.get::<Text>(child)?.0.clone()))
+        })
+        .collect()
 }
 /// Reports the player's choice in the part the entity is.
 fn pick<T: Send + Sync + 'static>(app: &mut App, source: Entity, value: T) {
@@ -631,7 +651,7 @@ fn atelier_reveals_at_once_and_destroys_a_gem_once_after_yes() -> TestResult {
     let (mut app, mut commands, outbox) = fixture(p.clone())?;
     open_tab(&mut app, GEMS);
     // The price stands beside the button.
-    assert!(says(&mut app, "25k gold"));
+    assert!(says(&mut app, "25k"));
     let reveal = control(&mut app, Kind::Reveal(0))?;
     app.world_mut().trigger(Activate { entity: reveal });
     app.world_mut().trigger(Activate { entity: reveal });
@@ -679,13 +699,11 @@ fn wheel_renders_confirmed_and_draft_perk_summary() -> TestResult {
     let mut changed = p.clone();
     changed.points[14] = 1;
     let (mut app, _, outbox) = fixture(p)?;
-    assert!(says(&mut app, "Hit Points +5"));
-    assert!(!says(&mut app, "Hit Points +10"));
+    assert_eq!(value(&mut app, "Hit Points"), ["+5"]);
     // The drawn points count as soon as the server previewed them.
     publish(&outbox, changed);
     app.update();
-    assert!(says(&mut app, "Hit Points +10"));
-    assert!(!says(&mut app, "Hit Points +5"));
+    assert_eq!(value(&mut app, "Hit Points"), ["+10"]);
     Ok(())
 }
 

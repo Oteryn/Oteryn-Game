@@ -1,15 +1,17 @@
 //! The Fragment Workshop tab: the four grades of the chosen mod at the left, all mods with
 //! their grade at the right.
 use super::{
-    parts::{Cells, FillCell, HoverText, ListSpec, SearchSpec, combo, list, search},
-    shell::{DIM, SHORT, boxed, button, group, label, scrolling},
+    atelier::cells,
+    parts::{Cells, FillCell, HoverText, ListSpec, SearchSpec, combo, grid, search},
+    shell::{DIM, button, explained_box, group, label, pager, scrolling},
     *,
 };
 use crate::bevy_shell::{gameplay_dialogs::popup::context_caption as words, ui::sheet};
 use bevy::ui_widgets::ValueChange;
 
-/// Five columns and six rows of mods, beside the scroll bar.
-const CELL: Vec2 = Vec2::new(119., 82.);
+/// Five columns and six rows of mods are a page.
+const CELL: Vec2 = Vec2::new(121., 82.);
+const PAGE: usize = 30;
 
 const FILTERS: [&str; 8] = [
     "All Mods",
@@ -56,8 +58,11 @@ pub struct View {
     details: Region<Option<Details>>,
     list: Entity,
     entries: Vec<Entry>,
-    /// How many mods are shown.
-    count: Region<usize>,
+    page: usize,
+    /// The page, the number of pages and how many mods they hold.
+    count: Region<(usize, usize, usize)>,
+    /// The promotion points that the mods of grade IV give, once the server told them.
+    bonus: Region<Option<u32>>,
 }
 
 /// The mods that pass the search and the filter: the supreme ones, then the basic ones.
@@ -137,24 +142,58 @@ fn position(entries: &[Entry], modifier: Option<Modifier>) -> Option<usize> {
         .position(|entry| Some(entry.modifier) == modifier)
 }
 
-pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
+/// The mod in a cell of the page that is shown.
+fn on_page(panel: &WheelPanel, filter: &ShopFilter, index: usize) -> Option<Modifier> {
+    let all = shown(panel, filter);
+    let selected = all
+        .iter()
+        .position(|modifier| Some(*modifier) == filter.modifier);
+    let (page, _) = page(all.len(), PAGE, filter.page, selected);
+    all.get(page * PAGE + index).copied()
+}
+
+pub fn build(commands: &mut Commands, draw: &Draw, parent: Entity) -> View {
     let skins = draw.skins;
-    let details = boxed(
+    let left = group(
+        commands,
+        parent,
+        sheet::styled(
+            "wheel.column",
+            Node {
+                width: px(352.),
+                ..default()
+            },
+        ),
+    );
+    let help = words(
+        "Each mod that you raise to grade IV gives one promotion point.",
+        "Każda modyfikacja podniesiona do poziomu IV daje jeden punkt awansu.",
+    );
+    let bonus = explained_box(
         commands,
         skins,
-        page,
-        tr!("Enhance Mod Grade"),
-        Vec2::new(352., 522.),
+        left,
+        words("Bonus Summary", "Suma premii"),
+        Vec2::new(352., 60.),
+        (help, true),
     );
-    let right = group(commands, page, sheet::named("wheel.workshop"));
+    let details = explained_box(
+        commands,
+        skins,
+        left,
+        tr!("Enhance Mod Grade"),
+        Vec2::new(352., 457.),
+        (tr!("Raises the grade of this mod in all your gems."), false),
+    );
+    let right = group(commands, parent, sheet::named("wheel.workshop"));
     let bar = group(commands, right, sheet::named("wheel.workshop.bar"));
     let filter = &draw.state.shop;
-    label(commands, skins, bar, tr!("Type to search"), Some(DIM));
     let spec = SearchSpec {
         text: &filter.search,
         width: px(155.),
         max: 50,
         clear: true,
+        hint: words("Type to search", "Szukaj"),
         ..default()
     };
     let field = search(commands, skins, bar, spec);
@@ -164,7 +203,7 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         .to_vec();
     let field = combo(commands, skins, bar, options, filter.filter, 155.);
     commands.entity(field).observe(filtered);
-    let count = group(commands, bar, sheet::named("wheel.workshop.count"));
+    let pages = group(commands, bar, sheet::named("wheel.workshop.count"));
     let holder = commands
         .spawn((
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
@@ -173,13 +212,16 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         ))
         .id();
     let entries = entries(draw);
-    let list = list(
+    let selected = position(&entries, filter.modifier);
+    let (page, _) = page(entries.len(), PAGE, filter.page, selected);
+    let (count, selected) = cells(entries.len(), selected, (page, PAGE));
+    let list = grid(
         commands,
         holder,
         ListSpec {
             cells: Cells::Tiles(CELL),
-            count: entries.len(),
-            selected: position(&entries, filter.modifier),
+            count,
+            selected,
             remember: None,
         },
     );
@@ -188,7 +230,9 @@ pub fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
         details: Region::new(details),
         list,
         entries,
-        count: Region::new(count),
+        page,
+        count: Region::new(pages),
+        bonus: Region::new(bonus),
     }
 }
 
@@ -234,22 +278,40 @@ impl View {
                 label(commands, draw.skins, holder, text, Some(DIM));
             }
         });
+        // What is above the points of level, tasks and pilgrimage comes from the mods.
+        let points = diagram::metadata(draw.panel)
+            .map(|reply| reply.available.saturating_sub(reply.unlock_points));
+        let holder = self.bonus.entity;
+        self.bonus.show(commands, points, |commands, points| {
+            if let Some(points) = points {
+                let text = words("+{} Promotion Points", "Punkty awansu: +{}");
+                let text = text.replace("{}", &points.to_string());
+                label(commands, draw.skins, holder, text, None);
+            }
+        });
+        let filter = &draw.state.shop;
         let entries = entries(draw);
-        let selected = position(&entries, draw.state.shop.modifier);
+        let selected = position(&entries, filter.modifier);
+        let (page, pages) = page(entries.len(), PAGE, filter.page, selected);
+        let (count, selected) = cells(entries.len(), selected, (page, PAGE));
         if let Ok(mut list) = lists.get_mut(self.list) {
-            if entries != self.entries {
-                list.show(entries.len(), selected);
+            if entries != self.entries || page != self.page {
+                list.show(count, selected);
                 self.entries = entries;
+                self.page = page;
             } else if list.selected() != selected {
                 list.select(selected);
             }
         }
         let holder = self.count.entity;
+        let next = (page, pages, self.entries.len());
         self.count
-            .show(commands, self.entries.len(), |commands, count| {
-                let text = words("({} Mods)", "(Modyfikacje: {})");
-                let text = text.replace("{}", &count.to_string());
-                label(commands, draw.skins, holder, text, Some(DIM));
+            .show(commands, next, |commands, (page, pages, count)| {
+                let text = words("Page {} / {} ({} Mods)", "Strona {} / {} (modyfikacje: {})")
+                    .replacen("{}", &(page + 1).to_string(), 1)
+                    .replacen("{}", &pages.to_string(), 1)
+                    .replacen("{}", &count.to_string(), 1);
+                pager(commands, draw.skins, holder, (*page, *pages), text, "");
             });
     }
 }
@@ -292,18 +354,16 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
             ),
         );
         if grade > 0 {
-            commands.spawn((
-                sheet::styled(
-                    "wheel.workshop.grade.line",
-                    Node {
-                        left: px(18. + CIRCLE / 2. - 1.),
-                        top: px(CIRCLE),
-                        ..default()
-                    },
-                ),
-                BackgroundColor(DIM),
-                ChildOf(row),
-            ));
+            let line = group(commands, row, sheet::named("wheel.workshop.grade.line"));
+            let plain = commands
+                .spawn((
+                    sheet::named("wheel.workshop.grade.line.plain"),
+                    BackgroundColor(DIM),
+                    ChildOf(line),
+                ))
+                .id();
+            let tint = if active { Color::WHITE } else { DIM };
+            parts::local_over(commands, line, plain, art::GRADE_LINE, LINE, tint);
         }
         // Without the picture of the circle the number of the grade stands in its place.
         let number = Picture::Letters(
@@ -381,25 +441,16 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
     commands
         .entity(entity)
         .try_insert(HoverText(hint.join("\n")));
-    let kind = if details.modifier.0 == 0 {
-        tr!("lesser")
-    } else {
-        tr!("greater")
-    };
-    for (picture, text, short) in [
-        (
-            art::GOLD,
-            lfmt!("{} gold", wording::price(cost.gold)),
-            cost.short[0],
-        ),
+    for (picture, text, short, width) in [
+        (art::GOLD, wording::price(cost.gold), cost.short[0], 90.),
         (
             art::FRAGMENTS[usize::from(details.modifier.0 != 0)],
-            lfmt!("{} {kind} fragments", cost.fragments, kind = kind),
+            cost.fragments.to_string(),
             cost.short[1],
+            60.,
         ),
     ] {
-        let line = art::priced(commands, skins, row, picture);
-        label(commands, skins, line, text, short.then_some(SHORT));
+        art::priced(commands, skins, row, picture, (text, short, width));
     }
 }
 
@@ -408,7 +459,7 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     let Some(panel) = &state.seen else {
         return;
     };
-    let Some(modifier) = shown(panel, &state.shop).get(event.index).copied() else {
+    let Some(modifier) = on_page(panel, &state.shop, event.index) else {
         return;
     };
     let frame = commands
@@ -435,7 +486,7 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     } else {
         lfmt!("Grade {grade}", grade = grade)
     };
-    // The picture of the mod stands for its name in the middle of the cell.
+    // The picture of the mod alone fills the cell; without one its name and grade do.
     let icon = art::modifier(modifier).filter(|_| state.faces.is_some());
     if let Some(icon) = icon {
         let ground = art::graded(&mut commands, &skins, frame, icon, level);
@@ -448,20 +499,28 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
                 node.left = px(middle.x);
                 node.top = px(middle.y);
             });
+        if held {
+            let place = group(&mut commands, frame, sheet::named("wheel.atelier.held"));
+            commands.entity(place).try_insert(Pickable::IGNORE);
+            parts::picture(
+                &mut commands,
+                &skins,
+                place,
+                &art::optional(art::SOCKETED),
+                12.,
+            );
+        }
     } else {
         let name = wording::modifier_name(panel, modifier);
         let line = label(&mut commands, &skins, frame, name, None);
         centre(&mut commands, line);
-    }
-    if held {
-        let line = label(&mut commands, &skins, frame, tr!("In vessel"), None);
+        if held {
+            let line = label(&mut commands, &skins, frame, tr!("In vessel"), None);
+            centre(&mut commands, line);
+        }
+        let line = label(&mut commands, &skins, frame, foot, Some(DIM));
         centre(&mut commands, line);
-    } else {
-        // Keeps the line below at the bottom.
-        group(&mut commands, frame, Node::default());
     }
-    let line = label(&mut commands, &skins, frame, foot, Some(DIM));
-    centre(&mut commands, line);
     let mut hint = wording::told(panel, modifier);
     if count > 0 {
         let text = words(
@@ -485,7 +544,7 @@ fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
     let modifier = state
         .seen
         .as_ref()
-        .and_then(|panel| shown(panel, &state.shop).get(event.value).copied());
+        .and_then(|panel| on_page(panel, &state.shop, event.value));
     if modifier.is_some() {
         state.shop.modifier = modifier;
         state.touched = true;
@@ -493,9 +552,11 @@ fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
 }
 fn searched(event: On<ValueChange<String>>, mut state: ResMut<State>) {
     state.shop.search.clone_from(&event.value);
+    state.shop.page = None;
     state.touched = true;
 }
 fn filtered(event: On<ValueChange<usize>>, mut state: ResMut<State>) {
     state.shop.filter = event.value;
+    state.shop.page = None;
     state.touched = true;
 }

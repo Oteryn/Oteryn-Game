@@ -4,17 +4,7 @@ use super::*;
 #[derive(PartialEq)]
 pub(super) enum Chosen {
     Nothing(String),
-    Slice {
-        points: u16,
-        capacity: u16,
-        /// What the points give now, and below the pointer what one of them gives.
-        dedication: Vec<String>,
-        each: String,
-        conviction: String,
-        about: &'static str,
-        /// What the perk gives and whether it does so now.
-        details: Vec<(bool, String)>,
-    },
+    Slice(Slice),
     Vessel {
         slot: u8,
         name: String,
@@ -28,7 +18,28 @@ pub(super) enum Chosen {
         points: u32,
         maximum: u32,
         stages: Vec<(bool, String, Vec<String>)>,
+        /// Whether the button for the state of Gift of Life works now, on that perk only.
+        gift: Option<bool>,
     },
+}
+/// A line about a perk and whether it counts now; a spell augment names its level.
+#[derive(Clone, PartialEq)]
+pub(super) struct Detail {
+    pub reached: bool,
+    pub level: Option<usize>,
+    pub text: String,
+}
+#[derive(Clone, PartialEq)]
+pub(super) struct Slice {
+    pub points: u16,
+    pub capacity: u16,
+    /// What the points give now, and below the pointer what one of them gives.
+    pub dedication: Vec<String>,
+    pub each: String,
+    pub conviction: String,
+    pub about: &'static str,
+    /// What the perk gives.
+    pub details: Vec<Detail>,
 }
 #[derive(PartialEq)]
 pub(super) struct Steps {
@@ -43,8 +54,10 @@ pub(super) struct Steps {
 #[derive(PartialEq)]
 pub(super) struct Information {
     pub presets: bool,
-    /// The points, what they give, the conviction perk and what it gives.
-    pub slice: Option<Vec<String>>,
+    /// The slice under the pointer, or else the chosen one.
+    pub slice: Option<Slice>,
+    /// Whether this character can use its wheel.
+    pub eligible: bool,
     pub gift: Vec<String>,
     pub waiting: bool,
 }
@@ -60,13 +73,12 @@ pub(super) struct Book {
 #[derive(PartialEq)]
 pub(super) struct Gains {
     pub summary: bool,
-    pub dedication: Vec<String>,
-    /// The name and value of each perk, and what it does.
-    pub conviction: Vec<(String, String)>,
+    pub dedication: Vec<words::Row>,
+    pub conviction: Vec<words::Row>,
     /// What the vessels and the mods of their gems give together.
     pub vessels: Vec<String>,
-    /// What the revelation perks add to damage and healing, in thousandths.
-    pub damage: u64,
+    /// What the revelation perks add to damage and healing, in thousandths, once it is known.
+    pub damage: Option<u64>,
     /// Name, points, the points of the next stage and the stage.
     pub revelations: Vec<(String, u32, u32, usize)>,
 }
@@ -121,7 +133,7 @@ fn conviction(
     panel: &WheelPanel,
     reply: &oteryn_client_runtime::wheel_presentation::Reply,
     index: usize,
-) -> Vec<(bool, String)> {
+) -> Vec<Detail> {
     let Some(node) = reply.nodes.get(index) else {
         return Vec::new();
     };
@@ -131,7 +143,11 @@ fn conviction(
             .vessel_board
             .as_ref()
             .map_or(1, |board| board.node_bonus);
-        return vec![(full, words::vessel_slice(bonus))];
+        return vec![Detail {
+            reached: full,
+            level: None,
+            text: words::vessel_slice(bonus),
+        }];
     }
     if let Some(stages) = words::augment(&node.name) {
         let reached = reply
@@ -143,16 +159,21 @@ fn conviction(
         return stages
             .into_iter()
             .enumerate()
-            .map(|(level, text)| {
-                let line = format!("{}: {text}", wording::GRADES[level]);
-                (level < reached, line)
+            .map(|(level, text)| Detail {
+                reached: level < reached,
+                level: Some(level),
+                text: text.to_owned(),
             })
             .collect();
     }
     node.full_slot
         .iter()
         .filter_map(|line| words::full(line))
-        .map(|line| (full, line))
+        .map(|text| Detail {
+            reached: full,
+            level: None,
+            text,
+        })
         .collect()
 }
 
@@ -184,6 +205,25 @@ pub(super) fn vessels(panel: &WheelPanel) -> Vec<String> {
         .collect()
 }
 
+/// What the tab says about one slice.
+fn slice(
+    panel: &WheelPanel,
+    reply: &oteryn_client_runtime::wheel_presentation::Reply,
+    index: usize,
+) -> Option<Slice> {
+    let node = reply.nodes.get(index)?;
+    let points = panel.points[index];
+    Some(Slice {
+        points,
+        capacity: node.capacity,
+        dedication: dedication(points, &node.per_point),
+        each: each(&node.per_point),
+        conviction: node.name.clone(),
+        about: words::about(&node.name),
+        details: conviction(panel, reply, index),
+    })
+}
+
 pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
     let Some(reply) = diagram::metadata(panel).filter(|reply| reply.nodes.len() == 36) else {
         return Chosen::Nothing(
@@ -197,18 +237,7 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
     match state.pick {
         Pick::None => Chosen::Nothing(String::new()),
         Pick::Slice(index) => {
-            let Some(node) = reply.nodes.get(index) else {
-                return Chosen::Nothing(String::new());
-            };
-            Chosen::Slice {
-                points: panel.points[index],
-                capacity: node.capacity,
-                dedication: dedication(panel.points[index], &node.per_point),
-                each: each(&node.per_point),
-                conviction: node.name.clone(),
-                about: words::about(&node.name),
-                details: conviction(panel, reply, index),
-            }
+            slice(panel, reply, index).map_or_else(|| Chosen::Nothing(String::new()), Chosen::Slice)
         }
         Pick::Vessel(slot) => {
             let Some(vessel) = wording::vessels(panel).into_iter().nth(usize::from(slot)) else {
@@ -269,6 +298,8 @@ pub(super) fn chosen(panel: &WheelPanel, state: &State) -> Chosen {
                         )
                     })
                     .collect(),
+                gift: (perk.name == "Gift of Life")
+                    .then(|| panel.pending.is_none() && state.saving.is_none()),
             }
         }
     }
@@ -330,23 +361,15 @@ pub(super) fn steps(panel: &WheelPanel, state: &State) -> Steps {
 }
 
 pub(super) fn information(panel: &WheelPanel, state: &State) -> Information {
-    let slice = state.hover.and_then(|index| {
-        let reply = diagram::metadata(panel)?;
-        let node = reply.nodes.get(index)?;
-        let points = panel.points[index];
-        let mut lines = vec![format!("{points} / {}", node.capacity)];
-        lines.extend(dedication(points, &node.per_point));
-        if points == 0 {
-            lines.extend(Some(each(&node.per_point)).filter(|line| !line.is_empty()));
-        }
-        lines.push(node.name.clone());
-        lines.extend(
-            conviction(panel, reply, index)
-                .into_iter()
-                .map(|(_, line)| line),
-        );
-        Some(lines)
-    });
+    let chosen = match state.pick {
+        Pick::Slice(index) => Some(index),
+        _ => None,
+    };
+    let reply = diagram::metadata(panel).filter(|reply| reply.nodes.len() == 36);
+    let slice = state
+        .hover
+        .or(chosen)
+        .and_then(|index| slice(panel, reply?, index));
     let mut gift = Vec::new();
     if let Some((stage, seconds)) = panel.gift_status {
         gift.push(match (stage, seconds) {
@@ -374,6 +397,7 @@ pub(super) fn information(panel: &WheelPanel, state: &State) -> Information {
     Information {
         presets: state.presets,
         slice,
+        eligible: reply.is_none_or(|reply| reply.eligible),
         gift,
         waiting: panel.pending.is_some() || state.saving.is_some(),
     }
@@ -385,14 +409,14 @@ pub(super) fn gains(panel: &WheelPanel, state: &State) -> Gains {
         dedication: Vec::new(),
         conviction: Vec::new(),
         vessels: vessels(panel),
-        damage: 0,
+        damage: diagram::metadata(panel).map(|_| 0),
         revelations: Vec::new(),
     };
     let mut dedication = words::DEDICATION.map(words::Gain::nothing);
     for line in lines(panel) {
         // Gems have their own box, and the revelation perks their own list.
         if let Some(damage) = words::revelation_damage(line) {
-            next.damage = next.damage.saturating_add(damage);
+            next.damage = Some(next.damage.unwrap_or(0).saturating_add(damage));
         }
         if line.starts_with("Socketed gem ")
             || line.contains(": revelation stage ")

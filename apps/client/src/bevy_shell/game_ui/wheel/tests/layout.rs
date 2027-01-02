@@ -3,7 +3,10 @@ use super::super::{Control, Kind, State, parts::Cell};
 use super::{batch16_clicks::control, batch26_workshop::three_gems};
 use crate::bevy_shell::{
     click_harness::{Client, TestResult, options_page::named, scenario},
-    game_ui::live_client_tests::layout::{SCREENS, cut, holds, place},
+    game_ui::live_client_tests::{
+        batch23_answers::text_where,
+        layout::{SCREENS, cut, holds, place},
+    },
 };
 use bevy::prelude::*;
 
@@ -102,7 +105,7 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
             assert!(lesser > 0., "{widths:?}");
             assert!((regular - 2. * lesser).abs() <= 2., "{widths:?}");
             assert!((greater - 3. * lesser).abs() <= 2., "{widths:?}");
-            assert_eq!(pitch(client)?, 162.);
+            assert_eq!(pitch(client)?, 165.);
             assert_eq!(cut(&mut client.app, window)?, Vec::<String>::new());
 
             played.press("Fragment Workshop")?;
@@ -110,6 +113,19 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
             let mods = part(client, "wheel.mods")?;
             assert_eq!(mods.min - outer.min, Vec2::new(373., 95.));
             assert_eq!(mods.size(), Vec2::new(611., 497.));
+            for (name, height, top) in [
+                ("Bonus Summary", 60., 70.),
+                ("Enhance Mod Grade", 457., 135.),
+            ] {
+                let heading = |app: &mut App| {
+                    let title = text_where(app, |text| text == name)?;
+                    let head = app.world().get::<ChildOf>(title)?.parent();
+                    Some(app.world().get::<ChildOf>(head)?.parent())
+                };
+                let (_, place) = client.shown(name, heading)?;
+                assert_eq!(place.min - outer.min, Vec2::new(16., top), "{name}");
+                assert_eq!(place.size(), Vec2::new(352., height), "{name}");
+            }
             client.wait("the mods", |app| {
                 let world = app.world_mut();
                 world
@@ -117,7 +133,7 @@ fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
                     .iter(world)
                     .any(|cell| cell.index() == Some(1))
             })?;
-            assert_eq!(pitch(client)?, 119.);
+            assert_eq!(pitch(client)?, 121.);
             assert_eq!(cut(&mut client.app, window)?, Vec::<String>::new());
         }
         Ok(())

@@ -78,16 +78,16 @@ fn a_gem_has_the_name_of_its_item_and_the_gems_are_counted() -> TestResult {
     for text in [
         "Lesser Spiritualist Gem",
         "Greater Spiritualist Gem (x ",
-        "2 / 225",
+        "Page 1 / 1 (2 Gems)",
     ] {
         assert!(says(&mut app, text), "{text}");
     }
     assert!(!texts(&mut app).iter().any(|text| text == "Lesser Gem"));
     // The value the player reads at grade III is found, the one of grade I is not.
     write_in(&mut app, "2.5%")?;
-    assert!(says(&mut app, "2 / 225"));
+    assert!(says(&mut app, "(2 Gems)"));
     write_in(&mut app, "+1%")?;
-    assert!(says(&mut app, "0 (2 / 225)"));
+    assert!(says(&mut app, "Page 1 / 1 (0 Gems)"));
     assert!(says(&mut app, "There are no gems that match your filters."));
     Ok(())
 }

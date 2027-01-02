@@ -216,7 +216,7 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
             chosen(&mut played, KEPT)?;
 
             // The price stands beside the button, so the click pays it.
-            shows(&mut played, "1,000k gold")?;
+            shows(&mut played, "1,000k")?;
             played
                 .client
                 .click("Reveal a regular gem", |app| control(app, &Kind::Reveal(1)))?;
@@ -242,7 +242,7 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
             })?;
             chosen(&mut played, FOUND)?;
             assert!(!enabled(&mut played, &Kind::Destroy(FOUND)));
-            played.press_at("Destroy")?;
+            played.press_at("Dismantle")?;
             played.client.app.update();
             assert!(button_captioned(&mut played.client.app, "Yes").is_none());
             lock(&mut played, false)?;
@@ -253,7 +253,7 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
             chosen(&mut played, FOUND)?;
 
             let question = "Are you sure you want to destroy this gem?";
-            played.press("Destroy")?;
+            played.press("Dismantle")?;
             shows(&mut played, question)?;
             played.press("No")?;
             played.texts("the closed question", |texts| {
@@ -262,13 +262,13 @@ fn a_gem_is_revealed_and_destroyed_only_after_it_is_unlocked() -> TestResult {
             assert!(played.unread(COMMAND_TYPE_ATELIER_MUTATE).is_empty());
             chosen(&mut played, FOUND)?;
 
-            played.press("Destroy")?;
+            played.press("Dismantle")?;
             played.press("Yes")?;
             mutated(&mut played, 6, &destroy)?;
             shows(&mut played, REFUSED)?;
             chosen(&mut played, FOUND)?;
 
-            played.press("Destroy")?;
+            played.press("Dismantle")?;
             played.press("Yes")?;
             mutated(&mut played, 6, &destroy)?;
             chosen(&mut played, KEPT)?;
@@ -300,7 +300,7 @@ fn the_gem_question_holds_the_wheel_open_until_its_answer() -> TestResult {
         )?;
         played.press("Gem Atelier")?;
         chosen(&mut played, KEPT)?;
-        played.press("Destroy")?;
+        played.press("Dismantle")?;
         let question = "Are you sure you want to destroy this gem?";
         shows(&mut played, question)?;
         assert!(played.client.link()?.wheel_panel().gems.review.is_some());

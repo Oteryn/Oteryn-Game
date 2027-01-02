@@ -274,6 +274,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             max: 64,
             rest: Duration::from_millis(350),
             clear: false,
+            hint: "",
         },
     );
     build
@@ -355,6 +356,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             max: 9,
             rest: Duration::ZERO,
             clear: false,
+            hint: "",
         },
     );
     build

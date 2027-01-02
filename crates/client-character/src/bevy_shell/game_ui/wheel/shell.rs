@@ -3,7 +3,11 @@ use super::{
     parts::{HoverText, TabsSpec, picture as picture_of, tabs},
     *,
 };
-use crate::bevy_shell::local_art::controls::{ButtonArt, MAXIMISE, MINIMISE};
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as words;
+use crate::bevy_shell::local_art::{
+    controls::{self, ButtonArt},
+    skin::ButtonColor,
+};
 use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
@@ -12,16 +16,14 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
-const COPY: ButtonArt = ButtonArt::new(
+const STORE: ButtonArt = ButtonArt::new(
     [
-        "images/button-copytoclipboard-up.png",
-        "images/button-copytoclipboard-down.png",
+        "images/button-storeicon-up.png",
+        "images/button-storeicon-down.png",
     ],
-    20,
-    20,
+    26,
+    22,
 );
-/// Opens and closes the summary of the gains.
-pub(super) const FOLD: [ButtonArt; 2] = [MAXIMISE, MINIMISE];
 /// The height of the row of tabs and the width of one of the three.
 const TABS: f32 = 36.;
 const TAB: f32 = 322.;
@@ -44,6 +46,8 @@ struct Funds {
     gold: Option<u64>,
     fragments: [Option<u64>; 2],
     preset: String,
+    /// Points wait for a save, so the window stays open.
+    changed: bool,
 }
 #[derive(PartialEq)]
 struct Buttons {
@@ -329,61 +333,57 @@ impl Window {
             gold: wording::gold(panel),
             fragments: [wording::fragments(panel, 0), wording::fragments(panel, 1)],
             preset: panel.preset_fields[0].clone(),
+            changed: panel.dirty() || draw.state.saving.is_some(),
         };
         self.funds.show(commands, next, |commands, shown| {
-            for (picture, name, amount, hint) in [
+            let store = button(
+                commands,
+                skins,
+                funds,
+                Kind::Store,
+                tr!("Store"),
+                40.,
+                !shown.changed,
+            );
+            let hint = if shown.changed {
+                words(
+                    "Save or cancel your changes before you open the Store.",
+                    "Zapisz albo anuluj zmiany, zanim otworzysz sklep.",
+                )
+            } else {
+                tr!("Store")
+            };
+            commands
+                .entity(store)
+                .try_insert((HoverText(hint.into()), STORE, ButtonColor::Blue));
+            for (picture, amount, hint) in [
                 (
                     art::GOLD,
-                    tr!("Gold"),
                     shown.gold,
                     tr!("Your gold in the bank and carried"),
                 ),
                 (
                     art::FRAGMENTS[0],
-                    tr!("Lesser"),
                     shown.fragments[0],
                     tr!("Lesser fragments, carried and in the Supply Stash"),
                 ),
                 (
                     art::FRAGMENTS[1],
-                    tr!("Greater"),
                     shown.fragments[1],
                     tr!("Greater fragments, carried and in the Supply Stash"),
                 ),
             ] {
-                let field = commands
-                    .spawn((
-                        source::frame(skins.inset.clone(), [1.; 4]),
-                        HoverText(hint.into()),
-                        sheet::named("wheel.fund"),
-                        ChildOf(funds),
-                    ))
-                    .id();
-                label(commands, skins, field, name, Some(DIM));
-                // The amount ends at the right, before its picture.
-                let line = group(commands, field, sheet::named("wheel.fund.amount"));
-                label(
-                    commands,
-                    skins,
-                    line,
-                    amount.map_or("-".into(), wording::grouped),
-                    None,
-                );
-                picture_of(commands, skins, line, &art::optional(picture), 12.);
+                let amount = amount.map_or("-".into(), wording::grouped);
+                let field = art::priced(commands, skins, funds, picture, (amount, false, 130.));
+                explained(commands, field, hint);
             }
-            let copy = button(
-                commands,
-                skins,
-                funds,
-                Kind::CopyCode,
-                tr!("Copy"),
-                40.,
-                true,
-            );
-            commands.entity(copy).try_insert((
-                HoverText(tr!("Copy the export code to the clipboard").into()),
-                COPY,
-            ));
+            let manage = button(commands, skins, funds, Kind::Presets, "", 20., true);
+            commands
+                .entity(manage)
+                .try_insert(HoverText(tr!("Manage Presets").into()));
+            let letter = Picture::Letters("P".into(), source::TEXT_COLOR);
+            let icon = Picture::Local(art::PRESETS_TAB, Box::new(letter));
+            picture_of(commands, skins, manage, &icon, 16.);
             let preset = if shown.preset.is_empty() {
                 tr!("none")
             } else {
@@ -488,6 +488,48 @@ pub(super) fn explained(commands: &mut Commands, entity: Entity, help: &str) {
     }
 }
 
+/// The round sign in `place`, a node of its own; it tells `help`.
+pub(super) fn help_sign(commands: &mut Commands, place: Entity, help: &str) {
+    let sign = super::parts::help_sign(commands, Val::ZERO);
+    explained(commands, sign, help);
+    commands.entity(place).add_child(sign);
+}
+
+/// The arrows that turn the pages, with `text` between them.
+pub(super) fn pager(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    (page, pages): (usize, usize),
+    text: String,
+    help: &str,
+) {
+    let (before, after) = (page.saturating_sub(1), page + 1);
+    let back = button(
+        commands,
+        skins,
+        parent,
+        Kind::Page(before),
+        "<",
+        20.,
+        page > 0,
+    );
+    commands.entity(back).try_insert(controls::LEFT);
+    let line = label(commands, skins, parent, text, None);
+    commands.entity(line).try_insert(TextLayout::no_wrap());
+    explained(commands, line, help);
+    let next = button(
+        commands,
+        skins,
+        parent,
+        Kind::Page(after),
+        ">",
+        20.,
+        after < pages,
+    );
+    commands.entity(next).try_insert(controls::RIGHT);
+}
+
 /// OTClient's MiniPanel: a framed box with its title on top. Returns the inner column.
 pub(super) fn boxed(
     commands: &mut Commands,
@@ -496,17 +538,17 @@ pub(super) fn boxed(
     title: &str,
     size: Vec2,
 ) -> Entity {
-    explained_box(commands, skins, parent, title, size, "")
+    explained_box(commands, skins, parent, title, size, ("", false))
 }
 
-/// A box whose title tells what it holds while the pointer rests on it.
+/// A box whose title tells what it holds while the pointer rests on it; the flag adds the sign.
 pub(super) fn explained_box(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
     title: &str,
     size: Vec2,
-    help: &str,
+    (help, signed): (&str, bool),
 ) -> Entity {
     let frame = commands
         .spawn((
@@ -531,6 +573,10 @@ pub(super) fn explained_box(
         .id();
     label(commands, skins, head, title, None);
     explained(commands, head, help);
+    if signed {
+        let place = group(commands, head, sheet::named("wheel.box.sign"));
+        help_sign(commands, place, help);
+    }
     group(commands, frame, sheet::named("wheel.box.body"))
 }
 
