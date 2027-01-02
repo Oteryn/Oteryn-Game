@@ -203,7 +203,7 @@ fn a_category_of_the_server_has_the_word_of_tibia_and_its_filters() -> TestResul
         if let Some(first) = items.first_mut() {
             first.attributes.push((
                 "Catalogue categories".into(),
-                "Sword|MagicField|body".into(),
+                "MagicField|Sword|body".into(),
             ));
         }
         reply(&client, items)?;
@@ -213,7 +213,7 @@ fn a_category_of_the_server_has_the_word_of_tibia_and_its_filters() -> TestResul
                 .all(|name| row(app, name).is_some())
         })?;
         client.click("Swords", |app| row(app, "Swords"))?;
-        assert_eq!(request(&mut client, "swords")?, browse(0, 1, "")?);
+        assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
         client.wait("the filters of weapons", |app| {
             filter(app, Toggle::OneHand)
                 .is_some_and(|entity| app.world().get::<InteractionDisabled>(entity).is_none())
