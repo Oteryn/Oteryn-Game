@@ -168,21 +168,6 @@ mod audit_c10_tests;
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
 
-/// The player's own pictures over NPCs, 32x32 cells: the speech bubbles of one that talks, trades,
-/// travels and serves in a house.
-pub type NpcMarks = [Option<Vec<u8>>; 4];
-static NPC_MARKS: std::sync::OnceLock<fn() -> NpcMarks> = std::sync::OnceLock::new();
-
-/// Called before the first map is drawn.
-pub fn set_npc_marks(marks: fn() -> NpcMarks) {
-    let _ = NPC_MARKS.set(marks);
-}
-
-#[cfg(bevy_shell)]
-pub(crate) fn npc_marks() -> NpcMarks {
-    NPC_MARKS.get().map(|marks| marks()).unwrap_or_default()
-}
-
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 pub mod test_window;
 #[cfg(any(test, feature = "test-support"))]

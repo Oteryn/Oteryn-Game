@@ -58,8 +58,11 @@ pub(crate) struct Piece {
     pub cell: DrawCell,
 }
 
-/// The scenery of the live area by its place on the own floor.
-pub(crate) type Sight = Vec<((i32, i32), Arc<[Piece]>)>;
+/// A place on the own floor and the scenery there.
+pub(crate) type Seen = ((i32, i32), Arc<[Piece]>);
+
+/// The scenery of the live area.
+pub(crate) type Sight = Vec<Seen>;
 
 /// The place that the memory belongs to, and the character it belongs to.
 pub(crate) type Scope = (MinimapBinding, Option<[u8; 16]>);
@@ -95,12 +98,7 @@ impl Fog {
     }
 
     /// Takes over what the live area around `center` shows now.
-    pub(crate) fn record(
-        &mut self,
-        scope: Scope,
-        (x, y, floor): (i32, i32, i16),
-        sight: &[((i32, i32), Arc<[Piece]>)],
-    ) {
+    pub(crate) fn record(&mut self, scope: Scope, (x, y, floor): (i32, i32, i16), sight: &[Seen]) {
         if self.scope.as_ref() != Some(&scope) {
             self.forget();
             self.scope = Some(scope);
