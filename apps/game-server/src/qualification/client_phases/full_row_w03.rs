@@ -130,6 +130,39 @@ pub(super) fn earned_group<'a>(
     })
 }
 
+/// The knight comes from the fight with a backpack full of potion stacks. A player drops some of
+/// them before opening the chest; the reward has at most ten things.
+async fn make_room(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{ItemMoveOutcome, WorldTilePosition};
+    const KEPT_STACKS: usize = 6;
+    let at = client.world_spatial().actor_position;
+    let stacks: Vec<_> = client
+        .inventory()
+        .ok_or("step=make-room observed=no-inventory")?
+        .entries
+        .iter()
+        .skip(KEPT_STACKS)
+        .map(|entry| entry.handle)
+        .collect();
+    for source in &stacks {
+        let intent = oteryn_dev_client::ItemMoveIntent {
+            source: *source,
+            destination: oteryn_dev_client::ItemMoveDestination::Ground(WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            }),
+        };
+        let (moved, ..) = character_prep::move_item_unless_busy(client, &intent).await?;
+        if moved.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("step=make-room observed={moved:?}").into());
+        }
+        client.take_events();
+    }
+    evidence(&format!("W03_ROOM dropped={}", stacks.len()));
+    Ok(())
+}
+
 pub(super) async fn approach_chest(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
@@ -164,9 +197,71 @@ pub(super) async fn approach_chest(
         .find_map(|&chest| character_prep::placement_start(world, chest, beside))
         .ok_or_else(|| format!("step=walk-to-reward-chest observed=no-fixture-approach authored={} need={CHEST} source={OWNER}", placements.len()))?;
     fixture.relocate(clients, client, start, "reward-chest").await?;
-    let path = route(world, start, beside)
-        .ok_or("step=walk-to-reward-chest observed=no-route-from-fixture-start")?;
-    walk(client, world, &path).await
+    walk_to(client, world, beside).await
+}
+
+async fn walk_to(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    let mut blocked = std::collections::BTreeSet::new();
+    loop {
+        client.take_events();
+        let here = tile(client.world_spatial().actor_position)?;
+        if goal(here) {
+            return Ok(());
+        }
+        let occupied = visible_blocking_tiles(client);
+        let path = route_avoiding(world, here, &goal, |at| {
+            !blocked.contains(&at) && !occupied.contains(&at)
+        })
+        .ok_or_else(|| {
+            format!("reward chest route unavailable from {here:?} blocked={blocked:?}")
+        })?;
+        let direction = *path.first().ok_or("empty reward chest route")?;
+        let expected = destination(world, here, direction).ok_or("missing chest route landing")?;
+        let reply = client.step_retrying(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if reply.disposition == StepDisposition::Blocked && actual == here {
+            blocked.insert(expected);
+            continue;
+        }
+        harness_support::route_step_reply(&reply, here, expected, actual, || Ok(Vec::new()))?;
+        client.take_events();
+        client
+            .session_mut()
+            .service_liveness_discarding_events(Duration::from_millis(u64::from(
+                reply.step_wait_ms,
+            )))
+            .await?;
+    }
+}
+
+/// Reward chests stand in no-logout zones: walk to the nearest tile outside and log out there.
+/// Returns the tile at the chest.
+pub(super) async fn logout_outside_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<TilePos> {
+    let at = tile(client.world_spatial().actor_position)?;
+    walk_to(client, world, |goal| {
+        world
+            .base()
+            .tile(goal.x, goal.y, goal.floor)
+            .is_some_and(|tile| !tile.no_logout())
+    })
+    .await?;
+    full_row_p05::logout_after_combat(client).await?;
+    Ok(at)
+}
+
+pub(super) async fn return_to_chest(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    chest: TilePos,
+) -> TestResult {
+    walk_to(client, world, |goal| goal == chest).await
 }
 
 /// Copy one earned reward of a released character as an uncollected group minted eight days ago,
@@ -416,6 +511,7 @@ async fn journey(
 
     // COLLECT_ALL is also a real mechanic attempt, not a source-derived probe. With no nearby
     // physical chest the expected runtime observation is OutOfReach and no mint.
+    make_room(&mut client).await?;
     let inventory_before = inventory_quantities(&client)?;
     let collect = boss_rewards::send(
         client.session_mut(),
@@ -471,10 +567,7 @@ async fn journey(
         }
     }
 
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={logout:?}").into());
-    }
+    let chest = logout_outside_zone(&mut client, world).await?;
     drop(client);
     let expired = match repeated_collection {
         Some(_) => Some(seed_expired_copy(clients, 1, death).await?),
@@ -489,14 +582,12 @@ async fn journey(
         return Err("step=fresh-admission observed=reward-chest-snapshot-changed-without-accepted-collection".into());
     }
     row.pass("fresh-admission-durable-state", after.entries.len());
+    return_to_chest(&mut fresh, world, chest).await?;
     let refusal = match expired {
         Some(expired) => Some(expired_group_is_refused(&mut fresh, expired, &after).await),
         None => None,
     };
-    let cleanup = fresh.session_mut().logout().await?;
-    if cleanup.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=fresh-logout observed={cleanup:?}").into());
-    }
+    logout_outside_zone(&mut fresh, world).await?;
 
     if let Some(refusal) = refusal {
         row.pass("expiry-refusal", refusal?);

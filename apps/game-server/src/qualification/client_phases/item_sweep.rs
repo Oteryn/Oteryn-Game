@@ -9,21 +9,28 @@
 //!    its bonuses, the status bar shows its invisibility, mana shield or regeneration with the time that is
 //!    left, a regeneration restores more than the character does alone, and taking it off gives
 //!    the old values back.
-//! 4. USE it: check the authored transform, food time, consumption, flask and potion gains. An Item
-//!    with an action or a rune spell in Crystal does something.
-//! 5. Drop it on the ground.
+//! 4. Put it on the ground: the tile shows it and the backpack does not, LOOK and Browse Field name
+//!    it there, a figure that can be rotated turns through its whole cycle, and the pickup brings
+//!    back the same count.
+//! 5. USE it: check the authored transform, food time, consumption, flask and potion gains. An Item
+//!    with an action or a rune spell in Crystal does something. A meal and a potion also show the
+//!    words over the character, and a potion its magic effect.
+//! 6. Leave it behind on the ground.
 //!
 //! The served Item profiles are the expected values. Whether they are right is a static question:
 //! tools/qualification/item_audit/compare.py.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{ChatLine, ChatSpeechMode, DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{
     cyclopedia_character::{CharacterTab, combat::CombatStat as Stat},
+    item_rotate as rotate,
     item_view::{
         CharacterInventory, EquipmentSlot, ItemEntry, ItemHandle, ItemMoveDestination,
         ItemMoveIntent, ItemMoveOutcome, WorldTilePosition,
     },
-    world_object::UseDisposition,
+    presentation::PresentationEventKind,
+    world_map::{MapDefinition, MapItem, MapOrigin},
+    world_object::{UseDisposition, UseTarget},
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +40,8 @@ const BATCH_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_BATCH";
 const VOCATION_VARIABLE: &str = "OTERYN_E2E_ITEM_SWEEP_VOCATION";
 /// The empty flasks that potions leave behind.
 const FLASKS: [u32; 3] = [283, 284, 285];
+/// The fine vase of The Travelling Trader: "This vase shatters if it hits the floor."
+const FRAGILE: u32 = 227;
 const CHARACTER: usize = 0;
 const LEVEL: u32 = 1000;
 /// The most Items one fixture request grants.
@@ -45,6 +54,11 @@ const CRYSTAL: &str =
 /// The Items among them that a client always uses on a target. A USE without one does nothing.
 const USE_WITH: &str =
     include_str!("../../../../../tools/qualification/item_audit/client_use_with.txt");
+/// What a character says over each food: Crystal 201189f8, data/scripts/actions/items/foods.lua.
+const FOOD_SPEECH: &str =
+    include_str!("../../../../../tools/qualification/item_audit/food_speech.tsv");
+/// Crystal CONST_ME_MAGIC_BLUE, which potions.lua shows on whoever drinks health or mana.
+const POTION_EFFECT: u32 = 13;
 
 /// The fixture profile of each vocation, all of them at `LEVEL`.
 const PROFILES: [(&str, &str); 5] = [
@@ -90,6 +104,8 @@ struct Item {
     food: bool,
     food_seconds: Option<u64>,
     transform: Option<u32>,
+    /// What Rotate turns it into.
+    rotated: Option<u32>,
     flask: Option<u32>,
     /// Lowest and highest restored amount of health and of mana.
     potion: Option<[Option<(u64, u64)>; 2]>,
@@ -227,12 +243,12 @@ fn modifier(semantics: &Value, kind: &str) -> Option<u64> {
         .filter(|value| *value != 0)
 }
 
-fn use_target(semantics: &Value) -> Option<u32> {
+fn transform_target(semantics: &Value, kind: &str) -> Option<u32> {
     at(semantics, &["use_transform"])?
         .get("targets")?
         .as_array()?
         .iter()
-        .filter(|target| target["kind"] == "USE")
+        .filter(|target| target["kind"] == kind)
         .find_map(|target| id(&at(target, &["target"])?["key"]))
 }
 
@@ -326,12 +342,14 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
         food_seconds: consumption
             .filter(|_| kind == Some("FOOD"))
             .and_then(|c| c["value"]["regeneration_seconds"].as_u64()),
-        transform: use_target(semantics),
+        transform: transform_target(semantics, "USE"),
+        rotated: transform_target(semantics, "ROTATE"),
         flask: consumption
             .filter(|_| kind == Some("POTION"))
             .and_then(|c| self::id(&at(&c["value"], &["empty_flask"])?["key"])),
         potion,
-        action: uses.get(&id) == Some(&"action"),
+        // The magical watch (112) answers only during its quest, on two tiles.
+        action: uses.get(&id) == Some(&"action") && id != 112,
         rune: uses.get(&id) == Some(&"rune"),
     })
 }
@@ -527,6 +545,15 @@ impl Tally {
             }
         }
     }
+}
+
+/// Full charges of every carried Item that does not stack, by Item id.
+pub(super) fn full_charges(definitions: &Path) -> TestResult<BTreeMap<u32, u64>> {
+    Ok(census(definitions)?
+        .into_values()
+        .filter(|item| !item.stackable && item.charges != 0)
+        .map(|item| (item.id, item.charges))
+        .collect())
 }
 
 pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
@@ -732,6 +759,8 @@ impl Sweep<'_> {
         self.fed = false;
         self.hungry.clear();
         let mut client = self.connect().await?;
+        // The Items of the login before lie where the character stands.
+        self.next_tile(&mut client).await?;
         for item in group {
             self.try_item(&mut client, item).await?;
         }
@@ -741,22 +770,8 @@ impl Sweep<'_> {
         Ok(Granted::Yes)
     }
 
-    /// After a session that the server closed, the next joins are refused for a while. That says
-    /// nothing about the Items of this login, so the join is tried again.
     async fn connect(&self) -> TestResult<DevClientSession> {
-        let mut attempt = 0;
-        loop {
-            attempt += 1;
-            match connect_character(self.clients, 0x15, CHARACTER).await {
-                Err(error) if attempt < 10 && error.to_string().contains("join_snapshot") => {
-                    evidence(&format!(
-                        "item_sweep join refused attempt={attempt} {error}"
-                    ));
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                }
-                result => return result,
-            }
-        }
+        connect_character(self.clients, 0x15, CHARACTER).await
     }
 
     /// A released character with little health and mana, so that a potion shows its whole effect.
@@ -809,7 +824,7 @@ impl Sweep<'_> {
             .await?;
             self.tally.row(item.id, "charges", inspected);
         }
-        let looked = step(look(client, item, entry.handle)).await?;
+        let looked = step(look(client, item, entry.handle, entry.count.get())).await?;
         self.tally.row(item.id, "look", looked);
         if item.capacity != 0 {
             let opened = step(async {
@@ -826,12 +841,30 @@ impl Sweep<'_> {
             let worn = step(wear(client, item, &self.forms, key, slot)).await?;
             self.tally.row(item.id, "wear", worn);
         }
-        // Wearing can give the Item another handle or form.
+        if item.id == FRAGILE {
+            let used = step(use_it(client, item, key, entry.handle, &self.index)).await?;
+            self.tally.row(
+                item.id,
+                "use",
+                used.and_then(|used| full_row_a17::require(used == Used::Done, used)),
+            );
+            let entry = carried(client, key).ok_or("fragile Item gone after its USE")?;
+            let broken = step(shatter(client, &entry)).await?;
+            self.tally.row(item.id, "shatter", broken);
+            return Ok(());
+        }
+        // An Item that nobody can move has no way to the ground.
+        if item.movable
+            && let Some(entry) = carried(client, key)
+        {
+            self.on_the_ground(client, item, entry).await?;
+        }
+        // Wearing and the ground can give the Item another handle or form.
         let Some(entry) = carried(client, key) else {
             self.tally.row::<()>(
                 item.id,
                 "kept",
-                Err("the Item is gone after wearing".into()),
+                Err("the Item is gone after wearing or the ground".into()),
             );
             return Ok(());
         };
@@ -847,6 +880,60 @@ impl Sweep<'_> {
             "use",
             used.and_then(|used| full_row_a17::require(used == Used::Done, used)),
         );
+        Ok(())
+    }
+
+    /// What a player does with an Item on the ground, and back into the backpack: a USE can
+    /// consume or change it, so this comes before the USE.
+    async fn on_the_ground(
+        &mut self,
+        client: &mut DevClientSession,
+        item: &Item,
+        entry: ItemEntry,
+    ) -> TestResult {
+        let here = client.world_spatial().actor_position;
+        let at = WorldTilePosition {
+            x: here.x,
+            y: here.y,
+            floor: here.floor,
+        };
+        let before: Vec<ItemHandle> = ground(client, at)
+            .into_iter()
+            .map(|(handle, _)| handle)
+            .collect();
+        let held = quantity(inventory(client)?, entry.item_definition_ref);
+        let dropped = step(drop_at(client, &entry, at, &before)).await?;
+        let stack = (entry.item_definition_ref, held);
+        let Some(handle) = self.tally.row(item.id, "ground", dropped) else {
+            // It can lie there all the same: the later steps need it back.
+            if ground(client, at)
+                .iter()
+                .any(|(handle, _)| !before.contains(handle))
+            {
+                let taken = step(pick_up(client, at, &before, stack)).await?;
+                self.tally.row(item.id, "pickup", taken);
+            }
+            return Ok(());
+        };
+        let looked = step(ground_look(client, item, handle, entry.count.get())).await?;
+        self.tally.row(item.id, "ground-look", looked);
+        let listed = step(browse_lists(client, at, &entry)).await?;
+        self.tally.row(item.id, "browse", listed);
+        if item.rotated.is_some() {
+            match rotation_cycle(&self.forms, item, entry.item_definition_ref) {
+                Some(cycle) => {
+                    let turned = step(turn_around(client, at, handle, &cycle)).await?;
+                    self.tally.row(item.id, "rotate", turned);
+                }
+                // The authored rotation does not lead back, so it cannot be undone here.
+                None => evidence(&format!(
+                    "item_sweep rotate todo id={} cause=no-authored-way-back",
+                    item.id
+                )),
+            }
+        }
+        let taken = step(pick_up(client, at, &before, stack)).await?;
+        self.tally.row(item.id, "pickup", taken);
         Ok(())
     }
 
@@ -968,10 +1055,231 @@ async fn put(
     Ok(reply.outcome)
 }
 
-async fn look(client: &mut DevClientSession, item: &Item, handle: ItemHandle) -> TestResult {
+/// The Items on one tile that a player can take, as the map shows them.
+fn ground(client: &mut DevClientSession, at: WorldTilePosition) -> Vec<(ItemHandle, MapItem)> {
+    client
+        .session_mut()
+        .world_map_snapshot()
+        .into_iter()
+        .flat_map(|map| map.tiles)
+        .filter(|tile| {
+            (tile.position.x, tile.position.y, tile.position.floor) == (at.x, at.y, at.floor)
+        })
+        .flat_map(|tile| tile.items)
+        .filter_map(|item| match item.origin {
+            MapOrigin::Handle(handle) => Some((handle, item)),
+            MapOrigin::BaseOrdinal { .. } | MapOrigin::DisplayOnly => None,
+        })
+        .collect()
+}
+
+/// The whole stack leaves the backpack and lies on the tile. `before` was there already.
+async fn drop_at(
+    client: &mut DevClientSession,
+    entry: &ItemEntry,
+    at: WorldTilePosition,
+    before: &[ItemHandle],
+) -> TestResult<ItemHandle> {
+    let key = entry.item_definition_ref;
+    let count = entry.count.get();
+    let left = quantity(inventory(client)?, key).saturating_sub(u64::from(count));
+    let outcome = put(client, entry.handle, ItemMoveDestination::Ground(at)).await?;
+    full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("drop", outcome))?;
+    let (handle, shown) =
+        character_prep::await_state(client, "dropped Item on its tile", |client, _| {
+            ground(client, at).into_iter().find(|(handle, shown)| {
+                !before.contains(handle) && shown.definition == MapDefinition::Item(key)
+            })
+        })
+        .await?;
+    full_row_a17::require(shown.count == count, ("ground count", count, shown))?;
+    character_prep::await_state(
+        client,
+        "dropped Item gone from the backpack",
+        |client, _| (quantity(client.inventory()?, key) == left).then_some(()),
+    )
+    .await?;
+    Ok(handle)
+}
+
+/// A fragile Item leaves the backpack and never lies on the tile.
+async fn shatter(client: &mut DevClientSession, entry: &ItemEntry) -> TestResult {
+    let here = client.world_spatial().actor_position;
+    let at = WorldTilePosition {
+        x: here.x,
+        y: here.y,
+        floor: here.floor,
+    };
+    let key = entry.item_definition_ref;
+    let lies = |client: &mut DevClientSession| {
+        ground(client, at)
+            .iter()
+            .filter(|(_, shown)| shown.definition == MapDefinition::Item(key))
+            .count()
+    };
+    let before = lies(client);
+    let outcome = put(client, entry.handle, ItemMoveDestination::Ground(at)).await?;
+    full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("shatter", outcome))?;
+    character_prep::await_state(
+        client,
+        "fragile Item gone from the backpack",
+        |client, _| (quantity(client.inventory()?, key) == 0).then_some(()),
+    )
+    .await?;
+    client.service_liveness(Duration::from_secs(1)).await?;
+    let after = lies(client);
+    full_row_a17::require(after == before, ("fragile Item on the tile", before, after))
+}
+
+async fn ground_look(
+    client: &mut DevClientSession,
+    item: &Item,
+    handle: ItemHandle,
+    count: u32,
+) -> TestResult {
+    let text = look_sweep::text(
+        client,
+        oteryn_protocol_oteryn::item_look::ItemLookTarget::Item(handle),
+    )
+    .await?;
+    let missing: Vec<_> = item
+        .look_parts(count)
+        .into_iter()
+        .filter(|part| !text.contains(part.as_str()))
+        .collect();
+    full_row_a17::require(missing.is_empty(), ("missing", missing, text))
+}
+
+/// Browse Field of the tile lists the dropped stack (Crystal `container.cpp:68-78`: every movable
+/// Item), and its window closes again.
+async fn browse_lists(
+    client: &mut DevClientSession,
+    at: WorldTilePosition,
+    dropped: &ItemEntry,
+) -> TestResult {
+    let entries = look_sweep::browse(client, at).await?;
+    full_row_a17::require(
+        entries.iter().any(|entry| {
+            entry.item_definition_ref == dropped.item_definition_ref && entry.count == dropped.count
+        }),
+        ("not in Browse Field", dropped, entries),
+    )
+}
+
+/// The definitions that Rotate leads through, ending with the first one; `None` without a way
+/// back to it.
+fn rotation_cycle(
+    forms: &BTreeMap<NonZeroU32, &Item>,
+    first: &Item,
+    key: NonZeroU32,
+) -> Option<Vec<NonZeroU32>> {
+    let mut cycle = Vec::new();
+    let mut current = first;
+    // Four directions are the most a figure has.
+    for _ in 0..4 {
+        let next = current.rotated?;
+        let (reference, form) = forms.iter().find(|(_, form)| form.id == next)?;
+        cycle.push(*reference);
+        if *reference == key {
+            return Some(cycle);
+        }
+        current = *form;
+    }
+    None
+}
+
+/// Rotate the Item on the ground once for each definition of `cycle`.
+async fn turn_around(
+    client: &mut DevClientSession,
+    at: WorldTilePosition,
+    handle: ItemHandle,
+    cycle: &[NonZeroU32],
+) -> TestResult {
+    let others: Vec<ItemHandle> = ground(client, at)
+        .into_iter()
+        .map(|(other, _)| other)
+        .filter(|other| *other != handle)
+        .collect();
+    let mut handle = handle;
+    for expected in cycle {
+        let payload = rotate::encode(&UseTarget::Item(handle))
+            .map_err(|error| format!("rotate encoding: {error:?}"))?;
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            // The use cooldown is 200 ms.
+            client.service_liveness(Duration::from_millis(250)).await?;
+            let reply = character_prep::command_unless_busy(
+                client,
+                rotate::CAPABILITY_ITEM_ROTATE_V1,
+                rotate::COMMAND_TYPE_ITEM_ROTATE,
+                &payload,
+            )
+            .await?;
+            let answer = rotate::decode_use_result(&reply.payload)
+                .map_err(|error| format!("rotate result: {error:?} reply={reply:?}"))?;
+            if answer == UseDisposition::Exhausted && attempts < 8 {
+                continue;
+            }
+            full_row_a17::require(
+                reply.status == CommandStatus::Accepted && answer == UseDisposition::Committed,
+                ("rotate", answer, reply.status),
+            )?;
+            break;
+        }
+        handle = character_prep::await_state(client, "rotated Item on its tile", |client, _| {
+            ground(client, at)
+                .into_iter()
+                .find(|(other, shown)| {
+                    !others.contains(other) && shown.definition == MapDefinition::Item(*expected)
+                })
+                .map(|(handle, _)| handle)
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+/// Everything that is new on the tile since `before` goes back into the backpack, which then
+/// holds the `held` count again.
+async fn pick_up(
+    client: &mut DevClientSession,
+    at: WorldTilePosition,
+    before: &[ItemHandle],
+    held: (NonZeroU32, u64),
+) -> TestResult {
+    let new: Vec<ItemHandle> = ground(client, at)
+        .into_iter()
+        .map(|(handle, _)| handle)
+        .filter(|handle| !before.contains(handle))
+        .collect();
+    full_row_a17::require(!new.is_empty(), "nothing to pick up")?;
+    for handle in new {
+        let outcome = put(client, handle, ItemMoveDestination::MainBackpack).await?;
+        full_row_a17::require(outcome == ItemMoveOutcome::Moved, ("pickup", outcome))?;
+    }
+    character_prep::await_state(client, "picked up Item in the backpack", |client, _| {
+        (quantity(client.inventory()?, held.0) == held.1).then_some(())
+    })
+    .await?;
+    character_prep::await_state(client, "picked up Item gone from the tile", |client, _| {
+        ground(client, at)
+            .iter()
+            .all(|(handle, _)| before.contains(handle))
+            .then_some(())
+    })
+    .await
+}
+
+async fn look(
+    client: &mut DevClientSession,
+    item: &Item,
+    handle: ItemHandle,
+    count: u32,
+) -> TestResult {
     let text = full_row_a04::item_text(client, handle).await?;
     let missing: Vec<_> = item
-        .look_parts(item.count())
+        .look_parts(count)
         .into_iter()
         .filter(|part| !text.contains(part.as_str()))
         .collect();
@@ -1294,6 +1602,10 @@ async fn use_it(
         None
     };
     let before = pool(client)?;
+    // Only what this USE shows may count.
+    while client.session_mut().clear_oldest_chat_line() {}
+    client.take_events();
+    let mut effects = Vec::new();
     let (mut reply, mut disposition, _) =
         character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
     if disposition == UseDisposition::Exhausted {
@@ -1321,7 +1633,8 @@ async fn use_it(
             item.transform.or(item.flask),
             item.id
         );
-        character_prep::await_state(client, &what, |client, _| {
+        character_prep::await_state(client, &what, |client, events| {
+            note_effects(client, events, &mut effects);
             let held = client.inventory()?;
             (quantity(held, target) == count + 1 && quantity(held, key) + 1 == source_count)
                 .then_some(())
@@ -1332,7 +1645,8 @@ async fn use_it(
         return Ok(Used::Done);
     }
     let left = item.count() - 1;
-    character_prep::await_state(client, "one piece consumed", |client, _| {
+    character_prep::await_state(client, "one piece consumed", |client, events| {
+        note_effects(client, events, &mut effects);
         (carried(client, key).map_or(0, |entry| entry.count.get()) == left).then_some(())
     })
     .await?;
@@ -1343,7 +1657,9 @@ async fn use_it(
             ("food seconds", seconds, "remaining ms", previous, remaining),
         )?;
     }
+    let shown = shown_by_use(client, item, &reply.payload, &mut effects).await;
     let Some(restores) = item.potion else {
+        shown?;
         return Ok(Used::Done);
     };
     let after = character_prep::await_state(client, "potion health and mana", |client, _| {
@@ -1367,7 +1683,92 @@ async fn use_it(
             ("restored", resource, gained, "authored", low, high),
         )?;
     }
+    shown?;
     Ok(Used::Done)
+}
+
+/// The words that Crystal shows over a character who eats this food.
+fn food_speech(id: u32) -> Option<&'static str> {
+    FOOD_SPEECH.lines().find_map(|line| {
+        let (food, speech) = line.split_once('\t')?;
+        (food.parse() == Ok(id)).then_some(speech)
+    })
+}
+
+/// Adds the magic effects on the own tile.
+fn note_effects(client: &DevClientSession, events: Vec<SessionEvent>, effects: &mut Vec<u32>) {
+    let here = client.world_spatial().actor_position;
+    for event in events {
+        let (SessionEvent::Presentation(delta) | SessionEvent::ItemEffects(delta)) = event else {
+            continue;
+        };
+        effects.extend(delta.value.iter().filter_map(|event| match event.kind {
+            PresentationEventKind::MagicEffect {
+                position,
+                effect_id,
+                ..
+            } if position == here => Some(effect_id),
+            _ => None,
+        }));
+    }
+}
+
+/// What the player sees of a meal or a drink: the words over the character and, for a potion that
+/// restores health or mana, the blue sparkles. Everything that is missing is in one error.
+async fn shown_by_use(
+    client: &mut DevClientSession,
+    item: &Item,
+    reply: &[u8],
+    effects: &mut Vec<u32>,
+) -> TestResult {
+    let words = if item.potion.is_some() {
+        Some("Aaaah...")
+    } else {
+        food_speech(item.id)
+    };
+    let sparkle = item
+        .potion
+        .is_some_and(|restores| restores.iter().any(Option::is_some));
+    // The client draws a potion's words from the answer, a meal's words from the local chat.
+    let answered = client
+        .session_mut()
+        .decode_use_receipt(reply)
+        .ok()
+        .and_then(|receipt| receipt.utterance)
+        .map(|utterance| utterance.text().to_owned());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut spoken;
+    loop {
+        let events = client.take_events();
+        note_effects(client, events, effects);
+        spoken = client
+            .chat_log()
+            .into_iter()
+            .flat_map(|log| log.lines())
+            .filter_map(|line| match line {
+                ChatLine::Local {
+                    mode: ChatSpeechMode::MonsterSay,
+                    text,
+                    position,
+                    ..
+                } if *position == client.world_spatial().actor_position => Some(text.clone()),
+                _ => None,
+            })
+            .chain(answered.clone())
+            .collect::<Vec<_>>();
+        let said = words.is_none_or(|words| spoken.iter().any(|text| text == words));
+        if said && (!sparkle || effects.contains(&POTION_EFFECT)) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "USE shows no feedback: words={words:?} spoken={spoken:?} effect={:?} effects={effects:?}",
+                sparkle.then_some(POTION_EFFECT)
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
 }
 
 /// The answer to a USE of an Item that does something: also the one that asks for a target or
@@ -1417,15 +1818,24 @@ mod tests {
     #[test]
     fn only_use_selects_a_transform() {
         let facts = serde_json::json!({"use_transform":{"state":"KNOWN","value":{"targets":[
-            {"kind":"EQUIP","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i1"}}},
-            {"kind":"USE","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i2"}}}
+            {"kind":"EQUIP","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i3051"}}},
+            {"kind":"USE","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i3088"}}}
         ]}}});
-        assert_eq!(use_target(&facts), Some(2));
-        assert_eq!(use_target(&Value::Null), None);
+        assert_eq!(transform_target(&facts, "USE"), Some(3088));
+        assert_eq!(transform_target(&Value::Null, "USE"), None);
     }
 
     fn all() -> TestResult<BTreeMap<u32, Item>> {
         census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions"))
+    }
+
+    #[test]
+    fn every_food_has_its_words() {
+        assert_eq!(food_speech(3577), Some("Munch."));
+        assert_eq!(food_speech(3606), Some("Gulp."));
+        assert_eq!(food_speech(15795), Some("Phew!"));
+        assert_eq!(food_speech(266), None);
+        assert_eq!(FOOD_SPEECH.lines().count(), 132);
     }
 
     #[test]
@@ -1449,6 +1859,15 @@ mod tests {
         // A torch is lit without a target, a rope needs one.
         assert!(items[&2920].action && !items[&3003].action);
         assert!(items[&2992].armed && !items[&2920].armed);
+        // The four telescopes turn into each other; the statue's authored rotation has no way back.
+        assert_eq!(items[&9_619].rotated, Some(9_616));
+        let mut forms = BTreeMap::new();
+        for id in [9_035, 9_040, 9_616, 9_617, 9_618, 9_619] {
+            forms.insert(NonZeroU32::new(id).ok_or("zero id")?, &items[&id]);
+        }
+        let cycle = |id: u32| Some(rotation_cycle(&forms, &items[&id], NonZeroU32::new(id)?));
+        assert_eq!(cycle(9_617).flatten().map(|cycle| cycle.len()), Some(4));
+        assert_eq!(cycle(9_035), Some(None));
         assert!(items[&12_669].for_none_only() && !items[&11_686].for_none_only());
         let teeth = items[&10_311].look_parts(2);
         assert!(teeth.iter().any(|part| part == "sabr"), "{teeth:?}");

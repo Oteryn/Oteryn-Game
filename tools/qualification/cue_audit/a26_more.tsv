@@ -1,0 +1,313 @@
+batch	name	profile	words	rune	mode	turn	effects	missile	sounds	product	count	refusal
+2	party-heal_party-N	sweep-druid	utura mas sio	0	paired	0	0,0,13	0	1128	0	0	-
+3	party-train_party-N	sweep-knight	utito mas sio	0	paired	0	0,-5,13 -1,-4,13 0,-4,13 1,-4,13 -2,-3,13 -1,-3,13 0,-3,13 1,-3,13 2,-3,13 -3,-2,13 -2,-2,13 -1,-2,13 0,-2,13 1,-2,13 2,-2,13 3,-2,13 -4,-1,13 -3,-1,13 -2,-1,13 -1,-1,13 0,-1,13 1,-1,13 2,-1,13 3,-1,13 4,-1,13 -5,0,13 -4,0,13 -3,0,13 -2,0,13 -1,0,13 0,0,13 1,0,13 2,0,13 3,0,13 4,0,13 5,0,13 -4,1,13 -3,1,13 -2,1,13 -1,1,13 0,1,13 1,1,13 2,1,13 3,1,13 4,1,13 -3,2,13 -2,2,13 -1,2,13 0,2,13 1,2,13 2,2,13 3,2,13 -2,3,13 -1,3,13 0,3,13 1,3,13 2,3,13 -1,4,13 0,4,13 1,4,13 0,5,13	0	1126	0	0	-
+4	party-enlighten_party-N	sweep-monk	utevo mas sio	0	paired	0	0,0,13	0	10	0	0	-
+5	party-protect_party-N	sweep-paladin	utamo mas sio	0	paired	0	0,-5,13 -1,-4,13 0,-4,13 1,-4,13 -2,-3,13 -1,-3,13 0,-3,13 1,-3,13 2,-3,13 -3,-2,13 -2,-2,13 -1,-2,13 0,-2,13 1,-2,13 2,-2,13 3,-2,13 -4,-1,13 -3,-1,13 -2,-1,13 -1,-1,13 0,-1,13 1,-1,13 2,-1,13 3,-1,13 4,-1,13 -5,0,13 -4,0,13 -3,0,13 -2,0,13 -1,0,13 0,0,13 1,0,13 2,0,13 3,0,13 4,0,13 5,0,13 -4,1,13 -3,1,13 -2,1,13 -1,1,13 0,1,13 1,1,13 2,1,13 3,1,13 4,1,13 -3,2,13 -2,2,13 -1,2,13 0,2,13 1,2,13 2,2,13 3,2,13 -2,3,13 -1,3,13 0,3,13 1,3,13 2,3,13 -1,4,13 0,4,13 1,4,13 0,5,13	0	1127	0	0	-
+6	party-enchant_party-N	sweep-sorcerer	utori mas sio	0	paired	0	0,-5,13 -1,-4,13 0,-4,13 1,-4,13 -2,-3,13 -1,-3,13 0,-3,13 1,-3,13 2,-3,13 -3,-2,13 -2,-2,13 -1,-2,13 0,-2,13 1,-2,13 2,-2,13 3,-2,13 -4,-1,13 -3,-1,13 -2,-1,13 -1,-1,13 0,-1,13 1,-1,13 2,-1,13 3,-1,13 4,-1,13 -5,0,13 -4,0,13 -3,0,13 -2,0,13 -1,0,13 0,0,13 1,0,13 2,0,13 3,0,13 4,0,13 5,0,13 -4,1,13 -3,1,13 -2,1,13 -1,1,13 0,1,13 1,1,13 2,1,13 3,1,13 4,1,13 -3,2,13 -2,2,13 -1,2,13 0,2,13 1,2,13 2,2,13 3,2,13 -2,3,13 -1,3,13 0,3,13 1,3,13 2,3,13 -1,4,13 0,4,13 1,4,13 0,5,13	0	1129	0	0	-
+0	healing-mana	sweep-sorcerer	exura	0	plain	0	0,0,13	0	1001	0	0	-
+0	same-group	sweep-sorcerer	utevo gran lux	0	group	0	0,0,3	0		0	0	You are exhausted.
+0	offline-person	sweep-sorcerer	exiva	0	offline	0	0,0,3	0		0	0	A player with this name is not online.
+0	no-fiend	sweep-sorcerer	exiva moe res	0	plain	0	0,0,3	0		0	0	No creatures around
+0	zero-harmony	sweep-monk	exori mas nia	0	front	0	0,0,3	0		0	0	You do not have enough harmony.
+1	soul	sweep-sorcerer	adori gran mort	0	soul	0	0,0,3	0		0	0	You do not have enough soul.
+10	locate	sweep-sorcerer	exiva	0	locate	0		0		0	0	-
+11	locate	sweep-sorcerer	exiva	0	locate	0		0		0	0	-
+12	locate	sweep-sorcerer	exiva	0	locate	0		0		0	0	-
+13	locate	sweep-sorcerer	exiva	0	locate	0		0		0	0	-
+14	locate	sweep-sorcerer	exiva	0	locate	0		0		0	0	-
+15	locate	sweep-sorcerer	exiva	0	locate	0		0		0	0	-
+20	flames-attack-buzz-N	sweep-sorcerer	exori infir vis	0	front	0	0,0,329	4	10,1177	0	0	-
+20	flames-attack-buzz-E	sweep-sorcerer	exori infir vis	0	front	1	0,0,329	4	10,1177	0	0	-
+20	flames-attack-buzz-S	sweep-sorcerer	exori infir vis	0	front	2	0,0,329	4	10,1177	0	0	-
+20	flames-attack-buzz-W	sweep-sorcerer	exori infir vis	0	front	3	0,0,329	4	10,1177	0	0	-
+21	flames-attack-electrify-N	sweep-sorcerer	utori vis	0	target	0	0,0,329	4	10,1140	0	0	-
+22	flames-attack-energy_beam-N	sweep-sorcerer	exevo vis lux	0	front	0	0,-4,329 0,-3,329 0,-2,329 0,-1,329 0,0,329	0	1022	0	0	-
+22	flames-attack-energy_beam-E	sweep-sorcerer	exevo vis lux	0	front	1	4,0,329 3,0,329 2,0,329 1,0,329 0,0,329	0	1022	0	0	-
+22	flames-attack-energy_beam-S	sweep-sorcerer	exevo vis lux	0	front	2	0,4,329 0,3,329 0,2,329 0,1,329 0,0,329	0	1022	0	0	-
+22	flames-attack-energy_beam-W	sweep-sorcerer	exevo vis lux	0	front	3	-4,0,329 -3,0,329 -2,0,329 -1,0,329 0,0,329	0	1022	0	0	-
+23	flames-attack-energy_wave-N	sweep-sorcerer	exevo vis hur	0	front	0	-1,-4,329 0,-4,329 1,-4,329 -1,-3,329 0,-3,329 1,-3,329 -1,-2,329 0,-2,329 1,-2,329 0,-1,329 0,0,329	4	1013	0	0	-
+23	flames-attack-energy_wave-E	sweep-sorcerer	exevo vis hur	0	front	1	4,-1,329 4,0,329 4,1,329 3,-1,329 3,0,329 3,1,329 2,-1,329 2,0,329 2,1,329 1,0,329 0,0,329	4	1013	0	0	-
+23	flames-attack-energy_wave-S	sweep-sorcerer	exevo vis hur	0	front	2	1,4,329 0,4,329 -1,4,329 1,3,329 0,3,329 -1,3,329 1,2,329 0,2,329 -1,2,329 0,1,329 0,0,329	4	1013	0	0	-
+23	flames-attack-energy_wave-W	sweep-sorcerer	exevo vis hur	0	front	3	-4,1,329 -4,0,329 -4,-1,329 -3,1,329 -3,0,329 -3,-1,329 -2,1,329 -2,0,329 -2,-1,329 -1,0,329 0,0,329	4	1013	0	0	-
+24	flames-attack-great_energy_beam-N	sweep-sorcerer	exevo gran vis lux	0	front	0	0,-7,329 0,-6,329 0,-5,329 0,-4,329 0,-3,329 0,-2,329 0,-1,329 0,0,329	0	1023	0	0	-
+24	flames-attack-great_energy_beam-E	sweep-sorcerer	exevo gran vis lux	0	front	1	7,0,329 6,0,329 5,0,329 4,0,329 3,0,329 2,0,329 1,0,329 0,0,329	0	1023	0	0	-
+24	flames-attack-great_energy_beam-S	sweep-sorcerer	exevo gran vis lux	0	front	2	0,7,329 0,6,329 0,5,329 0,4,329 0,3,329 0,2,329 0,1,329 0,0,329	0	1023	0	0	-
+24	flames-attack-great_energy_beam-W	sweep-sorcerer	exevo gran vis lux	0	front	3	-7,0,329 -6,0,329 -5,0,329 -4,0,329 -3,0,329 -2,0,329 -1,0,329 0,0,329	0	1023	0	0	-
+25	flames-attack-strong_energy_strike-N	sweep-sorcerer	exori gran vis	0	front	0	0,0,329	4	10,1151	0	0	-
+25	flames-attack-strong_energy_strike-E	sweep-sorcerer	exori gran vis	0	front	1	0,0,329	4	10,1151	0	0	-
+25	flames-attack-strong_energy_strike-S	sweep-sorcerer	exori gran vis	0	front	2	0,0,329	4	10,1151	0	0	-
+25	flames-attack-strong_energy_strike-W	sweep-sorcerer	exori gran vis	0	front	3	0,0,329	4	10,1151	0	0	-
+26	flames-attack-ultimate_energy_strike-N	sweep-sorcerer	exori max vis	0	front	0	0,0,329	4	10,1155	0	0	-
+26	flames-attack-ultimate_energy_strike-E	sweep-sorcerer	exori max vis	0	front	1	0,0,329	4	10,1155	0	0	-
+26	flames-attack-ultimate_energy_strike-S	sweep-sorcerer	exori max vis	0	front	2	0,0,329	4	10,1155	0	0	-
+26	flames-attack-ultimate_energy_strike-W	sweep-sorcerer	exori max vis	0	front	3	0,0,329	4	10,1155	0	0	-
+27	flames-attack-curse-N	sweep-sorcerer	utori mort	0	target	0	0,0,334	4	10,1139	0	0	-
+28	flames-attack-death_strike-N	sweep-sorcerer	exori mort	0	front	0	0,0,334	4	10,1087	0	0	-
+28	flames-attack-death_strike-E	sweep-sorcerer	exori mort	0	front	1	0,0,334	4	10,1087	0	0	-
+28	flames-attack-death_strike-S	sweep-sorcerer	exori mort	0	front	2	0,0,334	4	10,1087	0	0	-
+28	flames-attack-death_strike-W	sweep-sorcerer	exori mort	0	front	3	0,0,334	4	10,1087	0	0	-
+29	flames-attack-death_echo-N	sweep-sorcerer	exevo mort ora	0	ground	0	-2,-2,323 -1,-2,323 0,-2,323 1,-2,323 2,-2,323 -2,-1,323 -1,-1,323 0,-1,323 1,-1,323 2,-1,323 -2,0,323 -1,0,323 0,0,323 1,0,323 2,0,323 -2,1,323 -1,1,323 0,1,323 1,1,323 2,1,323 -2,2,323 -1,2,323 0,2,323 1,2,323 2,2,323	0	10	0	0	-
+29	flames-attack-death_echo-E	sweep-sorcerer	exevo mort ora	0	ground	1	2,-2,323 2,-1,323 2,0,323 2,1,323 2,2,323 1,-2,323 1,-1,323 1,0,323 1,1,323 1,2,323 0,-2,323 0,-1,323 0,0,323 0,1,323 0,2,323 -1,-2,323 -1,-1,323 -1,0,323 -1,1,323 -1,2,323 -2,-2,323 -2,-1,323 -2,0,323 -2,1,323 -2,2,323	0	10	0	0	-
+29	flames-attack-death_echo-S	sweep-sorcerer	exevo mort ora	0	ground	2	2,2,323 1,2,323 0,2,323 -1,2,323 -2,2,323 2,1,323 1,1,323 0,1,323 -1,1,323 -2,1,323 2,0,323 1,0,323 0,0,323 -1,0,323 -2,0,323 2,-1,323 1,-1,323 0,-1,323 -1,-1,323 -2,-1,323 2,-2,323 1,-2,323 0,-2,323 -1,-2,323 -2,-2,323	0	10	0	0	-
+29	flames-attack-death_echo-W	sweep-sorcerer	exevo mort ora	0	ground	3	-2,2,323 -2,1,323 -2,0,323 -2,-1,323 -2,-2,323 -1,2,323 -1,1,323 -1,0,323 -1,-1,323 -1,-2,323 0,2,323 0,1,323 0,0,323 0,-1,323 0,-2,323 1,2,323 1,1,323 1,0,323 1,-1,323 1,-2,323 2,2,323 2,1,323 2,0,323 2,-1,323 2,-2,323	0	10	0	0	-
+30	flames-attack-rage_of_the_skies-N	sweep-sorcerer	exevo gran mas vis	0	self	0	0,-6,339 -1,-5,339 0,-5,339 1,-5,339 -2,-4,339 -1,-4,339 0,-4,339 1,-4,339 2,-4,339 -3,-3,339 -2,-3,339 -1,-3,339 0,-3,339 1,-3,339 2,-3,339 3,-3,339 -4,-2,339 -3,-2,339 -2,-2,339 -1,-2,339 0,-2,339 1,-2,339 2,-2,339 3,-2,339 4,-2,339 -5,-1,339 -4,-1,339 -3,-1,339 -2,-1,339 -1,-1,339 0,-1,339 1,-1,339 2,-1,339 3,-1,339 4,-1,339 5,-1,339 -6,0,339 -5,0,339 -4,0,339 -3,0,339 -2,0,339 -1,0,339 0,0,339 1,0,339 2,0,339 3,0,339 4,0,339 5,0,339 6,0,339 -5,1,339 -4,1,339 -3,1,339 -2,1,339 -1,1,339 0,1,339 1,1,339 2,1,339 3,1,339 4,1,339 5,1,339 -4,2,339 -3,2,339 -2,2,339 -1,2,339 0,2,339 1,2,339 2,2,339 3,2,339 4,2,339 -3,3,339 -2,3,339 -1,3,339 0,3,339 1,3,339 2,3,339 3,3,339 -2,4,339 -1,4,339 0,4,339 1,4,339 2,4,339 -1,5,339 0,5,339 1,5,339 0,6,339	0	1119	0	0	-
+31	decay-attack-buzz-N	sweep-sorcerer	exori infir vis	0	front	0	0,0,330	11	10,1177	0	0	-
+31	decay-attack-buzz-E	sweep-sorcerer	exori infir vis	0	front	1	0,0,330	11	10,1177	0	0	-
+31	decay-attack-buzz-S	sweep-sorcerer	exori infir vis	0	front	2	0,0,330	11	10,1177	0	0	-
+31	decay-attack-buzz-W	sweep-sorcerer	exori infir vis	0	front	3	0,0,330	11	10,1177	0	0	-
+32	decay-attack-electrify-N	sweep-sorcerer	utori vis	0	target	0	0,0,330	11	10,1140	0	0	-
+33	decay-attack-energy_beam-N	sweep-sorcerer	exevo vis lux	0	front	0	0,-4,330 0,-3,330 0,-2,330 0,-1,330 0,0,330	0	1022	0	0	-
+33	decay-attack-energy_beam-E	sweep-sorcerer	exevo vis lux	0	front	1	4,0,330 3,0,330 2,0,330 1,0,330 0,0,330	0	1022	0	0	-
+33	decay-attack-energy_beam-S	sweep-sorcerer	exevo vis lux	0	front	2	0,4,330 0,3,330 0,2,330 0,1,330 0,0,330	0	1022	0	0	-
+33	decay-attack-energy_beam-W	sweep-sorcerer	exevo vis lux	0	front	3	-4,0,330 -3,0,330 -2,0,330 -1,0,330 0,0,330	0	1022	0	0	-
+34	decay-attack-energy_wave-N	sweep-sorcerer	exevo vis hur	0	front	0	-1,-4,330 0,-4,330 1,-4,330 -1,-3,330 0,-3,330 1,-3,330 -1,-2,330 0,-2,330 1,-2,330 0,-1,330 0,0,330	11	1013	0	0	-
+34	decay-attack-energy_wave-E	sweep-sorcerer	exevo vis hur	0	front	1	4,-1,330 4,0,330 4,1,330 3,-1,330 3,0,330 3,1,330 2,-1,330 2,0,330 2,1,330 1,0,330 0,0,330	11	1013	0	0	-
+34	decay-attack-energy_wave-S	sweep-sorcerer	exevo vis hur	0	front	2	1,4,330 0,4,330 -1,4,330 1,3,330 0,3,330 -1,3,330 1,2,330 0,2,330 -1,2,330 0,1,330 0,0,330	11	1013	0	0	-
+34	decay-attack-energy_wave-W	sweep-sorcerer	exevo vis hur	0	front	3	-4,1,330 -4,0,330 -4,-1,330 -3,1,330 -3,0,330 -3,-1,330 -2,1,330 -2,0,330 -2,-1,330 -1,0,330 0,0,330	11	1013	0	0	-
+35	decay-attack-great_energy_beam-N	sweep-sorcerer	exevo gran vis lux	0	front	0	0,-7,330 0,-6,330 0,-5,330 0,-4,330 0,-3,330 0,-2,330 0,-1,330 0,0,330	0	1023	0	0	-
+35	decay-attack-great_energy_beam-E	sweep-sorcerer	exevo gran vis lux	0	front	1	7,0,330 6,0,330 5,0,330 4,0,330 3,0,330 2,0,330 1,0,330 0,0,330	0	1023	0	0	-
+35	decay-attack-great_energy_beam-S	sweep-sorcerer	exevo gran vis lux	0	front	2	0,7,330 0,6,330 0,5,330 0,4,330 0,3,330 0,2,330 0,1,330 0,0,330	0	1023	0	0	-
+35	decay-attack-great_energy_beam-W	sweep-sorcerer	exevo gran vis lux	0	front	3	-7,0,330 -6,0,330 -5,0,330 -4,0,330 -3,0,330 -2,0,330 -1,0,330 0,0,330	0	1023	0	0	-
+36	decay-attack-strong_energy_strike-N	sweep-sorcerer	exori gran vis	0	front	0	0,0,330	11	10,1151	0	0	-
+36	decay-attack-strong_energy_strike-E	sweep-sorcerer	exori gran vis	0	front	1	0,0,330	11	10,1151	0	0	-
+36	decay-attack-strong_energy_strike-S	sweep-sorcerer	exori gran vis	0	front	2	0,0,330	11	10,1151	0	0	-
+36	decay-attack-strong_energy_strike-W	sweep-sorcerer	exori gran vis	0	front	3	0,0,330	11	10,1151	0	0	-
+37	decay-attack-ultimate_energy_strike-N	sweep-sorcerer	exori max vis	0	front	0	0,0,330	11	10,1155	0	0	-
+37	decay-attack-ultimate_energy_strike-E	sweep-sorcerer	exori max vis	0	front	1	0,0,330	11	10,1155	0	0	-
+37	decay-attack-ultimate_energy_strike-S	sweep-sorcerer	exori max vis	0	front	2	0,0,330	11	10,1155	0	0	-
+37	decay-attack-ultimate_energy_strike-W	sweep-sorcerer	exori max vis	0	front	3	0,0,330	11	10,1155	0	0	-
+38	decay-attack-fire_wave-N	sweep-sorcerer	exevo flam hur	0	front	0	-2,-3,331 -1,-3,331 0,-3,331 1,-3,331 2,-3,331 -1,-2,331 0,-2,331 1,-2,331 -1,-1,331 0,-1,331 1,-1,331 0,0,331	0	1019	0	0	-
+38	decay-attack-fire_wave-E	sweep-sorcerer	exevo flam hur	0	front	1	3,-2,331 3,-1,331 3,0,331 3,1,331 3,2,331 2,-1,331 2,0,331 2,1,331 1,-1,331 1,0,331 1,1,331 0,0,331	0	1019	0	0	-
+38	decay-attack-fire_wave-S	sweep-sorcerer	exevo flam hur	0	front	2	2,3,331 1,3,331 0,3,331 -1,3,331 -2,3,331 1,2,331 0,2,331 -1,2,331 1,1,331 0,1,331 -1,1,331 0,0,331	0	1019	0	0	-
+38	decay-attack-fire_wave-W	sweep-sorcerer	exevo flam hur	0	front	3	-3,2,331 -3,1,331 -3,0,331 -3,-1,331 -3,-2,331 -2,1,331 -2,0,331 -2,-1,331 -1,1,331 -1,0,331 -1,-1,331 0,0,331	0	1019	0	0	-
+39	decay-attack-great_fire_wave-N	sweep-sorcerer	exevo gran flam hur	0	front	0	-2,-4,331 -1,-4,331 0,-4,331 1,-4,331 2,-4,331 -2,-3,331 -1,-3,331 0,-3,331 1,-3,331 2,-3,331 -1,-2,331 0,-2,331 1,-2,331 -1,-1,331 0,-1,331 1,-1,331 0,0,331	0	1240	0	0	-
+39	decay-attack-great_fire_wave-E	sweep-sorcerer	exevo gran flam hur	0	front	1	4,-2,331 4,-1,331 4,0,331 4,1,331 4,2,331 3,-2,331 3,-1,331 3,0,331 3,1,331 3,2,331 2,-1,331 2,0,331 2,1,331 1,-1,331 1,0,331 1,1,331 0,0,331	0	1240	0	0	-
+39	decay-attack-great_fire_wave-S	sweep-sorcerer	exevo gran flam hur	0	front	2	2,4,331 1,4,331 0,4,331 -1,4,331 -2,4,331 2,3,331 1,3,331 0,3,331 -1,3,331 -2,3,331 1,2,331 0,2,331 -1,2,331 1,1,331 0,1,331 -1,1,331 0,0,331	0	1240	0	0	-
+39	decay-attack-great_fire_wave-W	sweep-sorcerer	exevo gran flam hur	0	front	3	-4,2,331 -4,1,331 -4,0,331 -4,-1,331 -4,-2,331 -3,2,331 -3,1,331 -3,0,331 -3,-1,331 -3,-2,331 -2,1,331 -2,0,331 -2,-1,331 -1,1,331 -1,0,331 -1,-1,331 0,0,331	0	1240	0	0	-
+40	decay-attack-scorch-N	sweep-sorcerer	exevo infir flam hur	0	front	0	-2,-3,331 -1,-3,331 0,-3,331 1,-3,331 2,-3,331 -1,-2,331 0,-2,331 1,-2,331 -1,-1,331 0,-1,331 1,-1,331 0,0,331	0	1178	0	0	-
+40	decay-attack-scorch-E	sweep-sorcerer	exevo infir flam hur	0	front	1	3,-2,331 3,-1,331 3,0,331 3,1,331 3,2,331 2,-1,331 2,0,331 2,1,331 1,-1,331 1,0,331 1,1,331 0,0,331	0	1178	0	0	-
+40	decay-attack-scorch-S	sweep-sorcerer	exevo infir flam hur	0	front	2	2,3,331 1,3,331 0,3,331 -1,3,331 -2,3,331 1,2,331 0,2,331 -1,2,331 1,1,331 0,1,331 -1,1,331 0,0,331	0	1178	0	0	-
+40	decay-attack-scorch-W	sweep-sorcerer	exevo infir flam hur	0	front	3	-3,2,331 -3,1,331 -3,0,331 -3,-1,331 -3,-2,331 -2,1,331 -2,0,331 -2,-1,331 -1,1,331 -1,0,331 -1,-1,331 0,0,331	0	1178	0	0	-
+41	decay-attack-flame_strike-N	sweep-sorcerer	exori flam	0	target	0	0,0,332 0,0,336	11	10,1089	0	0	-
+42	decay-attack-strong_flame_strike-N	sweep-sorcerer	exori gran flam	0	target	0	0,0,332 0,0,336	11	10,1150	0	0	-
+43	decay-attack-ultimate_flame_strike-N	sweep-sorcerer	exori max flam	0	target	0	0,0,332 0,0,336	11	10,1154	0	0	-
+44	decay-attack-ignite-N	sweep-sorcerer	utori flam	0	target	0	0,0,332 0,0,336	11	10,1138	0	0	-
+45	decay-attack-hells_core-N	sweep-sorcerer	exevo gran mas flam	0	self	0	0,-5,338 -1,-4,338 0,-4,338 1,-4,338 -2,-3,338 -1,-3,338 0,-3,338 1,-3,338 2,-3,338 -3,-2,338 -2,-2,338 -1,-2,338 0,-2,338 1,-2,338 2,-2,338 3,-2,338 -4,-1,338 -3,-1,338 -2,-1,338 -1,-1,338 0,-1,338 1,-1,338 2,-1,338 3,-1,338 4,-1,338 -5,0,338 -4,0,338 -3,0,338 -2,0,338 -1,0,338 0,0,338 1,0,338 2,0,338 3,0,338 4,0,338 5,0,338 -4,1,338 -3,1,338 -2,1,338 -1,1,338 0,1,338 1,1,338 2,1,338 3,1,338 4,1,338 -3,2,338 -2,2,338 -1,2,338 0,2,338 1,2,338 2,2,338 3,2,338 -2,3,338 -1,3,338 0,3,338 1,3,338 2,3,338 -1,4,338 0,4,338 1,4,338 0,5,338	0	1024	0	0	-
+46	decay-attack-rage_of_the_skies-N	sweep-sorcerer	exevo gran mas vis	0	self	0	0,-6,340 -1,-5,340 0,-5,340 1,-5,340 -2,-4,340 -1,-4,340 0,-4,340 1,-4,340 2,-4,340 -3,-3,340 -2,-3,340 -1,-3,340 0,-3,340 1,-3,340 2,-3,340 3,-3,340 -4,-2,340 -3,-2,340 -2,-2,340 -1,-2,340 0,-2,340 1,-2,340 2,-2,340 3,-2,340 4,-2,340 -5,-1,340 -4,-1,340 -3,-1,340 -2,-1,340 -1,-1,340 0,-1,340 1,-1,340 2,-1,340 3,-1,340 4,-1,340 5,-1,340 -6,0,340 -5,0,340 -4,0,340 -3,0,340 -2,0,340 -1,0,340 0,0,340 1,0,340 2,0,340 3,0,340 4,0,340 5,0,340 6,0,340 -5,1,340 -4,1,340 -3,1,340 -2,1,340 -1,1,340 0,1,340 1,1,340 2,1,340 3,1,340 4,1,340 5,1,340 -4,2,340 -3,2,340 -2,2,340 -1,2,340 0,2,340 1,2,340 2,2,340 3,2,340 4,2,340 -3,3,340 -2,3,340 -1,3,340 0,3,340 1,3,340 2,3,340 3,3,340 -2,4,340 -1,4,340 0,4,340 1,4,340 2,4,340 -1,5,340 0,5,340 1,5,340 0,6,340	0	1119	0	0	-
+47	thunder-attack-curse-N	sweep-sorcerer	utori mort	0	target	0	0,0,335	5	10,1139	0	0	-
+48	thunder-attack-death_strike-N	sweep-sorcerer	exori mort	0	front	0	0,0,335	5	10,1087	0	0	-
+48	thunder-attack-death_strike-E	sweep-sorcerer	exori mort	0	front	1	0,0,335	5	10,1087	0	0	-
+48	thunder-attack-death_strike-S	sweep-sorcerer	exori mort	0	front	2	0,0,335	5	10,1087	0	0	-
+48	thunder-attack-death_strike-W	sweep-sorcerer	exori mort	0	front	3	0,0,335	5	10,1087	0	0	-
+49	thunder-attack-death_echo-N	sweep-sorcerer	exevo mort ora	0	ground	0	-2,-2,322 -1,-2,322 0,-2,322 1,-2,322 2,-2,322 -2,-1,322 -1,-1,322 0,-1,322 1,-1,322 2,-1,322 -2,0,322 -1,0,322 0,0,322 1,0,322 2,0,322 -2,1,322 -1,1,322 0,1,322 1,1,322 2,1,322 -2,2,322 -1,2,322 0,2,322 1,2,322 2,2,322	0	10	0	0	-
+49	thunder-attack-death_echo-E	sweep-sorcerer	exevo mort ora	0	ground	1	2,-2,322 2,-1,322 2,0,322 2,1,322 2,2,322 1,-2,322 1,-1,322 1,0,322 1,1,322 1,2,322 0,-2,322 0,-1,322 0,0,322 0,1,322 0,2,322 -1,-2,322 -1,-1,322 -1,0,322 -1,1,322 -1,2,322 -2,-2,322 -2,-1,322 -2,0,322 -2,1,322 -2,2,322	0	10	0	0	-
+49	thunder-attack-death_echo-S	sweep-sorcerer	exevo mort ora	0	ground	2	2,2,322 1,2,322 0,2,322 -1,2,322 -2,2,322 2,1,322 1,1,322 0,1,322 -1,1,322 -2,1,322 2,0,322 1,0,322 0,0,322 -1,0,322 -2,0,322 2,-1,322 1,-1,322 0,-1,322 -1,-1,322 -2,-1,322 2,-2,322 1,-2,322 0,-2,322 -1,-2,322 -2,-2,322	0	10	0	0	-
+49	thunder-attack-death_echo-W	sweep-sorcerer	exevo mort ora	0	ground	3	-2,2,322 -2,1,322 -2,0,322 -2,-1,322 -2,-2,322 -1,2,322 -1,1,322 -1,0,322 -1,-1,322 -1,-2,322 0,2,322 0,1,322 0,0,322 0,-1,322 0,-2,322 1,2,322 1,1,322 1,0,322 1,-1,322 1,-2,322 2,2,322 2,1,322 2,0,322 2,-1,322 2,-2,322	0	10	0	0	-
+50	thunder-attack-fire_wave-N	sweep-sorcerer	exevo flam hur	0	front	0	-2,-3,332 -1,-3,332 0,-3,332 1,-3,332 2,-3,332 -1,-2,332 0,-2,332 1,-2,332 -1,-1,332 0,-1,332 1,-1,332 0,0,332	0	1019	0	0	-
+50	thunder-attack-fire_wave-E	sweep-sorcerer	exevo flam hur	0	front	1	3,-2,332 3,-1,332 3,0,332 3,1,332 3,2,332 2,-1,332 2,0,332 2,1,332 1,-1,332 1,0,332 1,1,332 0,0,332	0	1019	0	0	-
+50	thunder-attack-fire_wave-S	sweep-sorcerer	exevo flam hur	0	front	2	2,3,332 1,3,332 0,3,332 -1,3,332 -2,3,332 1,2,332 0,2,332 -1,2,332 1,1,332 0,1,332 -1,1,332 0,0,332	0	1019	0	0	-
+50	thunder-attack-fire_wave-W	sweep-sorcerer	exevo flam hur	0	front	3	-3,2,332 -3,1,332 -3,0,332 -3,-1,332 -3,-2,332 -2,1,332 -2,0,332 -2,-1,332 -1,1,332 -1,0,332 -1,-1,332 0,0,332	0	1019	0	0	-
+51	thunder-attack-great_fire_wave-N	sweep-sorcerer	exevo gran flam hur	0	front	0	-2,-4,332 -1,-4,332 0,-4,332 1,-4,332 2,-4,332 -2,-3,332 -1,-3,332 0,-3,332 1,-3,332 2,-3,332 -1,-2,332 0,-2,332 1,-2,332 -1,-1,332 0,-1,332 1,-1,332 0,0,332	0	1240	0	0	-
+51	thunder-attack-great_fire_wave-E	sweep-sorcerer	exevo gran flam hur	0	front	1	4,-2,332 4,-1,332 4,0,332 4,1,332 4,2,332 3,-2,332 3,-1,332 3,0,332 3,1,332 3,2,332 2,-1,332 2,0,332 2,1,332 1,-1,332 1,0,332 1,1,332 0,0,332	0	1240	0	0	-
+51	thunder-attack-great_fire_wave-S	sweep-sorcerer	exevo gran flam hur	0	front	2	2,4,332 1,4,332 0,4,332 -1,4,332 -2,4,332 2,3,332 1,3,332 0,3,332 -1,3,332 -2,3,332 1,2,332 0,2,332 -1,2,332 1,1,332 0,1,332 -1,1,332 0,0,332	0	1240	0	0	-
+51	thunder-attack-great_fire_wave-W	sweep-sorcerer	exevo gran flam hur	0	front	3	-4,2,332 -4,1,332 -4,0,332 -4,-1,332 -4,-2,332 -3,2,332 -3,1,332 -3,0,332 -3,-1,332 -3,-2,332 -2,1,332 -2,0,332 -2,-1,332 -1,1,332 -1,0,332 -1,-1,332 0,0,332	0	1240	0	0	-
+52	thunder-attack-scorch-N	sweep-sorcerer	exevo infir flam hur	0	front	0	-2,-3,332 -1,-3,332 0,-3,332 1,-3,332 2,-3,332 -1,-2,332 0,-2,332 1,-2,332 -1,-1,332 0,-1,332 1,-1,332 0,0,332	0	1178	0	0	-
+52	thunder-attack-scorch-E	sweep-sorcerer	exevo infir flam hur	0	front	1	3,-2,332 3,-1,332 3,0,332 3,1,332 3,2,332 2,-1,332 2,0,332 2,1,332 1,-1,332 1,0,332 1,1,332 0,0,332	0	1178	0	0	-
+52	thunder-attack-scorch-S	sweep-sorcerer	exevo infir flam hur	0	front	2	2,3,332 1,3,332 0,3,332 -1,3,332 -2,3,332 1,2,332 0,2,332 -1,2,332 1,1,332 0,1,332 -1,1,332 0,0,332	0	1178	0	0	-
+52	thunder-attack-scorch-W	sweep-sorcerer	exevo infir flam hur	0	front	3	-3,2,332 -3,1,332 -3,0,332 -3,-1,332 -3,-2,332 -2,1,332 -2,0,332 -2,-1,332 -1,1,332 -1,0,332 -1,-1,332 0,0,332	0	1178	0	0	-
+53	thunder-attack-flame_strike-N	sweep-sorcerer	exori flam	0	target	0	0,0,331 0,0,333	5	10,1089	0	0	-
+54	thunder-attack-strong_flame_strike-N	sweep-sorcerer	exori gran flam	0	target	0	0,0,331 0,0,333	5	10,1150	0	0	-
+55	thunder-attack-ultimate_flame_strike-N	sweep-sorcerer	exori max flam	0	target	0	0,0,331 0,0,333	5	10,1154	0	0	-
+56	thunder-attack-ignite-N	sweep-sorcerer	utori flam	0	target	0	0,0,331 0,0,333	5	10,1138	0	0	-
+57	thunder-attack-hells_core-N	sweep-sorcerer	exevo gran mas flam	0	self	0	0,-5,337 -1,-4,337 0,-4,337 1,-4,337 -2,-3,337 -1,-3,337 0,-3,337 1,-3,337 2,-3,337 -3,-2,337 -2,-2,337 -1,-2,337 0,-2,337 1,-2,337 2,-2,337 3,-2,337 -4,-1,337 -3,-1,337 -2,-1,337 -1,-1,337 0,-1,337 1,-1,337 2,-1,337 3,-1,337 4,-1,337 -5,0,337 -4,0,337 -3,0,337 -2,0,337 -1,0,337 0,0,337 1,0,337 2,0,337 3,0,337 4,0,337 5,0,337 -4,1,337 -3,1,337 -2,1,337 -1,1,337 0,1,337 1,1,337 2,1,337 3,1,337 4,1,337 -3,2,337 -2,2,337 -1,2,337 0,2,337 1,2,337 2,2,337 3,2,337 -2,3,337 -1,3,337 0,3,337 1,3,337 2,3,337 -1,4,337 0,4,337 1,4,337 0,5,337	0	1024	0	0	-
+7	illusion-unknown	sweep-sorcerer	"utevo res ina ""Missing Beast"""	0	illusion	0		0		0	0	Creature does not exist.
+7	illusion-forbidden	sweep-sorcerer	"utevo res ina ""Demon"""	0	illusion	0		0		0	0	Sorry, not possible.
+7	illusion-rat	sweep-sorcerer	"utevo res ina ""Rat"""	0	illusion	0		0		0	0	-
+7	levitate-invalid	sweep-sorcerer	"exani hur ""sideways"""	0	named	0		0		0	0	Sorry, not possible.
+7	embrace-self	sweep-druid	"exura gran sio ""<self>"""	0	named	0		0		0	0	You can't cast this spell to yourself.
+8	summon-unknown	sweep-sorcerer	"utevo res ""Missing Beast"""	0	summon	0		0		0	0	Sorry, not possible.
+8	summon-forbidden	sweep-sorcerer	"utevo res ""Demon"""	0	summon	0		0		0	0	Sorry, not possible.
+8	summon-first	sweep-sorcerer	"utevo res ""Rat"""	0	summon	0		0		0	0	-
+8	summon-second	sweep-sorcerer	"utevo res ""Rat"""	0	summon	0		0		0	0	-
+8	summon-limit	sweep-sorcerer	"utevo res ""Rat"""	0	summon	0		0		0	0	You cannot summon more creatures.
+9	intense-other	rune-druid		3152	other	0		0		0	0	You may only use this rune on yourself.
+9	ultimate-other	rune-druid		3160	other	0		0		0	0	You may only use this rune on yourself.
+16	wild-growth-vocation	sweep-sorcerer		3156	ground	0	0,0,3	0		0	0	REQUIREMENT_NOT_MET
+60	support-blood_rage-N	sweep-knight	utito tempo	0	self	0	0,0,5	0	1133	0	0	-
+60	remove-blood_rage	sweep-knight	utito tempo	0	remove	0	0,0,3	0	1133	0	0	-
+61	support-protector-N	sweep-knight	utamo tempo	0	self	0	0,0,299	0	1132	0	0	-
+61	remove-protector	sweep-knight	utamo tempo	0	remove	0	0,0,3	0	1132	0	0	-
+62	support-shared_conservation-N	sweep-druid	utura sio	0	self	0	0,0,287	0	10	0	0	-
+62	remove-shared_conservation	sweep-druid	utura sio	0	remove	0	0,0,3	0	10	0	0	-
+63	support-sharpshooter-N	sweep-paladin	utori con	0	self	0	0,0,5	0	1135	0	0	-
+63	remove-sharpshooter	sweep-paladin	utori con	0	remove	0	0,0,3	0	1135	0	0	-
+64	support-elemental_synthesis-N	sweep-druid	utito dru	0	self	0	0,0,388	0	10	0	0	-
+64	remove-elemental_synthesis	sweep-druid	utito dru	0	remove	0	0,0,3	0	10	0	0	-
+65	support-divine_defiance-N	sweep-paladin	utori hur	0	self	0	0,0,299	0	10	0	0	-
+65	remove-divine_defiance	sweep-paladin	utori hur	0	remove	0	0,0,3	0	10	0	0	-
+66	support-aura_of_sapped_strength-N	sweep-sorcerer	exori moe tempo	0	self	0	0,0,311	0	10	0	0	-
+66	remove-aura_of_sapped_strength	sweep-sorcerer	exori moe tempo	0	remove	0	0,0,3	0	10	0	0	-
+67	support-aura_of_exposed_weakness-N	sweep-sorcerer	exori kor tempo	0	self	0	0,0,288	0	10	0	0	-
+67	remove-aura_of_exposed_weakness	sweep-sorcerer	exori kor tempo	0	remove	0	0,0,3	0	10	0	0	-
+68	support-master_of_decay-N	sweep-sorcerer	uteta mort	0	self	0	0,0,285	0	10	0	0	-
+68	remove-master_of_decay	sweep-sorcerer	uteta mort	0	remove	0	0,0,3	0	10	0	0	-
+69	support-master_of_thunder-N	sweep-sorcerer	uteta vis	0	self	0	0,0,287	0	10	0	0	-
+69	remove-master_of_thunder	sweep-sorcerer	uteta vis	0	remove	0	0,0,3	0	10	0	0	-
+70	support-master_of_flames-N	sweep-sorcerer	uteta flam	0	self	0	0,0,5	0	10	0	0	-
+70	remove-master_of_flames	sweep-sorcerer	uteta flam	0	remove	0	0,0,3	0	10	0	0	-
+71	physical-attack-double_jab-N	sweep-monk	exori pug	0	target	0	0,0,282	0		0	0	-
+72	physical-attack-swift_jab-N	sweep-monk	exori infir pug	0	target	0	0,0,282	0		0	0	-
+73	physical-attack-forceful_uppercut-N	sweep-monk	exori gran pug	0	target	0	0,0,282	0		0	0	-
+74	physical-attack-mystic_repulse-N	sweep-monk	exori amp pug	0	target	0	0,0,279	0		0	0	-
+75	physical-attack-flurry_of_blows-N	sweep-monk	exori mas pug	0	front	0	0,-2,276 -1,-1,276 0,-1,276 1,-1,276 -1,0,276 0,0,276 1,0,276 -1,1,276 1,1,276	0		0	0	-
+75	physical-attack-flurry_of_blows-E	sweep-monk	exori mas pug	0	front	1	2,0,276 1,-1,276 1,0,276 1,1,276 0,-1,276 0,0,276 0,1,276 -1,-1,276 -1,1,276	0		0	0	-
+75	physical-attack-flurry_of_blows-S	sweep-monk	exori mas pug	0	front	2	0,2,276 1,1,276 0,1,276 -1,1,276 1,0,276 0,0,276 -1,0,276 1,-1,276 -1,-1,276	0		0	0	-
+75	physical-attack-flurry_of_blows-W	sweep-monk	exori mas pug	0	front	3	-2,0,276 -1,1,276 -1,0,276 -1,-1,276 0,1,276 0,0,276 0,-1,276 1,1,276 1,-1,276	0		0	0	-
+76	physical-attack-greater_flurry_of_blows-N	sweep-monk	exori gran mas pug	0	front	0	0,-3,276 -1,-2,276 0,-2,276 1,-2,276 -1,-1,276 0,-1,276 1,-1,276 -2,0,276 -1,0,276 0,0,276 1,0,276 2,0,276 -1,1,276 1,1,276	0		0	0	-
+76	physical-attack-greater_flurry_of_blows-E	sweep-monk	exori gran mas pug	0	front	1	3,0,276 2,-1,276 2,0,276 2,1,276 1,-1,276 1,0,276 1,1,276 0,-2,276 0,-1,276 0,0,276 0,1,276 0,2,276 -1,-1,276 -1,1,276	0		0	0	-
+76	physical-attack-greater_flurry_of_blows-S	sweep-monk	exori gran mas pug	0	front	2	0,3,276 1,2,276 0,2,276 -1,2,276 1,1,276 0,1,276 -1,1,276 2,0,276 1,0,276 0,0,276 -1,0,276 -2,0,276 1,-1,276 -1,-1,276	0		0	0	-
+76	physical-attack-greater_flurry_of_blows-W	sweep-monk	exori gran mas pug	0	front	3	-3,0,276 -2,1,276 -2,0,276 -2,-1,276 -1,1,276 -1,0,276 -1,-1,276 0,2,276 0,1,276 0,0,276 0,-1,276 0,-2,276 1,1,276 1,-1,276	0		0	0	-
+77	physical-attack-thousand_fist_blows-N	sweep-monk	exori mas amp pug	0	ground	0	-1,-3,277 0,-3,277 1,-3,277 -2,-2,277 -1,-2,277 0,-2,277 1,-2,277 2,-2,277 -3,-1,277 -2,-1,277 -1,-1,277 0,-1,277 1,-1,277 2,-1,277 3,-1,277 -3,0,277 -2,0,277 -1,0,277 0,0,277 1,0,277 2,0,277 3,0,277 -3,1,277 -2,1,277 -1,1,277 0,1,277 1,1,277 2,1,277 3,1,277 -2,2,277 -1,2,277 0,2,277 1,2,277 2,2,277 -1,3,277 0,3,277 1,3,277	0		0	0	-
+77	physical-attack-thousand_fist_blows-E	sweep-monk	exori mas amp pug	0	ground	1	3,-1,277 3,0,277 3,1,277 2,-2,277 2,-1,277 2,0,277 2,1,277 2,2,277 1,-3,277 1,-2,277 1,-1,277 1,0,277 1,1,277 1,2,277 1,3,277 0,-3,277 0,-2,277 0,-1,277 0,0,277 0,1,277 0,2,277 0,3,277 -1,-3,277 -1,-2,277 -1,-1,277 -1,0,277 -1,1,277 -1,2,277 -1,3,277 -2,-2,277 -2,-1,277 -2,0,277 -2,1,277 -2,2,277 -3,-1,277 -3,0,277 -3,1,277	0		0	0	-
+77	physical-attack-thousand_fist_blows-S	sweep-monk	exori mas amp pug	0	ground	2	1,3,277 0,3,277 -1,3,277 2,2,277 1,2,277 0,2,277 -1,2,277 -2,2,277 3,1,277 2,1,277 1,1,277 0,1,277 -1,1,277 -2,1,277 -3,1,277 3,0,277 2,0,277 1,0,277 0,0,277 -1,0,277 -2,0,277 -3,0,277 3,-1,277 2,-1,277 1,-1,277 0,-1,277 -1,-1,277 -2,-1,277 -3,-1,277 2,-2,277 1,-2,277 0,-2,277 -1,-2,277 -2,-2,277 1,-3,277 0,-3,277 -1,-3,277	0		0	0	-
+77	physical-attack-thousand_fist_blows-W	sweep-monk	exori mas amp pug	0	ground	3	-3,1,277 -3,0,277 -3,-1,277 -2,2,277 -2,1,277 -2,0,277 -2,-1,277 -2,-2,277 -1,3,277 -1,2,277 -1,1,277 -1,0,277 -1,-1,277 -1,-2,277 -1,-3,277 0,3,277 0,2,277 0,1,277 0,0,277 0,-1,277 0,-2,277 0,-3,277 1,3,277 1,2,277 1,1,277 1,0,277 1,-1,277 1,-2,277 1,-3,277 2,2,277 2,1,277 2,0,277 2,-1,277 2,-2,277 3,1,277 3,0,277 3,-1,277	0		0	0	-
+78	physical-attack-sweeping_takedown-N	sweep-monk	exori mas nia	0	front	0	-1,-3,285 0,-3,285 1,-3,285 -2,-2,285 -1,-2,285 0,-2,285 1,-2,285 2,-2,285 -2,-1,285 2,-1,285 -2,0,285 2,0,285 -2,1,285 2,1,285 -1,-1,285 0,-1,285 1,-1,285 -1,0,285 0,0,285 1,0,285 -1,1,285 1,1,285	0		0	0	-
+78	physical-attack-sweeping_takedown-E	sweep-monk	exori mas nia	0	front	1	3,-1,285 3,0,285 3,1,285 2,-2,285 2,-1,285 2,0,285 2,1,285 2,2,285 1,-2,285 1,2,285 0,-2,285 0,2,285 -1,-2,285 -1,2,285 1,-1,285 1,0,285 1,1,285 0,-1,285 0,0,285 0,1,285 -1,-1,285 -1,1,285	0		0	0	-
+78	physical-attack-sweeping_takedown-S	sweep-monk	exori mas nia	0	front	2	1,3,285 0,3,285 -1,3,285 2,2,285 1,2,285 0,2,285 -1,2,285 -2,2,285 2,1,285 -2,1,285 2,0,285 -2,0,285 2,-1,285 -2,-1,285 1,1,285 0,1,285 -1,1,285 1,0,285 0,0,285 -1,0,285 1,-1,285 -1,-1,285	0		0	0	-
+78	physical-attack-sweeping_takedown-W	sweep-monk	exori mas nia	0	front	3	-3,1,285 -3,0,285 -3,-1,285 -2,2,285 -2,1,285 -2,0,285 -2,-1,285 -2,-2,285 -1,2,285 -1,-2,285 0,2,285 0,-2,285 1,2,285 1,-2,285 -1,1,285 -1,0,285 -1,-1,285 0,1,285 0,0,285 0,-1,285 1,1,285 1,-1,285	0		0	0	-
+79	physical-attack-tiger_clash-N	sweep-monk	exori infir nia	0	target	0	0,0,282	0		0	0	-
+80	physical-attack-greater_tiger_clash-N	sweep-monk	exori nia	0	target	0	0,0,282	0		0	0	-
+81	physical-attack-devastating_knockout-N	sweep-monk	exori gran nia	0	target	0	0,0,282	0		0	0	-
+82	energy-attack-double_jab-N	sweep-monk	exori pug	0	target	0	0,0,284	0		0	0	-
+83	energy-attack-swift_jab-N	sweep-monk	exori infir pug	0	target	0	0,0,284	0		0	0	-
+84	energy-attack-forceful_uppercut-N	sweep-monk	exori gran pug	0	target	0	0,0,284	0		0	0	-
+85	energy-attack-mystic_repulse-N	sweep-monk	exori amp pug	0	target	0	0,0,281	0		0	0	-
+86	energy-attack-flurry_of_blows-N	sweep-monk	exori mas pug	0	front	0	0,-2,278 -1,-1,278 0,-1,278 1,-1,278 -1,0,278 0,0,278 1,0,278 -1,1,278 1,1,278	0		0	0	-
+86	energy-attack-flurry_of_blows-E	sweep-monk	exori mas pug	0	front	1	2,0,278 1,-1,278 1,0,278 1,1,278 0,-1,278 0,0,278 0,1,278 -1,-1,278 -1,1,278	0		0	0	-
+86	energy-attack-flurry_of_blows-S	sweep-monk	exori mas pug	0	front	2	0,2,278 1,1,278 0,1,278 -1,1,278 1,0,278 0,0,278 -1,0,278 1,-1,278 -1,-1,278	0		0	0	-
+86	energy-attack-flurry_of_blows-W	sweep-monk	exori mas pug	0	front	3	-2,0,278 -1,1,278 -1,0,278 -1,-1,278 0,1,278 0,0,278 0,-1,278 1,1,278 1,-1,278	0		0	0	-
+87	energy-attack-greater_flurry_of_blows-N	sweep-monk	exori gran mas pug	0	front	0	0,-3,278 -1,-2,278 0,-2,278 1,-2,278 -1,-1,278 0,-1,278 1,-1,278 -2,0,278 -1,0,278 0,0,278 1,0,278 2,0,278 -1,1,278 1,1,278	0		0	0	-
+87	energy-attack-greater_flurry_of_blows-E	sweep-monk	exori gran mas pug	0	front	1	3,0,278 2,-1,278 2,0,278 2,1,278 1,-1,278 1,0,278 1,1,278 0,-2,278 0,-1,278 0,0,278 0,1,278 0,2,278 -1,-1,278 -1,1,278	0		0	0	-
+87	energy-attack-greater_flurry_of_blows-S	sweep-monk	exori gran mas pug	0	front	2	0,3,278 1,2,278 0,2,278 -1,2,278 1,1,278 0,1,278 -1,1,278 2,0,278 1,0,278 0,0,278 -1,0,278 -2,0,278 1,-1,278 -1,-1,278	0		0	0	-
+87	energy-attack-greater_flurry_of_blows-W	sweep-monk	exori gran mas pug	0	front	3	-3,0,278 -2,1,278 -2,0,278 -2,-1,278 -1,1,278 -1,0,278 -1,-1,278 0,2,278 0,1,278 0,0,278 0,-1,278 0,-2,278 1,1,278 1,-1,278	0		0	0	-
+88	energy-attack-thousand_fist_blows-N	sweep-monk	exori mas amp pug	0	ground	0	-1,-3,277 0,-3,277 1,-3,277 -2,-2,277 -1,-2,277 0,-2,277 1,-2,277 2,-2,277 -3,-1,277 -2,-1,277 -1,-1,277 0,-1,277 1,-1,277 2,-1,277 3,-1,277 -3,0,277 -2,0,277 -1,0,277 0,0,277 1,0,277 2,0,277 3,0,277 -3,1,277 -2,1,277 -1,1,277 0,1,277 1,1,277 2,1,277 3,1,277 -2,2,277 -1,2,277 0,2,277 1,2,277 2,2,277 -1,3,277 0,3,277 1,3,277	0		0	0	-
+88	energy-attack-thousand_fist_blows-E	sweep-monk	exori mas amp pug	0	ground	1	3,-1,277 3,0,277 3,1,277 2,-2,277 2,-1,277 2,0,277 2,1,277 2,2,277 1,-3,277 1,-2,277 1,-1,277 1,0,277 1,1,277 1,2,277 1,3,277 0,-3,277 0,-2,277 0,-1,277 0,0,277 0,1,277 0,2,277 0,3,277 -1,-3,277 -1,-2,277 -1,-1,277 -1,0,277 -1,1,277 -1,2,277 -1,3,277 -2,-2,277 -2,-1,277 -2,0,277 -2,1,277 -2,2,277 -3,-1,277 -3,0,277 -3,1,277	0		0	0	-
+88	energy-attack-thousand_fist_blows-S	sweep-monk	exori mas amp pug	0	ground	2	1,3,277 0,3,277 -1,3,277 2,2,277 1,2,277 0,2,277 -1,2,277 -2,2,277 3,1,277 2,1,277 1,1,277 0,1,277 -1,1,277 -2,1,277 -3,1,277 3,0,277 2,0,277 1,0,277 0,0,277 -1,0,277 -2,0,277 -3,0,277 3,-1,277 2,-1,277 1,-1,277 0,-1,277 -1,-1,277 -2,-1,277 -3,-1,277 2,-2,277 1,-2,277 0,-2,277 -1,-2,277 -2,-2,277 1,-3,277 0,-3,277 -1,-3,277	0		0	0	-
+88	energy-attack-thousand_fist_blows-W	sweep-monk	exori mas amp pug	0	ground	3	-3,1,277 -3,0,277 -3,-1,277 -2,2,277 -2,1,277 -2,0,277 -2,-1,277 -2,-2,277 -1,3,277 -1,2,277 -1,1,277 -1,0,277 -1,-1,277 -1,-2,277 -1,-3,277 0,3,277 0,2,277 0,1,277 0,0,277 0,-1,277 0,-2,277 0,-3,277 1,3,277 1,2,277 1,1,277 1,0,277 1,-1,277 1,-2,277 1,-3,277 2,2,277 2,1,277 2,0,277 2,-1,277 2,-2,277 3,1,277 3,0,277 3,-1,277	0		0	0	-
+89	energy-attack-sweeping_takedown-N	sweep-monk	exori mas nia	0	front	0	-1,-3,288 0,-3,288 1,-3,288 -2,-2,288 -1,-2,288 0,-2,288 1,-2,288 2,-2,288 -2,-1,288 2,-1,288 -2,0,288 2,0,288 -2,1,288 2,1,288 -1,-1,288 0,-1,288 1,-1,288 -1,0,288 0,0,288 1,0,288 -1,1,288 1,1,288	0		0	0	-
+89	energy-attack-sweeping_takedown-E	sweep-monk	exori mas nia	0	front	1	3,-1,288 3,0,288 3,1,288 2,-2,288 2,-1,288 2,0,288 2,1,288 2,2,288 1,-2,288 1,2,288 0,-2,288 0,2,288 -1,-2,288 -1,2,288 1,-1,288 1,0,288 1,1,288 0,-1,288 0,0,288 0,1,288 -1,-1,288 -1,1,288	0		0	0	-
+89	energy-attack-sweeping_takedown-S	sweep-monk	exori mas nia	0	front	2	1,3,288 0,3,288 -1,3,288 2,2,288 1,2,288 0,2,288 -1,2,288 -2,2,288 2,1,288 -2,1,288 2,0,288 -2,0,288 2,-1,288 -2,-1,288 1,1,288 0,1,288 -1,1,288 1,0,288 0,0,288 -1,0,288 1,-1,288 -1,-1,288	0		0	0	-
+89	energy-attack-sweeping_takedown-W	sweep-monk	exori mas nia	0	front	3	-3,1,288 -3,0,288 -3,-1,288 -2,2,288 -2,1,288 -2,0,288 -2,-1,288 -2,-2,288 -1,2,288 -1,-2,288 0,2,288 0,-2,288 1,2,288 1,-2,288 -1,1,288 -1,0,288 -1,-1,288 0,1,288 0,0,288 0,-1,288 1,1,288 1,-1,288	0		0	0	-
+90	energy-attack-tiger_clash-N	sweep-monk	exori infir nia	0	target	0	0,0,284	0		0	0	-
+91	energy-attack-greater_tiger_clash-N	sweep-monk	exori nia	0	target	0	0,0,284	0		0	0	-
+92	energy-attack-devastating_knockout-N	sweep-monk	exori gran nia	0	target	0	0,0,284	0		0	0	-
+93	earth-attack-double_jab-N	sweep-monk	exori pug	0	target	0	0,0,283	0		0	0	-
+94	earth-attack-swift_jab-N	sweep-monk	exori infir pug	0	target	0	0,0,283	0		0	0	-
+95	earth-attack-forceful_uppercut-N	sweep-monk	exori gran pug	0	target	0	0,0,283	0		0	0	-
+96	earth-attack-mystic_repulse-N	sweep-monk	exori amp pug	0	target	0	0,0,280	0		0	0	-
+97	earth-attack-flurry_of_blows-N	sweep-monk	exori mas pug	0	front	0	0,-2,277 -1,-1,277 0,-1,277 1,-1,277 -1,0,277 0,0,277 1,0,277 -1,1,277 1,1,277	0		0	0	-
+97	earth-attack-flurry_of_blows-E	sweep-monk	exori mas pug	0	front	1	2,0,277 1,-1,277 1,0,277 1,1,277 0,-1,277 0,0,277 0,1,277 -1,-1,277 -1,1,277	0		0	0	-
+97	earth-attack-flurry_of_blows-S	sweep-monk	exori mas pug	0	front	2	0,2,277 1,1,277 0,1,277 -1,1,277 1,0,277 0,0,277 -1,0,277 1,-1,277 -1,-1,277	0		0	0	-
+97	earth-attack-flurry_of_blows-W	sweep-monk	exori mas pug	0	front	3	-2,0,277 -1,1,277 -1,0,277 -1,-1,277 0,1,277 0,0,277 0,-1,277 1,1,277 1,-1,277	0		0	0	-
+98	earth-attack-greater_flurry_of_blows-N	sweep-monk	exori gran mas pug	0	front	0	0,-3,277 -1,-2,277 0,-2,277 1,-2,277 -1,-1,277 0,-1,277 1,-1,277 -2,0,277 -1,0,277 0,0,277 1,0,277 2,0,277 -1,1,277 1,1,277	0		0	0	-
+98	earth-attack-greater_flurry_of_blows-E	sweep-monk	exori gran mas pug	0	front	1	3,0,277 2,-1,277 2,0,277 2,1,277 1,-1,277 1,0,277 1,1,277 0,-2,277 0,-1,277 0,0,277 0,1,277 0,2,277 -1,-1,277 -1,1,277	0		0	0	-
+98	earth-attack-greater_flurry_of_blows-S	sweep-monk	exori gran mas pug	0	front	2	0,3,277 1,2,277 0,2,277 -1,2,277 1,1,277 0,1,277 -1,1,277 2,0,277 1,0,277 0,0,277 -1,0,277 -2,0,277 1,-1,277 -1,-1,277	0		0	0	-
+98	earth-attack-greater_flurry_of_blows-W	sweep-monk	exori gran mas pug	0	front	3	-3,0,277 -2,1,277 -2,0,277 -2,-1,277 -1,1,277 -1,0,277 -1,-1,277 0,2,277 0,1,277 0,0,277 0,-1,277 0,-2,277 1,1,277 1,-1,277	0		0	0	-
+99	earth-attack-thousand_fist_blows-N	sweep-monk	exori mas amp pug	0	ground	0	-1,-3,277 0,-3,277 1,-3,277 -2,-2,277 -1,-2,277 0,-2,277 1,-2,277 2,-2,277 -3,-1,277 -2,-1,277 -1,-1,277 0,-1,277 1,-1,277 2,-1,277 3,-1,277 -3,0,277 -2,0,277 -1,0,277 0,0,277 1,0,277 2,0,277 3,0,277 -3,1,277 -2,1,277 -1,1,277 0,1,277 1,1,277 2,1,277 3,1,277 -2,2,277 -1,2,277 0,2,277 1,2,277 2,2,277 -1,3,277 0,3,277 1,3,277	0		0	0	-
+99	earth-attack-thousand_fist_blows-E	sweep-monk	exori mas amp pug	0	ground	1	3,-1,277 3,0,277 3,1,277 2,-2,277 2,-1,277 2,0,277 2,1,277 2,2,277 1,-3,277 1,-2,277 1,-1,277 1,0,277 1,1,277 1,2,277 1,3,277 0,-3,277 0,-2,277 0,-1,277 0,0,277 0,1,277 0,2,277 0,3,277 -1,-3,277 -1,-2,277 -1,-1,277 -1,0,277 -1,1,277 -1,2,277 -1,3,277 -2,-2,277 -2,-1,277 -2,0,277 -2,1,277 -2,2,277 -3,-1,277 -3,0,277 -3,1,277	0		0	0	-
+99	earth-attack-thousand_fist_blows-S	sweep-monk	exori mas amp pug	0	ground	2	1,3,277 0,3,277 -1,3,277 2,2,277 1,2,277 0,2,277 -1,2,277 -2,2,277 3,1,277 2,1,277 1,1,277 0,1,277 -1,1,277 -2,1,277 -3,1,277 3,0,277 2,0,277 1,0,277 0,0,277 -1,0,277 -2,0,277 -3,0,277 3,-1,277 2,-1,277 1,-1,277 0,-1,277 -1,-1,277 -2,-1,277 -3,-1,277 2,-2,277 1,-2,277 0,-2,277 -1,-2,277 -2,-2,277 1,-3,277 0,-3,277 -1,-3,277	0		0	0	-
+99	earth-attack-thousand_fist_blows-W	sweep-monk	exori mas amp pug	0	ground	3	-3,1,277 -3,0,277 -3,-1,277 -2,2,277 -2,1,277 -2,0,277 -2,-1,277 -2,-2,277 -1,3,277 -1,2,277 -1,1,277 -1,0,277 -1,-1,277 -1,-2,277 -1,-3,277 0,3,277 0,2,277 0,1,277 0,0,277 0,-1,277 0,-2,277 0,-3,277 1,3,277 1,2,277 1,1,277 1,0,277 1,-1,277 1,-2,277 1,-3,277 2,2,277 2,1,277 2,0,277 2,-1,277 2,-2,277 3,1,277 3,0,277 3,-1,277	0		0	0	-
+100	earth-attack-sweeping_takedown-N	sweep-monk	exori mas nia	0	front	0	-1,-3,286 0,-3,286 1,-3,286 -2,-2,286 -1,-2,286 0,-2,286 1,-2,286 2,-2,286 -2,-1,286 2,-1,286 -2,0,286 2,0,286 -2,1,286 2,1,286 -1,-1,286 0,-1,286 1,-1,286 -1,0,286 0,0,286 1,0,286 -1,1,286 1,1,286	0		0	0	-
+100	earth-attack-sweeping_takedown-E	sweep-monk	exori mas nia	0	front	1	3,-1,286 3,0,286 3,1,286 2,-2,286 2,-1,286 2,0,286 2,1,286 2,2,286 1,-2,286 1,2,286 0,-2,286 0,2,286 -1,-2,286 -1,2,286 1,-1,286 1,0,286 1,1,286 0,-1,286 0,0,286 0,1,286 -1,-1,286 -1,1,286	0		0	0	-
+100	earth-attack-sweeping_takedown-S	sweep-monk	exori mas nia	0	front	2	1,3,286 0,3,286 -1,3,286 2,2,286 1,2,286 0,2,286 -1,2,286 -2,2,286 2,1,286 -2,1,286 2,0,286 -2,0,286 2,-1,286 -2,-1,286 1,1,286 0,1,286 -1,1,286 1,0,286 0,0,286 -1,0,286 1,-1,286 -1,-1,286	0		0	0	-
+100	earth-attack-sweeping_takedown-W	sweep-monk	exori mas nia	0	front	3	-3,1,286 -3,0,286 -3,-1,286 -2,2,286 -2,1,286 -2,0,286 -2,-1,286 -2,-2,286 -1,2,286 -1,-2,286 0,2,286 0,-2,286 1,2,286 1,-2,286 -1,1,286 -1,0,286 -1,-1,286 0,1,286 0,0,286 0,-1,286 1,1,286 1,-1,286	0		0	0	-
+101	earth-attack-tiger_clash-N	sweep-monk	exori infir nia	0	target	0	0,0,283	0		0	0	-
+102	earth-attack-greater_tiger_clash-N	sweep-monk	exori nia	0	target	0	0,0,283	0		0	0	-
+103	earth-attack-devastating_knockout-N	sweep-monk	exori gran nia	0	target	0	0,0,283	0		0	0	-
+17	rope-south-landing	sweep-druid	exani tera	0	rope	0	0,0,3	0	1076	0	0	-
+104	sword-attack-annihilation-N	sweep-knight	exori gran ico	0	target	0	0,0,10	25	10,1062	0	0	-
+105	sword-attack-brutal_strike-N	sweep-knight	exori ico	0	target	0	0,0,10	25	1061	0	0	-
+106	sword-attack-inflict_wound-N	sweep-knight	utori kor	0	target	0	0,0,1	25	10,1141	0	0	-
+107	sword-attack-whirlwind_throw-N	sweep-knight	exori hur	0	target	0	0,0,10	25	10,1107	0	0	-
+108	axe-attack-annihilation-N	sweep-knight	exori gran ico	0	target	0	0,0,10	26	10,1062	0	0	-
+109	axe-attack-brutal_strike-N	sweep-knight	exori ico	0	target	0	0,0,10	26	1061	0	0	-
+110	axe-attack-inflict_wound-N	sweep-knight	utori kor	0	target	0	0,0,1	26	10,1141	0	0	-
+111	axe-attack-whirlwind_throw-N	sweep-knight	exori hur	0	target	0	0,0,10	26	10,1107	0	0	-
+112	club-attack-annihilation-N	sweep-knight	exori gran ico	0	target	0	0,0,10	27	10,1062	0	0	-
+113	club-attack-brutal_strike-N	sweep-knight	exori ico	0	target	0	0,0,10	27	1061	0	0	-
+114	club-attack-inflict_wound-N	sweep-knight	utori kor	0	target	0	0,0,1	27	10,1141	0	0	-
+115	club-attack-whirlwind_throw-N	sweep-knight	exori hur	0	target	0	0,0,10	27	10,1107	0	0	-
+116	distant-party-heal_party-N	sweep-druid	utura mas sio	0	distant	0	0,0,3	0		0	0	No party members in range.
+117	distant-party-train_party-N	sweep-knight	utito mas sio	0	distant	0	0,0,3	0		0	0	No party members in range.
+118	distant-party-enlighten_party-N	sweep-monk	utevo mas sio	0	distant	0	0,0,3	0		0	0	puff-only
+119	distant-party-protect_party-N	sweep-paladin	utamo mas sio	0	distant	0	0,0,3	0		0	0	No party members in range.
+120	distant-party-enchant_party-N	sweep-sorcerer	utori mas sio	0	distant	0	0,0,3	0		0	0	No party members in range.
+121	field-pz	rune-druid		3148	field-pz	0	0,0,3	0		0	0	Sorry, not possible.
+122	field-empty	rune-druid		3148	field-empty	0	0,0,3	0		0	0	Sorry, not possible.
+123	no-corpse	rune-druid		3203	no-corpse	0	0,0,3	0		0	0	Sorry, not possible.
+124	no-item	rune-druid		3178	no-item	0	0,0,3	0		0	0	Sorry, not possible.
+125	mend-ravenous_hunger	sweep-monk	exura mas nia	0	spawn:oteryn:creature.ravenous_hunger	0	0,0,13	0		0	0	-
+126	mend-dorokoll_the_mystic	sweep-monk	exura mas nia	0	spawn:oteryn:creature.dorokoll_the_mystic	0	0,0,13	0		0	0	-
+127	mend-eshtaba_the_conjurer	sweep-monk	exura mas nia	0	spawn:oteryn:creature.eshtaba_the_conjurer	0	0,0,13	0		0	0	-
+128	mend-eliz_the_unyielding	sweep-monk	exura mas nia	0	spawn:oteryn:creature.eliz_the_unyielding	0	0,0,13	0		0	0	-
+129	mend-mezlon_the_defiler	sweep-monk	exura mas nia	0	spawn:oteryn:creature.mezlon_the_defiler	0	0,0,13	0		0	0	-
+130	mend-malkhar_deathbringer	sweep-monk	exura mas nia	0	spawn:oteryn:creature.malkhar_deathbringer	0	0,0,13	0		0	0	-
+131	mend-azaram_s_soul	sweep-monk	exura mas nia	0	spawn:oteryn:creature.azaram_s_soul	0	0,0,13	0		0	0	-
+132	mend-containment_crystal	sweep-monk	exura mas nia	0	spawn:oteryn:creature.containment_crystal	0	0,0,13	0		0	0	-
+133	mend-rift_fragment	sweep-monk	exura mas nia	0	spawn:oteryn:creature.rift_fragment	0	0,0,13	0		0	0	-
+134	mend-leiden	sweep-monk	exura mas nia	0	spawn:oteryn:creature.leiden	0	0,0,14	0		0	0	-
+135	leiden-3152	rune-druid		3152	spawn:oteryn:creature.leiden	0	0,0,13	0	10,1004	0	0	-
+136	leiden-3160	rune-druid		3160	spawn:oteryn:creature.leiden	0	0,0,13	0	10,1005	0	0	-
+137	reward-boss-knight	sweep-knight	exeta amp res	0	spawn:oteryn:creature.grand_master_oberon	0	0,0,3	0		0	0	You can't use this spell if there's a boss.
+138	reward-boss-monk	sweep-monk	exori mas res	0	spawn:oteryn:creature.grand_master_oberon	0	0,0,3	0		0	0	You can't use this spell if there's a boss.
+139	reward-boss-paladin	sweep-paladin	exana amp res	0	spawn:oteryn:creature.grand_master_oberon	0	0,0,3	0		0	0	You can't use this spell if there's a boss.
+140	physical-attack-chained_penance-N	sweep-monk	exori med pug	0	spawn:oteryn:creature.rat	0	0,0,289	0		0	0	-
+141	earth-attack-chained_penance-N	sweep-monk	exori med pug	0	spawn:oteryn:creature.rat	0	0,0,290	0		0	0	-
+142	energy-attack-chained_penance-N	sweep-monk	exori med pug	0	spawn:oteryn:creature.rat	0	0,0,291	0		0	0	-
+18	shield-attack-shield_bash-N	sweep-knight	exori ico scu	0	target	0	-1,-1,318 0,-1,318 1,-1,318 -1,0,318 0,0,318 1,0,318 -1,1,318 0,1,318 1,1,318	0	1061	0	0	-
+19	shield-attack-shield_slam-N	sweep-knight	exori scu	0	self	0	-1,-1,318 0,-1,318 1,-1,318 -1,0,318 0,0,318 1,0,318 -1,1,318 0,1,318 1,1,318	0	1106	0	0	-
+58	outburst-unlearned	sweep-monk	exori gran mas nia	0	plain	0	0,0,3	0		0	0	You cannot cast this spell
+59	rune-magic-level	knight		3160	own	0	0,0,3	0		0	0	REQUIREMENT_NOT_MET
+143	find-fiend-143	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+144	find-fiend-144	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+145	find-fiend-145	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+146	find-fiend-146	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+147	find-fiend-147	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+148	find-fiend-148	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+149	find-fiend-149	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+150	find-fiend-150	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+151	find-fiend-151	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+152	find-fiend-152	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+153	find-fiend-153	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+154	find-fiend-154	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+155	find-fiend-155	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+156	find-fiend-156	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+157	find-fiend-157	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+158	find-fiend-158	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+159	find-fiend-159	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+160	find-fiend-160	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+161	find-fiend-161	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+162	find-fiend-162	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+163	find-fiend-163	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+164	find-fiend-164	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+165	find-fiend-165	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+166	find-fiend-166	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+167	find-fiend-167	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+168	find-fiend-168	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+169	find-fiend-169	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+170	find-fiend-170	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+171	find-fiend-171	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+172	find-fiend-172	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+173	find-fiend-173	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+174	find-fiend-174	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+175	find-fiend-175	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+176	find-fiend-176	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+177	find-fiend-177	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+178	find-fiend-178	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+179	find-fiend-179	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+180	find-fiend-180	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+181	find-fiend-181	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+182	find-fiend-182	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+183	find-fiend-183	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+184	find-fiend-184	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-
+185	find-fiend-185	sweep-sorcerer	exiva moe res	0	fiend	0	0,0,13	0	10	0	0	-

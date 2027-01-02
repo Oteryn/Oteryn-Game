@@ -32,7 +32,7 @@ pub(super) const MOVED: u8 = 1;
 const NOT_MOVABLE: u8 = 2;
 const PUSH_BUSY: u8 = 3;
 const NOT_POSSIBLE: u8 = 4;
-const NOT_ENOUGH_ROOM: u8 = 5;
+pub(super) const NOT_ENOUGH_ROOM: u8 = 5;
 const OUT_OF_REACH: u8 = 6;
 const EXHAUSTED: u8 = 7;
 const CREATURE_STEPS: &[&str] = &[
@@ -177,7 +177,7 @@ fn wire(at: TilePos) -> ActorPosition {
     }
 }
 
-fn around(at: TilePos) -> impl Iterator<Item = TilePos> {
+pub(super) fn around(at: TilePos) -> impl Iterator<Item = TilePos> {
     (-1..=1)
         .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
         .filter(|side| *side != (0, 0))
@@ -197,7 +197,7 @@ fn wall(world: &BundleWorld, at: TilePos) -> bool {
         && world.qualification_door_to_open(at).is_none()
 }
 
-fn plain(world: &BundleWorld, at: TilePos) -> bool {
+pub(super) fn plain(world: &BundleWorld, at: TilePos) -> bool {
     world.enterable(at) && !world.floors().contains(at) && world.floors().teleport(at).is_none()
 }
 

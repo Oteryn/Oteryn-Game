@@ -12,8 +12,11 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, client_runtime::npc_shop};
 use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue,
-    npc_catalogue::{quest_access, quest_shops, travel as travel_catalogue},
+    npc_catalogue::{
+        quest_access, quest_shops, shop_hours, subtype_trades, travel as travel_catalogue,
+    },
 };
+use oteryn_gameplay_entities::rashid_schedule::server_save_weekday_and_hour;
 use oteryn_gameplay_npc::npc_talk::{NpcTalkBook, TalkNpc, talk as book_talk};
 use oteryn_protocol_oteryn::npc_service::{
     self as wire, NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTradeSide,
@@ -25,6 +28,8 @@ use std::num::NonZeroU32;
 const BATCH_VARIABLE: &str = "OTERYN_E2E_NPC_SWEEP_BATCH";
 const CHARACTER: usize = 0;
 const LEVEL: u32 = 100;
+/// Purchases stay in the bag until the next admission clears it (20 slots, gold included).
+const CARRIED_PURCHASES: usize = 12;
 const STEP_DEADLINE: Duration = Duration::from_secs(180);
 
 /// The talk entries the node builds from the same content (npc_talk.rs `from_model`).
@@ -44,11 +49,52 @@ pub(super) fn talk_book(content: &Path) -> TestResult<NpcTalkBook> {
 pub(super) fn greeting(book: &NpcTalkBook, npc: &str) -> &'static str {
     book.get(npc)
         .and_then(|entry| {
-            ["hi", "hello", "djanni'hah", "hi maryza", "charach"]
-                .into_iter()
-                .find(|word| entry.matches_greeting(word))
+            [
+                "hi",
+                "hello",
+                "djanni'hah",
+                "hi maryza",
+                "charach",
+                "sniffler",
+            ]
+            .into_iter()
+            .find(|word| entry.matches_greeting(word))
         })
         .unwrap_or("hi")
+}
+
+/// The shop answers "offers" and "trade" alike, but an authored line for either word comes first,
+/// as in the donor. Most NPCs author "trade"; the others get that word.
+fn shop_opener(census: &Census, npc: &Definition) -> &'static str {
+    let authored = npc
+        .dialogue
+        .as_ref()
+        .and_then(|reference| census.dialogues.get(&reference.key))
+        .is_some_and(|dialogue| {
+            dialogue.keywords.iter().any(|keyword| {
+                std::iter::once(&keyword.key)
+                    .chain(&keyword.triggers)
+                    .any(|word| {
+                        matches!(
+                            word.trim().to_ascii_lowercase().as_str(),
+                            "offer" | "offers"
+                        )
+                    })
+            })
+        });
+    if authored { "trade" } else { "offers" }
+}
+
+/// Whether the server keeps the shop of `npc` closed at this moment.
+fn shop_closed(npc: &str) -> TestResult<bool> {
+    let Some(hours) = shop_hours::hours(npc)? else {
+        return Ok(false);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    let (weekday, hour) = server_save_weekday_and_hour(now.try_into()?);
+    Ok(!hours.open(weekday, hour))
 }
 
 /// The lines of the talk entry for an NPC whose own definition authors no greeting.
@@ -87,6 +133,18 @@ impl std::fmt::Display for LateReply {
 }
 
 impl std::error::Error for LateReply {}
+
+/// A trade that the shop refused without settling it.
+#[derive(Debug)]
+struct RefusedTrade(String);
+
+impl std::fmt::Display for RefusedTrade {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RefusedTrade {}
 
 fn stale_exchange(error: &(dyn std::error::Error + 'static)) -> bool {
     error.is::<LateReply>() || error.is::<tokio::time::error::Elapsed>()
@@ -187,6 +245,16 @@ struct Service {
     offers: Vec<Offer>,
     #[serde(default)]
     routes: Vec<Route>,
+}
+
+#[derive(Deserialize)]
+struct RegionalTrades {
+    services: BTreeMap<String, RegionalShop>,
+}
+
+#[derive(Deserialize)]
+struct RegionalShop {
+    offers: Vec<Offer>,
 }
 
 #[derive(Deserialize)]
@@ -320,7 +388,33 @@ impl Census {
                 services.extend(read_family(root, &entry.path())?);
             }
         }
-        let services = keyed(services, |service: &Service| &service.identity)?;
+        let mut services = keyed(services, |service: &Service| &service.identity)?;
+        // The served catalogue adds these source offers to the authored service
+        // (crates/gameplay/content/src/content/npc_catalogue/subtype_trades.rs:195).
+        let regional: RegionalTrades = serde_json::from_str(subtype_trades::REGIONAL_DATA)?;
+        for (key, shop) in regional.services {
+            if let Some(service) = services.get_mut(&key)
+                && service.offers.is_empty()
+            {
+                service.offers = shop.offers;
+            }
+        }
+        // An authored count that names the full charges is one charged Item on the wire
+        // (`subtype_trades::normalize`).
+        let charges = item_sweep::full_charges(&root.join("content/items/definitions"))?;
+        for offer in services
+            .values_mut()
+            .flat_map(|service| &mut service.offers)
+        {
+            let full = offer
+                .item
+                .key
+                .strip_prefix("oteryn:item.tibia.i")
+                .and_then(|id| charges.get(&id.parse().ok()?));
+            if full == Some(&u64::from(offer.count)) {
+                offer.count = 1;
+            }
+        }
         let bound: BTreeSet<&str> = npcs
             .values()
             .flat_map(|npc| npc.services.iter().map(|service| service.key.as_str()))
@@ -394,6 +488,8 @@ enum Action<'a> {
     Offer(&'a Offer, usize),
     Route(&'a Service, &'a Route),
     Service(&'a Service),
+    /// Today is not a trading day: the NPC answers and opens no window.
+    ClosedShop,
 }
 
 fn actions<'a>(census: &'a Census, npc: &'a Definition) -> Vec<(String, Action<'a>)> {
@@ -585,6 +681,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         client: None,
         focused: false,
         greeting: "hi",
+        opener: "offers",
         unauthored: Vec::new(),
     };
     let mut tally = Tally::default();
@@ -594,9 +691,19 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
             .npcs
             .get(key)
             .ok_or("placement NPC definition missing")?;
-        let steps = actions(&census, npc);
+        let mut steps = actions(&census, npc);
+        if shop_closed(key)? {
+            let offers = steps.len();
+            steps.retain(|(_, action)| !matches!(action, Action::Offer(..)));
+            evidence(&format!(
+                "npc_sweep {key} shop is closed today by content/npcs/shop-hours.json: {} offers not traded",
+                offers - steps.len()
+            ));
+            steps.push(("closed_shop".into(), Action::ClosedShop));
+        }
         fixture.greeting = greeting(&book, key);
         fixture.unauthored = unauthored_greeting(&book, key, fixture.greeting);
+        fixture.opener = shop_opener(&census, npc);
         for (index, placement) in placements.iter().enumerate() {
             verdict::Harness::global().progress("npc-sweep-entry");
             let short = format!("{}.p{index}", token(key.trim_start_matches("oteryn:npc.")));
@@ -646,6 +753,8 @@ struct Fixture<'a> {
     focused: bool,
     /// The greeting of the NPC under test.
     greeting: &'static str,
+    /// The word that opens its shop.
+    opener: &'static str,
     /// Its first reply when the definition authors none.
     unauthored: Vec<String>,
 }
@@ -765,9 +874,14 @@ impl Fixture<'_> {
     async fn release(&mut self) -> TestResult {
         self.focused = false;
         if let Some(mut client) = self.client.take() {
-            let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
-            if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-                return Err(format!("fixture logout refused: {detail}").into());
+            match fixture_logout_retrying_busy(&mut client).await {
+                Ok((Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted), ..)) => {}
+                Ok((_, detail, _, _)) => {
+                    return Err(format!("fixture logout refused: {detail}").into());
+                }
+                // The step before reported the lost connection. There is nothing left to log out,
+                // and the wait below still proves that the server released the character.
+                Err(error) => evidence(&format!("npc_sweep release after a lost session: {error}")),
             }
         }
         wait_character_released(self.clients, CHARACTER).await
@@ -815,16 +929,27 @@ impl Fixture<'_> {
         if changed.rows_affected() != 1 {
             return Err("fixture last position missing after owner logout".into());
         }
-        let carried_gold: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(i.quantity * CASE i.definition_production_key
-                WHEN 'oteryn:item.tibia.i3031' THEN 1 WHEN 'oteryn:item.tibia.i3035' THEN 100
-                WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END),0)::bigint
-             FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
-             WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid AND i.lifecycle=1",
-        ).bind(character).bind(world).fetch_one(&mut *tx).await?;
-        let crystal = required_gold
-            .saturating_sub(u64::try_from(carried_gold)?)
-            .div_ceil(10_000);
+        // Declared fixture data: quest tracks without a receipt and seeded stock.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        // Goods of earlier offers leave the fixture here. Dropping them on the ground would fill
+        // the NPC's tile (20 items) and every later admission would load that pile. The money goes
+        // too: coins of many sales can fill the 20 slots, and then no trade fits.
+        sqlx::query(
+            "WITH cleared AS (
+                DELETE FROM game_item_container_entries e USING game_item_instances i
+                WHERE e.item_instance_id=i.item_instance_id
+                    AND e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+                RETURNING e.item_instance_id)
+             DELETE FROM game_item_instances USING cleared
+             WHERE game_item_instances.item_instance_id=cleared.item_instance_id",
+        )
+        .bind(character)
+        .bind(world)
+        .execute(&mut *tx)
+        .await?;
+        let crystal = required_gold.div_ceil(10_000);
         let mut tracks = BTreeMap::new();
         if let Some(npc) = npc {
             // The shared and retained trade gates read these same tracks under the root lock.
@@ -889,9 +1014,6 @@ impl Fixture<'_> {
             }
         }
         if sell.is_some() || crystal != 0 {
-            sqlx::query("SET LOCAL session_replication_role=replica")
-                .execute(&mut *tx)
-                .await?;
             // A previous placement may have killed the released fixture and
             // transferred its backpack to a corpse. Seed an empty starter bag
             // before adding the stock for this independent placement.
@@ -970,7 +1092,10 @@ impl Fixture<'_> {
         let client = connect_character(self.clients, 0x72, CHARACTER).await?;
         let observed = tile(client.world_spatial().actor_position)?;
         self.client = Some(client);
-        if observed != at {
+        // The NPC walks: when it stands on the start, the server puts the character beside it.
+        if observed.floor != at.floor
+            || observed.x.abs_diff(at.x).max(observed.y.abs_diff(at.y)) > 1
+        {
             return Err(format!("fixture admission expected {at:?}, got {observed:?}").into());
         }
         self.client
@@ -1003,6 +1128,9 @@ impl Fixture<'_> {
             }
             Err(error) => {
                 rows.emit("placement", "placement_or_fixture", Err(error));
+                rows.emit("look", "blocked", Err("blocked-by-placement".into()));
+                rows.emit("attack", "blocked", Err("blocked-by-placement".into()));
+                rows.emit("push", "blocked", Err("blocked-by-placement".into()));
                 rows.emit("premium", "blocked", Err("blocked-by-placement".into()));
                 for (step, _) in steps {
                     rows.emit(step, "blocked", Err("blocked-by-placement".into()));
@@ -1011,6 +1139,24 @@ impl Fixture<'_> {
                 return;
             }
         };
+        let looked = within_step(async {
+            let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+            look_sweep::creature(client, actor, &name).await
+        })
+        .await;
+        rows.emit("look", "look", looked);
+        let attacked = within_step(async {
+            let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+            attack_refused(client, actor).await
+        })
+        .await;
+        rows.emit("attack", "attack", attacked);
+        let pushed = within_step(async {
+            let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+            push_refused(client, self.world, actor).await
+        })
+        .await;
+        rows.emit("push", "push", pushed);
         let premium = within_step(async {
             let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
             current_premium(client).await
@@ -1035,12 +1181,15 @@ impl Fixture<'_> {
                 .as_ref()
                 .is_err_and(|error| stale_exchange(error.as_ref()))
             {
-                // A cancelled exchange may still have a reply on the wire.
-                // Drop this connection before the next step can send a command.
-                self.client = None;
-                self.focused = false;
+                // A cancelled exchange may still have a reply on the wire: leave the world before
+                // the next step can send a command. A refused logout drops the connection.
+                if let Err(error) = within_step(self.release()).await {
+                    evidence(&format!("npc_sweep dropped connection: {error}"));
+                }
             }
-            if !rows.emit(row, action.cause(), result) {
+            // Another greeting text still opened the conversation: the later steps can run.
+            let opened = matches!(action, Action::Greet(_)) && self.focused;
+            if !rows.emit(row, action.cause(), result) && !opened {
                 failures.push(step);
             }
         }
@@ -1057,6 +1206,7 @@ impl Fixture<'_> {
     async fn step(&mut self, at: TilePos, actor: EntityRef, action: &Action<'_>) -> TestResult {
         let clients = self.clients;
         let greeting = self.greeting;
+        let opener = self.opener;
         // A dropped connection must not fail the dialogue steps behind it.
         if self.client.is_none()
             && matches!(
@@ -1067,6 +1217,18 @@ impl Fixture<'_> {
             self.enter(at, None, None, None, 100).await?;
         }
         match action {
+            Action::ClosedShop => {
+                let client = self.enter(at, None, None, None, 100).await?;
+                talk(client, actor, greeting).await?;
+                match shop_window(client, actor, opener).await {
+                    Ok(_) => Err("a shop that is closed today opened its window".into()),
+                    Err(error) if stale_exchange(error.as_ref()) => {
+                        // No window came: leave the world, as after every unanswered request.
+                        self.release().await
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             Action::Missing(key) => Err(format!("missing or stale authored binding {key}").into()),
             Action::Greet(expected) => {
                 let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
@@ -1079,9 +1241,17 @@ impl Fixture<'_> {
                 } else {
                     *expected
                 };
-                check_reply(&reply, expected, &player_name(clients).await?)?;
                 self.focused = true;
-                Ok(())
+                if expected.is_empty() {
+                    // Neither the definition nor the talk book authors this greeting: a quest
+                    // callback speaks it. Its words belong to the quest rows.
+                    return if reply.lines.iter().any(|line| !line.trim().is_empty()) {
+                        Ok(())
+                    } else {
+                        Err("the NPC opened the conversation without a word".into())
+                    };
+                }
+                check_reply(&reply, expected, &player_name(clients).await?)
             }
             Action::Farewell(expected) => {
                 let player = player_name(clients).await?;
@@ -1147,9 +1317,17 @@ impl Fixture<'_> {
                 if sell.is_none()
                     && self.focused
                     && let Some(client) = self.client.as_mut()
+                    && client
+                        .inventory()
+                        .is_some_and(|bag| bag.entries.len() < CARRIED_PURCHASES)
                     && i128::from(offer.unit_price) <= gold(balances(client).await?)
                 {
-                    return trade(client, actor, offer, *occurrence).await;
+                    match trade(client, actor, offer, *occurrence, opener).await {
+                        // The goods of earlier purchases can use up the bag or the capacity: only
+                        // a refused purchase is asked again, with a cleared bag.
+                        Err(error) if error.is::<RefusedTrade>() => {}
+                        verdict => return verdict,
+                    }
                 }
                 let client = self
                     .enter(
@@ -1164,7 +1342,7 @@ impl Fixture<'_> {
                 if reply.open != Some((actor, NpcConversationState::Open)) {
                     return Err("trade greeting did not open the target conversation".into());
                 }
-                let result = trade(client, actor, offer, *occurrence).await;
+                let result = trade(client, actor, offer, *occurrence, opener).await;
                 self.focused = result.is_ok();
                 result
             }
@@ -1179,7 +1357,7 @@ impl Fixture<'_> {
                 let fee = service_price(&service.identity.key).map_or(100, |(_, fee)| fee.max(100));
                 let client = self.enter(at, None, None, None, fee).await?;
                 talk(client, actor, greeting).await?;
-                perform_service(client, actor, clients, service).await
+                perform_service(client, actor, clients, service, opener).await
             }
         }
     }
@@ -1193,10 +1371,69 @@ impl Action<'_> {
             Self::Keyword(_) => "dialogue",
             Self::Missing(_) => "missing_binding",
             Self::Offer(..) => "shop_offer",
+            Self::ClosedShop => "closed_shop",
             Self::Route(..) => "travel",
             Self::Service(_) => "service",
         }
     }
+}
+
+/// An NPC is no creature for combat: the server names that reason (NPC-BEHAVIOUR-0 and ATTACK-0
+/// decisions), and the character has no target afterwards.
+async fn attack_refused(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let answer = client.session_mut().attack_target(Some(&actor)).await?;
+        // A busy owner decided nothing.
+        if answer.retryable && tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        if answer.disposition == AttackIntentDisposition::TargetNotACreature {
+            return Ok(());
+        }
+        // An accepted attack must not follow the character into the dialogue steps.
+        if answer.disposition == AttackIntentDisposition::Ok {
+            client.session_mut().attack_target(None).await?;
+        }
+        return Err(format!(
+            "attack on an NPC expected TargetNotACreature, got {:?}/{:?}",
+            answer.status, answer.disposition
+        )
+        .into());
+    }
+}
+
+/// A player pushes no NPC, not even onto a free tile (Canary `game.cpp:1878`).
+async fn push_refused(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    actor: EntityRef,
+) -> TestResult {
+    let position = client
+        .world_entities()
+        .and_then(|entities| entities.get(&actor))
+        .map(|npc| npc.position)
+        .ok_or("the NPC left the screen before the push")?;
+    let from = tile(position)?;
+    let own = tile(client.world_spatial().actor_position)?;
+    let occupied = visible_blocking_tiles(client);
+    let beside = |free: bool| {
+        full_row_a19::around(from).find(|to| {
+            *to != own && (!free || full_row_a19::plain(world, *to) && !occupied.contains(to))
+        })
+    };
+    // An NPC behind its counter can have no free neighbour; the answer is the same there.
+    let to = beside(true)
+        .or_else(|| beside(false))
+        .ok_or("the NPC has no neighbour tile")?;
+    let answer = full_row_a19::push(client, actor, to).await?;
+    if answer != full_row_a19::NOT_ENOUGH_ROOM {
+        return Err(format!("push of an NPC to {to:?} answered {answer}").into());
+    }
+    Ok(())
 }
 
 async fn current_premium(client: &mut DevClientSession) -> TestResult {
@@ -1317,9 +1554,19 @@ async fn talk(
 }
 
 fn reply_matches(actual: &[String], expected: &[String], player: &str) -> bool {
-    actual.iter().map(String::as_str).eq(expected
-        .iter()
-        .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(line, player)))
+    actual.len() == expected.len()
+        && actual.iter().zip(expected).all(|(actual, line)| {
+            let line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, player);
+            match line.split_once("|TRAVELCOST|") {
+                // Crystal fills in the fare; the travel rows check its amount.
+                Some((before, after)) => actual
+                    .strip_prefix(before)
+                    .and_then(|rest| rest.strip_suffix(after))
+                    .and_then(|fare| fare.strip_suffix(" gold"))
+                    .is_some_and(|fare| fare.parse::<u32>().is_ok()),
+                None => *actual == *line,
+            }
+        })
 }
 
 fn check_reply(reply: &NpcConversation, expected: &[String], player: &str) -> TestResult {
@@ -1366,10 +1613,9 @@ fn exact_delta(label: &str, before: i128, after: i128, expected: i128) -> TestRe
 async fn shop_window(
     client: &mut DevClientSession,
     actor: EntityRef,
+    opener: &str,
 ) -> TestResult<wire::NpcTradeWindow> {
-    // The owner accepts both keywords. "Offers" avoids authored dialogue
-    // that consumes "trade" before the shop handler.
-    say(client, actor, "offers").await?;
+    say(client, actor, opener).await?;
     let selected = client.selected_capabilities();
     let details =
         selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
@@ -1392,7 +1638,7 @@ async fn shop_window(
         }
     })
     .await
-    .map_err(|_| LateReply("no open trade window after offers request".into()))?
+    .map_err(|_| LateReply(format!("no open trade window after {opener:?}")))?
 }
 
 async fn trade(
@@ -1400,12 +1646,13 @@ async fn trade(
     actor: EntityRef,
     offer: &Offer,
     occurrence: usize,
+    opener: &str,
 ) -> TestResult {
     let items = provisioning::item_index()?;
     let definition = items
         .definition_ref("Item", &offer.item.key, &offer.item.revision)
         .ok_or("authored item reference missing")?;
-    let window = shop_window(client, actor).await?;
+    let window = shop_window(client, actor, opener).await?;
     let (owner, revision) = window.open.ok_or("shop window closed")?;
     if owner != actor {
         return Err("shop window names another NPC".into());
@@ -1437,14 +1684,6 @@ async fn trade(
     }
     let before_gold = gold(balances(client).await?);
     let before_units = units(client, definition)?;
-    let prior_stacks: BTreeMap<_, _> = client
-        .inventory()
-        .ok_or("wire inventory missing")?
-        .entries
-        .iter()
-        .filter(|item| item.item_definition_ref == definition)
-        .map(|item| (item.handle.get(), item.count.get()))
-        .collect();
     let request = wire::NpcTradeIntent {
         npc_actor: actor,
         catalogue_revision: revision,
@@ -1459,7 +1698,9 @@ async fn trade(
     )
     .await??;
     if disposition != NpcIntentDisposition::Ok {
-        return Err(format!("shop {side:?} returned {disposition:?}").into());
+        return Err(Box::new(RefusedTrade(format!(
+            "shop {side:?} returned {disposition:?}"
+        ))));
     }
     let (gold_delta, item_delta) = offer.direction.deltas(offer.unit_price, offer.count);
     let after_gold = gold(balances(client).await?);
@@ -1475,56 +1716,6 @@ async fn trade(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
-    }
-    if side == NpcTradeSide::Buy {
-        // Free backpack slots with normal wire item moves so later offers start with capacity.
-        discard_purchase(client, definition, &prior_stacks).await?;
-    }
-    Ok(())
-}
-
-async fn discard_purchase(
-    client: &mut DevClientSession,
-    definition: NonZeroU32,
-    prior_stacks: &BTreeMap<u64, u32>,
-) -> TestResult {
-    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
-    use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
-    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
-
-    let ground = client.world_spatial().actor_position;
-    let destination = ItemMoveDestination::Ground(WorldTilePosition {
-        x: ground.x,
-        y: ground.y,
-        floor: ground.floor,
-    });
-    let inventory = client
-        .inventory()
-        .ok_or("wire inventory missing after purchase")?;
-    let mut moves = Vec::new();
-    for item in &inventory.entries {
-        if item.item_definition_ref == definition {
-            let count = item.count.get();
-            let added =
-                count.saturating_sub(prior_stacks.get(&item.handle.get()).copied().unwrap_or(0));
-            if added != 0 {
-                moves.push(MoveRequest {
-                    source: item.handle,
-                    destination,
-                    count: Some(added),
-                });
-            }
-        }
-    }
-    for request in moves {
-        let dropped = tokio::time::timeout(
-            Duration::from_secs(5),
-            client.session_mut().move_item_counted(request),
-        )
-        .await??;
-        if dropped.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("fixture purchase cleanup refused: {dropped:?}").into());
-        }
     }
     Ok(())
 }
@@ -1571,6 +1762,7 @@ async fn perform_service(
     actor: EntityRef,
     clients: &SeamClients<'_>,
     service: &Service,
+    opener: &str,
 ) -> TestResult {
     let key = service.identity.key.as_str();
     if key.starts_with("oteryn:service.bank.") {
@@ -1603,7 +1795,7 @@ async fn perform_service(
         return Ok(());
     }
     if key.starts_with("oteryn:service.trade.") {
-        let window = shop_window(client, actor).await?;
+        let window = shop_window(client, actor, opener).await?;
         if window.open.is_some_and(|(npc, _)| npc == actor) && window.offers.is_empty() {
             return Ok(());
         }
@@ -1724,6 +1916,11 @@ mod tests {
         let actual = ["Hello Fixture.".to_owned(), "Have a look.".to_owned()];
         assert!(reply_matches(&actual, &expected, "Fixture"));
         assert!(!reply_matches(&actual[..1], &expected, "Fixture"));
+        let fare = ["Do you seek a passage to Venore for |TRAVELCOST|?".to_owned()];
+        let quoted = |text: &str| reply_matches(&[text.to_owned()], &fare, "Fixture");
+        assert!(quoted("Do you seek a passage to Venore for 150 gold?"));
+        assert!(!quoted("Do you seek a passage to Venore for |TRAVELCOST|?"));
+        assert!(!quoted("Do you seek a passage to Thais for 150 gold?"));
     }
 
     #[test]

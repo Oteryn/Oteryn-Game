@@ -458,7 +458,12 @@ impl Hunt {
             delta.server_sequence,
         )
         .ok_or("C12 full unexpected mana change before the cast delta")?;
-        if mana_before_cast.checked_sub(CAST_MANA) != Some(vitals.mana) {
+        if !super::client_row_c12::frame_capture::exact_debit(
+            before.mana,
+            mana_before_cast,
+            vitals.mana,
+            CAST_MANA,
+        ) {
             return Err(format!(
                 "C12 expected {CAST_MANA} mana spent, observed {mana_before_cast} -> {} from wire sequence {}",
                 vitals.mana, delta.server_sequence
@@ -1274,6 +1279,19 @@ pub(super) async fn walk_exact_route(
             "C12_FULL_COMMAND session={session} command={command} operation=STEP direction={direction:?} from={from:?} expected={expected:?}"
         ));
         let mut step = client.step(direction).await?;
+        // The town walk's rule for a step refused without an obstacle: the same step again, at
+        // most five times, each with its evidence line.
+        for attempt in 1..=5 {
+            let stationary = tile(client.world_spatial().actor_position)? == from;
+            let Some(delay) = town_route_retry_delay(step.disposition, stationary, attempt) else {
+                break;
+            };
+            evidence(&format!(
+                "C12_STEP_REFUSED attempt={attempt} from={from:?} expected={expected:?} reply={step:?}"
+            ));
+            tokio::time::sleep(delay).await;
+            step = client.step(direction).await?;
+        }
         // A walking NPC or creature can stand on the next tile. Wait until it moves on and take
         // the same step again, as a player does. The one that blocked the step may have left the
         // tile before its answer arrived, so an empty tile is tried again twice. A tile that
@@ -2844,7 +2862,10 @@ pub(super) fn verify_harmony_evidence(
     // The server writes the line only for a multiplied roll. Without a charge the hit has none, and
     // a line that is there failed the exact multiplier above.
     if !seen && charges > 0 {
-        return Err(format!("C12 missing Harmony evidence: {marker}").into());
+        return Err(format!(
+            "C12 missing Harmony evidence: {marker}charges={charges} base={damage:?}"
+        )
+        .into());
     }
     Ok(())
 }

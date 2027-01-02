@@ -314,9 +314,21 @@ pub(crate) async fn read_spawn_tiles(
     .map_err(|error| fence(format!("qualification spawn scope fence: {error:?}")))?;
     let mut eligible = Vec::with_capacity(plan.targets.len());
     for (position, target) in &plan.targets {
-        let items = crate::durability::spell_item_transaction::read_qualification_scope_tile_in_transaction(
-            tx, &owned, target,
-        ).await.map_err(|error| fence(format!("qualification spawn current Item tile: {error:?}")))?;
+        use crate::durability::spell_item_transaction::{
+            SpellItemError, read_qualification_scope_tile_in_transaction,
+        };
+        let items = match read_qualification_scope_tile_in_transaction(tx, &owned, target).await {
+            Ok(items) => items,
+            // Never place on an undecodable tile. Other adjacent cells are independent.
+            Err(SpellItemError::Rejected("unknown native Item temporal capability"))
+                if plan.targets.len() > 1 =>
+            {
+                continue;
+            }
+            Err(error) => {
+                return Err(fence(format!("qualification spawn current Item tile: {error:?}")));
+            }
+        };
         if !items
             .items
             .iter()
