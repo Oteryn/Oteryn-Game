@@ -317,7 +317,7 @@ pub fn resolve_destination(
     direction: CardinalStep,
     blocked: &dyn CellBlocker,
     items: &ItemCells,
-) -> Result<(MovementLocalPosition, bool), MovementError> {
+) -> Result<(MovementLocalPosition, bool, Option<MovementFacing>), MovementError> {
     if crate::map::floor::table_of(cells).is_some() {
         return crate::map::floor::resolve_house_step(cells, origin, direction, false, blocked);
     }
@@ -334,7 +334,7 @@ pub fn resolve_destination(
                 Some((blocked.blocks(cell(at)), height))
             },
         )?;
-        return Ok((destination, destination.floor != origin.floor));
+        return Ok((destination, destination.floor != origin.floor, None));
     }
     let (dx, dy) = direction.delta();
     let destination = MovementLocalPosition {
@@ -353,7 +353,7 @@ pub fn resolve_destination(
     {
         return Err(MovementError::Blocked);
     }
-    Ok((destination, false))
+    Ok((destination, false, None))
 }
 
 pub struct HouseBlocker<'a> {
@@ -900,7 +900,8 @@ impl Turn<'_, '_, '_, '_> {
                 now,
             ),
         };
-        let (destination, stairhop) = resolve_destination(cells, origin, direction, &pvp, &items)?;
+        let (destination, stairhop, turn) =
+            resolve_destination(cells, origin, direction, &pvp, &items)?;
         if pvp.blocks(cell(destination)) {
             return Err(MovementError::Blocked);
         }
@@ -978,7 +979,7 @@ impl Turn<'_, '_, '_, '_> {
                     y: destination.y,
                     floor: destination.floor,
                 },
-                facing,
+                turn.unwrap_or(facing),
             )
             .map_err(MovementError::Actor)?;
         // The resolver flags both a floor change and a successful bundle teleport.

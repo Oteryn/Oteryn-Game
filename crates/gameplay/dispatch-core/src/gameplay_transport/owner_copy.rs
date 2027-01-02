@@ -676,7 +676,8 @@ impl OwnerCopies {
     }
 
     /// Lets the worn items shine from the inventory that a join sends, before any other read of
-    /// the gear. A light only draws, so it needs no proof.
+    /// the gear. A light only draws, so it needs no proof. A copy that was dropped may have left
+    /// an older light.
     pub fn join_glow(&self, session: GameSessionId, worn: impl Iterator<Item = u16>) {
         let Some(mut copies) = self.lock() else {
             return;
@@ -686,7 +687,7 @@ impl OwnerCopies {
             .sessions
             .entry(session)
             .or_insert_with(|| Entry::new(first));
-        if entry.worn.is_none() && entry.glow.is_none() {
+        if entry.worn.is_none() {
             entry.glow = Entry::brightest(worn);
         }
     }
@@ -1273,5 +1274,24 @@ impl AdmissionOwners<'_, '_, '_> {
             }
             self.watch_ordinary_until(next, &mut failing).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod join_glow_tests {
+    use super::OwnerCopies;
+    use crate::foundation::GameSessionId;
+
+    #[test]
+    fn a_resume_replaces_the_light_of_a_dropped_copy() -> Result<(), String> {
+        let mut id = [1; 16];
+        (id[6], id[8]) = (0x70, 0x80);
+        let session = GameSessionId::decode(&id).map_err(|error| format!("{error:?}"))?;
+        let copies = OwnerCopies::default();
+        copies.join_glow(session, [2_921].into_iter());
+        assert_eq!(copies.glow(session), Some((7, 206)));
+        copies.join_glow(session, [2_920].into_iter());
+        assert_eq!(copies.glow(session), None);
+        Ok(())
     }
 }

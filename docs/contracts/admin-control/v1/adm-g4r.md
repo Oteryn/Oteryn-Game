@@ -114,14 +114,15 @@ See the [Platform capability matrix] and [Platform operation proposal].
 
 ## `world.save_now`
 
-The node asks every player session of its Channel for the present values and
+The node asks every player session of its Channels for the present values and
 waits until its background save holds them and everything before them. The
 command answers with success only then, so `saved_at` is a moment up to which
-all play of the Channel is durable. The save takes no lock of the game while
+all play of these Channels is durable. The save takes no lock of the game while
 it waits and has 2.5 seconds.
 
-- One node runs one Channel. A World with several Channels takes one command
-  for each node, with `target.node_id` set. Without `node_id` the command is
+- One node runs one or more Channels of a World, and one command saves all of
+  them. A World with several Channels takes one command for each node, with
+  `target.node_id` set, also when one node runs them all. Without `node_id` the command is
   refused with `ADM_TARGET_UNAVAILABLE` when the World has another Channel.
 - `ADM_BUSY`: some values were not durable in time. Nothing was lost, and the
   command may be repeated with a new operation ID.

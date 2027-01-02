@@ -14,6 +14,12 @@ pub(super) struct FurtherChannel {
     coins: std::sync::Mutex<Option<CoinClient>>,
 }
 
+impl FurtherChannel {
+    pub(super) fn gameplay_chain(&self) -> &[CertificateDer<'static>] {
+        &self.gameplay_chain
+    }
+}
+
 /// One Channel as the boot sees it. The first is the node's own configuration.
 pub(super) struct ChannelPart<'a> {
     pub(super) config: &'a NodeConfig,

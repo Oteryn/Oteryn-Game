@@ -146,6 +146,22 @@ pub(super) fn prepare(
     }
 }
 
+/// Refuses a further Channel that is served with the Journal identity. `prepare` has already
+/// compared the first Channel.
+pub(super) fn check_further<'a>(
+    journal: Option<&PreparedJournal>,
+    mut further: impl Iterator<Item = &'a [CertificateDer<'static>]>,
+) -> Result<(), BootError> {
+    let Some(journal) = journal else {
+        return Ok(());
+    };
+    let leaf = std::slice::from_ref(&journal.leaf);
+    if further.any(|chain| certificate_key_conflicts(chain, &[leaf])) {
+        return Err(invalid("channels.certificate_chain_file"));
+    }
+    Ok(())
+}
+
 pub(super) async fn run(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -299,6 +315,21 @@ mod tests {
             .ok_or("Journal publication was disabled")?;
         assert_eq!(&prepared.leaf, journal.cert.der());
         assert_eq!(prepared.publishers.len(), 4);
+        // A further Channel with the Journal certificate, or with another one of the same key.
+        let reissued = rcgen::CertificateParams::new(vec!["reissued.test".into()])?
+            .self_signed(&journal.signing_key)?;
+        let own = gameplay_chain.as_slice();
+        for shared in [journal.cert.der(), reissued.der()] {
+            let shared = std::slice::from_ref(shared);
+            assert!(matches!(
+                check_further(Some(&prepared), [own, shared].into_iter()),
+                Err(BootError::Startup(StartupError::Invalid {
+                    key: "channels.certificate_chain_file"
+                }))
+            ));
+            assert!(check_further(None, [own, shared].into_iter()).is_ok());
+        }
+        assert!(check_further(Some(&prepared), [own].into_iter()).is_ok());
         assert!(configured(&config, std::slice::from_ref(journal.cert.der())).is_err());
         Ok(())
     }
