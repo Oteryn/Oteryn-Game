@@ -143,9 +143,7 @@ impl Materialized {
         let mut equipped = Vec::with_capacity(rows.len());
         for row in &rows {
             let id = uuid_text(&row.try_get::<String, _>("item_instance_id")?)?;
-            ordinal = ordinal
-                .checked_add(1)
-                .ok_or(DurabilityError::InvalidStoredState)?;
+            ordinal = ordinal.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
             shop.equipment.insert(id, row.try_get("slot")?);
             equipped.push(Entry {
                 item_instance_id: id,
@@ -336,9 +334,7 @@ impl Materialized {
 }
 
 fn first_item_mint(plan: &Plan) -> std::result::Result<&NpcTradeLine, DurabilityError> {
-    plan.lines
-        .iter()
-        .find(|line| line.kind == NpcTradeLineKind::ItemMint)
+    plan.lines.iter().find(|line| line.kind == NpcTradeLineKind::ItemMint)
         .ok_or(DurabilityError::InvalidStoredState)
 }
 

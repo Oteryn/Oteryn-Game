@@ -374,39 +374,30 @@ impl DurabilityRoot {
         T: Send,
         F: FnOnce() -> T + Send,
     {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let store = fresh_admission::FreshAdmissionStore::from_root(self.clone());
         let mut publish = Some(publish);
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run_with_context(&mut publish, move |holder, deadline, publish| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let current = store
-                        .current_session_in_transaction(&mut tx, expected.game_session_id)
-                        .await?;
-                    if current.session_state() != crate::foundation::GameSessionState::Active
-                        || current.current_transport() != Some(transport)
-                        || current.current_character_lease().character_id().as_bytes()
-                            != expected.character_id.as_bytes()
-                        || current.current_character_lease().generation()
-                            != expected.character_lease_generation
-                        || current.current_connection_generation() != expected.connection_generation
-                        || current.current_runtime_scope() != expected.runtime_scope
-                        || current.current_scope_generation() != expected.scope_ownership_generation
-                    {
-                        return Err(DurabilityError::CommitRejected);
-                    }
-                    let result = publish.take().ok_or(DurabilityError::Unavailable)?();
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(result)
-                })
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut publish, move |holder, deadline, publish| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                let current = store.current_session_in_transaction(&mut tx, expected.game_session_id).await?;
+                if current.session_state() != crate::foundation::GameSessionState::Active
+                    || current.current_transport() != Some(transport)
+                    || current.current_character_lease().character_id().as_bytes() != expected.character_id.as_bytes()
+                    || current.current_character_lease().generation() != expected.character_lease_generation
+                    || current.current_connection_generation() != expected.connection_generation
+                    || current.current_runtime_scope() != expected.runtime_scope
+                    || current.current_scope_generation() != expected.scope_ownership_generation
+                {
+                    return Err(DurabilityError::CommitRejected);
+                }
+                let result = publish.take().ok_or(DurabilityError::Unavailable)?();
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(result)
             })
-            .await
+        }).await
     }
 
     /// Assign, replace or revoke the GameNode holding one house scope. Runs as the control
@@ -588,8 +579,7 @@ impl DurabilityRoot {
         if current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport() != Some(transport)
             || current.current_game_session_id() != expected.game_session_id
-            || current.current_character_lease().character_id().as_bytes()
-                != expected.character_id.as_bytes()
+            || current.current_character_lease().character_id().as_bytes() != expected.character_id.as_bytes()
             || current.current_character_lease().generation() != expected.character_lease_generation
             || current.current_connection_generation() != expected.connection_generation
             || current.current_runtime_scope() != expected.runtime_scope
@@ -597,18 +587,13 @@ impl DurabilityRoot {
         {
             return Ok(());
         }
-        let Some(receipt) = self
-            .house_transfer_recovery(expected.game_session_id)
-            .await?
-        else {
+        let Some(receipt) = self.house_transfer_recovery(expected.game_session_id).await? else {
             return Err(DurabilityError::CommitRejected);
         };
         if !receipt.admission_restore || receipt.started {
             return Err(DurabilityError::CommitRejected);
         }
-        let Some(release) = store
-            .prepare_current_claims_release(current, now, account)
-            .await?
+        let Some(release) = store.prepare_current_claims_release(current, now, account).await?
         else {
             return Ok(());
         };
@@ -1276,12 +1261,8 @@ pub async fn commit_house_entry_in_transaction(
     let destination_lease = source_lease
         .checked_add(1)
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let (admission_generation, security_revoked) =
-        super::platform_streams::session_security_lineage(tx, record.source_game_session_id)
-            .await?;
-    if security_revoked {
-        return Err(HouseHandoffError::AuthorityRejected);
-    }
+    let (admission_generation, security_revoked) = super::platform_streams::session_security_lineage(tx, record.source_game_session_id).await?;
+    if security_revoked { return Err(HouseHandoffError::AuthorityRejected); }
     // The house session awaits its transport (HOUSE-RUNTIME-1 binds the actor): reconnectable,
     // first control-loss epoch, generation one, at the house scope generation.
     sqlx::query(

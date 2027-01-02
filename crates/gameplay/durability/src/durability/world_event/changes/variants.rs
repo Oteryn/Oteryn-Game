@@ -1,15 +1,12 @@
 //! The current reset decision, Character fence, and visit bookkeeping share one transaction.
 use super::*;
 use crate::durability::{
-    character_last_position::{
-        FinalLastPosition, LastPositionKey, LastPositionWrite, upsert_last_position,
-    },
+    character_last_position::{FinalLastPosition, LastPositionKey, LastPositionWrite, upsert_last_position},
     character_progression::{assert_item_only_fence, assert_runtime_scope_fence},
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use crate::foundation::{
-    CharacterId, CommandRef, CreatureDeathOccurrenceKey, RuntimeScopeRefV1,
-    ScopeOwnershipGeneration,
+    CharacterId, CommandRef, CreatureDeathOccurrenceKey, RuntimeScopeRefV1, ScopeOwnershipGeneration,
 };
 use oteryn_gameplay_world_change::recipes::Position;
 
@@ -54,17 +51,8 @@ impl SpiderDeath {
             return None;
         }
         let (occurrence, _) = owner.projected_death(actor).ok()?;
-        let home = (
-            u16::try_from(home.x).ok()?,
-            u16::try_from(home.y).ok()?,
-            i8::try_from(home.floor).ok()?,
-        );
-        Some(Self {
-            epoch,
-            occurrence,
-            home,
-            principal,
-        })
+        let home = (u16::try_from(home.x).ok()?, u16::try_from(home.y).ok()?, i8::try_from(home.floor).ok()?);
+        Some(Self { epoch, occurrence, home, principal })
     }
 }
 
@@ -147,37 +135,29 @@ impl DurabilityRoot {
         {
             return Ok(());
         }
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let world = scope.world_id();
-                    let Some(day) = load(&mut tx, world, death.epoch).await? else {
-                        return Ok(());
-                    };
-                    let from_selected_home = day.recipes.active().any(|(definition, variant)| {
-                        definition.key == "spider_nest"
-                            && variant.spawns.iter().any(|spawn| {
-                                spawn.position == death.home && spawn.creature == SPIDER_BOSS
-                            })
-                    });
-                    if from_selected_home {
-                        record_spider_death(&mut tx, world, death).await?;
-                    }
-                    commit_semantic_transaction(tx, deadline).await
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                return Err(DurabilityError::Unavailable);
+            }
+            let world = scope.world_id();
+            let Some(day) = load(&mut tx, world, death.epoch).await? else {
+                return Ok(());
+            };
+            let from_selected_home = day.recipes.active().any(|(definition, variant)| {
+                definition.key == "spider_nest" && variant.spawns.iter().any(|spawn| {
+                    spawn.position == death.home && spawn.creature == SPIDER_BOSS
                 })
-            })
-            .await
+            });
+            if from_selected_home {
+                record_spider_death(&mut tx, world, death).await?;
+            }
+            commit_semantic_transaction(tx, deadline).await
+        })).await
     }
 }
 
@@ -201,11 +181,8 @@ async fn record_entry(
 
     let admitted = match key {
         "warpath" => {
-            let now: i64 = sqlx::query_scalar(
-                "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
-            )
-            .fetch_one(&mut **tx)
-            .await?;
+            let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+                .fetch_one(&mut **tx).await?;
             let previous: Option<i64> = sqlx::query_scalar("SELECT last_entry_attempt_ms FROM game_daily_variant_warpath WHERE character_id=encode($1,'hex')::uuid")
                 .bind(character).fetch_optional(&mut **tx).await?;
             // Dispatch reaches this policy only after reserving the exact landing.
@@ -268,12 +245,8 @@ pub(in crate::durability) async fn desert_fishing_admitted(
     let Ok(epoch) = u64::try_from(gathering.scope.reset_epoch) else {
         return Ok(false);
     };
-    let Some(position) = mutation
-        .placement
-        .get(32..)
-        .filter(|_| mutation.placement.len() == 40)
-        .and_then(|key| key.try_into().ok())
-        .map(u64::from_be_bytes)
+    let Some(position) = mutation.placement.get(32..).filter(|_| mutation.placement.len() == 40)
+        .and_then(|key| key.try_into().ok()).map(u64::from_be_bytes)
     else {
         return Ok(false);
     };
@@ -295,34 +268,19 @@ pub(in crate::durability) async fn desert_fishing_admitted(
     if !current {
         return Ok(false);
     }
-    let projected = epoch != 0
-        && load(tx, world, epoch).await?.is_some_and(|day| {
-            day.recipes
-                .owns_tile_entry("river_runs_deep", position, DESERT_FISHING_WATER)
-        });
+    let projected = epoch != 0 && load(tx, world, epoch).await?.is_some_and(|day| {
+        day.recipes.owns_tile_entry("river_runs_deep", position, DESERT_FISHING_WATER)
+    });
     let is_live_water = mutation.before == u32::from(DESERT_FISHING_WATER);
     let ordinary_rod = mutation.tool_key == oteryn_gameplay_items::fishing::FISHING_ROD;
     if !projected {
-        let mechanical = mutation.tool_key == WORLD_CHANGES.mechanical_rod;
-        return Ok(gathering.attempt.consumes_bait
-            && gathering.attempt.after.map(u32::from) == Some(mutation.after)
-            && ((ordinary_rod
-                && !is_live_water
-                && mutation.after == u32::from(DESERT_FISHING_WATER)
-                && mutation.decay.is_empty()
-                && gathering
-                    .attempt
-                    .yield_item
-                    .is_some_and(|id| id == SANDFISH || id == WORLD_CHANGES.fish))
-                || (mechanical
-                    && is_live_water
-                    && mutation.after == u32::from(DESERT_FISHING_SPENT)
-                    && mutation.decay
-                        == [(
-                            u32::from(DESERT_FISHING_WATER),
-                            i64::from(DESERT_FISHING_RECOVERY_MS),
-                        )]
-                    && matches!(gathering.attempt.yield_item, None | Some(SANDFISH)))));
+        let mechanical=mutation.tool_key==WORLD_CHANGES.mechanical_rod;
+        return Ok(gathering.attempt.consumes_bait && gathering.attempt.after.map(u32::from)==Some(mutation.after)
+            && ((ordinary_rod && !is_live_water && mutation.after == u32::from(DESERT_FISHING_WATER) && mutation.decay.is_empty()
+                && gathering.attempt.yield_item.is_some_and(|id| id == SANDFISH || id == WORLD_CHANGES.fish))
+                || (mechanical && is_live_water && mutation.after == u32::from(DESERT_FISHING_SPENT) && mutation.decay == [(u32::from(DESERT_FISHING_WATER), i64::from(DESERT_FISHING_RECOVERY_MS))]
+                && matches!(gathering.attempt.yield_item,None|Some(SANDFISH)))));
+
     }
     Ok(is_live_water
         && ordinary_rod
@@ -330,11 +288,7 @@ pub(in crate::durability) async fn desert_fishing_admitted(
         && matches!(gathering.attempt.yield_item, None | Some(SANDFISH))
         && gathering.attempt.after == Some(DESERT_FISHING_SPENT)
         && mutation.after == u32::from(DESERT_FISHING_SPENT)
-        && mutation.decay
-            == [(
-                u32::from(DESERT_FISHING_WATER),
-                i64::from(DESERT_FISHING_RECOVERY_MS),
-            )])
+        && mutation.decay == [(u32::from(DESERT_FISHING_WATER), i64::from(DESERT_FISHING_RECOVERY_MS))])
 }
 
 #[derive(serde::Deserialize)]

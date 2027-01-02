@@ -138,13 +138,8 @@ pub struct SoulpitParticipantFact {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SoulpitFunding {
-    Core {
-        source: [u8; 16],
-        definition: crate::durability::item_mint::TypedDefinitionRef,
-    },
-    Soulseals {
-        species: String,
-    },
+    Core { source: [u8;16], definition: crate::durability::item_mint::TypedDefinitionRef },
+    Soulseals { species: String },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SoulpitEntryRequest {
@@ -259,10 +254,7 @@ fn read_completion(
             Ok((session, recipient.connection))
         })
         .collect::<Result<_, DurabilityError>>()?;
-    Ok(Some(SoulpitCompletion {
-        occurrence: occurrence.into_bytes(),
-        recipients,
-    }))
+    Ok(Some(SoulpitCompletion { occurrence: occurrence.into_bytes(), recipients }))
 }
 
 #[derive(Debug)]

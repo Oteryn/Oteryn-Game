@@ -67,12 +67,7 @@ async fn advance_locked(
         use crate::durability::guild_bank::{PayoutProgress, ensure_disband_payout};
         match ensure_disband_payout(tx, context).await? {
             PayoutProgress::Blocked => return Ok(GuildDisbandOutcome::WaitingForHouseDisposition),
-            PayoutProgress::Paid => {
-                return Ok(GuildDisbandOutcome::Advanced {
-                    step: 1,
-                    removed: 0,
-                });
-            }
+            PayoutProgress::Paid => return Ok(GuildDisbandOutcome::Advanced { step: 1, removed: 0 }),
             PayoutProgress::AlreadyPaid => {}
         }
     }

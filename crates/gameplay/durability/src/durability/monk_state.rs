@@ -15,6 +15,7 @@
 //! stale fence writes nothing. At death, `commit_character_death` empties both values in the
 //! DEATH-1 transaction, and the 0026 guard rejects a death transition that does not.
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
 };
@@ -29,7 +30,6 @@ use super::db::{
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::{CharacterId, CharacterRevision};
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::RuntimeScopeRefV1;
 use sha2::{Digest, Sha256};
 use sqlx::Row;

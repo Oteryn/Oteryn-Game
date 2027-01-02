@@ -8,8 +8,7 @@ use super::character_authority::{
 };
 use super::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use super::db::{
-    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read,
-    commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -44,10 +43,7 @@ impl DurabilityRoot {
                     Box::pin(async move {
                         let mut tx = begin_observation_transaction(connection, deadline).await?;
                         observe_recovery_fence(&mut tx, &recovery).await?;
-                        if observe_item_only_fence(&mut tx, &fence, &node)
-                            .await?
-                            .is_err()
-                        {
+                        if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
                             return Ok(None);
                         }
                         let saved = sqlx::query_scalar::<_, Json<Vec<QuestTrackerEntry>>>(

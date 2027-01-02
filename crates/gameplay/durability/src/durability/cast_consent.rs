@@ -1,5 +1,6 @@
 //! S17 P1: revisioned Character consent, default off. These values describe a
 //! durable preference; they do not prove current visibility or authorize egress.
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
@@ -9,7 +10,6 @@ use super::db::{
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
-use crate::durability::db::commit_semantic_read;
 
 /// Historical preference only. Missing rows have revision zero and deny consent.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

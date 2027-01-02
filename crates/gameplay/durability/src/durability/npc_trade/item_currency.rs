@@ -37,10 +37,9 @@ fn burn_currency(
 ) -> Result<Vec<NpcTradeLine>> {
     let (maximum, _) = stack_maximum(currency.stack).map_err(|_| NpcTradeError::InvalidInput)?;
     let mut burns = Vec::new();
-    for entry in entries
-        .iter()
-        .filter(|entry| entry.live && !entry.not_default && entry.definition == currency.definition)
-    {
+    for entry in entries.iter().filter(|entry| {
+        entry.live && !entry.not_default && entry.definition == currency.definition
+    }) {
         if !(1..=maximum).contains(&entry.quantity) {
             return Err(NpcTradeError::InvalidInput);
         }
@@ -99,21 +98,14 @@ pub(super) fn plan(
             ),
             None => {
                 let (plan, units) = rules::plan_sell_all(&input, 0, capacity, entries, stock)?;
-                (
-                    plan,
-                    units,
-                    price_units(request.unit_price * u64::from(units))?,
-                )
+                (plan, units, price_units(request.unit_price * u64::from(units))?)
             }
         };
         if sale.lines.len() > STACKS_MAX {
             return Err(NpcTradeError::CapacityExceeded);
         }
         let freed = rules::freed_entries(&sale.lines, entries);
-        let payout_input = rules::PlanInput {
-            item: currency,
-            ..input
-        };
+        let payout_input = rules::PlanInput { item: currency, ..input };
         let mut mint = rules::plan_buy(&payout_input, 0, payout, capacity + freed, entries, false)?;
         if mint.lines.len() > STACKS_MAX
             || sale.lines.len() + mint.lines.len()
@@ -136,11 +128,7 @@ pub(super) fn fits(
     plan: &Plan,
 ) -> Result<()> {
     for line in &plan.lines {
-        let item = if currency_line(request.cause.side, line) {
-            currency
-        } else {
-            &request.item
-        };
+        let item = if currency_line(request.cause.side, line) { currency } else { &request.item };
         let weight = u64::from(item.weight.ok_or(NpcTradeError::InvalidInput)?);
         carried = if line_is_burn(line.kind) {
             carried.checked_sub(weight * u64::from(line.quantity_before - line.quantity_after))

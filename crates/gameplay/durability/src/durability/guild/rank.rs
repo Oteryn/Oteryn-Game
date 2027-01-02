@@ -1,5 +1,5 @@
-use super::*;
 use crate::durability::db::commit_semantic_read;
+use super::*;
 impl DurabilityRoot {
     /// Only a new move into level2 consumes the actual TARGET Account's Premium decision.
     pub async fn commit_guild_rank(

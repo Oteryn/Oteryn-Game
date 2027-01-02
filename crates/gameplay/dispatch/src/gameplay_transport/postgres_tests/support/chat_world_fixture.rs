@@ -167,13 +167,13 @@ async fn admit_second_node_inner(
         assert_eq!(name, RECIPIENT_NAME);
     } else {
         historical_character(
-            &h.pool,
-            501,
-            crate::domain::CharacterId::from_bytes(id(RECIPIENT)).map_err(debug)?,
-            account_id,
-            world_id,
-            RECIPIENT_NAME,
-        )
+        &h.pool,
+        501,
+        crate::domain::CharacterId::from_bytes(id(RECIPIENT)).map_err(debug)?,
+        account_id,
+        world_id,
+        RECIPIENT_NAME,
+    )
         .await?;
     }
     let now = clock(h).await?;
@@ -336,8 +336,7 @@ async fn admit_second_node_inner(
         .map_err(debug)?;
     dependencies.runtime = Mutex::new(runtime);
     dependencies.actor = actor;
-    dependencies.admitted.first_entry =
-        crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+    dependencies.admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     dependencies.admitted.game_session_id = session;
     dependencies.admitted.world_id = world;
     dependencies.admitted.channel_id = channel;
@@ -353,10 +352,9 @@ async fn admit_second_node_inner(
     fence.character_lease_generation = 2;
     fence.runtime_scope = scope;
     if holder.is_some() {
-        fence.scope_ownership_generation = crate::foundation::ScopeOwnershipGeneration::new(
-            receipt.assignment.ownership_generation,
-        )
-        .map_err(debug)?;
+        fence.scope_ownership_generation =
+            crate::foundation::ScopeOwnershipGeneration::new(receipt.assignment.ownership_generation)
+                .map_err(debug)?;
     }
     dependencies.admitted.item_fence = Some(fence);
     Ok((node, dependencies))

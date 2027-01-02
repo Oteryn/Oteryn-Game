@@ -2,9 +2,9 @@
 //! Rules run against the complete bounded snapshot read under the Character root lock;
 //! callers supply an action, never a proposed storage delta. Item delivery remains with MINT.
 
-use super::*;
-use crate::durability::db::commit_semantic_read;
 use crate::durability::quest_world_callback::QUEST_ITEMS;
+use crate::durability::db::commit_semantic_read;
+use super::*;
 use oteryn_gameplay_quests::quest::grizzly_adams::{
     self as rules, GrizzlyAction, GrizzlyActor, GrizzlyRefusal, GrizzlyTransition,
 };
@@ -209,31 +209,33 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                // The primary key is Character: the Demon task can earn this only once.
-                let row = sqlx::query(
-                    "SELECT transition_key,item_source_id,claim_key,content_revision \
+                Box::pin(async move {
+                    // The primary key is Character: the Demon task can earn this only once.
+                    let row = sqlx::query(
+                        "SELECT transition_key,item_source_id,claim_key,content_revision \
                          FROM game_character_grizzly_reward_entitlements \
                          WHERE character_id=encode($1,'hex')::uuid AND state='PENDING'",
-                )
-                .bind(character.as_bytes().as_slice())
-                .fetch_optional(&mut **tx)
-                .await?;
-                let reward = row
-                    .map(|row| -> StoredResult<PendingGrizzlyReward> {
-                        Ok(PendingGrizzlyReward {
-                            transition_key: row.try_get("transition_key")?,
-                            item_source_id: u32::try_from(row.try_get::<i32, _>("item_source_id")?)
+                    )
+                    .bind(character.as_bytes().as_slice())
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    let reward = row
+                        .map(|row| -> StoredResult<PendingGrizzlyReward> {
+                            Ok(PendingGrizzlyReward {
+                                transition_key: row.try_get("transition_key")?,
+                                item_source_id: u32::try_from(
+                                    row.try_get::<i32, _>("item_source_id")?,
+                                )
                                 .map_err(|_| DurabilityError::InvalidStoredState)?,
-                            claim_key: row.try_get("claim_key")?,
-                            content_revision: row.try_get("content_revision")?,
+                                claim_key: row.try_get("claim_key")?,
+                                content_revision: row.try_get("content_revision")?,
+                            })
                         })
-                    })
-                    .transpose()?;
-                Ok(Ok(reward))
+                        .transpose()?;
+                    Ok(Ok(reward))
+                })
             })
-        })
-        .await?
+            .await?
     }
 
     /// Resolve an unknown commit using only historical evidence. This does not grant
@@ -490,20 +492,15 @@ pub(super) async fn evaluate<G: GrizzlyPremiumGate, const N: usize>(
     });
     // A delayed native death may still credit its source task, but cannot enter
     // a chosen stage that began after the snapshot captured on its lethal turn.
-    if let GrizzlyAction::KillCreature {
-        observed_revision, ..
-    }
-    | GrizzlyAction::BossKill {
-        observed_revision, ..
-    } = action
+    if let GrizzlyAction::KillCreature { observed_revision, .. }
+        | GrizzlyAction::BossKill { observed_revision, .. } = action
     {
         let advanced: bool = sqlx::query_scalar(
             "SELECT coalesce((SELECT committed_character_revision > $3::text::numeric              FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid              AND track_key=$2),false)")
             .bind(character.as_bytes().as_slice()).bind(rules::campaign::PHASE)
             .bind(observed_revision.to_string()).fetch_one(&mut **tx).await?;
         if advanced && let Ok(plan) = &mut planned {
-            plan.changes
-                .retain(|c| !rules::campaign::TRACKS.contains(&c.track.as_str()));
+            plan.changes.retain(|c| !rules::campaign::TRACKS.contains(&c.track.as_str()));
         }
     }
     Ok(planned)

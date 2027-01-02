@@ -1,10 +1,10 @@
 //! Shared timers and character participation join the existing reset and quest transactions.
-use super::{DurabilityError, WorldId};
-use crate::domain::CharacterId;
 use crate::durability::account_achievement::EARNED_AWARDS;
+use super::{DurabilityError, WorldId};
+use sha2::{Digest, Sha256};
+use crate::domain::CharacterId;
 use oteryn_gameplay_quests::quest::lightbearer::{self, Action};
 use oteryn_gameplay_world_change::timed_objects::{Phase, Window};
-use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
 const HOUR: i64 = 3_600_000;
@@ -67,11 +67,9 @@ pub(super) async fn record_reset(
 }
 
 async fn clock(tx: &mut Transaction<'_, Postgres>) -> Result<i64, DurabilityError> {
-    Ok(
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?,
-    )
+    Ok(sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+        .fetch_one(&mut **tx)
+        .await?)
 }
 
 async fn load(
@@ -91,11 +89,8 @@ async fn load(
              AND starts_at_ms<=$3 ORDER BY starts_at_ms DESC LIMIT 1 FOR SHARE"
     };
     Ok(sqlx::query_as(query)
-        .bind(world.as_bytes().as_slice())
-        .bind(key)
-        .bind(at)
-        .fetch_optional(&mut **tx)
-        .await?)
+        .bind(world.as_bytes().as_slice()).bind(key).bind(at)
+        .fetch_optional(&mut **tx).await?)
 }
 
 pub(crate) async fn status(
@@ -116,14 +111,7 @@ pub(crate) async fn status(
         None => clock(tx).await?,
     };
     let phase = run.window().phase(&run.deadlines_ms, now);
-    Ok((
-        phase,
-        if phase == Phase::Reward {
-            run.rewards_until_ms
-        } else {
-            0
-        },
-    ))
+    Ok((phase, if phase == Phase::Reward { run.rewards_until_ms } else { 0 }))
 }
 
 /// The existing quest writer invokes these operations only after physical proof.
@@ -143,9 +131,7 @@ pub(crate) async fn admit_lightbearer(
 ) -> Result<Option<i64>, DurabilityError> {
     let participation = match action {
         Action::Visit => Participation::Visit,
-        Action::Torch => Participation::Issue {
-            permit_ms: 24 * HOUR,
-        },
+        Action::Torch => Participation::Issue { permit_ms: 24 * HOUR },
         Action::Basin(index) => Participation::Refresh(index),
         Action::Reward { all } => Participation::Claim { all },
         Action::Deed => Participation::Claim { all: true },
@@ -159,21 +145,15 @@ pub(crate) async fn admit_lightbearer(
             .chain_update(world.as_bytes())
             .chain_update(character.as_bytes())
             .chain_update(start.to_be_bytes())
-            .chain_update(
-                u32::try_from(index)
-                    .map_err(|_| DurabilityError::InvalidStoredState)?
-                    .to_be_bytes(),
-            )
+            .chain_update(u32::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?.to_be_bytes())
             .finalize();
-        let keys = [EARNED_AWARDS.basin, EARNED_AWARDS.all_basins];
+        let keys = [
+            EARNED_AWARDS.basin,
+            EARNED_AWARDS.all_basins,
+        ];
         crate::durability::account_achievement::grant_missing(
-            tx,
-            character,
-            &keys[..1 + usize::from(all)],
-            "oteryn:lightbearer",
-            &occurrence,
-        )
-        .await?;
+            tx, character, &keys[..1 + usize::from(all)], "oteryn:lightbearer", &occurrence,
+        ).await?;
     }
     Ok(Some(start))
 }
@@ -206,16 +186,8 @@ async fn admit(
              (world_id,event_key,starts_at_ms,character_id,permit_until_ms)
              VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,$5)
              ON CONFLICT DO NOTHING",
-        )
-        .bind(world)
-        .bind(key)
-        .bind(start)
-        .bind(id)
-        .bind(now.saturating_add(permit_ms))
-        .execute(&mut **tx)
-        .await?
-        .rows_affected()
-            == 1;
+        ).bind(world).bind(key).bind(start).bind(id).bind(now.saturating_add(permit_ms))
+            .execute(&mut **tx).await?.rows_affected() == 1;
         return Ok(inserted.then_some((start, false)));
     }
 
@@ -223,13 +195,7 @@ async fn admit(
         "SELECT permit_until_ms,contributions FROM game_world_timed_object_participants
          WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND starts_at_ms=$3
            AND character_id=encode($4,'hex')::uuid",
-    )
-    .bind(world)
-    .bind(key)
-    .bind(start)
-    .bind(id)
-    .fetch_optional(&mut **tx)
-    .await?;
+    ).bind(world).bind(key).bind(start).bind(id).fetch_optional(&mut **tx).await?;
     let Some((permit, credits)) = participant else {
         return Ok(None);
     };
@@ -242,25 +208,12 @@ async fn admit(
             sqlx::query(
                 "UPDATE game_world_timed_objects SET deadlines_ms=$4
                  WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND starts_at_ms=$3",
-            )
-            .bind(world)
-            .bind(key)
-            .bind(start)
-            .bind(&run.deadlines_ms)
-            .execute(&mut **tx)
-            .await?;
+            ).bind(world).bind(key).bind(start).bind(&run.deadlines_ms).execute(&mut **tx).await?;
             sqlx::query(
                 "UPDATE game_world_timed_object_participants SET contributions=contributions|$5
                  WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND starts_at_ms=$3
                    AND character_id=encode($4,'hex')::uuid",
-            )
-            .bind(world)
-            .bind(key)
-            .bind(start)
-            .bind(id)
-            .bind(bit)
-            .execute(&mut **tx)
-            .await?;
+            ).bind(world).bind(key).bind(start).bind(id).bind(bit).execute(&mut **tx).await?;
             let all = (credits | bit).count_ones() as usize == run.deadlines_ms.len();
             Ok(Some((start, all)))
         }
@@ -281,27 +234,20 @@ impl super::DurabilityRoot {
         event: &'static str,
         index: usize,
     ) -> Result<Option<i64>, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
-                    let lookup = clock(&mut tx).await?;
-                    let Some(run) = load(&mut tx, world, event, lookup, false).await? else {
-                        return Ok(None);
-                    };
-                    let now = clock(&mut tx).await?;
-                    let remaining = if run.window().phase(&run.deadlines_ms, now) == Phase::Active {
-                        run.deadlines_ms
-                            .get(index)
-                            .map(|expiry| expiry.saturating_sub(now))
-                    } else {
-                        None
-                    };
-                    super::commit_semantic_read(tx, deadline).await?;
-                    Ok(remaining)
-                })
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                let lookup = clock(&mut tx).await?;
+                let Some(run) = load(&mut tx, world, event, lookup, false).await? else {
+                    return Ok(None);
+                };
+                let now = clock(&mut tx).await?;
+                let remaining = if run.window().phase(&run.deadlines_ms, now) == Phase::Active {
+                    run.deadlines_ms.get(index).map(|expiry| expiry.saturating_sub(now))
+                } else { None };
+                super::commit_semantic_read(tx, deadline).await?;
+                Ok(remaining)
             })
-            .await
+        }).await
     }
 }

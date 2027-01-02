@@ -48,10 +48,7 @@ async fn move_charged_keg_through_depot(
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("native keg depot content")?;
-    let permit = owner
-        .optional_spell_lane_permit()
-        .await
-        .ok_or("keg depot permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("keg depot permit")?;
     let command = CommandId::new(if deposit { 920 } else { 921 }).map_err(debug)?;
     let result = owner
         .root
@@ -665,9 +662,7 @@ pub(super) async fn exercise(
                 );
                 assert_eq!(
                     owner.committed_loop_move(actor, command(610)).await,
-                    crate::gameplay_transport::ReceiptOutcome::Committed(
-                        oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
-                    ),
+                    crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved),
                 );
                 assert_eq!(state(pool, letter).await?.1, 0);
                 assert_eq!(state(pool, parcel).await?.1, 1);

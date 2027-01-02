@@ -15,9 +15,7 @@ pub async fn read_exiva_settings_receipt(
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
         command,
         character,
-    )
-    .await?
-    .map(|(matches_character, _)| matches_character))
+    ).await?.map(|(matches_character, _)| matches_character))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
-use super::fixture::{Harness, debug, id, run};
 use tokio::io::AsyncWriteExt;
+use super::fixture::{Harness, debug, id, run};
 
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
 
@@ -76,10 +76,7 @@ pub(super) fn scenario_options_impl(
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-                world,
-                "content-1",
-            )?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
         let generation = controller.active().ok_or("active")?;
         let native = generation.native_gameplay().ok_or("native")?;
         let item_key = if let ScenarioMode::Hands { incoming, .. } = mode {
@@ -323,12 +320,7 @@ pub(super) fn scenario_options_impl(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             if nested
                 || started
-                || matches!(
-                    mode,
-                    ScenarioMode::Hands { .. }
-                        | ScenarioMode::Ammo { .. }
-                        | ScenarioMode::ExplicitHead { .. }
-                )
+                || matches!(mode, ScenarioMode::Hands { .. } | ScenarioMode::Ammo { .. } | ScenarioMode::ExplicitHead { .. })
             {
                 &[4, 6, 12, 14, 179, 180]
             } else {
@@ -679,10 +671,7 @@ pub(super) fn scenario_options_impl(
         .ok_or("reloaded equipment")?;
         if let ScenarioMode::ExplicitHead { expected, .. } = mode {
             assert_eq!(
-                equipment
-                    .items
-                    .iter()
-                    .any(|item| item.item_instance_id == id(71)),
+                equipment.items.iter().any(|item| item.item_instance_id == id(71)),
                 expected == ItemMoveOutcome::Moved,
             );
             return Ok(());
@@ -713,9 +702,7 @@ pub(super) fn scenario_options_impl(
                         None,
                     )
                     .await,
-                    Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
-                        ItemMoveOutcome::Moved
-                    )),
+                    Ok(crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)),
                 );
             }
             let source_main: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")

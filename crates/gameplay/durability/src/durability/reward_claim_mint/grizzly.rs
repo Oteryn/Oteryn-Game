@@ -1,8 +1,8 @@
 //! The Grizzly holy-icon entitlement needs no separately committed MINT reservation.
 //! Reservation, existing owner application and entitlement acknowledgement share one
 //! type-2 transaction, so cancellation/restart never strands a session-bound attempt.
-use super::*;
 use crate::durability::db::commit_semantic_read;
+use super::*;
 
 impl DurabilityRoot {
     /// Historical evidence for an interrupted delivery. Waiting on the same cause

@@ -35,36 +35,22 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let record = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let binding = binding.to_vec();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    lock_loop_command(&mut tx, command).await?;
-                    let receipt = match read_quick_loot_receipt(
-                        &mut tx,
-                        command,
-                        fence,
-                        &binding,
-                        COMMAND_TYPE_STASH_ROW_ACTION,
-                    )
-                    .await?
-                    {
-                        Some(Ok(payload)) => Some(payload),
-                        Some(Err(_conflict)) => return Err(DurabilityError::InvalidStoredState),
-                        None => None,
-                    };
-                    super::super::command_replay::finish_receipt_read(tx, deadline).await?;
-                    Ok(receipt)
-                })
-            })
-            .await
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_loop_command(&mut tx, command).await?;
+            let receipt = match read_quick_loot_receipt(
+                &mut tx, command, fence, &binding, COMMAND_TYPE_STASH_ROW_ACTION,
+            ).await? {
+                Some(Ok(payload)) => Some(payload),
+                Some(Err(_conflict)) => return Err(DurabilityError::InvalidStoredState),
+                None => None,
+            };
+            super::super::command_replay::finish_receipt_read(tx, deadline).await?;
+            Ok(receipt)
+        })).await
     }
 
     pub async fn stash_row_action(

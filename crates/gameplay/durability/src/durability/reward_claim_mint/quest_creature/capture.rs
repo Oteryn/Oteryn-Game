@@ -27,11 +27,7 @@ impl QuestCreatureUseProof<'_> {
         let Target::Live { entity, .. } = self.target else {
             return Ok(false);
         };
-        let crate::foundation::RuntimeScopeRefV1::Channel {
-            world_id,
-            channel_id,
-        } = fence.runtime_scope
-        else {
+        let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
             return Ok(false);
         };
         let result = sqlx::query("INSERT INTO game_quest_creature_captures(character_id,cause_id,cause_ordinal,transition_key,world_id,channel_id,scope_generation,target_identity,target_generation,creature_key,source_item,ingress) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,encode($5,'hex')::uuid,encode($6,'hex')::uuid,$7::text::numeric,$8,$9::text::numeric,$10,encode($11,'hex')::uuid,$12) ON CONFLICT DO NOTHING")

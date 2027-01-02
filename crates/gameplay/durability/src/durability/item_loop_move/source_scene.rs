@@ -5,8 +5,7 @@ use crate::durability::map_item_mint::{
 };
 
 const MAX_SOURCE_SCENE_ITEM_MOVES: usize = 8
-    * (oteryn_protocol_oteryn::world_map::MAX_BASE_ORDINAL as usize
-        + 1
+    * (oteryn_protocol_oteryn::world_map::MAX_BASE_ORDINAL as usize + 1
         + super::super::ground_cell_limit::GROUND_CELL_ROOT_LIMIT);
 
 /// Map items one pass of [`DurabilityRoot::materialize_source_scene_items`] mints.
@@ -49,14 +48,8 @@ pub async fn with_lost_source_scene_commit_ack<T>(
     receipt_started: std::sync::Arc<tokio::sync::Notify>,
     allow_receipt: std::sync::Arc<tokio::sync::Notify>,
 ) -> T {
-    SCENE_RECEIPT_PAUSE
-        .scope(
-            (receipt_started, allow_receipt),
-            LOST_SCENE_COMMIT_ACK.scope(
-                std::cell::Cell::new(SceneCommitFault::LoseCommitAck),
-                operation,
-            ),
-        )
+    SCENE_RECEIPT_PAUSE.scope((receipt_started, allow_receipt), LOST_SCENE_COMMIT_ACK
+        .scope(std::cell::Cell::new(SceneCommitFault::LoseCommitAck), operation))
         .await
 }
 
@@ -158,20 +151,12 @@ impl DurabilityRoot {
         if !valid_scene_moves(&moves) {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let mut mints: Vec<_> = moves
-            .iter_mut()
-            .filter_map(|movement| movement.mint.as_mut())
-            .collect();
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let mut mints: Vec<_> = moves.iter_mut().filter_map(|movement| movement.mint.as_mut()).collect();
         let pass = if mints.is_empty() {
             self.issue_semantic_pass_in_turn().await?.last()
         } else {
-            match self
-                .charge_map_item_mint_work_units(record.clone(), &mut mints)
-                .await
-            {
+            match self.charge_map_item_mint_work_units(record.clone(), &mut mints).await {
                 Ok(pass) => pass,
                 Err(MapItemMintError::Unavailable(error)) => return Err(error),
                 Err(_) => return Ok(Err(LoopMoveRefusal::Rejected)),
@@ -181,92 +166,49 @@ impl DurabilityRoot {
         let mut commit_started = false;
         let mut context = (permit, content, &mut commit_started);
         let result = pass
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    let (permit, content, commit_started) = context;
-                    let mut tx =
-                        super::super::db::begin_type2_transaction(holder, deadline).await?;
-                    let attempt: LoopResult<()> = async {
-                        for SourceSceneItemMove {
-                            command,
-                            mut request,
-                            mint,
-                            exact_ground,
-                        } in moves
-                        {
-                            if let Some(mint) = mint {
-                                request.item = materialize_scene_source(
-                                    &mut tx, permit, &record, &node, &fence, &mint,
-                                )
-                                .await?;
-                            }
-                            sqlx::query("SET CONSTRAINTS ALL DEFERRED")
-                                .execute(&mut **tx)
-                                .await?;
-                            let intent = intent_bytes(fence.character_id, &request)?;
-                            lock_loop_command(&mut tx, command).await?;
-                            if let Some(replay) =
-                                committed_loop_move(&mut tx, command, fence.character_id, &intent)
-                                    .await?
-                            {
-                                replay.map_err(LoopError::Refused)?;
-                            } else {
-                                apply_loop_move_with_source_policy(
-                                    &mut tx,
-                                    Some(permit),
-                                    &record,
-                                    &node,
-                                    &fence,
-                                    command,
-                                    *content,
-                                    &request,
-                                    &intent,
-                                    None,
-                                    None,
-                                    None,
-                                    None,
-                                    true,
-                                    &[],
-                                    None,
-                                    exact_ground.as_ref(),
-                                    None,
-                                    None,
-                                )
-                                .await?;
-                            }
+            .run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+                let (permit, content, commit_started) = context;
+                let mut tx = super::super::db::begin_type2_transaction(holder, deadline).await?;
+                let attempt: LoopResult<()> = async {
+                    for SourceSceneItemMove { command, mut request, mint, exact_ground } in moves {
+                        if let Some(mint) = mint {
+                            request.item = materialize_scene_source(
+                                &mut tx, permit, &record, &node, &fence, &mint,
+                            ).await?;
                         }
-                        Ok(())
-                    }
-                    .await;
-                    match attempt {
-                        Ok(()) => {
-                            **commit_started = true;
-                            tx.commit(deadline).await?;
-                            #[cfg(feature = "test-support")]
-                            if LOST_SCENE_COMMIT_ACK.try_with(|state| {
-                                state.replace(SceneCommitFault::RefuseReceiptRead)
-                                    == SceneCommitFault::LoseCommitAck
-                            }) == Ok(true)
-                            {
-                                return Err(DurabilityError::CommitOutcomeUnknown);
-                            }
-                            Ok(Ok(()))
+                        sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
+                        let intent = intent_bytes(fence.character_id, &request)?;
+                        lock_loop_command(&mut tx, command).await?;
+                        if let Some(replay) = committed_loop_move(&mut tx, command, fence.character_id, &intent).await? {
+                            replay.map_err(LoopError::Refused)?;
+                        } else {
+                            apply_loop_move_with_source_policy(
+                                &mut tx, Some(permit), &record, &node, &fence, command, *content,
+                                &request, &intent, None, None, None, None, true, &[], None, exact_ground.as_ref(), None, None,
+                            ).await?;
                         }
-                        Err(error) => loop_error(error).map(Err),
                     }
-                })
-            })
-            .await;
+                    Ok(())
+                }.await;
+                match attempt {
+                    Ok(()) => {
+                        **commit_started = true;
+                        tx.commit(deadline).await?;
+                        #[cfg(feature = "test-support")]
+                        if LOST_SCENE_COMMIT_ACK.try_with(|state|
+                            state.replace(SceneCommitFault::RefuseReceiptRead) == SceneCommitFault::LoseCommitAck
+                        ) == Ok(true) {
+                            return Err(DurabilityError::CommitOutcomeUnknown);
+                        }
+                        Ok(Ok(()))
+                    }
+                    Err(error) => loop_error(error).map(Err),
+                }
+            })).await;
         match result {
-            Err(error)
-                if commit_started
-                    && !matches!(
-                        error,
-                        DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
-                    ) =>
-            {
-                Err(DurabilityError::CommitOutcomeUnknown)
-            }
+            Err(error) if commit_started && !matches!(
+                error, DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+            ) => Err(DurabilityError::CommitOutcomeUnknown),
             result => result,
         }
     }
@@ -294,41 +236,29 @@ impl DurabilityRoot {
             }
             _ => {}
         }
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let mut request = request;
         self.issue_semantic_pass_in_turn()
             .await?
-            .run_with_context(&mut request, move |holder, deadline, request| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    if !super::super::character_authority::recovery_fence_is_current(
-                        &mut tx, &record, true,
-                    )
-                    .await?
-                    {
-                        return Ok(SourceSceneReceipt::RecoverySuperseded);
-                    }
-                    let read: LoopResult<_> = async {
-                        let intent = intent_bytes(character, request)?;
-                        lock_loop_command(&mut tx, command).await?;
-                        committed_loop_move(&mut tx, command, character, &intent).await
-                    }
-                    .await;
-                    let receipt = match read {
-                        Ok(Some(Ok(_))) => SourceSceneReceipt::Committed,
-                        Ok(None) => SourceSceneReceipt::Absent,
-                        Ok(Some(Err(_))) => SourceSceneReceipt::Conflict,
-                        Err(error) => {
-                            return loop_error(error).map(|_| SourceSceneReceipt::Conflict);
-                        }
-                    };
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(receipt)
-                })
-            })
+            .run_with_context(&mut request, move |holder, deadline, request| Box::pin(async move {
+                let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                if !super::super::character_authority::recovery_fence_is_current(&mut tx, &record, true).await? {
+                    return Ok(SourceSceneReceipt::RecoverySuperseded);
+                }
+                let read: LoopResult<_> = async {
+                    let intent = intent_bytes(character, request)?;
+                    lock_loop_command(&mut tx, command).await?;
+                    committed_loop_move(&mut tx, command, character, &intent).await
+                }.await;
+                let receipt = match read {
+                    Ok(Some(Ok(_))) => SourceSceneReceipt::Committed,
+                    Ok(None) => SourceSceneReceipt::Absent,
+                    Ok(Some(Err(_))) => SourceSceneReceipt::Conflict,
+                    Err(error) => return loop_error(error).map(|_| SourceSceneReceipt::Conflict),
+                };
+                super::super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(receipt)
+            }))
             .await
     }
 }

@@ -10,14 +10,14 @@
     reason = "spell import candidate; awaits its production owner caller"
 )]
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
-use super::db::begin_semantic_transaction;
+use super::db::{begin_semantic_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
 use crate::domain::{CharacterId, CharacterRevision, WorldId};
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::GameSessionId;
 use sqlx::Row;
 

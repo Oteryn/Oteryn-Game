@@ -1,10 +1,10 @@
 //! I19 extends the existing craft receipt and fenced consume/mint owner.
+use crate::durability::item_imbuement::CRAFT_ITEMS;
 use super::super::character_last_position::{
     LastPositionKey, LastPositionRecord, LastPositionWrite,
 };
 use super::super::item_loop_move::LoopError;
 use super::*;
-use crate::durability::item_imbuement::CRAFT_ITEMS;
 use oteryn_gameplay_items::item_craft::enchanting as rules;
 
 #[derive(Debug, Clone)]
@@ -147,23 +147,15 @@ pub(super) async fn write<C: ItemLoopContent>(
     }
     // Both inputs are carried. Replacing them with a lighter item needs no
     // capacity from other inventory, whose weight may be unqualified.
-    if let Some(added_weight) = output_weight
-        .checked_sub(consumed_weight)
-        .filter(|w| *w > 0)
-    {
-        let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await
-        {
+    if let Some(added_weight) = output_weight.checked_sub(consumed_weight).filter(|w| *w > 0) {
+        let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await {
             Ok(weight) => weight,
             Err(LoopError::Refused(_)) => return Ok(UseDisposition::NotPossible),
             Err(LoopError::Durability(error)) => return Err(error),
             Err(LoopError::Database(error)) => return Err(error.into()),
         };
-        let capacity =
-            read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
-        if carried
-            .checked_add(added_weight)
-            .is_none_or(|weight| weight > capacity)
-        {
+        let capacity = read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
+        if carried.checked_add(added_weight).is_none_or(|weight| weight > capacity) {
             return Ok(UseDisposition::NotPossible);
         }
     }
@@ -195,13 +187,11 @@ pub(super) async fn write<C: ItemLoopContent>(
         let Some(policy) = native.item_policy(&output.production_key, &output.revision_ref) else {
             return Ok(UseDisposition::NotPossible);
         };
-        let qualified =
-            super::super::spell_items_abi::QualifiedItemDefinition::from_native_policy(policy)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-        if !qualified
-            .decay
-            .is_some_and(|decay| decay.target.as_ref() == Some(station))
-        {
+        let qualified = super::super::spell_items_abi::QualifiedItemDefinition::from_native_policy(
+            policy,
+        )
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if !qualified.decay.is_some_and(|decay| decay.target.as_ref() == Some(station)) {
             return Ok(UseDisposition::NotPossible);
         }
         // The Global Rainbow Shield has a 15-minute enchantment for every element.
@@ -252,12 +242,7 @@ pub(super) async fn write<C: ItemLoopContent>(
     sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES($1::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::uuid)")
         .bind(&item).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(ordinal.to_string()).bind(&transaction).execute(&mut ***tx).await?;
     super::super::spell_item_temporal::schedule_action_item_in_transaction(
-        tx,
-        &transaction,
-        1,
-        &outputs[0],
-        digest,
-        occurred,
+        tx, &transaction, 1, &outputs[0], digest, occurred,
     )
     .await?;
     if let Some(charges) = rule.charges {

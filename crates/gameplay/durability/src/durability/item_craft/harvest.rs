@@ -528,9 +528,6 @@ mod tests {
             ))),
             Err(DurabilityError::CommitOutcomeUnknown)
         ));
-        assert!(
-            equipment_refused::<()>(Err(EquipmentError::Database(sqlx::Error::PoolTimedOut)))
-                .is_err()
-        );
+        assert!(equipment_refused::<()>(Err(EquipmentError::Database(sqlx::Error::PoolTimedOut))).is_err());
     }
 }

@@ -40,9 +40,11 @@ pub struct EscrowEntry {
 
 impl LockedBook<'_, '_> {
     async fn now(&mut self) -> Result<i64> {
-        Ok(sqlx::query_scalar("SELECT public.game_market_now_us()")
-            .fetch_one(&mut **self.tx)
-            .await?)
+        Ok(sqlx::query_scalar(
+            "SELECT public.game_market_now_us()",
+        )
+        .fetch_one(&mut **self.tx)
+        .await?)
     }
     pub async fn offer(&mut self, id: MarketOfferId) -> Result<Option<Offer>> {
         let row=sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND definition_key=$3 FOR UPDATE")

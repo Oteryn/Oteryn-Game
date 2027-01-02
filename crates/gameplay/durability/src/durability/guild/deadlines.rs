@@ -30,9 +30,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         world: crate::foundation::WorldId,
     ) -> Result<Vec<GuildPremiumCandidate>> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| GuildError::NotCurrent)?;
+        let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
@@ -68,27 +66,13 @@ impl DurabilityRoot {
         candidate: &GuildPremiumCandidate,
         premium: &impl PremiumGateOwner,
     ) -> Result<()> {
-        let count = premium
-            .with_premium_batch_gate(&candidate.accounts, |statuses, tx| {
-                Box::pin(async move {
-                    tx.is_none().then(|| {
-                        statuses
-                            .iter()
-                            .filter(|status| matches!(status, PremiumStatus::Current))
-                            .count()
-                    })
-                })
+        let count = premium.with_premium_batch_gate(&candidate.accounts, |statuses, tx| {
+            Box::pin(async move {
+                tx.is_none().then(|| statuses.iter().filter(|status| matches!(status, PremiumStatus::Current)).count())
             })
-            .await?;
+        }).await?;
         if let Some(count) = count {
-            self.run_guild_deadline(
-                authority,
-                node,
-                world,
-                candidate.guild,
-                Some((&candidate.accounts, count)),
-            )
-            .await?;
+            self.run_guild_deadline(authority, node, world, candidate.guild, Some((&candidate.accounts, count))).await?;
         }
         Ok(())
     }
@@ -130,8 +114,7 @@ impl DurabilityRoot {
         world: crate::foundation::WorldId,
         guild: GuildId,
     ) -> Result<GuildDeadlineOutcome> {
-        self.run_guild_deadline(authority, node, world, guild, None)
-            .await
+        self.run_guild_deadline(authority, node, world, guild, None).await
     }
 
     async fn run_guild_deadline(
@@ -161,8 +144,7 @@ impl DurabilityRoot {
                     {
                         return Err(DurabilityError::Unavailable);
                     }
-                    let outcome =
-                        start_deadline_disband(&mut tx, &node, world, guild, premium).await;
+                    let outcome = start_deadline_disband(&mut tx, &node, world, guild, premium).await;
                     match outcome {
                         Ok(outcome) => {
                             commit_semantic_transaction(tx, deadline).await?;
@@ -256,10 +238,7 @@ async fn start_deadline_disband(
         }
         let current: Vec<String> = sqlx::query_scalar("SELECT account_id::text FROM game_account_guild_leadership WHERE guild_id=encode($1,'hex')::uuid ORDER BY game_account_guild_leadership.account_id")
             .bind(guild.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
-        let current = current
-            .iter()
-            .map(|id| uuid_text(id))
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let current = current.iter().map(|id| uuid_text(id)).collect::<std::result::Result<Vec<_>,_>>()?;
         if current != accounts {
             return Ok(GuildDeadlineOutcome::NoLongerDue);
         }
@@ -271,9 +250,9 @@ async fn start_deadline_disband(
              RETURNING premium_deficit_since")
             .bind(guild.as_bytes().as_slice()).bind(now).bind(count >= 5)
             .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_optional(&mut **tx).await?;
-        if !since.flatten().is_some_and(|since| {
-            i128::from(now) - i128::from(since) > i128::from(PREMIUM_DEFICIT_GRACE_MS)
-        }) {
+        if !since.flatten().is_some_and(|since| i128::from(now) - i128::from(since)
+            > i128::from(PREMIUM_DEFICIT_GRACE_MS))
+        {
             return Ok(GuildDeadlineOutcome::NoLongerDue);
         }
         4
@@ -284,12 +263,7 @@ async fn start_deadline_disband(
         } else {
             GuildDeadlineJob::ViceDeficit
         };
-        if !job.due(
-            state,
-            row.try_get("formation_deadline")?,
-            row.try_get("vice_deficit_since")?,
-            now,
-        ) {
+        if !job.due(state, row.try_get("formation_deadline")?, row.try_get("vice_deficit_since")?, now) {
             return Ok(GuildDeadlineOutcome::NoLongerDue);
         }
         // New World mutations require the current assignment; replay only requires a live node.

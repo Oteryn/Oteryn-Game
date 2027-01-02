@@ -1,4 +1,5 @@
 //! LOOP-TRAIN-1: DB-clock markers and native build participant in one physical transaction.
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
     current_gameplay_fence_in_transaction,
@@ -16,12 +17,13 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_build::BuildFormula;
 use crate::domain::{CharacterId, CharacterRevision};
-use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_content::content::{
     character_progression_content::CharacterProgressionContent,
     training_formula::CompiledTrainingFormula,
 };
-use oteryn_gameplay_progression::loop_training::{TrainingRates, add_gain, plan_offline};
+use oteryn_gameplay_progression::loop_training::{
+    TrainingRates, add_gain, plan_offline,
+};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
@@ -319,16 +321,14 @@ fn settle_offline_gain(
             .stored_required(legacy, before.vocation(), family, pair.0 + 1)
             .ok_or(DurabilityError::Unavailable)?;
         u64::try_from(
-            u128::from(pair.1) * u128::from(context.rates.percent_scale)
-                / u128::from(required.max(1)),
+            u128::from(pair.1) * u128::from(context.rates.percent_scale) / u128::from(required.max(1)),
         )
         .map_err(unavailable)
     };
-    if old.0 != new.0 || percent(old, before.legacy_mana())? != percent(new, after.legacy_mana())? {
-        let shield = scale_gain(
-            u64::from(training_seconds / context.rates.offline_divisors[6]),
-            rate,
-        );
+    if old.0 != new.0
+        || percent(old, before.legacy_mana())? != percent(new, after.legacy_mana())?
+    {
+        let shield = scale_gain(u64::from(training_seconds / context.rates.offline_divisors[6]), rate);
         after = add_gain(&after, &context.formula, 6, shield).map_err(unavailable)?;
     }
     Ok(after)

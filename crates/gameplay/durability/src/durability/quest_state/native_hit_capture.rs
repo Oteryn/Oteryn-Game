@@ -108,9 +108,7 @@ impl PreparedQuestHit {
                 && target.sub_ordinal == sub_ordinal
                 && match target.raid {
                     Some(identity) => witness.raid_subject() == Some(identity),
-                    None => {
-                        item == fields.identity.item && spell == fields.identity.spell.as_deref()
-                    }
+                    None => item == fields.identity.item && spell == fields.identity.spell.as_deref(),
                 }
         }) else {
             return false;
@@ -119,11 +117,7 @@ impl PreparedQuestHit {
         let Some(fields) = self.armed.take() else {
             return false;
         };
-        self.pending = Some(NativeQuestHit::from_committed(
-            fields.identity,
-            raid,
-            witness,
-        ));
+        self.pending = Some(NativeQuestHit::from_committed(fields.identity, raid, witness));
         true
     }
     pub fn pending(&self) -> Option<&NativeQuestHit> {

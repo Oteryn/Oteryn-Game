@@ -1,4 +1,5 @@
 //! Command-retained banker and native item-use conversion of carried coins only.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
 use super::character_progression::CurrentCharacterGameplayFence;
@@ -17,7 +18,6 @@ use crate::domain::{
     CharacterRevision,
     timed_item::{ExpireReason, TimedValues},
 };
-use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_economy::coin_exchange::{
     CoinExchange, ExchangeRefusal, ExchangeUse, qualify, qualify_item_use,
@@ -127,44 +127,30 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock(&mut tx, command).await?;
-                    let result = if let Some(row) = read(&mut tx, command).await? {
-                        if row.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
-                            || row.try_get::<Vec<u8>, _>("world")?
-                                != fence.runtime_scope.world_id().as_bytes()
-                            || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_some()
-                            || row.try_get::<Vec<u8>, _>("npc_identity")? != npc_identity
-                            || row.try_get::<String, _>("npc_generation")?
-                                != npc_generation.to_string()
-                        {
-                            return Err(DurabilityError::InvalidStoredState);
-                        }
-                        let result = row.try_get::<i16, _>("result")?;
-                        Some(if result == 0 {
-                            NpcCoinExchangeReceipt::Pending
-                        } else {
-                            NpcCoinExchangeReceipt::Settled(
-                                receipt_line(from_code(row.try_get("exchange")?)?, result)?
-                                    .to_owned(),
-                            )
-                        })
-                    } else {
-                        None
-                    };
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock(&mut tx, command).await?;
+            let result = if let Some(row) = read(&mut tx, command).await? {
+                if row.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
+                    || row.try_get::<Vec<u8>, _>("world")? != fence.runtime_scope.world_id().as_bytes()
+                    || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_some()
+                    || row.try_get::<Vec<u8>, _>("npc_identity")? != npc_identity
+                    || row.try_get::<String, _>("npc_generation")? != npc_generation.to_string()
+                {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let result = row.try_get::<i16, _>("result")?;
+                Some(if result == 0 {
+                    NpcCoinExchangeReceipt::Pending
+                } else {
+                    NpcCoinExchangeReceipt::Settled(receipt_line(from_code(row.try_get("exchange")?)?, result)?.to_owned())
                 })
-            })
-            .await
+            } else { None };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await
     }
 
     /// Read the result of the original plain coin USE under its session and command key.
@@ -178,57 +164,47 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    lock(&mut tx, command).await?;
-                    let result = match read(&mut tx, command).await? {
-                        Some(row) => {
-                            let character: Vec<u8> = row.try_get("character")?;
-                            let world: Vec<u8> = row.try_get("world")?;
-                            if character != fence.character_id.as_bytes()
-                                || world != fence.runtime_scope.world_id().as_bytes()
-                            {
-                                return Err(DurabilityError::InvalidStoredState);
-                            }
-                            let source = row
-                                .try_get::<Option<Vec<u8>>, _>("item_source")?
-                                .ok_or(DurabilityError::InvalidStoredState)?
-                                .try_into()
-                                .map_err(|_| DurabilityError::InvalidStoredState)?;
-                            match row.try_get::<i16, _>("result")? {
-                                0 => {
-                                    let converter = match (
-                                        row.try_get::<Option<Vec<u8>>, _>("converter_source")?,
-                                        row.try_get::<Option<i16>, _>("converter_kind")?,
-                                    ) {
-                                        (None, None) => None,
-                                        (Some(id), Some(1)) => Some(CoinConverter::Gold(
-                                            id.try_into()
-                                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                                        )),
-                                        _ => return Err(DurabilityError::InvalidStoredState),
-                                    };
-                                    Some(CoinUseReceipt::Pending { source, converter })
-                                }
-                                1 => Some(CoinUseReceipt::Finalized(true)),
-                                2..=4 => Some(CoinUseReceipt::Finalized(false)),
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_type2_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock(&mut tx, command).await?;
+            let result = match read(&mut tx, command).await? {
+                Some(row) => {
+                    let character: Vec<u8> = row.try_get("character")?;
+                    let world: Vec<u8> = row.try_get("world")?;
+                    if character != fence.character_id.as_bytes()
+                        || world != fence.runtime_scope.world_id().as_bytes()
+                    {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    let source = row.try_get::<Option<Vec<u8>>, _>("item_source")?
+                        .ok_or(DurabilityError::InvalidStoredState)?
+                        .try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
+                    match row.try_get::<i16, _>("result")? {
+                        0 => {
+                            let converter = match (
+                                row.try_get::<Option<Vec<u8>>, _>("converter_source")?,
+                                row.try_get::<Option<i16>, _>("converter_kind")?,
+                            ) {
+                                (None, None) => None,
+                                (Some(id), Some(1)) => Some(CoinConverter::Gold(
+                                    id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+                                )),
                                 _ => return Err(DurabilityError::InvalidStoredState),
-                            }
+                            };
+                            Some(CoinUseReceipt::Pending { source, converter })
                         }
-                        None => None,
-                    };
-                    tx.commit_read(deadline).await?;
-                    Ok(result)
-                })
-            })
-            .await
+                        1 => Some(CoinUseReceipt::Finalized(true)),
+                        2..=4 => Some(CoinUseReceipt::Finalized(false)),
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    }
+                }
+                None => None,
+            };
+            tx.commit_read(deadline).await?;
+            Ok(result)
+        })).await
     }
 
     /// Accept a banker request or one exact item-use source, or resume its retained command.
@@ -415,10 +391,7 @@ tokio::task_local! {
 pub async fn with_interrupted_coin_acceptance<F: std::future::Future>(
     operation: F,
 ) -> (F::Output, bool) {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
     let armed = Arc::new(AtomicBool::new(true));
     let result = INTERRUPT_COIN_ACCEPTANCE
@@ -431,24 +404,17 @@ pub async fn with_interrupted_coin_acceptance<F: std::future::Future>(
 #[cfg(any(test, feature = "test-support"))]
 pub async fn with_interrupted_coin_finalization<F: std::future::Future>(operation: F) -> F::Output {
     INTERRUPT_COIN_FINALIZATION
-        .scope(
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            operation,
-        )
+        .scope(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), operation)
         .await
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn with_stalled_coin_acceptance<F: std::future::Future>(
-    operation: F,
-) -> (F::Output, bool) {
+pub async fn with_stalled_coin_acceptance<F: std::future::Future>(operation: F) -> (F::Output, bool) {
     with_stalled_coin_commit("acceptance", operation).await
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn with_stalled_coin_finalization<F: std::future::Future>(
-    operation: F,
-) -> (F::Output, bool) {
+pub async fn with_stalled_coin_finalization<F: std::future::Future>(operation: F) -> (F::Output, bool) {
     with_stalled_coin_commit("finalization", operation).await
 }
 
@@ -458,16 +424,11 @@ pub async fn with_stalled_coin_lookup<F: std::future::Future>(operation: F) -> (
 }
 
 #[cfg(any(test, feature = "test-support"))]
-async fn with_stalled_coin_commit<F: std::future::Future>(
-    phase: &'static str,
-    operation: F,
-) -> (F::Output, bool) {
-    STALL_COIN_COMMIT
-        .scope((phase, std::cell::Cell::new(false)), async {
-            let result = operation.await;
-            (result, STALL_COIN_COMMIT.with(|(_, state)| state.get()))
-        })
-        .await
+async fn with_stalled_coin_commit<F: std::future::Future>(phase: &'static str, operation: F) -> (F::Output, bool) {
+    STALL_COIN_COMMIT.scope((phase, std::cell::Cell::new(false)), async {
+        let result = operation.await;
+        (result, STALL_COIN_COMMIT.with(|(_, state)| state.get()))
+    }).await
 }
 
 /// Temporary, exact-command diagnostics consumed only by the native coin fixture.

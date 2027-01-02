@@ -139,7 +139,9 @@ mod whisper_moss;
 pub use quest::{QuestCarriedUse, QuestRewardAdmission, QuestRewardFeePayment};
 pub use quest_actor_conditions::{QuestActorConditionProof, active_conditions};
 mod santa;
-pub use santa::{SANTA_PRESENT_CLAIM, SantaPresentRequest, santa_present_items};
+pub use santa::{
+    SANTA_PRESENT_CLAIM, SantaPresentRequest, santa_present_items,
+};
 mod soul_war;
 mod tibiadrome;
 mod viola_book;
@@ -1743,8 +1745,7 @@ fn validate_request(request: &RewardClaimMintRequest) -> Result<()> {
     if request.quantity == 0
         || (request.backpack_outputs && !request.additional_items.is_empty())
         || (request.cooldown_hours.is_some()
-            && (request.quest_transition.is_some()
-                || request.achievement.is_some()
+            && (request.quest_transition.is_some() || request.achievement.is_some()
                 || whisper_moss::is_original(request)))
     {
         return Err(RewardClaimMintError::InvalidInput);
@@ -2248,15 +2249,9 @@ mod tests {
         );
         let before = intent_binding(&repeat, character).expect("cooldown binding");
         repeat.cooldown_hours = std::num::NonZeroU16::new(169);
-        assert_ne!(
-            before,
-            intent_binding(&repeat, character).expect("new cooldown binding")
-        );
+        assert_ne!(before, intent_binding(&repeat, character).expect("new cooldown binding"));
         repeat.quest_transition = Some("oteryn:quest-transition/test.chest".into());
-        assert!(matches!(
-            validate_request(&repeat),
-            Err(RewardClaimMintError::InvalidInput)
-        ));
+        assert!(matches!(validate_request(&repeat), Err(RewardClaimMintError::InvalidInput)));
     }
 
     #[test]

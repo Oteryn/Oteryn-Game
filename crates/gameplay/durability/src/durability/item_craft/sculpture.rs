@@ -1,10 +1,10 @@
+use super::*;
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use super::super::ground_cell_limit::{GroundCellAdmissionError, GroundCellLimitError};
 use super::super::item_mint::{GroundPlacement, uuid_text};
 use super::super::item_mint_audit::Type2Transaction;
 use super::super::spell_item_transaction::SpellItemError;
 use super::super::spell_owner_commit::SpellLanePermit;
-use super::*;
-use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 
 /// Current map custody for an on-ground sculpture material.
 #[derive(Clone, Debug)]
@@ -43,39 +43,22 @@ impl GroundContext<'_> {
         placement: &GroundPlacement,
         output: &Value,
     ) -> Result<Result<(), UseDisposition>, DurabilityError> {
-        let id = uuid_text(
-            output["item"]
-                .as_str()
-                .ok_or(DurabilityError::InvalidStoredState)?,
-        )?;
+        let id = uuid_text(output["item"].as_str().ok_or(DurabilityError::InvalidStoredState)?)?;
         match super::super::ground_cell_limit::check_ground_cell_root_insert_with_recovery(
-            tx,
-            permit,
-            self.recovery,
-            self.node,
+            tx, permit, self.recovery, self.node,
             (fence.runtime_scope, fence.scope_ownership_generation.get()),
-            placement,
-            &id,
-        )
-        .await
-        {
+            placement, &id,
+        ).await {
             Ok(()) => Ok(Ok(())),
-            Err(GroundCellAdmissionError::Limit(GroundCellLimitError::NotEnoughRoom)) => {
-                Ok(Err(UseDisposition::NoRoom))
-            }
-            Err(GroundCellAdmissionError::Limit(GroundCellLimitError::IncompatibleInput)) => {
-                Ok(Err(UseDisposition::NotPossible))
-            }
-            Err(GroundCellAdmissionError::Source(
-                SpellItemError::Rejected(_) | SpellItemError::FieldCapabilityRefused,
-            )) => Ok(Err(UseDisposition::Rejected)),
-            Err(GroundCellAdmissionError::Source(SpellItemError::Database(error))) => {
-                Err(error.into())
-            }
+            Err(GroundCellAdmissionError::Limit(GroundCellLimitError::NotEnoughRoom)) =>
+                Ok(Err(UseDisposition::NoRoom)),
+            Err(GroundCellAdmissionError::Limit(GroundCellLimitError::IncompatibleInput)) =>
+                Ok(Err(UseDisposition::NotPossible)),
+            Err(GroundCellAdmissionError::Source(SpellItemError::Rejected(_) | SpellItemError::FieldCapabilityRefused)) =>
+                Ok(Err(UseDisposition::Rejected)),
+            Err(GroundCellAdmissionError::Source(SpellItemError::Database(error))) => Err(error.into()),
             Err(GroundCellAdmissionError::Source(SpellItemError::Durability(error))) => Err(error),
-            Err(GroundCellAdmissionError::Source(SpellItemError::Training(_))) => {
-                Err(DurabilityError::Unavailable)
-            }
+            Err(GroundCellAdmissionError::Source(SpellItemError::Training(_))) => Err(DurabilityError::Unavailable),
         }
     }
 }
@@ -112,12 +95,7 @@ pub(super) fn ground_proof(
     placement: &GroundPlacement,
 ) -> Result<Value, DurabilityError> {
     let (_, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let hex = |bytes: &[u8]| {
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
+    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     Ok(json!({
         "channel": hex(channel.as_bytes()),
         "generation": fence.scope_ownership_generation.get().to_string(),
@@ -162,9 +140,7 @@ pub(super) async fn nested_marble_destination<C: ItemLoopContent>(
     use oteryn_gameplay_items::quick_loot::Recipient;
 
     let targets = super::super::character_quick_loot::load_obtain(tx, character.as_bytes()).await?;
-    let main: [u8; 16] = backpack
-        .try_into()
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let main: [u8; 16] = backpack.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
     let target = |recipient| match recipient {
         Recipient::Container(id) => Some(id),
         Recipient::MainContainer => Some(main),

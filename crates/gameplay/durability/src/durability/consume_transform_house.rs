@@ -16,8 +16,8 @@ pub(in crate::durability) use decorations::{completion_kit, transform_allowed};
 #[path = "consume_transform_house/timed_decorations.rs"]
 mod timed_decorations;
 
-pub use decorations::is_placed_house_rotatable;
 pub(in crate::durability) use decorations::native_rotation_key;
+pub use decorations::is_placed_house_rotatable;
 
 /// The actual House actor owner constructs this context. Neither wire positions nor
 /// a Channel equipment fence can stand in for the current named-House lease.
@@ -299,8 +299,7 @@ async fn read_house_item_action_receipt(
             Ok(ConsumeTransformResult::refused(UseDisposition::Rejected))
         }
     })
-    .transpose()
-    .map_err(crate::durability::command_replay::receipt_read_error)
+    .transpose().map_err(crate::durability::command_replay::receipt_read_error)
 }
 
 async fn house_access_granted(
@@ -643,10 +642,8 @@ fn rotation_binding_valid(context: &HouseActionContext, request: &ConsumeTransfo
     let generic = oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE.to_be_bytes();
     if let Some(bytes) = request.intent.strip_prefix(&generic) {
         return context.rotation.is_some()
-            && matches!(
-                oteryn_protocol_oteryn::item_rotate::decode(bytes),
-                Ok(oteryn_protocol_oteryn::world_object::UseTarget::Item(_))
-            );
+            && matches!(oteryn_protocol_oteryn::item_rotate::decode(bytes),
+                Ok(oteryn_protocol_oteryn::world_object::UseTarget::Item(_)));
     }
     let encoded = request.intent.strip_prefix(prefix.as_slice());
     match (context.rotation, encoded) {

@@ -96,30 +96,23 @@ impl DurabilityRoot {
         action: HouseMoveOutCommand,
     ) -> Result<Option<HouseMoveOutReply>> {
         let p = command_binding(fence, &house, command, action)?;
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| HouseDispositionError::AuthorityChanged)?;
+        let recovery = authority.record_for(self).map_err(|_| HouseDispositionError::AuthorityChanged)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let value = port(&mut tx, &node, "receipt", &p).await?;
-                    let result = if value.is_null() {
-                        Ok(None)
-                    } else if value.get("refusal").is_some() {
-                        Err(HouseDispositionError::Conflict)
-                    } else {
-                        reply(&value).map(Some)
-                    };
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
-            })
-            .await?
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let value = port(&mut tx, &node, "receipt", &p).await?;
+            let result = if value.is_null() {
+                Ok(None)
+            } else if value.get("refusal").is_some() {
+                Err(HouseDispositionError::Conflict)
+            } else {
+                reply(&value).map(Some)
+            };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?
     }
 
     /// Single-property owner projection. No player identity comes from the request payload.
@@ -298,28 +291,12 @@ pub(in crate::durability) async fn write_disposition_audit(
 }
 
 /// Current named-House actor proofs accompany the exact physical disposition audit.
-pub(in crate::durability) async fn write_actor_disposition_audit(
-    tx: &mut Transaction<'_, Postgres>,
-    node: &NodeIncarnationProof,
-    actor: &Value,
-    operation: &str,
-) -> std::result::Result<(), DurabilityError> {
-    let mut p = serde_json::json!({});
-    for key in [
-        "world",
-        "channel",
-        "generation",
-        "instance",
-        "session",
-        "character",
-        "connection",
-        "lease",
-    ] {
-        if let Some(value) = actor.get(key) {
-            p[key] = value.clone();
-        }
+pub(in crate::durability) async fn write_actor_disposition_audit(tx: &mut Transaction<'_,Postgres>,node:&NodeIncarnationProof,actor:&Value,operation:&str)->std::result::Result<(),DurabilityError> {
+    let mut p=serde_json::json!({});
+    for key in ["world","channel","generation","instance","session","character","connection","lease"] {
+        if let Some(value)=actor.get(key) {p[key]=value.clone();}
     }
-    audit::write(tx, node, &p, operation).await
+    audit::write(tx,node,&p,operation).await
 }
 
 pub(super) fn scope_payload(scope: RuntimeScopeRefV1, generation: u64) -> Result<Value> {
@@ -409,10 +386,7 @@ mod refusal_tests {
             ("house_sale_pending", "HouseSalePending"),
             ("replay_conflict", "Conflict"),
         ] {
-            assert_eq!(
-                format!("{:?}", house_move_out_refusal(Some(code))),
-                expected
-            );
+            assert_eq!(format!("{:?}", house_move_out_refusal(Some(code))), expected);
         }
         assert!(matches!(
             house_move_out_refusal(Some("unknown")),

@@ -1,8 +1,8 @@
 //! Locked-level blessing quote and held set, consuming the admitted content owner.
+use crate::durability::npc_trade::PURCHASE_RULES;
 use super::DurabilityError;
 use super::npc_purchase::{PurchaseRefusal, PurchaseService};
 use crate::domain::CharacterId;
-use crate::durability::npc_trade::PURCHASE_RULES;
 use oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue;
 use sqlx::PgConnection;
 
@@ -58,21 +58,15 @@ pub(super) async fn quote(
     if held {
         return Ok(Err(PurchaseRefusal::AlreadyHeld));
     }
-    if service.key()
-        == oteryn_gameplay_content::content::npc_catalogue::premium_services::PHOENIX_SERVICE
-    {
+    if service.key() == oteryn_gameplay_content::content::npc_catalogue::premium_services::PHOENIX_SERVICE {
         let prepared: Option<bool> = sqlx::query_scalar("SELECT active FROM game_character_phoenix_prerequisites WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
             .bind(character.as_bytes().as_slice()).fetch_optional(&mut *connection).await?;
-        if prepared != Some(true) {
-            return Ok(Err(PurchaseRefusal::NotEligible));
-        }
+        if prepared != Some(true) { return Ok(Err(PurchaseRefusal::NotEligible)); }
     }
     if service.key() == PURCHASE_RULES.twist_service {
         let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid AND blessing_key<>'oteryn:blessing.twist_of_fate') OR game_s10_has_carried_amulet(encode($1,'hex')::uuid)")
             .bind(character.as_bytes().as_slice()).fetch_one(&mut *connection).await?;
-        if !eligible {
-            return Ok(Err(PurchaseRefusal::NotEligible));
-        }
+        if !eligible { return Ok(Err(PurchaseRefusal::NotEligible)); }
     }
     Ok(Ok((
         blessing.price(level),

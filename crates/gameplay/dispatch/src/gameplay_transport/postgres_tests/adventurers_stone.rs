@@ -299,7 +299,10 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             .await;
         assert_eq!(use_outcome.disposition, UseDisposition::Committed);
         assert_eq!(saved_position(&owner, current).await?, ARRIVAL);
-        assert_eq!(stored_origin(&h).await?, Some(6));
+        assert_eq!(
+            stored_origin(&h).await?,
+            Some(6)
+        );
 
         // Another player stands on the temple tile, and the store refuses the first run of the
         // exit. Neither may keep the player on the exit tile.
@@ -347,7 +350,10 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
         };
         assert_eq!(live_position(&owner, actor).await?, expected);
         assert_eq!(saved_position(&owner, current).await?, expected);
-        assert_eq!(stored_origin(&h).await?, None);
+        assert_eq!(
+            stored_origin(&h).await?,
+            None
+        );
         assert_eq!(owner.home_town(session, None).await, Some(8));
     } else {
         let refused = matches!(case, Case::BattleSign);
@@ -375,7 +381,10 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
                     floor: 7
                 }
             );
-            assert_eq!(stored_origin(&h).await?, None);
+            assert_eq!(
+                stored_origin(&h).await?,
+                None
+            );
             // The feedback may have reached the peer during the command update;
             // the wire fixture checks its text before closing the peer.
         }

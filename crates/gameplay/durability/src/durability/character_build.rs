@@ -204,9 +204,7 @@ impl DurableBuildState {
     }
 
     /// Read the encoding from the immutable receipt corresponding to the build projection.
-    pub(super) fn stored_with_mana_policy(
-        row: &sqlx::postgres::PgRow,
-    ) -> std::result::Result<Self, DurabilityError> {
+    pub(super) fn stored_with_mana_policy(row: &sqlx::postgres::PgRow) -> std::result::Result<Self, DurabilityError> {
         let binding: Option<Vec<u8>> = row.try_get("build_binding")?;
         let legacy = mana_policies(binding.as_deref()).1;
         Ok(Self::stored(row, "vocation", "")?.with_legacy_mana(legacy))
@@ -250,10 +248,7 @@ impl DurableBuildState {
         self.families()
             .into_iter()
             .flat_map(|(level, progress)| {
-                [
-                    i64::from(level),
-                    i64::try_from(progress).unwrap_or(i64::MAX),
-                ]
+                [i64::from(level), i64::try_from(progress).unwrap_or(i64::MAX)]
             })
             .collect()
     }

@@ -26,9 +26,7 @@ fn purchase_history_refuses_bad_cursor_but_accepts_empty_page() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("store-history-refusal", || {
-        scenario_with_refusals(true)
-    })
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-history-refusal", || scenario_with_refusals(true))
 }
 
 fn scenario() -> TestResult {
@@ -94,9 +92,8 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
         ))));
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             crate::gameplay_transport::store::with_store_offer(
-                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                true,
-            ),
+                            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, true,
+                        ),
             &[
                 66,
                 wire::CAPABILITY_STORE_V1,
@@ -106,58 +103,27 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
         .ok_or("Store history selection")?;
 
         if refusals {
-            use oteryn_protocol_oteryn::refusal_detail::{
-                RefusalDetail, split_command_refusal_detail,
-            };
+            use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
             let kind = wire::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE;
-            let bad = wire::encode_history_request(&wire::StoreHistoryRequest {
-                page_cursor: "x".into(),
-            })
-            .map_err(debug)?;
-            let empty = wire::encode_history_request(&wire::StoreHistoryRequest {
-                page_cursor: String::new(),
-            })
-            .map_err(debug)?;
-            let legacy = serve(
-                &owner,
-                &mut admitted,
-                &[(kind, bad.clone()), (kind, empty.clone())],
-            )
-            .await?;
+            let bad = wire::encode_history_request(&wire::StoreHistoryRequest { page_cursor: "x".into() }).map_err(debug)?;
+            let empty = wire::encode_history_request(&wire::StoreHistoryRequest { page_cursor: String::new() }).map_err(debug)?;
+            let legacy = serve(&owner, &mut admitted, &[(kind, bad.clone()), (kind, empty.clone())]).await?;
             assert_eq!(legacy[0], (CommandStatus::Rejected, vec![]));
-            assert!(
-                wire::decode_history_page(&legacy[1].1)
-                    .map_err(debug)?
-                    .entries
-                    .is_empty()
-            );
+            assert!(wire::decode_history_page(&legacy[1].1).map_err(debug)?.entries.is_empty());
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 crate::gameplay_transport::store::with_store_offer(
-                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                    true,
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, true,
                 ),
-                &[
-                    66,
-                    wire::CAPABILITY_STORE_V1,
-                    wire::CAPABILITY_STORE_PURCHASE_HISTORY_V1,
-                    744,
-                ],
-            )
-            .ok_or("Store refusal selection")?;
-            let selected =
-                serve(&owner, &mut admitted, &[(kind, bad), (kind, empty.clone())]).await?;
+                &[66, wire::CAPABILITY_STORE_V1, wire::CAPABILITY_STORE_PURCHASE_HISTORY_V1, 744],
+            ).ok_or("Store refusal selection")?;
+            let selected = serve(&owner, &mut admitted, &[(kind, bad), (kind, empty.clone())]).await?;
             assert_eq!(selected[0].0, CommandStatus::Rejected);
-            assert_eq!(
-                split_command_refusal_detail(&selected[0].1).map_err(debug)?,
-                (&[][..], Some(RefusalDetail::InvalidCursor))
-            );
+            assert_eq!(split_command_refusal_detail(&selected[0].1).map_err(debug)?, (&[][..], Some(RefusalDetail::InvalidCursor)));
             assert_eq!(selected[1], legacy[1]);
             // A page the busy holder refused is a failed read, never a settled refusal.
             harness.root.await_ready().await?;
             let holder = loop {
-                match crate::gameplay_transport::fixture_checkout(
-                    harness.root.checkout_semantic_pass(),
-                ) {
+                match crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass()) {
                     Ok(holder) => break holder,
                     // A holder in use reads as not ready here.
                     Err(crate::durability::DurabilityError::RootNotReady) => {
@@ -176,43 +142,24 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
                 ),
             )
             .await;
-            holder
-                .run(|_, _| Box::pin(async { Ok(()) }))
-                .await
-                .map_err(debug)?;
-            assert!(
-                flagged.is_some(),
-                "the holder refusal must reach the command"
-            );
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(debug)?;
+            assert!(flagged.is_some(), "the holder refusal must reach the command");
             assert!(matches!(
                 busy,
                 crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(_)
             ));
             harness.root.await_ready().await?;
-            sqlx::query(
-                "ALTER TABLE game_store_purchase_history RENAME TO store_history_unavailable",
-            )
-            .execute(&harness.pool)
-            .await?;
+            sqlx::query("ALTER TABLE game_store_purchase_history RENAME TO store_history_unavailable")
+                .execute(&harness.pool).await?;
             let failed_id = admitted.continuity.next_command_id;
             let failed = serve(&owner, &mut admitted, &[(kind, empty.clone())]).await?;
             assert_eq!(failed[0].0, CommandStatus::Rejected);
-            assert_eq!(
-                split_command_refusal_detail(&failed[0].1).map_err(debug)?,
-                (&[][..], Some(RefusalDetail::Unavailable))
-            );
-            sqlx::query(
-                "ALTER TABLE store_history_unavailable RENAME TO game_store_purchase_history",
-            )
-            .execute(&harness.pool)
-            .await?;
+            assert_eq!(split_command_refusal_detail(&failed[0].1).map_err(debug)?, (&[][..], Some(RefusalDetail::Unavailable)));
+            sqlx::query("ALTER TABLE store_history_unavailable RENAME TO game_store_purchase_history")
+                .execute(&harness.pool).await?;
             let (_, output) = super::daily_reward_fixtures::serve_from(
-                &owner,
-                &mut admitted,
-                failed_id,
-                &[(kind, &empty)],
-            )
-            .await?;
+                &owner, &mut admitted, failed_id, &[(kind, &empty)],
+            ).await?;
             let replay = super::daily_reward_fixtures::results(&output)?;
             assert_eq!(replay.len(), 1);
             assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);

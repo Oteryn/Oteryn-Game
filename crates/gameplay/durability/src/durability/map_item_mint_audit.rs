@@ -617,8 +617,7 @@ mod tests {
 
     #[test]
     fn map_item_mint_rejects_mixed_ground_scope_in_payload_and_envelope() {
-        let wire =
-            encode_map_item_mint_event(identity(), minted(), mint::Type2EventTuple::V1).unwrap();
+        let wire = encode_map_item_mint_event(identity(), minted(), mint::Type2EventTuple::V1).unwrap();
         let (envelope, _) = decode_map_item_mint_envelope(&wire).unwrap();
         for instance in [uuid(7), Vec::new()] {
             let mut value = minted();

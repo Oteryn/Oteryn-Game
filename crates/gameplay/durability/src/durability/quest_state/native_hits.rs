@@ -114,19 +114,10 @@ impl NativeQuestHit {
             && hits::objective_for(catalogue, &self.transition).is_some_and(|(quest, objective)| {
                 catalogue.definition_hash(quest) == Some(self.definition_hash)
                     && match objective.source.raid_key() {
-                        Some(_) => {
-                            objective.creature == self.creature
-                                && self.raid.is_some()
-                                && self.witness.raid_subject() == self.raid
-                        }
-                        None => {
-                            self.raid.is_none()
-                                && objective.matches(
-                                    &self.creature,
-                                    &self.item,
-                                    self.spell.as_deref(),
-                                )
-                        }
+                        Some(_) => objective.creature == self.creature
+                            && self.raid.is_some() && self.witness.raid_subject() == self.raid,
+                        None => self.raid.is_none()
+                            && objective.matches(&self.creature, &self.item, self.spell.as_deref()),
                     }
             })
     }
@@ -174,9 +165,7 @@ impl NativeQuestHit {
         let (_, objective) = hits::objective_for(catalogue, &self.transition)
             .ok_or(DurabilityError::InvalidStoredState)?;
         if let Some(key) = objective.source.raid_key() {
-            let Some(subject) = self.raid else {
-                return Ok(false);
-            };
+            let Some(subject) = self.raid else { return Ok(false); };
             if !raid_hit_source::admits(tx, fence, subject, key, &self.creature).await? {
                 return Ok(false);
             }
@@ -241,10 +230,7 @@ impl DurabilityRoot {
             None,
             Some(super::native_events::NativeQuestEvent::Hit(hit)),
             None,
-            None,
-            None,
-            None,
-        )
+        None, None, None,)
         .await
     }
 }

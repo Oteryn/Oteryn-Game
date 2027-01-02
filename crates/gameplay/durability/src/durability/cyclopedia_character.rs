@@ -3,9 +3,9 @@
 
 #[path = "cyclopedia_character/achievements.rs"]
 pub mod achievements;
-mod guide;
 #[path = "cyclopedia_character/profile.rs"]
 pub mod profile;
+mod guide;
 
 #[path = "cyclopedia_character/combat.rs"]
 pub mod combat;
@@ -24,8 +24,8 @@ use oteryn_protocol_oteryn::character_info::{
     HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest,
 };
 use oteryn_protocol_oteryn::cyclopedia_character::{
-    CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary, TabExtension,
-    TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
+    CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary,
+    TabExtension, TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
 };
 use sqlx::Row;
 
@@ -63,39 +63,33 @@ impl DurabilityRoot {
         let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                if super::character_progression::observe_item_only_fence(tx, &viewer_fence, &node)
-                    .await?
-                    .is_err()
-                {
-                    return Ok(false);
-                }
-                let allowed = match target {
-                    Some(target) => {
-                        let visible = if profile {
-                            profile::profile_visible(tx, viewer_fence.character_id, target).await?
-                        } else {
-                            character_visible(tx, viewer_fence.character_id, target).await?
-                        };
-                        if !visible {
-                            false
-                        } else if badges.is_empty() || target == viewer_fence.character_id {
-                            true
-                        } else {
-                            let visible = profile::visible_badge_ids(tx, target, false).await?;
-                            badges.iter().all(|badge| visible.contains(badge))
-                        }
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::character_progression::observe_item_only_fence(tx, &viewer_fence, &node).await?.is_err() {
+                return Ok(false);
+            }
+            let allowed = match target {
+                Some(target) => {
+                    let visible = if profile {
+                        profile::profile_visible(tx, viewer_fence.character_id, target).await?
+                    } else {
+                        character_visible(tx, viewer_fence.character_id, target).await?
+                    };
+                    if !visible {
+                        false
+                    } else if badges.is_empty() || target == viewer_fence.character_id {
+                        true
+                    } else {
+                        let visible = profile::visible_badge_ids(tx, target, false).await?;
+                        badges.iter().all(|badge| visible.contains(badge))
                     }
-                    None => badges.is_empty(),
-                };
-                Ok(allowed)
-            })
-        })
-        .await
-        .map_err(Into::into)
+                }
+                None => badges.is_empty(),
+            };
+            Ok(allowed)
+        })).await.map_err(Into::into)
     }
 }
+
 
 const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana, \
  EXISTS (SELECT 1 FROM game_character_promotions WHERE character_id=p.character_id) AS promoted \
@@ -169,10 +163,8 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         page: PageRequest,
-    ) -> Result<
-        Vec<oteryn_protocol_oteryn::cyclopedia_character::kill_credits::PlayerKillCredit>,
-        CharacterAuthorityError,
-    > {
+    ) -> Result<Vec<oteryn_protocol_oteryn::cyclopedia_character::kill_credits::PlayerKillCredit>,
+                CharacterAuthorityError> {
         use oteryn_protocol_oteryn::cyclopedia_character::kill_credits::PlayerKillCredit;
         let Some(page) = PageRequest::new(page.offset, page.limit) else {
             return Err(CharacterAuthorityError::Rejected);

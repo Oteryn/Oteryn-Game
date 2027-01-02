@@ -10,8 +10,7 @@
 
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, Security, account_security,
-    assert_recovery_fence, creation_policy::lock_creation_policy, current_interpretation,
-    uuid_text,
+    assert_recovery_fence, creation_policy::lock_creation_policy, current_interpretation, uuid_text,
 };
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
@@ -658,10 +657,7 @@ async fn check_create(
     .bind(&name_key)
     .execute(&mut **tx)
     .await?;
-    sqlx::query("SELECT game_character_service_release_name($1)")
-        .bind(&name_key)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query("SELECT game_character_service_release_name($1)").bind(&name_key).execute(&mut **tx).await?;
     if sqlx::query("SELECT 1 FROM game_character_name_reservations WHERE name_key = $1 UNION ALL SELECT 1 FROM game_store_character_service_reservations WHERE name_key = $1 AND state=1")
         .bind(&name_key)
         .fetch_optional(&mut **tx)

@@ -205,27 +205,21 @@ fn interrupted_preparation() -> TestResult {
              $$ BEGIN RAISE EXCEPTION 'interruption after Inbox preparation'; END; $$;
              CREATE TRIGGER fail_store_write BEFORE INSERT ON store_delivery_receipts
              FOR EACH ROW EXECUTE FUNCTION fail_store_write();",
-        )
-        .execute(&h.pool)
-        .await?;
+        ).execute(&h.pool).await?;
         assert!(apply(h, 90, plan.clone(), fence).await.is_err());
-        let prepared: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM game_reward_claim_inbox_mint_reservations")
-                .fetch_one(&h.pool)
-                .await?;
+        let prepared: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_reward_claim_inbox_mint_reservations",
+        ).fetch_one(&h.pool).await?;
         assert_eq!(prepared, 1);
         sqlx::query("DROP TRIGGER fail_store_write ON store_delivery_receipts")
-            .execute(&h.pool)
-            .await?;
+            .execute(&h.pool).await?;
         plan.command = crate::foundation::CommandRef::new(
-            fence.game_session_id,
-            crate::foundation::CommandId::new(81).map_err(debug)?,
+            fence.game_session_id, crate::foundation::CommandId::new(81).map_err(debug)?,
         );
         let committed = apply(h, 90, plan.clone(), fence).await.map_err(debug)?;
         assert_eq!(apply(h, 90, plan, fence).await.map_err(debug)?, committed);
         let deliveries: i64 = sqlx::query_scalar("SELECT count(*) FROM store_delivery_receipts")
-            .fetch_one(&h.pool)
-            .await?;
+            .fetch_one(&h.pool).await?;
         assert_eq!(deliveries, 1);
         Ok(())
     })

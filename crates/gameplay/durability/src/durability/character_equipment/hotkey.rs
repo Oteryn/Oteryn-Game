@@ -245,15 +245,9 @@ pub(super) async fn resolve(
         Vec::new()
     } else {
         sqlx::query(POUCH_COPIES)
-            .bind(snapshot.character.as_slice())
-            .bind(authority.world.as_slice())
-            .bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch)
-            .bind(&definition.family)
-            .bind(&definition.production_key)
-            .bind(&definition.revision_ref)
-            .bind(upgrade_tier.map(i16::from))
-            .fetch_all(&mut **tx)
-            .await?
+        .bind(snapshot.character.as_slice()).bind(authority.world.as_slice()).bind(crate::durability::item_loop_move::CUSTODY_ITEMS.pouch)
+        .bind(&definition.family).bind(&definition.production_key).bind(&definition.revision_ref)
+        .bind(upgrade_tier.map(i16::from)).fetch_all(&mut **tx).await?
     };
     let pouch_entries: Vec<_> = pouch_rows
         .into_iter()
@@ -512,12 +506,11 @@ pub(super) async fn main_room(
     let tree = usize::try_from(row.try_get::<i64, _>("tree")?)
         .map_err(|_| rejected("equipment backpack capacity"))?;
     let (tree_added, tree_capacity) = if let Some(item) = subtree {
-        let (height, size): (i32, i64) = sqlx::query_as(
-            "SELECT height, size FROM game_item_loop_subtree(encode($1,'hex')::uuid)",
-        )
-        .bind(item.as_slice())
-        .fetch_one(&mut **tx)
-        .await?;
+        let (height, size): (i32, i64) =
+            sqlx::query_as("SELECT height, size FROM game_item_loop_subtree(encode($1,'hex')::uuid)")
+                .bind(item.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
         if height >= ITEM_LOOP_DEPTH_MAX {
             return Err(rejected("equipment backpack capacity"));
         }

@@ -15,12 +15,12 @@
 //! again. The unit leaves `S` and any flask is returned to the main backpack. The receipt,
 //! item and custody changes, and audit event (type 2, `item_use`) commit together.
 
+use super::db::pass_locks::PassKeys;
 use super::account_achievement::add_progress;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, assert_item_only_fence, numeric_u64, uuid_text,
 };
-use super::db::pass_locks::PassKeys;
 use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_mint::TypedDefinitionRef;
 use super::item_mint_audit::{
@@ -261,13 +261,9 @@ impl ItemUseRequest {
         {
             return Err(ItemUseError::InvalidInput);
         }
-        if let ItemUseKind::StaminaExtension {
-            wire_binding,
-            minutes_before,
-        } = self.kind
+        if let ItemUseKind::StaminaExtension { wire_binding, minutes_before } = self.kind
             && (wire_binding == [0; 32]
-                || u32::from(minutes_before)
-                    > oteryn_gameplay_characters::stamina::MAX_STAMINA_MINUTES
+                || u32::from(minutes_before) > oteryn_gameplay_characters::stamina::MAX_STAMINA_MINUTES
                 || self.source_definition.family != "Item"
                 || self.source_definition.production_key != concoction::STAMINA_EXTENSION_KEY)
         {
@@ -415,11 +411,7 @@ impl ItemUseRequest {
         {
             hasher.update(wire_binding);
         }
-        if let ItemUseKind::StaminaExtension {
-            wire_binding,
-            minutes_before,
-        } = self.kind
-        {
+        if let ItemUseKind::StaminaExtension { wire_binding, minutes_before } = self.kind {
             hasher.update(wire_binding);
             hasher.update(minutes_before.to_be_bytes());
         }
@@ -592,10 +584,7 @@ impl DurabilityRoot {
         }
         let context = if equipped {
             ItemUseContext::Equipped
-        } else if matches!(
-            request.kind,
-            ItemUseKind::Concoction | ItemUseKind::StaminaExtension { .. }
-        ) {
+        } else if matches!(request.kind, ItemUseKind::Concoction | ItemUseKind::StaminaExtension { .. }) {
             ItemUseContext::Wire(wire)
         } else {
             ItemUseContext::Plain
@@ -888,47 +877,42 @@ async fn read_fenced_use<T: Send>(
     fence: CurrentCharacterItemFence,
     read: impl for<'a> FnOnce(
         &'a mut PgConnection,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<T>> + Send + 'a>,
-    > + Send
-    + 'static,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send + 'a>>
+    + Send + 'static,
 ) -> Result<T> {
     let recovery = authority
         .record_for(root)
         .map_err(|_| ItemUseError::AuthorityRejected)?;
     let node = node.cloned();
-    root.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
-        .await?
-        .run(move |holder, deadline| {
-            Box::pin(async move {
-                let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if let Some(node) = node {
-                    match assert_item_only_fence(&mut tx, &fence, &node).await? {
-                        Ok(_) => {}
-                        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
-                        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
-                    }
-                } else {
-                    sqlx::query(
-                        "SELECT 1 FROM game_character_roots
+    root.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| {
+        Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if let Some(node) = node {
+                match assert_item_only_fence(&mut tx, &fence, &node).await? {
+                    Ok(_) => {}
+                    Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                }
+            } else {
+                sqlx::query(
+                    "SELECT 1 FROM game_character_roots
                       WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
-                    )
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_optional(&mut *tx)
+                .await?;
+            }
+            match read(&mut tx).await {
+                Err(ItemUseError::Unavailable(error)) => Err(error),
+                result => {
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
                 }
-                match read(&mut tx).await {
-                    Err(ItemUseError::Unavailable(error)) => Err(error),
-                    result => {
-                        super::db::commit_semantic_read(tx, deadline).await?;
-                        Ok(result)
-                    }
-                }
-            })
+            }
         })
-        .await?
+    }).await?
 }
 
 async fn replay(

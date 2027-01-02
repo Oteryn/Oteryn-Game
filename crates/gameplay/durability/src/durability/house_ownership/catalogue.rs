@@ -1,10 +1,11 @@
 use super::*;
-use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::uuid_text;
-use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use crate::durability::DurabilityRoot;
+use crate::durability::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence,
+};
 use crate::durability::db::{
-    begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction,
-    lock_admission_relations,
+    begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction, lock_admission_relations,
 };
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::RuntimeScopeRefV1;
@@ -34,11 +35,7 @@ impl DurabilityRoot {
         catalogue: &HouseAuctionCatalogue<'_>,
         property: HouseAuctionProperty<'_>,
     ) -> Result<bool> {
-        let RuntimeScopeRefV1::Channel {
-            world_id,
-            channel_id,
-        } = catalogue.scope
-        else {
+        let RuntimeScopeRefV1::Channel { world_id, channel_id } = catalogue.scope else {
             return Err(HouseOwnershipError::AuthorityRejected);
         };
         let recovery = authority

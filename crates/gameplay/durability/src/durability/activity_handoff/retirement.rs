@@ -1,9 +1,9 @@
 //! A sealed read proof for the existing Ground retirement owner.
 //! Returning every participant ends use of a private scope; item retirement then
 //! completes before the native runtime can be removed from its directory.
-use super::*;
-use crate::durability::db::commit_semantic_read;
 use crate::durability::runtime_scope_assignment::observe_current_incarnation;
+use crate::durability::db::commit_semantic_read;
+use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetiringActivity {

@@ -66,11 +66,7 @@ pub(super) async fn inventory_for(
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let key = NpcItemKey {
             item: row.try_get("definition_production_key")?,
-            subtype: row
-                .try_get::<Option<i16>, _>("fluid_subtype")?
-                .map(u16::try_from)
-                .transpose()
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            subtype: row.try_get::<Option<i16>, _>("fluid_subtype")?.map(u16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)?,
         };
         let total = inventory.items.entry(key).or_default();
         *total = total

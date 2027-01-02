@@ -164,18 +164,11 @@ mod tests {
             .ok_or("active native gameplay")?;
         for (id, element) in [(3289, "Earth"), (50166, "Energy")] {
             let key = format!("oteryn:item.tibia.i{id}");
-            let item = native
-                .item_policy(&key, "definition-r1")
-                .ok_or("active item")?;
+            let item = native.item_policy(&key, "definition-r1").ok_or("active item")?;
             let response = details(item.record(), 0, 1, 1, None, None).ok_or("item details")?;
-            assert!(
-                response
-                    .attributes
-                    .iter()
-                    .any(|(label, value)| { label == "Elemental Bond" && value == element }),
-                "{key} inspection attributes: {:?}",
-                response.attributes
-            );
+            assert!(response.attributes.iter().any(|(label, value)| {
+                label == "Elemental Bond" && value == element
+            }), "{key} inspection attributes: {:?}", response.attributes);
         }
         Ok(())
     }
@@ -215,8 +208,7 @@ mod tests {
                 "+5% critical extra damage, +5% critical hit chance",
                 "+15% critical extra damage, +5% critical hit chance",
                 "+40% critical extra damage, +5% critical hit chance",
-            ]
-            .map(|value| Some(value.to_owned()))
+            ].map(|value| Some(value.to_owned()))
         );
         assert_eq!(
             inspection_profile_attributes([53_759, 51_732, 51_452], "Imbuement Effect")?,
@@ -226,8 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn inspection_projects_mantra_for_reviewed_equipment() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn inspection_projects_mantra_for_reviewed_equipment() -> Result<(), Box<dyn std::error::Error>> {
         let source_ids = [50146, 50188, 50254, 50269];
         assert_eq!(
             inspection_profile_attributes(source_ids, "Mantra")?,
@@ -605,9 +596,7 @@ mod tests {
         let source = profiles
             .records
             .iter()
-            .find(|record| {
-                record.production_definition.production_key == "oteryn:item.tibia.i23398"
-            })
+            .find(|record| record.production_definition.production_key == "oteryn:item.tibia.i23398")
             .ok_or("selected decoration kit profile")?;
         assert!(source.admission.materializable);
         let Known(physical) = &source.semantics.physical else {
@@ -615,16 +604,8 @@ mod tests {
         };
         assert_eq!(physical.weight, Known(0));
         let zero = details(source, 0, 1, 1, None, None).ok_or("zero-weight catalogue details")?;
-        assert!(
-            zero.attributes
-                .contains(&("Weight".into(), "0.00 oz".into()))
-        );
-        assert!(
-            !zero
-                .attributes
-                .iter()
-                .any(|(label, _)| label == "Total Weight")
-        );
+        assert!(zero.attributes.contains(&("Weight".into(), "0.00 oz".into())));
+        assert!(!zero.attributes.iter().any(|(label, _)| label == "Total Weight"));
         let reply = Reply {
             status: 1,
             items: vec![zero],
@@ -645,18 +626,12 @@ mod tests {
             };
             physical.weight = state;
             let item = details(&record, 0, 1, 1, None, None).ok_or("unqualified weight details")?;
-            assert!(
-                !item
-                    .attributes
-                    .iter()
-                    .any(|(label, _)| label == "Weight" || label == "Total Weight")
-            );
+            assert!(!item
+                .attributes
+                .iter()
+                .any(|(label, _)| label == "Weight" || label == "Total Weight"));
         }
-        assert_eq!(
-            physical.weight,
-            Known(0),
-            "projection must retain the source state"
-        );
+        assert_eq!(physical.weight, Known(0), "projection must retain the source state");
         Ok(())
     }
 
@@ -686,17 +661,9 @@ mod tests {
         };
         assert_eq!(physical.weight, Known(3500));
         let positive = details(sword, 0, 1, 3, None, None).ok_or("positive stacked weight")?;
-        assert!(
-            positive
-                .attributes
-                .contains(&("Weight".into(), "105.00 oz".into()))
-        );
+        assert!(positive.attributes.contains(&("Weight".into(), "105.00 oz".into())));
         let template = details(container, 0, 1, 1, None, None).ok_or("zero container template")?;
-        assert!(
-            template
-                .attributes
-                .contains(&("Weight".into(), "0.00 oz".into()))
-        );
+        assert!(template.attributes.contains(&("Weight".into(), "0.00 oz".into())));
         let definition = |record: &ItemProfileRecord| TypedDefinitionRef {
             family: record.production_definition.family.clone(),
             production_key: record.production_definition.production_key.clone(),
@@ -711,22 +678,14 @@ mod tests {
             charges: None,
             remaining_ms: None,
         };
-        let empty =
-            details(container, 0, 1, 1, Some(&metadata), Some(0)).ok_or("known zero aggregate")?;
-        assert!(
-            empty
-                .attributes
-                .contains(&("Total Weight".into(), "0.00 oz".into()))
-        );
+        let empty = details(container, 0, 1, 1, Some(&metadata), Some(0))
+            .ok_or("known zero aggregate")?;
+        assert!(empty.attributes.contains(&("Total Weight".into(), "0.00 oz".into())));
         assert!(!empty.attributes.iter().any(|(label, _)| label == "Weight"));
         metadata.contents.push((definition(sword), 1));
         let loaded = details(container, 0, 1, 1, Some(&metadata), Some(3500))
             .ok_or("known nonzero contents aggregate")?;
-        assert!(
-            loaded
-                .attributes
-                .contains(&("Total Weight".into(), "35.00 oz".into()))
-        );
+        assert!(loaded.attributes.contains(&("Total Weight".into(), "35.00 oz".into())));
         assert!(!loaded.attributes.iter().any(|(label, _)| label == "Weight"));
         Ok(())
     }
@@ -746,22 +705,14 @@ mod item_lookup_tests {
     use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
 
     #[test]
-    fn busy_inspection_lane_does_not_reserve_the_holder() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn busy_inspection_lane_does_not_reserve_the_holder() -> Result<(), Box<dyn std::error::Error>> {
         use crate::durability::{DurabilityRoot, spell_owner_commit::SpellLane};
         use crate::foundation::{ChannelId, WorldId};
-        use std::{
-            future::{Future, poll_fn},
-            task::Poll,
-        };
+        use std::{future::{Future, poll_fn}, task::Poll};
 
-        tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .start_paused(true)
-            .build()?
+        tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build()?
             .block_on(async {
-                let root =
-                    DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
+                let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
                 let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1];
                 let lane = SpellLane::new(
                     WorldId::decode(&id).map_err(|error| format!("{error:?}"))?,
@@ -784,11 +735,7 @@ mod item_lookup_tests {
                     Some(())
                 });
                 tokio::pin!(inspection);
-                assert!(
-                    poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx)))
-                        .await
-                        .is_pending()
-                );
+                assert!(poll_fn(|cx| Poll::Ready(inspection.as_mut().poll(cx))).await.is_pending());
                 assert!(!root.has_holder_waiter());
                 release_writer.send(()).map_err(|_| "lane writer stopped")?;
                 writer.await??;
@@ -909,10 +856,7 @@ mod item_lookup_tests {
             ])
             .map_err(|error| format!("{error:?}"))?;
             let mut outcomes = Vec::new();
-            for (lookup, busy) in ["carried item", "corpse entry"]
-                .into_iter()
-                .zip(busy_errors)
-            {
+            for (lookup, busy) in ["carried item", "corpse entry"].into_iter().zip(busy_errors) {
                 for (failing_read, phase) in ["initial", "verification"].into_iter().enumerate() {
                     let budget = super::super::AdmissionRetryBudget::new(&session);
                     let mut attempts = 0;

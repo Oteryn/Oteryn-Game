@@ -1,11 +1,11 @@
 //! Rule plans and one atomic native item/dust/fee composition.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::domain::forge::ForgeShapeError;
 use crate::durability::command_replay::encode_receipt_fence;
 use crate::durability::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts,
 };
-use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use crate::durability::item_mint_audit::Type2Transaction;
 use oteryn_gameplay_items::forge::{EXALTED_CORE_KEY, FORGE_SLIVER_KEY};
 
@@ -36,37 +36,24 @@ fn operation_name(operation: Operation) -> &'static str {
 pub(super) type Rejection = (RefusalReason, &'static str);
 
 pub(super) fn refused(request: Request, (reason, legacy): Rejection) -> ForgeReply {
-    ForgeReply {
-        payload: refusal(request, legacy),
-        refusal: Some(reason),
-    }
+    ForgeReply { payload: refusal(request, legacy), refusal: Some(reason) }
 }
 
 fn pair_rejection(error: ForgeRuleError) -> Rejection {
     let reason = match error {
         ForgeRuleError::SameInstance
-        | ForgeRuleError::Shape(ForgeShapeError::DifferentDefinition) => {
-            RefusalReason::ItemsNotMatching
-        }
+        | ForgeRuleError::Shape(ForgeShapeError::DifferentDefinition) => RefusalReason::ItemsNotMatching,
         ForgeRuleError::InvalidClassCap
-        | ForgeRuleError::Shape(
-            ForgeShapeError::InvalidClassification | ForgeShapeError::DifferentClassification,
-        ) => RefusalReason::WrongClassification,
-        ForgeRuleError::Shape(
-            ForgeShapeError::InvalidTierCap
-            | ForgeShapeError::TierAboveCap
-            | ForgeShapeError::DifferentTier
-            | ForgeShapeError::TargetAlreadyTiered
-            | ForgeShapeError::DonorTierTooLow,
-        ) => RefusalReason::WrongTier,
-        ForgeRuleError::Shape(
-            ForgeShapeError::DifferentEquipmentSlot | ForgeShapeError::ConvergenceRequiresClassFour,
-        ) => RefusalReason::ConvergenceRules,
-        ForgeRuleError::Shape(
-            ForgeShapeError::MissingForgeProfile
-            | ForgeShapeError::NotNonStackable
-            | ForgeShapeError::InconsistentDefinitionProfile,
-        ) => RefusalReason::UnsupportedItem,
+        | ForgeRuleError::Shape(ForgeShapeError::InvalidClassification
+            | ForgeShapeError::DifferentClassification) => RefusalReason::WrongClassification,
+        ForgeRuleError::Shape(ForgeShapeError::InvalidTierCap | ForgeShapeError::TierAboveCap
+            | ForgeShapeError::DifferentTier | ForgeShapeError::TargetAlreadyTiered
+            | ForgeShapeError::DonorTierTooLow) => RefusalReason::WrongTier,
+        ForgeRuleError::Shape(ForgeShapeError::DifferentEquipmentSlot
+            | ForgeShapeError::ConvergenceRequiresClassFour) => RefusalReason::ConvergenceRules,
+        ForgeRuleError::Shape(ForgeShapeError::MissingForgeProfile
+            | ForgeShapeError::NotNonStackable | ForgeShapeError::InconsistentDefinitionProfile)
+            => RefusalReason::UnsupportedItem,
         ForgeRuleError::InvalidRoll => RefusalReason::InvalidRequest,
         ForgeRuleError::InsufficientGold => RefusalReason::InsufficientGold,
         ForgeRuleError::InsufficientDust => RefusalReason::InsufficientDust,
@@ -121,10 +108,7 @@ pub(super) async fn plan(
         | Operation::Transfer
         | Operation::ConvergenceTransfer => {
             let Some(resolved) = reserved.resolved_items else {
-                return Ok(Err((
-                    RefusalReason::InvalidItemHandle,
-                    "INVALID_ITEM_HANDLE",
-                )));
+                return Ok(Err((RefusalReason::InvalidItemHandle, "INVALID_ITEM_HANDLE")));
             };
             let Some(target) = inventory
                 .items
@@ -177,15 +161,8 @@ pub(super) async fn plan(
                 bonus_roll: reserved.rolls[2],
             }) {
                 Ok(plan) => plan,
-                Err(ForgeRuleError::InsufficientDust) => {
-                    return Ok(Err((RefusalReason::InsufficientDust, "INSUFFICIENT_DUST")));
-                }
-                Err(ForgeRuleError::InsufficientCores) => {
-                    return Ok(Err((
-                        RefusalReason::InsufficientCores,
-                        "INSUFFICIENT_CORES",
-                    )));
-                }
+                Err(ForgeRuleError::InsufficientDust) => return Ok(Err((RefusalReason::InsufficientDust, "INSUFFICIENT_DUST"))),
+                Err(ForgeRuleError::InsufficientCores) => return Ok(Err((RefusalReason::InsufficientCores, "INSUFFICIENT_CORES"))),
                 Err(error) => return Ok(Err(pair_rejection(error))),
             };
             inputs.push(target.line(1, plan.target_tier));
@@ -263,10 +240,7 @@ pub(super) async fn plan(
                     return Ok(Err((RefusalReason::InsufficientDust, "INSUFFICIENT_DUST")));
                 }
                 Err(crate::domain::forge::ForgeDustError::InsufficientSlivers) => {
-                    return Ok(Err((
-                        RefusalReason::InsufficientSlivers,
-                        "INSUFFICIENT_SLIVERS",
-                    )));
+                    return Ok(Err((RefusalReason::InsufficientSlivers, "INSUFFICIENT_SLIVERS")));
                 }
                 Err(_) => return Ok(Err((RefusalReason::InvalidRequest, "INVALID_INPUT"))),
             };
@@ -508,7 +482,8 @@ pub(super) async fn apply(
     }
     let proof = proof(fence, reserved, request, effects)?;
     if effects.gold > 0 {
-        let Some(platinum) = inventory::current_definition(native, CUSTODY_ITEMS.coins[1]) else {
+        let Some(platinum) = inventory::current_definition(native, CUSTODY_ITEMS.coins[1])
+        else {
             return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
         let Some(gold) = inventory::current_definition(native, CUSTODY_ITEMS.coins[0]) else {
@@ -542,9 +517,7 @@ pub(super) async fn apply(
         match super::super::super::item_fee_burn::burn_fee_in_transaction(tx, &gameplay, &fee).await
         {
             Ok(_) => (),
-            Err(FeeBurnError::InsufficientFunds) => {
-                return Ok(Err((RefusalReason::InsufficientGold, "INSUFFICIENT_GOLD")));
-            }
+            Err(FeeBurnError::InsufficientFunds) => return Ok(Err((RefusalReason::InsufficientGold, "INSUFFICIENT_GOLD"))),
             Err(FeeBurnError::ChangeDoesNotFit | FeeBurnError::CapacityExceeded) => {
                 return Ok(Err((RefusalReason::NoRoom, "NO_ROOM")));
             }

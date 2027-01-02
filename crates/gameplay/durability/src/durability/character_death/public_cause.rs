@@ -157,12 +157,10 @@ impl PublicDeathCause {
         provenance: &oteryn_gameplay_foundation::foundation::condition::ConditionProvenance<S>,
     ) -> Option<Self> {
         use oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind;
-        provenance
-            .historical_source
-            .as_ref()
-            .map(Self::from_historical_source)
-            .or((provenance.source_kind == ConditionSourceKind::Creature)
-                .then_some(Self::UnidentifiedCreature))
+        provenance.historical_source.as_ref().map(Self::from_historical_source).or(
+            (provenance.source_kind == ConditionSourceKind::Creature)
+                .then_some(Self::UnidentifiedCreature)
+        )
     }
 
     fn creature_parts(&self) -> Option<(&str, &str)> {
@@ -338,9 +336,9 @@ async fn most_damage_player(
         .map_err(|_| DurabilityError::InvalidStoredState)?;
         totals.push((attacker, total));
     }
-    let damage = totals.iter().fold(0_u64, |sum, (_, total)| {
-        sum.saturating_add(total.unsigned_abs())
-    });
+    let damage = totals
+        .iter()
+        .fold(0_u64, |sum, (_, total)| sum.saturating_add(total.unsigned_abs()));
     let mut best: Option<(CharacterId, i64)> = None;
     for (_, _, character) in players {
         let Some(&(_, total)) = totals.iter().find(|(attacker, _)| attacker == character) else {
@@ -379,14 +377,8 @@ pub(super) async fn capture(
     use oteryn_protocol_oteryn::death_protection::FinalBlowKind;
     let final_blow_kind = match cause {
         None => FinalBlowKind::Environment,
-        Some(
-            PublicDeathCause::Creature { .. }
-            | PublicDeathCause::Unpublishable { .. }
-            | PublicDeathCause::UnidentifiedCreature,
-        ) => FinalBlowKind::Creature,
-        Some(PublicDeathCause::Player { .. } | PublicDeathCause::PlayerSession { .. }) => {
-            FinalBlowKind::Player
-        }
+        Some(PublicDeathCause::Creature { .. } | PublicDeathCause::Unpublishable { .. } | PublicDeathCause::UnidentifiedCreature) => FinalBlowKind::Creature,
+        Some(PublicDeathCause::Player { .. } | PublicDeathCause::PlayerSession { .. }) => FinalBlowKind::Player,
     };
     if final_blow_kind == FinalBlowKind::Player {
         capture_player_kill_credits(tx, occurrence, &players).await?;
@@ -414,14 +406,10 @@ async fn capture_player_kill_credits(
         return Ok(());
     };
     let mut cohort = vec![final_player.to_vec()];
-    cohort.extend(
-        players
-            .players
-            .iter()
-            .map(|(_, _, character)| character.as_bytes())
-            .filter(|character| **character != final_player)
-            .map(|character| character.to_vec()),
-    );
+    cohort.extend(players.players.iter()
+        .map(|(_, _, character)| character.as_bytes())
+        .filter(|character| **character != final_player)
+        .map(|character| character.to_vec()));
     // Character ids themselves are retained so stepping away, relogging, a rename,
     // or expiry of the punishment ledger cannot change kill credit.
     sqlx::query(

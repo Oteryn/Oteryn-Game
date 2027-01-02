@@ -20,17 +20,17 @@
 //! 4 / 9, SELL_ALL 23 / 66); every bound is checked before encode allocation and oversize input is
 //! rejected, never truncated.
 
+use crate::durability::npc_trade::EXCHANGES;
 use super::item_mint_audit::{
     self as mint, AuditError, EventEnvelopeV1, ITEM_LIFECYCLE_LIVE, OneItemOperationV1,
     OneItemStateV1, OneItemTransactionV1, OneItemTypedDefinitionRevisionV1, TransactionEventRefV1,
-    TransactionResourceUsage, Type2EventTuple, check_content_key, check_definition, check_uuid_v7,
-    encode_bounded,
+    TransactionResourceUsage,
+    Type2EventTuple, check_content_key, check_definition, check_uuid_v7, encode_bounded,
 };
 use super::item_transfer_audit::{ITEM_LIFECYCLE_RETIRED, OneItemCommandRefV1};
 use super::npc_trade::sell_hireling;
-use crate::domain::currency::{COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin, FEE_INPUTS_MAX};
-use crate::durability::npc_trade::EXCHANGES;
 use oteryn_gameplay_economy::npc_trade as rules;
+use crate::domain::currency::{COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin, FEE_INPUTS_MAX};
 use prost::Message;
 use sha2::{Digest, Sha256};
 mod hireling;
@@ -589,8 +589,7 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         {
             return Err(AuditError::InvalidInput);
         }
-        value
-            .unit_price
+        value.unit_price
             .checked_mul(u64::from(value.quantity))
             .filter(|total| (1..=UNITS_MAX).contains(total))
             .ok_or(AuditError::InvalidInput)?
@@ -611,25 +610,15 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     let packed = value.shopping_bag.is_some();
     if let Some(bag) = &value.shopping_bag {
         check_uuid_v7(bag)?;
-        if side != SIDE_BUY
-            || value.house_key.is_some()
-            || value.hireling_package.is_some()
-            || value.house_furniture_kit.is_some()
-            || bag == &value.backpack_item_instance_id
-            || value
-                .lines
-                .iter()
-                .any(|line| line_item(line) == Some(bag.as_slice()))
+        if side != SIDE_BUY || value.house_key.is_some() || value.hireling_package.is_some()
+            || value.house_furniture_kit.is_some() || bag == &value.backpack_item_instance_id
+            || value.lines.iter().any(|line| line_item(line) == Some(bag.as_slice()))
         {
             return Err(AuditError::InvalidInput);
         }
     }
     if packed
-        && value
-            .lines
-            .iter()
-            .filter(|line| line.kind == LINE_ITEM_MINT)
-            .count()
+        && value.lines.iter().filter(|line| line.kind == LINE_ITEM_MINT).count()
             > rules::NPC_PACKED_STACKS_MAX
     {
         return Err(AuditError::CapacityExceeded);
@@ -642,11 +631,8 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         || (sell_all && side != SIDE_SELL)
         || !(1..=quantity_max).contains(&value.quantity)
         || (currency.is_none()
-            && value
-                .unit_price
-                .checked_mul(u64::from(value.quantity))
-                .and_then(|price| price.checked_add(bag_fee))
-                != Some(value.total_gold_units))
+            && value.unit_price.checked_mul(u64::from(value.quantity))
+                .and_then(|price| price.checked_add(bag_fee)) != Some(value.total_gold_units))
         || value.total_gold_units > total_max
     {
         return Err(AuditError::InvalidInput);
@@ -655,8 +641,7 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     let mut equipment = std::collections::BTreeSet::new();
     for line in &value.lines {
         if let Some(slot) = line.source_equipment_slot
-            && (!value.include_equipped
-                || line.kind != LINE_ITEM_BURN
+            && (!value.include_equipped || line.kind != LINE_ITEM_BURN
                 || !matches!(slot, 1..=8 | 10)
                 || line.after.as_ref().is_none_or(|after| after.quantity != 0)
                 || !equipment.insert(slot))
@@ -683,7 +668,8 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     if (side == SIDE_SELL && burns == 0)
         || (sell_all && burns == 0)
         || burns > FEE_INPUTS_MAX
-        || (currency.is_some() && mint_lines.len() > super::npc_trade::item_currency::STACKS_MAX)
+        || (currency.is_some()
+            && mint_lines.len() > super::npc_trade::item_currency::STACKS_MAX)
         || mint_lines
             .iter()
             .any(|line| !mint_kinds.contains(&line.kind))
@@ -818,7 +804,8 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     // this payload carries only its revision/index, so validate the integral bundle shape.
     if item_definition.as_ref().is_none_or(|item| {
         currency.is_some_and(|currency| currency.production_key == item.production_key)
-    }) || currency_units != expected_currency_units
+    })
+        || currency_units != expected_currency_units
         || units == 0
         || !units.is_multiple_of(value.quantity)
         || (sell_all && units != value.quantity)
@@ -943,7 +930,10 @@ fn decode_npc_trade_payload_within(wire: &[u8]) -> Result<OneItemNpcTradeV1, Aud
     let Some(OneItemOperationV1::NpcTrade(trade)) = value.operation else {
         return Err(AuditError::InvalidInput);
     };
-    if wire.len() > rl07_bounds(&trade).0 {
+    if wire.len()
+        > rl07_bounds(&trade)
+        .0
+    {
         return Err(AuditError::CapacityExceeded);
     }
     check_extended_trade(&trade)?;
@@ -966,7 +956,10 @@ fn decode_npc_trade_envelope_within(
 ) -> Result<(EventEnvelopeV1, OneItemNpcTradeV1), AuditError> {
     let value = mint::decode_common_envelope_within(wire, SELL_ALL_RL07_ENVELOPE_BYTES_MAX)?;
     let trade = decode_npc_trade_payload(&value.payload)?;
-    if wire.len() > rl07_bounds(&trade).1 {
+    if wire.len()
+        > rl07_bounds(&trade)
+        .1
+    {
         return Err(AuditError::CapacityExceeded);
     }
     let tuple = Type2EventTuple::of(value.event_schema_revision, &value.retention_profile_id)

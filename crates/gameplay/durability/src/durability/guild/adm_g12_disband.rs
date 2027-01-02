@@ -25,13 +25,10 @@ impl Stage {
         if !installed {
             return Ok(Self::Native);
         }
-        let Json(stage) = sqlx::query_scalar(
-            "SELECT game_guild_admin_disband_stage(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
-        )
-        .bind(context.world_id().as_bytes().as_slice())
-        .bind(context.guild_id().as_bytes().as_slice())
-        .fetch_one(&mut **tx)
-        .await?;
+        let Json(stage) = sqlx::query_scalar("SELECT game_guild_admin_disband_stage(encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
+            .bind(context.world_id().as_bytes().as_slice())
+            .bind(context.guild_id().as_bytes().as_slice())
+            .fetch_one(&mut **tx).await?;
         Ok(stage)
     }
 

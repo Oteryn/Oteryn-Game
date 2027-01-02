@@ -20,12 +20,10 @@ pub(super) async fn lock_active_signing_key(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fingerprint: &str,
 ) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT public.game_lock_reconnect_signing_key($1)")
-            .bind(fingerprint)
-            .fetch_one(&mut **tx)
-            .await?,
-    )
+    Ok(sqlx::query_scalar("SELECT public.game_lock_reconnect_signing_key($1)")
+        .bind(fingerprint)
+        .fetch_one(&mut **tx)
+        .await?)
 }
 
 impl FreshAdmissionStore {
@@ -336,10 +334,8 @@ async fn observe_locked(
     if !security.allowed || security.minimum_generation > security_generation {
         return Ok(Err(FastReconnectRefusalV1::SecurityDenied));
     }
-    Ok(
-        account_evidence(security, security_generation, now, proof.expires_at)
-            .ok_or(FastReconnectRefusalV1::SecurityUnavailable),
-    )
+    Ok(account_evidence(security, security_generation, now, proof.expires_at)
+        .ok_or(FastReconnectRefusalV1::SecurityUnavailable))
 }
 
 fn account_evidence(

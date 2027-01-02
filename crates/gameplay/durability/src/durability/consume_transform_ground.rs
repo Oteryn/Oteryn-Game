@@ -1,7 +1,7 @@
 //! Exact current Ground custody for source-authored item actions on the existing receipt.
+use crate::durability::item_loop_move::PLANTS;
 use super::*;
 use crate::durability::item_loop_move::LoopGround;
-use crate::durability::item_loop_move::PLANTS;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use oteryn_gameplay_items::novelty_items::{self, GroundEffect};
 
@@ -40,9 +40,7 @@ impl GroundActionSource {
     }
     /// Read-only operand for the quest participant, which rereads custody and
     /// corpse provenance inside its own fenced transaction before any mutation.
-    pub fn quest_corpse_operand(
-        &self,
-    ) -> crate::durability::reward_claim_mint::quest_creature::QuestCorpseOperand {
+    pub fn quest_corpse_operand(&self) -> crate::durability::reward_claim_mint::quest_creature::QuestCorpseOperand {
         crate::durability::reward_claim_mint::quest_creature::QuestCorpseOperand {
             item: self.item,
             ground: crate::durability::spell_items_abi::SpellGroundTarget {
@@ -127,14 +125,14 @@ impl GroundActionContext {
         };
         let house = match cells.house_tiles().house_at(cells.scope(), cell) {
             Ok(house) => house.map(|house| house.house().key.clone()),
-            Err(_) if !novelty_items::is_house_transform(&source.definition.production_key) => None,
+            Err(_)
+                if !novelty_items::is_house_transform(&source.definition.production_key) =>
+            {
+                None
+            }
             Err(_) => return Err("ground action House membership unavailable"),
         };
-        Ok(Self {
-            source,
-            house,
-            actor_position: at,
-        })
+        Ok(Self { source, house, actor_position: at })
     }
     pub(super) async fn dispenser_row(
         &self,
@@ -160,11 +158,7 @@ impl GroundActionContext {
         self.house.is_some()
     }
     pub fn actor_position(&self) -> GroundEffect {
-        GroundEffect {
-            x: self.actor_position.x,
-            y: self.actor_position.y,
-            floor: self.actor_position.floor,
-        }
+        GroundEffect { x: self.actor_position.x, y: self.actor_position.y, floor: self.actor_position.floor }
     }
     pub fn effect_position(&self) -> GroundEffect {
         GroundEffect {
@@ -411,7 +405,7 @@ pub(super) async fn write<C: ItemLoopContent>(
     .bind(channel.as_bytes().as_slice())
     .execute(&mut ***tx)
     .await?;
-    let row = sqlx::query("SELECT to_jsonb(i) AS before_item,to_jsonb(g) AS location FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id,world_id) WHERE i.item_instance_id=encode($1,'hex')::uuid FOR UPDATE OF i")
+            let row = sqlx::query("SELECT to_jsonb(i) AS before_item,to_jsonb(g) AS location FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id,world_id) WHERE i.item_instance_id=encode($1,'hex')::uuid FOR UPDATE OF i")
         .bind(request.source.as_slice()).fetch_optional(&mut ***tx).await?;
     let Some(row) = row else {
         return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
@@ -426,9 +420,7 @@ pub(super) async fn write<C: ItemLoopContent>(
     }
     use crate::durability::consume_transform_cosmetics::{self as cosmetics, Preparation};
     let plan = if source.definition.production_key == CRYSTAL_PACKAGE {
-        let Some(plan) = crystal_plan(native, &source.definition)
-            .filter(|_| source.before["quantity"].as_i64() == Some(1))
-        else {
+        let Some(plan) = crystal_plan(native, &source.definition).filter(|_| source.before["quantity"].as_i64() == Some(1)) else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         plan

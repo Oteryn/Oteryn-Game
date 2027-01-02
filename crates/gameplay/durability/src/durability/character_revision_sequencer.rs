@@ -34,16 +34,16 @@ mod cyclopedia;
 mod death_promotion;
 mod grizzly;
 mod native_doors;
-mod native_hits;
 mod native_kills;
+mod native_hits;
 mod npc_marriage;
 mod npc_program;
 mod npc_purchase;
 mod npc_travel;
 mod proficiency_catalyst;
+mod world_access;
 mod rotten_area;
 mod rotten_flame;
-mod world_access;
 #[cfg(test)]
 mod writer_registration_tests;
 
@@ -140,10 +140,7 @@ impl CharacterRevisionSequencer {
     }
 
     fn queue(&self, character_id: CharacterId) -> Arc<SlotQueue<Option<CharacterRevision>>> {
-        let mut slots = self
-            .slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slots = self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         slots.retain(|_, queue| Arc::strong_count(queue) > 1);
         Arc::clone(slots.entry(character_id).or_default())
     }
@@ -514,16 +511,8 @@ impl RevisionSlot {
         let pass = root.issue_semantic_pass_in_turn().await?;
         *self.cursor = None;
         drop(self);
-        root.commit_character_build_on_pass(
-            authority,
-            node,
-            fence,
-            request,
-            formula,
-            None,
-            Some(pass),
-        )
-        .await
+        root.commit_character_build_on_pass(authority, node, fence, request, formula, None, Some(pass))
+            .await
     }
 
     pub async fn commit_newhaven_build(
@@ -536,10 +525,7 @@ impl RevisionSlot {
         context: NewhavenBuildContext<'_>,
     ) -> Result<BuildCommitOutcome, CharacterProgressionError> {
         let NewhavenBuildContext { formula, kit } = context;
-        let super::starter_grant::NewhavenKit {
-            content,
-            definitions,
-        } = kit;
+        let super::starter_grant::NewhavenKit { content, definitions } = kit;
         self.sequenced(
             root_revision(root, authority),
             fence,
@@ -551,10 +537,7 @@ impl RevisionSlot {
                     fence,
                     request.clone(),
                     formula,
-                    Some(super::starter_grant::NewhavenKit {
-                        content,
-                        definitions,
-                    }),
+                    Some(super::starter_grant::NewhavenKit { content, definitions }),
                 )
             },
         )
@@ -608,7 +591,10 @@ impl RevisionSlot {
         let mut retry = expect == Expect::Cursor(OnMismatch::RetryOnce);
         loop {
             let expected = match expect {
-                Expect::Cursor(_) => self.load_cursor(&mut load).await.map_err(&cursor_error)?,
+                Expect::Cursor(_) => self
+                    .load_cursor(&mut load)
+                    .await
+                    .map_err(&cursor_error)?,
                 Expect::Replay(original) => original,
             };
             // A write dropped while it is awaited may already have committed: the cursor
@@ -635,9 +621,7 @@ impl RevisionSlot {
         match result {
             Ok(outcome) => {
                 // A receipt may be historical. Only a loaded root revision can seed the cursor.
-                if let (Some(committed), Some(cursor)) =
-                    (outcome.committed_revision(), *self.cursor)
-                {
+                if let (Some(committed), Some(cursor)) = (outcome.committed_revision(), *self.cursor) {
                     *self.cursor = Some(cursor.max(committed));
                 }
             }

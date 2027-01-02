@@ -1,16 +1,16 @@
 //! Connection-owned dialogs; rule callbacks use their existing fenced owners.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
-use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::BedUseError;
-#[cfg(test)]
-#[allow(unused_imports)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::motd;
-use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::warning as package_warning;
-use oteryn_gameplay_dispatch_store::gameplay_transport::server_modal::store as package_store;
-use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
 use oteryn_protocol_oteryn::server_modal::input::{
     CAPABILITY_SERVER_MODAL_INPUT_V1, decode_answer_selected,
 };
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::BedUseError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::warning as package_warning;
+use oteryn_gameplay_dispatch_store::gameplay_transport::server_modal::store as package_store;
+use oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::motd;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::owner;
 #[path = "server_modal/rules.rs"]
@@ -24,10 +24,11 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
         .filter(|entry| available || entry.id != CAPABILITY_SERVER_MODAL_V1)
         .collect()
 }
-pub(super) fn offer_bed_receipt(offered: Vec<OfferedCapability>) -> Vec<OfferedCapability> {
+pub(super) fn offer_bed_receipt(
+    offered: Vec<OfferedCapability>,
+) -> Vec<OfferedCapability> {
     super::capabilities::retain_receipt_offer(
-        offered,
-        oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1,
+        offered, oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1,
         CAPABILITY_SERVER_MODAL_V1,
     )
 }
@@ -58,18 +59,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             GameSessionId::decode(key.original_session.as_bytes()).ok()?,
             CommandId::new(key.original_command_id.get()).ok()?,
         );
-        let stamp = self
-            .root
-            .read_bed_sleep_receipt(
-                self.character,
-                self.holder,
-                fence,
-                house_origin(admitted, &fence),
-                transport,
-                original,
-            )
-            .await
-            .ok()?;
+        let stamp = self.root.read_bed_sleep_receipt(
+            self.character, self.holder, fence, house_origin(admitted, &fence), transport, original,
+        ).await.ok()?;
         if !receipt_controller_current(self, admitted).await {
             return None;
         }
@@ -97,11 +89,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if kind == wire::COMMAND_TYPE_SERVER_MODAL_QUERY
             && let Some(key) = wire::decode_bed_receipt_query(payload)
         {
-            if !admitted
-                .continuity
-                .selected_capabilities
-                .contains(wire::CAPABILITY_BED_RECEIPT_V1)
-            {
+            if !admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_BED_RECEIPT_V1) {
                 return None;
             }
             return self.bed_receipt(admitted, key).await;
@@ -132,9 +120,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return None;
         }
         if let Some(fence) = admitted.item_fence {
-            self.states
-                .server_modals
-                .release_unreachable_beds(&runtime, fence.runtime_scope);
+            self.states.server_modals.release_unreachable_beds(&runtime, fence.runtime_scope);
         }
         let root = self.states.server_messages.connection_root(
             admitted.game_session_id,
@@ -178,15 +164,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return package_store::start(&self.modal_store(), admitted, root, payload).await;
         }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
-            && let Some(reply) = package_store::answer(
-                &self.modal_store(),
-                admitted,
-                root,
-                command_id,
-                payload,
-                original_payload,
-            )
-            .await
+            && let Some(reply) = package_store::answer(&self.modal_store(), admitted, root, command_id, payload, original_payload).await
         {
             return Some(reply);
         }
@@ -282,8 +260,7 @@ macro_rules! composed_methods {
             target: oteryn_protocol_oteryn::world_object::UseTarget,
             resolved: Option<$crate::gameplay_transport::item_view::ItemKey>,
         ) -> Result<Option<connection::UseOutcome>, server_modal::BedUseError> {
-            self.offer_bed_modal(admitted, command_id, target, resolved)
-                .await
+            self.offer_bed_modal(admitted, command_id, target, resolved).await
         }
     };
 }

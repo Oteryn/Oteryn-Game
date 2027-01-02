@@ -12,10 +12,7 @@ pub struct FishingQuestCredit {
 }
 
 impl FishingQuestCredit {
-    pub fn from_catalogue(
-        site: &'static FishingSite,
-        catalogue: &QuestStateCatalogue,
-    ) -> Option<Self> {
+    pub fn from_catalogue(site: &'static FishingSite, catalogue: &QuestStateCatalogue) -> Option<Self> {
         let track = catalogue.track(site.track)?;
         (track.quest == site.quest && track.initial == 0 && track.max == 1).then_some(Self {
             site,
@@ -49,26 +46,16 @@ pub(super) async fn admit(
     let Some(hex) = gathering.scope.map_revision.strip_prefix("sha256:") else {
         return Ok(false);
     };
-    let digest_matches = hex.len() == 64
-        && digest
-            .iter()
-            .zip(hex.as_bytes().as_chunks::<2>().0)
-            .all(|(&byte, pair)| {
-                std::str::from_utf8(pair)
-                    .ok()
-                    .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-                    == Some(byte)
-            });
+    let digest_matches = hex.len() == 64 && digest.iter().zip(hex.as_bytes().as_chunks::<2>().0)
+        .all(|(&byte, pair)| std::str::from_utf8(pair).ok()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok()) == Some(byte));
     let Ok(key) = <[u8; 8]>::try_from(key) else {
         return Ok(false);
     };
     let roll = gathering_roll(
-        native.source_digest(),
-        request.command.game_session_id(),
-        request.command.command_id().get(),
-        &request.intent,
-    )
-    .ok_or(DurabilityError::InvalidStoredState)?;
+        native.source_digest(), request.command.game_session_id(),
+        request.command.command_id().get(), &request.intent,
+    ).ok_or(DurabilityError::InvalidStoredState)?;
     let reward = site.yield_item(roll);
     if !digest_matches
         || mutation.before != u32::from(site.water)

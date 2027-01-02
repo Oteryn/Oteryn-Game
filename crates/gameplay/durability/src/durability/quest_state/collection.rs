@@ -21,10 +21,7 @@ pub(super) async fn carried(
     Ok(rows)
 }
 
-pub(super) fn satisfies(
-    collection: &Collection,
-    rows: &[sqlx::postgres::PgRow],
-) -> StoredResult<bool> {
+pub(super) fn satisfies(collection: &Collection, rows: &[sqlx::postgres::PgRow]) -> StoredResult<bool> {
     for required in &collection.items {
         let mut needed = i64::from(required.count);
         for row in rows {

@@ -23,9 +23,9 @@ mod payout;
 mod query;
 mod storage;
 mod transfer;
+pub use transfer::{GuildBankTransfer, GuildBankTransferResult};
 pub(super) use payout::{PayoutProgress, ensure_disband_payout};
 use storage::*;
-pub use transfer::{GuildBankTransfer, GuildBankTransferResult};
 
 #[derive(Debug, Clone)]
 pub struct GuildBankRequest {

@@ -104,14 +104,10 @@ fn priced(request: &NpcTradeRequest) -> Result<(u64, u32)> {
 fn pick_exchange_fixed_recipe_and_audit_refuse_other_sources() {
     let mut value = request(NpcTradeSide::Exchange, 1, 0);
     value.cause.npc_key = "oteryn:npc.al_dee".into();
-    value.item = facts(
-        TypedDefinitionRef {
-            family: "Item".into(),
-            production_key: "oteryn:item.tibia.i3456".into(),
-            revision_ref: "definition-r1".into(),
-        },
-        ItemStackClass::NonStackable,
-    );
+    value.item = facts(TypedDefinitionRef {
+        family: "Item".into(), production_key: "oteryn:item.tibia.i3456".into(),
+        revision_ref: "definition-r1".into(),
+    }, ItemStackClass::NonStackable);
     assert_eq!(priced(&value).unwrap(), (0, 1));
     let entries = [entry(10, 1, pick_exchange::input().clone(), 1)];
     let plan = pick_exchange::plan(&value, 1, &entries).unwrap();
@@ -128,49 +124,17 @@ fn pick_exchange_fixed_recipe_and_audit_refuse_other_sources() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(
-        &fence,
-        world,
-        channel,
-        &id(4),
-        &value,
-        (1, 0, false),
-        (&plan, None, &Default::default(), None),
-    );
-    assert_eq!(
-        super::super::npc_trade_audit::check_npc_trade(&message),
-        Ok(())
-    );
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
+    assert_eq!(super::super::npc_trade_audit::check_npc_trade(&message), Ok(()));
     let mut wrong_source = message.clone();
-    wrong_source.lines[0]
-        .before
-        .as_mut()
-        .unwrap()
-        .definition
-        .as_mut()
-        .unwrap()
-        .production_key = "oteryn:item.tibia.i3264".into();
-    assert_eq!(
-        super::super::npc_trade_audit::check_npc_trade(&wrong_source),
-        Err(AuditError::InvalidInput)
-    );
+    wrong_source.lines[0].before.as_mut().unwrap().definition.as_mut().unwrap().production_key = "oteryn:item.tibia.i3264".into();
+    assert_eq!(super::super::npc_trade_audit::check_npc_trade(&wrong_source), Err(AuditError::InvalidInput));
     let mut duplicate_output = message;
-    duplicate_output
-        .lines
-        .push(duplicate_output.lines[1].clone());
-    assert_eq!(
-        super::super::npc_trade_audit::check_npc_trade(&duplicate_output),
-        Err(AuditError::InvalidInput)
-    );
+    duplicate_output.lines.push(duplicate_output.lines[1].clone());
+    assert_eq!(super::super::npc_trade_audit::check_npc_trade(&duplicate_output), Err(AuditError::InvalidInput));
     value.cause.npc_key = "oteryn:npc.sam".into();
-    assert!(matches!(
-        validate(&value, false),
-        Err(NpcTradeError::InvalidInput)
-    ));
-    assert!(matches!(
-        pick_exchange::plan(&value, 1, &[]),
-        Err(NpcTradeError::ItemNotFound)
-    ));
+    assert!(matches!(validate(&value, false), Err(NpcTradeError::InvalidInput)));
+    assert!(matches!(pick_exchange::plan(&value, 1, &[]), Err(NpcTradeError::ItemNotFound)));
 }
 
 #[test]
@@ -207,15 +171,7 @@ fn present_exchange_exact_recipe_empty_container_and_closed_audit() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(
-        &fence,
-        world,
-        channel,
-        &id(4),
-        &value,
-        (1, 0, false),
-        (&plan, None, &Default::default(), None),
-    );
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(
         super::super::npc_trade_audit::check_npc_trade(&message),
         Ok(())
@@ -261,39 +217,17 @@ fn present_exchange_exact_recipe_empty_container_and_closed_audit() {
 fn obsidian_knife_two_inputs_partial_steel_and_closed_audit() {
     let mut value = request(NpcTradeSide::Exchange, 1, 0);
     value.cause.npc_key = EXCHANGES.uzgod.into();
-    value.item = facts(
-        obsidian_knife::knife().clone(),
-        ItemStackClass::NonStackable,
-    );
+    value.item = facts(obsidian_knife::knife().clone(), ItemStackClass::NonStackable);
     assert_eq!(priced(&value).unwrap(), (0, 1));
-    let entries = [
-        entry(12, 3, obsidian_knife::lance().clone(), 1),
+    let entries = [entry(12, 3, obsidian_knife::lance().clone(), 1),
         entry(11, 2, obsidian_knife::lance().clone(), 1),
-        entry(10, 1, obsidian_knife::steel().clone(), 2),
-    ];
+        entry(10, 1, obsidian_knife::steel().clone(), 2)];
     let plan = obsidian_knife::plan(&value, 3, &entries).unwrap();
     assert_eq!(plan.lines.len(), 3);
-    assert_eq!(
-        (
-            plan.lines[0].item_instance_id,
-            plan.lines[0].quantity_before,
-            plan.lines[0].quantity_after
-        ),
-        (id(10), 2, 1)
-    );
-    assert_eq!(
-        (
-            plan.lines[1].item_instance_id,
-            plan.lines[1].quantity_before,
-            plan.lines[1].quantity_after
-        ),
-        (id(12), 1, 0)
-    );
+    assert_eq!((plan.lines[0].item_instance_id, plan.lines[0].quantity_before, plan.lines[0].quantity_after), (id(10), 2, 1));
+    assert_eq!((plan.lines[1].item_instance_id, plan.lines[1].quantity_before, plan.lines[1].quantity_after), (id(12), 1, 0));
     assert_eq!(plan.lines[2].quantity_after, 1);
-    assert!(matches!(
-        obsidian_knife::plan(&value, 3, &entries[2..]),
-        Err(NpcTradeError::ItemNotFound)
-    ));
+    assert!(matches!(obsidian_knife::plan(&value, 3, &entries[2..]), Err(NpcTradeError::ItemNotFound)));
     let world = WorldId::decode(&id(1)).unwrap();
     let channel = crate::foundation::ChannelId::decode(&id(2)).unwrap();
     let fence = CurrentCharacterItemFence {
@@ -304,32 +238,11 @@ fn obsidian_knife_two_inputs_partial_steel_and_closed_audit() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(
-        &fence,
-        world,
-        channel,
-        &id(4),
-        &value,
-        (1, 0, false),
-        (&plan, None, &Default::default(), None),
-    );
-    assert_eq!(
-        super::super::npc_trade_audit::check_npc_trade(&message),
-        Ok(())
-    );
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
+    assert_eq!(super::super::npc_trade_audit::check_npc_trade(&message), Ok(()));
     let mut wrong_lance = message;
-    wrong_lance.lines[1]
-        .before
-        .as_mut()
-        .unwrap()
-        .definition
-        .as_mut()
-        .unwrap()
-        .production_key = "oteryn:item.tibia.i5889".into();
-    assert_eq!(
-        super::super::npc_trade_audit::check_npc_trade(&wrong_lance),
-        Err(AuditError::InvalidInput)
-    );
+    wrong_lance.lines[1].before.as_mut().unwrap().definition.as_mut().unwrap().production_key = "oteryn:item.tibia.i5889".into();
+    assert_eq!(super::super::npc_trade_audit::check_npc_trade(&wrong_lance), Err(AuditError::InvalidInput));
 }
 
 #[test]
@@ -741,8 +654,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
             value.offer_count = count;
             let (total, units) = priced(&value).unwrap();
             assert_eq!((total, units), (u64::from(quantity) * 3, expected_units));
-            let plan = if side == NpcTradeSide::Buy {
-                plan_buy(
+            let plan = if side == NpcTradeSide::Buy { plan_buy(
                     &value,
                     total,
                     units,
@@ -773,8 +685,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                 ),
                 (quantity, 3, total)
             );
-            let moved_units = if side == NpcTradeSide::Buy {
-                {
+            let moved_units = if side == NpcTradeSide::Buy { {
                     message
                         .lines
                         .last()
@@ -783,13 +694,10 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                         .as_ref()
                         .unwrap()
                         .quantity
-                }
-            } else {
-                {
+                } } else { {
                     let line = message.lines.first().unwrap();
                     line.before.as_ref().unwrap().quantity - line.after.as_ref().unwrap().quantity
-                }
-            };
+                } };
             assert_eq!(moved_units, expected_units);
             for tuple in [Type2EventTuple::V1, Type2EventTuple::V2] {
                 let wire = encode_npc_trade_event(
@@ -808,8 +716,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
             // Change only the item custody quantity, retaining valid price/conservation
             // and all other states: no integral positive offer count can explain it.
             let mut broken = message;
-            if side == NpcTradeSide::Buy {
-                {
+            if side == NpcTradeSide::Buy { {
                     broken
                         .lines
                         .last_mut()
@@ -818,9 +725,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                         .as_mut()
                         .unwrap()
                         .quantity = expected_units - 1
-                }
-            } else {
-                {
+                } } else { {
                     broken
                         .lines
                         .first_mut()
@@ -829,8 +734,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                         .as_mut()
                         .unwrap()
                         .quantity = expected_units - 1
-                }
-            }
+                } }
             assert_eq!(check_npc_trade(&broken), Err(AuditError::InvalidInput));
         }
     }
@@ -888,61 +792,25 @@ fn only_albinius_exact_blank_scroll_offer_activates_the_durable_gate() {
 
 #[test]
 fn srv9b_subtype_binding_and_native_single_item_shapes() {
-    use crate::foundation::{
-        ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
-    };
-    let world = WorldId::decode(&id(1)).unwrap();
-    let fence = CurrentCharacterItemFence {
-        character_id: CharacterId::from_bytes(id(3)).unwrap(),
-        game_session_id: GameSessionId::decode(&id(50)).unwrap(),
-        connection_generation: ConnectionGeneration::new(1).unwrap(),
-        character_lease_generation: 1,
-        runtime_scope: RuntimeScopeRefV1::channel(world, ChannelId::decode(&id(2)).unwrap()),
-        scope_ownership_generation: ScopeOwnershipGeneration::new(1).unwrap(),
-    };
-    let mut value = request(NpcTradeSide::Buy, 1, 2);
-    value.item = facts(
-        definition("Item", "oteryn:item.tibia.i2880"),
-        ItemStackClass::NonStackable,
-    );
-    let ordinary = request_binding(&fence, world, &value, false);
-    value.fluid_subtype = Some(0);
-    let empty = request_binding(&fence, world, &value, false);
-    value.fluid_subtype = Some(3);
-    let beer = request_binding(&fence, world, &value, false);
-    assert_ne!(ordinary, empty);
-    assert_ne!(empty, beer);
-    assert!(validate(&value, false).is_ok());
-    value.quantity = 2;
-    assert!(matches!(
-        validate(&value, false),
-        Err(NpcTradeError::InvalidInput)
-    ));
-    value.quantity = 1;
-    value.offer_count = 3;
-    assert!(matches!(
-        validate(&value, false),
-        Err(NpcTradeError::InvalidInput)
-    ));
-    value.offer_count = 1;
-    value.fluid_subtype = Some(21);
-    assert!(matches!(
-        validate(&value, false),
-        Err(NpcTradeError::InvalidInput)
-    ));
-    value.fluid_subtype = None;
-    value.item.definition = definition("Item", "oteryn:item.tibia.i50293");
-    let plain_wrap = request_binding(&fence, world, &value, false);
-    value.full_charges = Some(500);
-    let charged = request_binding(&fence, world, &value, false);
-    assert_ne!(plain_wrap, charged);
-    assert_ne!(ordinary, charged);
-    assert!(validate(&value, false).is_ok());
-    value.full_charges = Some(0);
-    assert!(matches!(
-        validate(&value, false),
-        Err(NpcTradeError::InvalidInput)
-    ));
+    use crate::foundation::{ChannelId, ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    let world=WorldId::decode(&id(1)).unwrap();
+    let fence=CurrentCharacterItemFence { character_id:CharacterId::from_bytes(id(3)).unwrap(),game_session_id:GameSessionId::decode(&id(50)).unwrap(),connection_generation:ConnectionGeneration::new(1).unwrap(),character_lease_generation:1,runtime_scope:RuntimeScopeRefV1::channel(world,ChannelId::decode(&id(2)).unwrap()),scope_ownership_generation:ScopeOwnershipGeneration::new(1).unwrap() };
+    let mut value=request(NpcTradeSide::Buy,1,2);
+    value.item=facts(definition("Item","oteryn:item.tibia.i2880"),ItemStackClass::NonStackable);
+    let ordinary=request_binding(&fence,world,&value,false);
+    value.fluid_subtype=Some(0);let empty=request_binding(&fence,world,&value,false);
+    value.fluid_subtype=Some(3);let beer=request_binding(&fence,world,&value,false);
+    assert_ne!(ordinary,empty);assert_ne!(empty,beer);assert!(validate(&value,false).is_ok());
+    value.quantity=2;assert!(matches!(validate(&value,false),Err(NpcTradeError::InvalidInput)));
+    value.quantity=1;value.offer_count=3;assert!(matches!(validate(&value,false),Err(NpcTradeError::InvalidInput)));
+    value.offer_count=1;value.fluid_subtype=Some(21);assert!(matches!(validate(&value,false),Err(NpcTradeError::InvalidInput)));
+    value.fluid_subtype=None;
+    value.item.definition=definition("Item","oteryn:item.tibia.i50293");
+    let plain_wrap=request_binding(&fence,world,&value,false);
+    value.full_charges=Some(500);let charged=request_binding(&fence,world,&value,false);
+    assert_ne!(plain_wrap,charged);
+    assert_ne!(ordinary,charged);assert!(validate(&value,false).is_ok());
+    value.full_charges=Some(0);assert!(matches!(validate(&value,false),Err(NpcTradeError::InvalidInput)));
 }
 
 #[test]
@@ -1110,9 +978,7 @@ fn sinatuki_fixed_exchange_accepts_99_from_three_largest_stacks() {
 fn item_currency_trade_prices_both_legs_in_the_authored_definition() {
     let currency = facts(
         definition("Item", "oteryn:item.tibia.i8775"),
-        ItemStackClass::Stackable {
-            proven_maximum: None,
-        },
+        ItemStackClass::Stackable { proven_maximum: None },
     );
     let buy = request(NpcTradeSide::Buy, 2, 3);
     let carried = [
@@ -1131,14 +997,8 @@ fn item_currency_trade_prices_both_legs_in_the_authored_definition() {
     assert_eq!(plan.lines.len(), 2);
     assert_eq!(plan.lines[0].item_instance_id, id(11));
     assert_eq!(plan.lines[0].quantity_after, 4);
-    assert_eq!(
-        trade_line_definition(&buy, &plan.lines[0], Some(&currency.definition)),
-        &currency.definition
-    );
-    assert_eq!(
-        trade_line_definition(&buy, &plan.lines[1], Some(&currency.definition)),
-        &buy.item.definition
-    );
+    assert_eq!(trade_line_definition(&buy, &plan.lines[0], Some(&currency.definition)), &currency.definition);
+    assert_eq!(trade_line_definition(&buy, &plan.lines[1], Some(&currency.definition)), &buy.item.definition);
 
     let sell = request(NpcTradeSide::Sell, 2, 3);
     let carried = [entry(12, 1, sell.item.definition.clone(), 2)];
@@ -1152,28 +1012,19 @@ fn item_currency_trade_prices_both_legs_in_the_authored_definition() {
     .unwrap();
     assert_eq!((gold, units), (0, 2));
     assert_eq!(plan.lines[1].quantity_after, 6);
-    assert_eq!(
-        trade_line_definition(&sell, &plan.lines[1], Some(&currency.definition)),
-        &currency.definition
-    );
+    assert_eq!(trade_line_definition(&sell, &plan.lines[1], Some(&currency.definition)), &currency.definition);
 }
 
 #[test]
 fn item_currency_trade_refuses_missing_or_wrong_revision_without_a_debit_plan() {
     let currency = facts(
         definition("Item", "oteryn:item.tibia.i8775"),
-        ItemStackClass::Stackable {
-            proven_maximum: None,
-        },
+        ItemStackClass::Stackable { proven_maximum: None },
     );
     let mut wrong = currency.definition.clone();
     wrong.revision_ref = "oteryn:rev.2".into();
     let buy = request(NpcTradeSide::Buy, 1, 6);
-    for inventory in [
-        vec![],
-        vec![entry(10, 1, wrong, 100)],
-        vec![entry(11, 1, coin(Coin::Gold), 100)],
-    ] {
+    for inventory in [vec![], vec![entry(10, 1, wrong, 100)], vec![entry(11, 1, coin(Coin::Gold), 100)]] {
         assert!(matches!(
             item_currency::plan(
                 &buy,

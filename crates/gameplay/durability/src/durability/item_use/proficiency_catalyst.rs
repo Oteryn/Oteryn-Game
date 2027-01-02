@@ -118,8 +118,7 @@ impl DurabilityRoot {
                         if STALL_CATALYST_COMMIT.try_with(|_| ()).is_err() {
                             return commit.await;
                         }
-                        let (result, reached) =
-                            super::super::db::with_stalled_commit_response(commit).await;
+                        let (result, reached) = super::super::db::with_stalled_commit_response(commit).await;
                         STALL_CATALYST_COMMIT.with(|state| state.set(reached));
                         result
                     };
@@ -137,15 +136,11 @@ tokio::task_local! {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn with_stalled_catalyst_commit<F: std::future::Future>(
-    operation: F,
-) -> (F::Output, bool) {
-    STALL_CATALYST_COMMIT
-        .scope(std::cell::Cell::new(false), async {
-            let result = operation.await;
-            (result, STALL_CATALYST_COMMIT.with(std::cell::Cell::get))
-        })
-        .await
+pub async fn with_stalled_catalyst_commit<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    STALL_CATALYST_COMMIT.scope(std::cell::Cell::new(false), async {
+        let result = operation.await;
+        (result, STALL_CATALYST_COMMIT.with(std::cell::Cell::get))
+    }).await
 }
 
 #[cfg(test)]

@@ -1,12 +1,12 @@
 //! One drag that leaves or reaches the floor of a named House. The House interior writer owns
 //! floor custody; this module finds the item, applies the drag rules and names the refusal.
 use super::*;
+use oteryn_gameplay_domain::domain::item_definition::ItemStackClass;
 use crate::durability::house_interior::{
     HouseBackpackFacts, HouseCharacterSource, HouseInteriorLoadError, HouseInteriorLoadedItem,
     HouseItemAction, HouseItemRequest, HouseWriterError, ViewSlot, cause_lock, hex,
     load_house_interior_in_transaction,
 };
-use oteryn_gameplay_domain::domain::item_definition::ItemStackClass;
 
 const SIM_REVISION: &str = "sim-1";
 

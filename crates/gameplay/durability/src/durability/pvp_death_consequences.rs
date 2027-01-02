@@ -190,12 +190,8 @@ pub(super) async fn apply_pvp_death_in_transaction(
         };
         let duration = match (frag_owner, retro) {
             (true, _) => KILL_BLOCK_US,
-            (false, Some(death))
-                if death.world == WorldPvpType::RetroHardcore
-                    && contributor.kind == PvpContributorKind::Damage =>
-            {
-                RETRO_HARDCORE_CONTRIBUTOR_BLOCK_US
-            }
+            (false, Some(death)) if death.world == WorldPvpType::RetroHardcore
+                && contributor.kind == PvpContributorKind::Damage => RETRO_HARDCORE_CONTRIBUTOR_BLOCK_US,
             _ => continue,
         };
         let kill_until = now_us

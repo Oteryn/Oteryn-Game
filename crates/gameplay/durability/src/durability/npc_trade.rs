@@ -50,7 +50,10 @@ use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
 use super::character_progression::numeric_u64;
-use super::db::{begin_semantic_transaction, begin_type2_transaction, lock_admission_relations};
+use super::db::{
+    begin_semantic_transaction, begin_type2_transaction,
+    lock_admission_relations,
+};
 use super::item_mint::{TypedDefinitionRef, uuid_text};
 use super::item_mint_audit::{
     self as mint_audit, AuditError, ITEM_LIFECYCLE_LIVE, OneItemStateV1,
@@ -80,12 +83,12 @@ const REQUEST_BINDING_VERSION: u8 = 1;
 mod hireling;
 pub(super) mod item_currency;
 mod quest_access;
-pub(super) mod sell_hireling;
 mod shop_kit;
+pub(super) mod sell_hireling;
 pub(super) mod shop_options;
+pub use shop_options::SHOPPING_BAG_KEY;
 pub use hireling::{HirelingPackageSelection, HirelingTradeSelection};
 pub use item_currency::ItemCurrencyPayment;
-pub use shop_options::SHOPPING_BAG_KEY;
 
 #[derive(Default)]
 struct TradeCommitOptions<'a> {
@@ -224,12 +227,10 @@ tokio::task_local! {
 /// Drop the acknowledgement of one trade that PostgreSQL has committed.
 #[cfg(feature = "test-support")]
 pub async fn with_lost_npc_trade_ack<F: std::future::Future>(operation: F) -> (F::Output, bool) {
-    LOSE_NPC_TRADE_ACK
-        .scope(std::cell::Cell::new(false), async {
-            let outcome = operation.await;
-            (outcome, LOSE_NPC_TRADE_ACK.with(std::cell::Cell::get))
-        })
-        .await
+    LOSE_NPC_TRADE_ACK.scope(std::cell::Cell::new(false), async {
+        let outcome = operation.await;
+        (outcome, LOSE_NPC_TRADE_ACK.with(std::cell::Cell::get))
+    }).await
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -604,6 +605,7 @@ fn request_binding(
     digest.finalize().to_vec()
 }
 
+
 fn bind_yasir_position(binding: Vec<u8>, position: Option<(u16, u16, i8)>) -> Vec<u8> {
     let Some((x, y, z)) = position else {
         return binding;
@@ -766,10 +768,7 @@ fn buy_weight_fits(
                 .weight_of(definition)
                 .map_err(|_| NpcTradeError::InvalidInput)?,
         );
-        if matches!(
-            line.kind,
-            NpcTradeLineKind::CoinBurn | NpcTradeLineKind::ItemBurn
-        ) {
+        if matches!(line.kind, NpcTradeLineKind::CoinBurn | NpcTradeLineKind::ItemBurn) {
             paid_weight = paid_weight
                 .checked_add(weight * u64::from(line.quantity_before - line.quantity_after))
                 .ok_or(NpcTradeError::CapacityExceeded)?;
@@ -922,10 +921,7 @@ impl DurabilityRoot {
 
     /// Commit a live shop purchase with the active content's carry-weight lookup. With a
     /// `kit_target`, `request.item` is the decoration kit and the shop's offer is the target.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "shop writes take separate item, placement and Premium proofs"
-    )]
+    #[allow(clippy::too_many_arguments, reason = "shop writes take separate item, placement and Premium proofs")]
     pub async fn commit_npc_shop_buy(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -1049,8 +1045,7 @@ impl DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice())
                     .fetch_one(&mut **tx)
                     .await?;
-                    let source =
-                        [fence.character_id.as_bytes().as_slice(), account.as_bytes()].concat();
+                    let source = [fence.character_id.as_bytes().as_slice(), account.as_bytes()].concat();
                     grant_missing(
                         &mut tx,
                         fence.character_id,
@@ -1098,17 +1093,11 @@ impl DurabilityRoot {
         request: NpcTradeRequest,
         payment: ItemCurrencyPayment<'_>,
     ) -> Result<NpcTradeOutcome> {
-        let ItemCurrencyPayment {
-            currency,
-            sell_all,
-            weights,
-            yasir_position,
-        } = payment;
+        let ItemCurrencyPayment { currency, sell_all, weights, yasir_position } = payment;
         let definition = &currency.definition;
-        let (maximum, stackable) =
-            stack_maximum(currency.stack).map_err(|_| NpcTradeError::InvalidInput)?;
-        if !stackable
-            || !(1..=100).contains(&maximum)
+        let (maximum, stackable) = stack_maximum(currency.stack)
+            .map_err(|_| NpcTradeError::InvalidInput)?;
+        if !stackable || !(1..=100).contains(&maximum)
             || currency.container_capacity.is_some()
             || definition.family != COIN_DEFINITION_FAMILY
             || is_coin(definition)
@@ -1657,12 +1646,7 @@ fn trade_message(
     backpack: &[u8; 16],
     request: &NpcTradeRequest,
     (quantity, total, sell_all): (u32, u64, bool),
-    (plan, fish, shop, currency): (
-        &Plan,
-        Option<&TypedDefinitionRef>,
-        &shop_options::Materialized,
-        Option<&TypedDefinitionRef>,
-    ),
+    (plan, fish, shop, currency): (&Plan, Option<&TypedDefinitionRef>, &shop_options::Materialized, Option<&TypedDefinitionRef>),
 ) -> OneItemNpcTradeV1 {
     let definition = |line: &NpcTradeLine| match line.coin {
         Some(coin) => request.coins.of(coin),
@@ -1734,9 +1718,7 @@ fn trade_message(
                 kind: line_kind_code(line.kind),
                 before: line_is_burn(line.kind).then(|| state(line, line.quantity_before)),
                 after: Some(state(line, line.quantity_after)),
-                source_equipment_slot: shop
-                    .equipment
-                    .get(&line.item_instance_id)
+                source_equipment_slot: shop.equipment.get(&line.item_instance_id)
                     .and_then(|slot| u32::try_from(*slot).ok()),
                 placement_ordinal: line.placement_ordinal,
                 source_parent_item_instance_id: shop
@@ -1763,11 +1745,7 @@ async fn apply_trade(
     plan: &Plan,
     envelope: &[u8],
     tuple: Type2EventTuple,
-    (house_key, shop, currency): (
-        Option<&str>,
-        &shop_options::Materialized,
-        Option<&TypedDefinitionRef>,
-    ),
+    (house_key, shop, currency): (Option<&str>, &shop_options::Materialized, Option<&TypedDefinitionRef>),
 ) -> std::result::Result<(), DurabilityError> {
     let gold = |value: u64| i64::try_from(value).map_err(|_| DurabilityError::InvalidStoredState);
     let cause = &request.cause;
@@ -2170,62 +2148,48 @@ impl DurabilityRoot {
         transport: crate::foundation::AuthenticatedTransportRefV1,
         original: CommandRef,
     ) -> std::result::Result<Option<(u32, u64)>, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn()
             .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    if !super::weapon_proficiency_state::command_receipt_fence(
-                        &mut tx,
-                        &node,
-                        &fence,
-                        house_origin,
-                    )
-                    .await?
-                    {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let active: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                if !super::weapon_proficiency_state::command_receipt_fence(
+                    &mut tx, &node, &fence, house_origin,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let active: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
                       WHERE game_session_id=encode($1,'hex')::uuid
                         AND session_state=2 AND current_transport_ref=$2)",
-                    )
-                    .bind(fence.game_session_id.as_bytes().as_slice())
-                    .bind(transport.to_bytes().as_slice())
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    if !active {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let row: Option<(i64, i64)> = sqlx::query_as(
-                        "SELECT quantity,total_gold_units FROM game_npc_trades
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(transport.to_bytes().as_slice())
+                .fetch_one(&mut *tx).await?;
+                if !active {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let row: Option<(i64, i64)> = sqlx::query_as(
+                    "SELECT quantity,total_gold_units FROM game_npc_trades
                       WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
                         AND character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid
                         AND side=2 AND sell_all",
-                    )
-                    .bind(original.game_session_id().as_bytes().as_slice())
-                    .bind(original.command_id().get().to_string())
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    row.map(|(units, gold)| {
-                        Ok((
-                            u32::try_from(units)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                            u64::try_from(gold).map_err(|_| DurabilityError::InvalidStoredState)?,
-                        ))
-                    })
-                    .transpose()
-                })
-            })
-            .await
+                )
+                .bind(original.game_session_id().as_bytes().as_slice())
+                .bind(original.command_id().get().to_string())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .fetch_optional(&mut *tx).await?;
+                commit_semantic_read(tx, deadline).await?;
+                row.map(|(units, gold)| {
+                    Ok((
+                        u32::try_from(units).map_err(|_| DurabilityError::InvalidStoredState)?,
+                        u64::try_from(gold).map_err(|_| DurabilityError::InvalidStoredState)?,
+                    ))
+                }).transpose()
+            })).await
     }
 }
 

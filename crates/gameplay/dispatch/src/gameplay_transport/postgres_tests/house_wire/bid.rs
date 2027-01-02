@@ -82,18 +82,11 @@ fn scenario_with_fault(lose_ack: bool) -> TestResult {
         let ok = wire::encode_house_result(wire::HouseDisposition::Ok, 0);
         if lose_ack {
             let payload = super::super::guild_wire_fixtures::lost_ack(
-                &owner,
-                admitted,
-                56,
-                &request,
-                &h.pool,
-                "game_house_operations",
-            )
-            .await?;
+                &owner, admitted, 56, &request, &h.pool, "game_house_operations",
+            ).await?;
             assert_eq!(payload, ok);
             let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_operations")
-                .fetch_one(&h.pool)
-                .await?;
+                .fetch_one(&h.pool).await?;
             assert_eq!(count, 1);
             drop(owner);
             drop(authority);

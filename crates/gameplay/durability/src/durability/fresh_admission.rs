@@ -16,8 +16,8 @@ use crate::foundation::fresh_admission_durability::*;
 use crate::foundation::*;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-pub use offline_terminal::OfflineSessionRelease;
 use oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind;
+pub use offline_terminal::OfflineSessionRelease;
 pub(super) use retired_holder_release::release_retired_holder_sessions;
 use serde::{Deserialize, Serialize};
 
@@ -80,8 +80,7 @@ impl From<bool> for FreshAdmissionDecision {
     }
 }
 
-type FreshAdmissionPredicate =
-    dyn Fn(RuntimeScopeRefV1, u64, &str) -> FreshAdmissionDecision + Send + Sync;
+type FreshAdmissionPredicate = dyn Fn(RuntimeScopeRefV1, u64, &str) -> FreshAdmissionDecision + Send + Sync;
 
 /// The fresh-entry predicate can preserve a specific refusal made under the locks.
 /// It also carries the address evidence, which only the deciding transaction can evaluate.
@@ -112,12 +111,7 @@ impl FreshAdmissionCheck {
         self.1
     }
 
-    pub fn decide(
-        &self,
-        scope: RuntimeScopeRefV1,
-        generation: u64,
-        policy: &str,
-    ) -> FreshAdmissionDecision {
+    pub fn decide(&self, scope: RuntimeScopeRefV1, generation: u64, policy: &str) -> FreshAdmissionDecision {
         (self.0)(scope, generation, policy)
     }
 }

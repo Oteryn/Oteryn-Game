@@ -74,9 +74,7 @@ pub(super) async fn full(
     .fetch_one(pool)
     .await?;
     assert_eq!((carried, entries), (true, limit));
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED depot_cross_town_wire_refuses_deposit_at_character_capacity"
-    );
+    eprintln!("POSTGRES_CASE_COMPLETED depot_cross_town_wire_refuses_deposit_at_character_capacity");
     Ok(())
 }
 

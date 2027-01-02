@@ -16,10 +16,9 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<()> {
-        self.with_background_operation(
-            self.drain_house_disposition_unit(permit, authority, node, scope, generation),
-        )
-        .await
+        self.with_background_operation(self.drain_house_disposition_unit(
+            permit, authority, node, scope, generation,
+        )).await
     }
 
     async fn drain_house_disposition_unit(
@@ -39,8 +38,7 @@ impl DurabilityRoot {
         {
             return Ok(());
         }
-        let guildhalls =
-            super::guildhall::candidates(self, permit, authority, node, scope, generation).await?;
+        let guildhalls = super::guildhall::candidates(self, permit, authority, node, scope, generation).await?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| HouseDispositionError::Rejected)?;
@@ -87,36 +85,18 @@ impl DurabilityRoot {
             })
             .await?;
         let count = candidates.len() + guildhalls.len();
-        if count == 0 {
-            return Ok(());
-        }
+        if count == 0 { return Ok(()); }
         let selected = self.next_house_disposition(count);
         let mut failure = None;
         for (index, house) in guildhalls.iter().enumerate() {
-            if selected.is_some_and(|selected| selected != index) {
-                continue;
-            }
-            if let Err(error) = super::guildhall::advance(
-                self,
-                permit,
-                authority,
-                node,
-                scope,
-                generation,
-                house.clone(),
-            )
-            .await
-            {
-                if selected.is_none() {
-                    return Err(error);
-                }
+            if selected.is_some_and(|selected| selected != index) { continue; }
+            if let Err(error) = super::guildhall::advance(self, permit, authority, node, scope, generation, house.clone()).await {
+                if selected.is_none() { return Err(error); }
                 failure = Some(error);
             }
         }
         for (index, operation) in candidates.into_iter().enumerate() {
-            if selected.is_some_and(|selected| selected != index + guildhalls.len()) {
-                continue;
-            }
+            if selected.is_some_and(|selected| selected != index + guildhalls.len()) { continue; }
             let record = recovery.clone();
             let node = node.clone();
             let mut p = p.clone();

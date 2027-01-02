@@ -6,19 +6,19 @@
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
 )]
+use super::db::pass_locks::PassKeys;
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
     state_matches_root, uuid_text, valid_revision,
 };
-use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::{CharacterId, CharacterRevision};
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::RuntimeScopeRefV1;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -478,13 +478,11 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
-    ) -> Result<
-        Option<(
-            super::character_progression::CharacterProgressionState,
-            DurableFamiliarProjection,
-            FamiliarUnixTime,
-        )>,
-    > {
+    ) -> Result<Option<(
+        super::character_progression::CharacterProgressionState,
+        DurableFamiliarProjection,
+        FamiliarUnixTime,
+    )>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -495,11 +493,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let snapshot = if let Some(progression) =
-                        super::character_progression::read_current_progression(
-                            &mut tx,
-                            character_id,
-                        )
-                        .await?
+                        super::character_progression::read_current_progression(&mut tx, character_id).await?
                     {
                         let familiar = read_familiar_projection(&mut tx, character_id).await?;
                         let seconds = read_familiar_unix_seconds_in_transaction(&mut tx).await?;
@@ -783,18 +777,13 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let projection = read_familiar_projection(&mut tx, character_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(projection))
-                })
-            })
-            .await?
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder,deadline).await?;
+            assert_recovery_fence(&mut tx,&recovery).await?;
+            let projection = read_familiar_projection(&mut tx, character_id).await?;
+            commit_semantic_read(tx,deadline).await?;
+            Ok(Ok(projection))
+        })).await?
     }
 }
 
@@ -804,18 +793,10 @@ pub(super) async fn read_familiar_projection(
 ) -> std::result::Result<DurableFamiliarProjection, DurabilityError> {
     let row = sqlx::query("SELECT s.state::text,s.committed_character_revision::text,r.committed_at AS checkpoint_committed_at_ms FROM game_character_familiar_state s LEFT JOIN game_character_familiar_receipts r ON r.familiar_occurrence_id=s.last_familiar_occurrence_id AND r.character_id=s.character_id AND r.committed_character_revision=s.committed_character_revision WHERE s.character_id=encode($1,'hex')::uuid")
         .bind(character_id.as_bytes().as_slice()).fetch_optional(connection).await?;
-    let mut projection = row
-        .as_ref()
-        .map(decode_projection)
-        .transpose()?
-        .unwrap_or_default();
+    let mut projection = row.as_ref().map(decode_projection).transpose()?.unwrap_or_default();
     if let Some(row) = &row {
         let checkpoint: Option<i64> = row.try_get("checkpoint_committed_at_ms")?;
-        projection.checkpoint_committed_at_ms = Some(
-            checkpoint
-                .filter(|v| *v >= 0)
-                .ok_or(DurabilityError::InvalidStoredState)?,
-        );
+        projection.checkpoint_committed_at_ms = Some(checkpoint.filter(|v| *v >= 0).ok_or(DurabilityError::InvalidStoredState)?);
     }
     Ok(projection)
 }

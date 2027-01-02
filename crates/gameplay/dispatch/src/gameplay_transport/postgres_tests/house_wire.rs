@@ -287,20 +287,10 @@ fn scenario_with_fault(lose_ack: bool) -> TestResult {
         );
         super::journal_inventory::runtime_role(&h.root).await?;
         if lose_ack {
-            let payload = super::guild_wire_fixtures::lost_ack(
-                &owner,
-                admitted,
-                56,
-                &body,
-                &h.pool,
-                "game_house_management_receipts",
-            )
-            .await?;
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, admitted, 56, &body, &h.pool, "game_house_management_receipts").await?;
             assert_eq!(payload, ok);
-            let rows: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM game_house_management_receipts")
-                    .fetch_one(&h.pool)
-                    .await?;
+            let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_management_receipts")
+                .fetch_one(&h.pool).await?;
             assert_eq!(rows, 1);
             drop(owner);
             drop(authority);
@@ -916,36 +906,19 @@ async fn verify_guild_acl(
         let mut replacement = Vec::new();
         scalar(&mut replacement, 1, 2);
         scalar(&mut replacement, 2, snapshot.revision + offset);
-        for line in lines {
-            bytes(&mut replacement, 3, line.as_bytes());
-        }
+        for line in lines { bytes(&mut replacement, 3, line.as_bytes()); }
         scalar(&mut replacement, 4, 1);
-        assert_eq!(
-            send(owner, admitted, 6252, &intent(4, &replacement)).await?,
-            (
-                CommandStatus::Accepted,
-                wire::encode_house_result(
-                    wire::HouseDisposition::Ok,
-                    snapshot.revision + offset + 1
-                )
-            )
-        );
+        assert_eq!(send(owner, admitted, 6252, &intent(4, &replacement)).await?,
+            (CommandStatus::Accepted,wire::encode_house_result(wire::HouseDisposition::Ok, snapshot.revision + offset + 1)));
         assert_eq!(guild_house_role(h, actor).await?.as_deref(), role);
-        let query = wire::encode_house_acl_rules_query(
-            id(42),
-            "oteryn:content.area.city.liberty_bay",
-            &wire::HouseAclRead {
-                house: HOUSE.into(),
-                selector: wire::HouseAclSelector::Subowner,
-            },
-        )
-        .map_err(debug)?;
-        let (status, payload) = send(owner, admitted, 57, &query).await?;
-        assert_eq!(status, CommandStatus::Accepted);
-        let (read, rules) = wire::decode_house_acl_rules_snapshot(&payload).map_err(debug)?;
-        assert_eq!(read.revision, snapshot.revision + offset + 1);
+        let query=wire::encode_house_acl_rules_query(id(42),"oteryn:content.area.city.liberty_bay",
+            &wire::HouseAclRead{house:HOUSE.into(), selector:wire::HouseAclSelector::Subowner}).map_err(debug)?;
+        let (status,payload)=send(owner,admitted,57,&query).await?;
+        assert_eq!(status,CommandStatus::Accepted);
+        let (read,rules)=wire::decode_house_acl_rules_snapshot(&payload).map_err(debug)?;
+        assert_eq!(read.revision,snapshot.revision+offset+1);
         assert!(rules.ordered);
-        assert_eq!(rules.lines, lines);
+        assert_eq!(rules.lines,lines);
     }
     let legacy = guild_snapshot(owner, admitted, wire::HouseAclSelector::Subowner).await?;
     assert_eq!(legacy.guild_selectors, Some(vec![]));
@@ -970,10 +943,7 @@ async fn verify_guild_acl(
         )
     );
     assert_eq!(send(owner, admitted, 57, &query).await?, before);
-    assert_eq!(
-        guild_house_role(h, actor).await?.as_deref(),
-        Some("SUBOWNER")
-    );
+    assert_eq!(guild_house_role(h, actor).await?.as_deref(), Some("SUBOWNER"));
     verify_ordered_acl(h, owner, admitted, actor).await?;
     eprintln!("HOUSE_GUILD_ACL_SNAPSHOT_POSTGRES_EXECUTED");
     Ok(())
@@ -1374,8 +1344,7 @@ fn legacy_guild_rank_writes_still_reach_the_operation_fence_postgres() -> TestRe
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
-        let h =
-            Harness::create_with_admission_seed(admin, "legacy_guild_rank", true, false).await?;
+        let h = Harness::create_with_admission_seed(admin, "legacy_guild_rank", true, false).await?;
         for statement in [
             "INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,$2,$3)",
             "INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,$2,$3)
@@ -1394,10 +1363,7 @@ fn legacy_guild_rank_writes_still_reach_the_operation_fence_postgres() -> TestRe
                 .err()
                 .ok_or("legacy rank write bypassed the Guild operation fence")?;
             assert_eq!(
-                error
-                    .as_database_error()
-                    .and_then(|error| error.code())
-                    .as_deref(),
+                error.as_database_error().and_then(|error| error.code()).as_deref(),
                 Some("23514")
             );
             tx.rollback().await?;

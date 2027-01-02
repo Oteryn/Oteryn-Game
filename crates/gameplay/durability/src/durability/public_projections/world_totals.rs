@@ -60,26 +60,26 @@ impl DurabilityRoot {
     ) -> Result<Vec<TotalsSnapshot>> {
         let recovery = authority.record_for(self)?;
         self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                let rows = sqlx::query(NEXT)
-                    .bind(i64::try_from(BATCH).unwrap_or(i64::MAX))
-                    .fetch_all(&mut **tx)
-                    .await?;
-                let mut samples = Vec::with_capacity(rows.len());
-                for row in &rows {
-                    samples.push(TotalsSnapshot {
-                        world_id: row.try_get("world_id")?,
-                        projection_epoch: count(row, "projection_epoch")?,
-                        projection_revision: count(row, "projection_revision")?,
-                        source_observed_at: row.try_get("source_observed_at")?,
-                        online_players: count(row, "online_players")?,
-                        player_deaths: count(row, "player_deaths")?,
-                    });
-                }
-                Ok(Ok(samples))
+                Box::pin(async move {
+                    let rows = sqlx::query(NEXT)
+                        .bind(i64::try_from(BATCH).unwrap_or(i64::MAX))
+                        .fetch_all(&mut **tx)
+                        .await?;
+                    let mut samples = Vec::with_capacity(rows.len());
+                    for row in &rows {
+                        samples.push(TotalsSnapshot {
+                            world_id: row.try_get("world_id")?,
+                            projection_epoch: count(row, "projection_epoch")?,
+                            projection_revision: count(row, "projection_revision")?,
+                            source_observed_at: row.try_get("source_observed_at")?,
+                            online_players: count(row, "online_players")?,
+                            player_deaths: count(row, "player_deaths")?,
+                        });
+                    }
+                    Ok(Ok(samples))
+                })
             })
-        })
-        .await?
+            .await?
     }
 
     pub async fn ack_public_world_totals(

@@ -45,12 +45,7 @@ pub(super) async fn deposit(
             action: DepotAction::Deposit(*handle),
         };
         let moved = owner
-            .depot(
-                actor,
-                command(command_id),
-                deposit,
-                Some(ItemKey::Instance(*item)),
-            )
+            .depot(actor, command(command_id), deposit, Some(ItemKey::Instance(*item)))
             .await
             .ok_or("deposit")?;
         assert_eq!(moved.reply.outcome, DepotOutcome::Moved);
@@ -123,16 +118,16 @@ pub(super) async fn exercise(
     )
     .fetch_all(pool)
     .await?;
-    assert_eq!(
-        (quantities.len(), quantities.iter().sum::<i64>()),
-        (20, 2000)
-    );
+    assert_eq!((quantities.len(), quantities.iter().sum::<i64>()), (20, 2000));
     assert_eq!(retrieve(12, true).await, reply(Outcome::NotFound, 0));
     let receipts: Vec<(bool, i64)> = sqlx::query_as(
         "SELECT found,retrieved FROM game_depot_search_retrieve_receipts ORDER BY command_id",
     )
     .fetch_all(pool)
     .await?;
-    assert_eq!(receipts, [(true, 100), (true, 0), (true, 200), (false, 0)]);
+    assert_eq!(
+        receipts,
+        [(true, 100), (true, 0), (true, 200), (false, 0)]
+    );
     Ok(())
 }

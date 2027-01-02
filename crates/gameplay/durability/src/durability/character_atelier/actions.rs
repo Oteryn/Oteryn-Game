@@ -1,9 +1,9 @@
+use crate::durability::item_imbuement::CRAFT_ITEMS;
 use super::super::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnOutcome, FeeBurnRequest, burn_fee_in_transaction,
 };
 use super::super::item_mint_audit::Type2Transaction;
 use super::*;
-use crate::durability::item_imbuement::CRAFT_ITEMS;
 
 pub(super) struct TransactionIdentity {
     pub(super) transaction: String,
@@ -128,8 +128,7 @@ pub(super) async fn apply(
             preview.fragments.insert(kind, count);
             AtelierAction::GradeUp { kind, mod_id }
         }
-        AtelierMutation::Reshape { gem, position }
-        | AtelierMutation::OfferReshape { gem, position } => {
+        AtelierMutation::Reshape { gem, position } | AtelierMutation::OfferReshape { gem, position } => {
             let Some(current) = state.gems.get(&u128::from_be_bytes(gem)) else {
                 return Ok(Err(AtelierDenial::Rule(AtelierRefusal::NoGem)));
             };
@@ -332,26 +331,12 @@ pub(super) async fn apply(
     }
     if let AtelierMutation::OfferReshape { gem, position } = request.mutation {
         let key = u128::from_be_bytes(gem);
-        let original = state
-            .gems
-            .get(&key)
-            .ok_or(DurabilityError::InvalidStoredState)?;
-        let drawn = preview
-            .gems
-            .get(&key)
-            .ok_or(DurabilityError::InvalidStoredState)?;
+        let original = state.gems.get(&key).ok_or(DurabilityError::InvalidStoredState)?;
+        let drawn = preview.gems.get(&key).ok_or(DurabilityError::InvalidStoredState)?;
         let index = usize::from(position - 1);
-        let original_modifier = original
-            .mods
-            .get(index)
-            .ok_or(DurabilityError::InvalidStoredState)?;
-        let drawn_modifier = drawn
-            .mods
-            .get(index)
-            .ok_or(DurabilityError::InvalidStoredState)?;
-        let slot = vessels
-            .iter()
-            .position(|entry| *entry == Some(gem))
+        let original_modifier = original.mods.get(index).ok_or(DurabilityError::InvalidStoredState)?;
+        let drawn_modifier = drawn.mods.get(index).ok_or(DurabilityError::InvalidStoredState)?;
+        let slot = vessels.iter().position(|entry| *entry == Some(gem))
             .and_then(|slot| i16::try_from(slot).ok());
         sqlx::query("INSERT INTO game_atelier_reshape_offers(offer_id,character_id,gem_id,position,current_modifier,drawn_modifier,gem_snapshot,vessel_slot)
             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6,$7,$8)")
@@ -385,12 +370,9 @@ pub(super) async fn resolve(
     let Some(row) = sqlx::query(
         "SELECT gem_id::text, gem_snapshot, vessel_slot, position, drawn_modifier
         FROM game_atelier_reshape_offers WHERE character_id=encode($1,'hex')::uuid
-          AND offer_id=encode($2,'hex')::uuid AND NOT resolved FOR UPDATE",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(offer.as_slice())
-    .fetch_optional(&mut ***tx)
-    .await?
+          AND offer_id=encode($2,'hex')::uuid AND NOT resolved FOR UPDATE")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(offer.as_slice())
+        .fetch_optional(&mut ***tx).await?
     else {
         return Ok(Err(AtelierDenial::InvalidChoice));
     };
@@ -399,17 +381,14 @@ pub(super) async fn resolve(
         let gem = uuid_text(row.try_get("gem_id")?)?;
         let id = u128::from_be_bytes(gem);
         let vessels = super::super::character_wheel::read_vessels(tx, fence.character_id).await?;
-        let slot = vessels
-            .iter()
-            .position(|entry| *entry == Some(gem))
+        let slot = vessels.iter().position(|entry| *entry == Some(gem))
             .and_then(|slot| i16::try_from(slot).ok());
         let Some(current) = state.gems.get_mut(&id) else {
             return Ok(Err(AtelierDenial::Rule(AtelierRefusal::NoGem)));
         };
         let snapshot: serde_json::Value = row.try_get("gem_snapshot")?;
-        if slot != row.try_get::<Option<i16>, _>("vessel_slot")?
-            || serde_json::to_value(&*current).map_err(|_| DurabilityError::InvalidStoredState)?
-                != snapshot
+        if slot != row.try_get::<Option<i16>,_>("vessel_slot")?
+            || serde_json::to_value(&*current).map_err(|_| DurabilityError::InvalidStoredState)? != snapshot
         {
             return Ok(Err(if current.locked {
                 AtelierDenial::Rule(AtelierRefusal::Locked)
@@ -436,14 +415,10 @@ pub(super) async fn resolve(
         if moved {
             return Ok(Err(AtelierDenial::ChoiceChanged));
         }
-        let index = usize::try_from(row.try_get::<i16, _>("position")? - 1)
+        let index = usize::try_from(row.try_get::<i16,_>("position")? - 1)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        *current
-            .mods
-            .get_mut(index)
-            .ok_or(DurabilityError::InvalidStoredState)? =
-            u16::try_from(row.try_get::<i32, _>("drawn_modifier")?)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
+        *current.mods.get_mut(index).ok_or(DurabilityError::InvalidStoredState)? =
+            u16::try_from(row.try_get::<i32,_>("drawn_modifier")?).map_err(|_| DurabilityError::InvalidStoredState)?;
     }
     state.revision = state
         .revision

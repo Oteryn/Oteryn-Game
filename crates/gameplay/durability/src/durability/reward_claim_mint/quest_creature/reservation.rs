@@ -16,13 +16,7 @@ impl<'lane> ReservedQuestCreature<'lane> {
         fresh: Option<QuestCorpseOperand>,
         permit: &'lane SpellLanePermit,
     ) -> Option<Self> {
-        let QuestCreatureRequest {
-            actor,
-            fence,
-            command,
-            callback,
-            intent,
-        } = request;
+        let QuestCreatureRequest { actor, fence, command, callback, intent } = request;
         permit.check_scope(fence.runtime_scope).ok()?;
         let proof = if callback.corpse_target.is_some() {
             QuestCreatureUseProof::snapshot_read_current_corpse(runtime, request, corpse?, permit)?
@@ -44,10 +38,7 @@ impl<'lane> ReservedQuestCreature<'lane> {
             .into(),
         )
         .ok()?;
-        Some(Self {
-            proof,
-            participants,
-        })
+        Some(Self { proof, participants })
     }
     pub fn proof(&self) -> &QuestCreatureUseProof<'_> {
         &self.proof

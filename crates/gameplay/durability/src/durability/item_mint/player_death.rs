@@ -1,6 +1,6 @@
 //! The fenced player item-loss owner can materialize the receipt's corpse in its own transaction.
-use super::*;
 use crate::durability::item_mint::DEATH_ITEMS;
+use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::player_death_items::{PlayerDeathItemError, PlayerDeathItemRequest};
 
@@ -11,10 +11,9 @@ pub(in crate::durability) const PLAYER_DEATH_MINT_CAUSE: &str = "player_death_co
 
 // Main backpack plus 500 descendants, nine equipment slots, and up to
 // twenty ammunition entries in each of the two hand slots.
-pub(in crate::durability) const PLAYER_CORPSE_ITEMS_MAX: usize = 1
-    + crate::durability::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX as usize
-    + 9
-    + 2 * crate::durability::item_transfer::GAMEITEM01_CONTAINER_ENTRIES_MAX as usize;
+pub(in crate::durability) const PLAYER_CORPSE_ITEMS_MAX: usize =
+    1 + crate::durability::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX as usize
+      + 9 + 2 * crate::durability::item_transfer::GAMEITEM01_CONTAINER_ENTRIES_MAX as usize;
 
 pub(in crate::durability) async fn mint_player_death_corpse(
     tx: &mut audit::Type2Transaction<'_>,
@@ -77,8 +76,7 @@ pub(in crate::durability) async fn mint_player_death_corpse(
             ruleset_revision: loss.ruleset_revision.clone(),
             sim_revision: loss.sim_revision.clone(),
         };
-        let binding =
-            intent_binding(&request, None).map_err(|_| PlayerDeathItemError::InvalidInput)?;
+        let binding = intent_binding(&request, None).map_err(|_| PlayerDeathItemError::InvalidInput)?;
         let (transaction, event, item): (sqlx::types::Uuid, sqlx::types::Uuid, sqlx::types::Uuid) =
             sqlx::query_as("SELECT game_character_uuid_v7(), game_character_uuid_v7(), game_character_uuid_v7()")
                 .fetch_one(&mut ***tx)

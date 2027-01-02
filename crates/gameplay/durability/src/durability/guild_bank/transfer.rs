@@ -30,9 +30,7 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(GuildError::NotCurrent);
         }
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| GuildError::NotCurrent)?;
+        let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
         let writing = transfer.is_some();
         let pass = if writing {
@@ -50,14 +48,11 @@ impl DurabilityRoot {
                     let outcome = lookup(&mut tx, &fence, command, transfer.as_ref()).await?;
                     match transfer {
                         Some(transfer) if outcome.is_none() => {
-                            apply(&mut tx, &fence, account, command, &transfer)
-                                .await
-                                .map(Some)
+                            apply(&mut tx, &fence, account, command, &transfer).await.map(Some)
                         }
                         _ => Ok(outcome),
                     }
-                }
-                .await;
+                }.await;
                 match result {
                     Ok(outcome) => {
                         if writing {
@@ -104,9 +99,7 @@ async fn lookup(
     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
+    let Some(row) = row else { return Ok(None); };
     if let Some(transfer) = transfer
         && row.try_get::<Vec<u8>, _>("request_binding")? != binding(transfer)
     {
@@ -114,10 +107,7 @@ async fn lookup(
     }
     Ok(Some(GuildBankTransferResult::Completed {
         npc: EntityRef {
-            identity: row
-                .try_get::<Vec<u8>, _>("transfer_npc_identity")?
-                .try_into()
-                .map_err(|_| invalid())?,
+            identity: row.try_get::<Vec<u8>, _>("transfer_npc_identity")?.try_into().map_err(|_| invalid())?,
             generation: numeric_u64(&row, "generation")?,
         },
         code: u8::try_from(row.try_get::<i16, _>("result")?).map_err(|_| invalid())?,
@@ -145,10 +135,7 @@ async fn apply(
         return Ok(GuildBankTransferResult::Suspended);
     }
     lock_receipt_inbox(tx, fence).await?;
-    let finish = |code| GuildBankTransferResult::Completed {
-        npc: transfer.npc,
-        code,
-    };
+    let finish = |code| GuildBankTransferResult::Completed { npc: transfer.npc, code };
     let guilds = sqlx::query(
         "SELECT g.guild_id::text, g.state,g.revision::text, g.guild_id=m.guild_id AS source
          FROM game_guild_members m JOIN game_guilds g ON g.world_id=encode($1,'hex')::uuid
@@ -169,9 +156,7 @@ async fn apply(
             target = Some(uuid_text(&row.try_get::<String, _>("guild_id")?)?);
         }
     }
-    let Some(source) = source else {
-        return Err(GuildError::InvalidInput);
-    };
+    let Some(source) = source else { return Err(GuildError::InvalidInput); };
     let guild = uuid_text(&source.try_get::<String, _>("guild_id")?)?;
     let rank: Option<i16> = sqlx::query_scalar(
         "SELECT rank_level FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid
@@ -182,8 +167,7 @@ async fn apply(
     .fetch_optional(&mut **tx)
     .await?;
     let id: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
-        .fetch_one(&mut **tx)
-        .await?;
+        .fetch_one(&mut **tx).await?;
     let op = Operation {
         operation: uuid_text(&id)?,
         guild,
@@ -198,10 +182,7 @@ async fn apply(
         occurred_at: transfer.occurred_at,
         values: Values::default(),
     };
-    let refusal = PeerValues {
-        target,
-        ..PeerValues::default()
-    };
+    let refusal = PeerValues { target, ..PeerValues::default() };
     let code = match (source.try_get::<i16, _>("state")?, rank, target) {
         (1 | 2, Some(1 | 2), Some(target)) => {
             if super::super::bank::fee_payer_is_junior(fence.character_id) {
@@ -246,51 +227,21 @@ async fn move_value(
     let target_row = lock_guild_balance(&mut balances, target).await?;
     let target_before = nonnegative(target_row.try_get("balance")?)?;
     let target_after = target_before + op.amount;
-    let headroom: i64 =
-        sqlx::query_scalar("SELECT greatest(0,game_war_bank_headroom(encode($1,'hex')::uuid))")
-            .bind(target.as_slice())
-            .fetch_one(&mut *balances)
-            .await?;
+    let headroom: i64 = sqlx::query_scalar(
+        "SELECT greatest(0,game_war_bank_headroom(encode($1,'hex')::uuid))",
+    )
+    .bind(target.as_slice()).fetch_one(&mut *balances).await?;
     if op.amount > nonnegative(headroom)? {
         balances.rollback().await?;
         return Ok(5);
     }
-    let values = PeerValues {
-        target: Some(target),
-        source_before,
-        source_after,
-        target_before,
-        target_after,
-    };
-    record(
-        &mut balances,
-        op,
-        values,
-        transfer,
-        &GuildBankReply {
-            guild_balance: source_after,
-            ..refused(1)
-        },
-    )
-    .await?;
-    append_guild_entry(
-        &mut balances,
-        op,
-        op.guild,
-        &source_row,
-        [source_before, source_after],
-        b"guild-entry",
-    )
-    .await?;
-    append_guild_entry(
-        &mut balances,
-        op,
-        target,
-        &target_row,
-        [target_before, target_after],
-        b"recipient-guild-entry",
-    )
-    .await?;
+    let values = PeerValues { target: Some(target), source_before, source_after, target_before, target_after };
+    record(&mut balances, op, values, transfer, &GuildBankReply {
+        guild_balance: source_after,
+        ..refused(1)
+    }).await?;
+    append_guild_entry(&mut balances, op, op.guild, &source_row, [source_before, source_after], b"guild-entry").await?;
+    append_guild_entry(&mut balances, op, target, &target_row, [target_before, target_after], b"recipient-guild-entry").await?;
     store_audits(&mut balances, op).await?;
     balances.commit().await?;
     Ok(1)

@@ -156,26 +156,18 @@ tokio::task_local! {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn with_native_door_commit_transport_loss<F: std::future::Future>(
-    operation: F,
-) -> (F::Output, bool) {
+pub async fn with_native_door_commit_transport_loss<F: std::future::Future>(operation: F) -> (F::Output, bool) {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let armed = Arc::new(AtomicBool::new(true));
-    let result = LOSE_NATIVE_DOOR_COMMIT
-        .scope(Arc::clone(&armed), operation)
-        .await;
+    let result = LOSE_NATIVE_DOOR_COMMIT.scope(Arc::clone(&armed), operation).await;
     (result, !armed.load(Ordering::Acquire))
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub async fn with_stalled_native_door_commit<F: std::future::Future>(
-    operation: F,
-) -> (F::Output, bool) {
-    STALL_NATIVE_DOOR_COMMIT
-        .scope(std::cell::Cell::new(false), async {
-            let result = operation.await;
-            (result, STALL_NATIVE_DOOR_COMMIT.with(std::cell::Cell::get))
-        })
-        .await
+pub async fn with_stalled_native_door_commit<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    STALL_NATIVE_DOOR_COMMIT.scope(std::cell::Cell::new(false), async {
+        let result = operation.await;
+        (result, STALL_NATIVE_DOOR_COMMIT.with(std::cell::Cell::get))
+    }).await
 }

@@ -1,8 +1,8 @@
 //! Current carried custody and physical Forge materials, using the existing item rows.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::domain::death::EquipmentSlot;
 use crate::domain::item_definition::{ItemDefinitionFacts, ProjectV2ItemForgeProfile};
-use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use crate::durability::item_loop_move::{
     ITEM_LOOP_DEPTH_MAX, ItemLoopContent, LoopError, carried_weight,
 };
@@ -90,8 +90,7 @@ fn for_plan(lock: bool, sql: &'static str) -> &'static str {
     if lock {
         return sql;
     }
-    sql.trim_end_matches(" OF i")
-        .trim_end_matches(" FOR UPDATE")
+    sql.trim_end_matches(" OF i").trim_end_matches(" FOR UPDATE")
 }
 
 pub(super) async fn read(
@@ -188,12 +187,8 @@ pub(super) async fn material_count(
         .sum::<u64>();
     let sql = "SELECT quantity FROM game_character_stash_balances WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND definition_key=$3 AND definition_revision=$4 FOR UPDATE";
     let stash: Option<i64> = sqlx::query_scalar(for_plan(lock, sql))
-        .bind(fence.character_id.as_bytes().as_slice())
-        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-        .bind(&definition.production_key)
-        .bind(&definition.revision_ref)
-        .fetch_optional(&mut **tx)
-        .await?;
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(&definition.production_key).bind(&definition.revision_ref).fetch_optional(&mut **tx).await?;
     carried
         .checked_add(
             u64::try_from(stash.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)?,
@@ -617,9 +612,7 @@ pub(super) async fn produce(
     .await
     {
         Ok(weight) => weight,
-        Err(LoopError::Refused(_)) => {
-            return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
-        }
+        Err(LoopError::Refused(_)) => return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM"))),
         Err(LoopError::Durability(error)) => return Err(error),
         Err(LoopError::Database(error)) => return Err(error.into()),
     };

@@ -1,6 +1,6 @@
 //! Crystal AddItem seed callback joins the existing move, terrain and value-audit owners.
-use super::*;
 use crate::durability::item_loop_move::PLANTS;
+use super::*;
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use sha2::{Digest, Sha256};
 
@@ -53,10 +53,7 @@ impl SeedDropTarget {
     pub fn ground(scope: TerrainScope, item: [u8; 16], stack_ordinal: i64) -> Self {
         Self {
             scope,
-            placement: SeedDropPlacement::Ground {
-                item,
-                stack_ordinal,
-            },
+            placement: SeedDropPlacement::Ground { item, stack_ordinal },
         }
     }
 }
@@ -76,16 +73,13 @@ async fn lock_ground_pot(
     item: [u8; 16],
     stack_ordinal: i64,
 ) -> LoopResult<GroundPot> {
-    let (world, channel) =
-        scope_of(fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
+    let (world, channel) = scope_of(fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
     // Lock the same item row pickup locks before reading custody in a new statement.
     let Some((definition, 1, _)) = lock_live_item(tx, item, *world.as_bytes()).await? else {
         return refuse(LoopMoveRefusal::Stale);
     };
-    if definition.family != "Item"
-        || definition.production_key != PLANTS.pot
-        || definition.revision_ref != "definition-r1"
-    {
+    if definition.family != "Item" || definition.production_key != PLANTS.pot
+        || definition.revision_ref != "definition-r1" {
         return refuse(LoopMoveRefusal::Stale);
     }
     let locked = sqlx::query(
@@ -168,9 +162,7 @@ impl GroundPot {
         let mut stage = self.first_stage;
         for &(target, duration) in decay {
             let target = key(target);
-            deadline = deadline
-                .checked_add(duration)
-                .ok_or(DurabilityError::InvalidStoredState)?;
+            deadline = deadline.checked_add(duration).ok_or(DurabilityError::InvalidStoredState)?;
             sqlx::query(
                 "INSERT INTO game_spell_field_temporal_schedules(
                     item_instance_id,source_stage,seed_drop_source_transaction_id,source_ordinal,
@@ -180,20 +172,10 @@ impl GroundPot {
                  VALUES(encode($1,'hex')::uuid,$2,$3::uuid,1,$4,$5,'Item',$6,
                         'definition-r1','Item',$7,'definition-r1',$8,false,false,false)",
             )
-            .bind(self.item.as_slice())
-            .bind(stage)
-            .bind(transaction)
-            .bind(duration)
-            .bind(deadline)
-            .bind(&source)
-            .bind(&target)
-            .bind(content.as_slice())
-            .execute(&mut **tx)
-            .await?;
+            .bind(self.item.as_slice()).bind(stage).bind(transaction).bind(duration).bind(deadline)
+            .bind(&source).bind(&target).bind(content.as_slice()).execute(&mut **tx).await?;
             source = target;
-            stage = stage
-                .checked_add(1)
-                .ok_or(DurabilityError::InvalidStoredState)?;
+            stage = stage.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
         }
         Ok(())
     }

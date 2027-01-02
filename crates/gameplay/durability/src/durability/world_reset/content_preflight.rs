@@ -1,9 +1,9 @@
 //! Bind the independently decoded target catalogue and content to the frozen job.
 //! `source` is None for a bundle target: the epoch row is the replaced content.
+use crate::durability::db::commit_semantic_read;
+use super::*;
 use super::activation::ResetContent;
 use super::bundle_houses::HouseTile;
-use super::*;
-use crate::durability::db::commit_semantic_read;
 use sqlx::types::Json;
 
 pub(super) async fn check(

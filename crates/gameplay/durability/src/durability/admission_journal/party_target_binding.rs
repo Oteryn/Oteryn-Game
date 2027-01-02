@@ -227,19 +227,10 @@ impl CurrentPartyPresence {
         }
     }
 
-    pub fn qualify(
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<Self> {
+    pub fn qualify(runtime: &ChannelRuntimeV1, actor: ExactActorRef, session: GameSessionId) -> Option<Self> {
         runtime.owner_fence().ok()?;
         let control = runtime.player_control_facts(actor, session).ok()?;
-        control.control_loss.is_none().then_some(Self {
-            binding: runtime.binding(),
-            actor,
-            session,
-            control,
-        })
+        control.control_loss.is_none().then_some(Self { binding: runtime.binding(), actor, session, control })
     }
 
     pub(in crate::durability) fn actor_session(&self) -> (ExactActorRef, GameSessionId) {
@@ -266,12 +257,8 @@ impl CurrentPartyPresence {
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
         self.read_current_character_in_scope(
-            tx,
-            root,
-            authority.runtime_scope(),
-            authority.generation(),
-        )
-        .await
+            tx, root, authority.runtime_scope(), authority.generation(),
+        ).await
     }
 
     /// Read canonical presence for an already checked transaction and scope.
@@ -282,10 +269,9 @@ impl CurrentPartyPresence {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<Option<[u8; 16]>, DurabilityError> {
-        let Self {
-            binding, session, ..
-        } = *self;
-        if scope != binding.runtime_scope() || generation != binding.scope_generation().get() {
+        let Self { binding, session, .. } = *self;
+        if scope != binding.runtime_scope() || generation != binding.scope_generation().get()
+        {
             return Ok(None);
         }
         let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
@@ -321,9 +307,7 @@ pub async fn current_colocated_party_character_for_scope_in_transaction(
     let Some(presence) = CurrentPartyPresence::qualify(runtime, actor, session) else {
         return Ok(None);
     };
-    presence
-        .current_character_in_transaction(tx, root, authority)
-        .await
+    presence.current_character_in_transaction(tx, root, authority).await
 }
 
 /// Fresh entry has no committed reconnect attempt. Resolve its genuinely committed operation

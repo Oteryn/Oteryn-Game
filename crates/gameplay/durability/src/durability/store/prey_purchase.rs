@@ -1,4 +1,6 @@
 //! Prevent a permanent Prey entitlement from opening two concurrent Store debits.
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::commit_semantic_read;
 use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
@@ -7,8 +9,6 @@ use super::super::{
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use super::{PurchaseRequest, PurchaseRequestState, StoreDurabilityError};
-use crate::durability::db::commit_semantic_read;
-use crate::durability::db::pass_locks::PassKeys;
 use sqlx::Row;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,21 +49,14 @@ async fn pending_in_transaction(
                    SELECT 1 FROM game_character_prey_expansions e
                    WHERE e.character_id=r.character_id)
            END",
-    )
-    .bind(character.as_slice())
-    .bind(account.as_slice())
-    .bind(world.as_slice())
-    .bind(product == PreyStoreProduct::PermanentSlot)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row.map(
-        |(purchase_id, binding_digest)| super::PendingStorePurchase {
-            purchase_id: *purchase_id.as_bytes(),
-            character_id: character,
-            world_id: world,
-            binding_digest,
-        },
-    ))
+    ).bind(character.as_slice()).bind(account.as_slice()).bind(world.as_slice())
+        .bind(product == PreyStoreProduct::PermanentSlot).fetch_optional(&mut **tx).await?;
+    Ok(row.map(|(purchase_id, binding_digest)| super::PendingStorePurchase {
+        purchase_id: *purchase_id.as_bytes(),
+        character_id: character,
+        world_id: world,
+        binding_digest,
+    }))
 }
 
 async fn lock_prey_purchase(
@@ -72,18 +65,11 @@ async fn lock_prey_purchase(
     request: &PurchaseRequest,
 ) -> Result<(), sqlx::Error> {
     let (namespace, id) = match product {
-        PreyStoreProduct::ListExpansion => {
-            ("oteryn:prey-expansion-purchase:", request.character_id)
-        }
-        PreyStoreProduct::PermanentSlot => {
-            ("oteryn:permanent-prey-slot-purchase:", request.account_id)
-        }
+        PreyStoreProduct::ListExpansion => ("oteryn:prey-expansion-purchase:", request.character_id),
+        PreyStoreProduct::PermanentSlot => ("oteryn:permanent-prey-slot-purchase:", request.account_id),
     };
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1||encode($2,'hex'),0))")
-        .bind(namespace)
-        .bind(id.as_slice())
-        .execute(&mut **tx)
-        .await?;
+        .bind(namespace).bind(id.as_slice()).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -168,29 +154,16 @@ impl DurabilityRoot {
         opening: bool,
     ) -> Result<Option<super::PendingStorePurchase>, StoreDurabilityError> {
         if opening {
-            return self
-                .run_unfenced_look(move |tx| {
-                    Box::pin(async move {
-                        Ok(Ok(pending_in_transaction(
-                            tx, account, character, world, product,
-                        )
-                        .await?))
-                    })
-                })
-                .await?;
+            return self.run_unfenced_look(move |tx| Box::pin(async move {
+                Ok(Ok(pending_in_transaction(tx, account, character, world, product).await?))
+            })).await?;
         }
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let pending =
-                        pending_in_transaction(&mut tx, account, character, world, product).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(pending))
-                })
-            })
-            .await?
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let pending = pending_in_transaction(&mut tx, account, character, world, product).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(pending))
+        })).await?
     }
 
     /// The immutable Store request is retained first. The same pending id may retry;
@@ -202,14 +175,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<bool, StoreDurabilityError> {
-        self.reserve_prey_store_purchase(
-            authority,
-            node,
-            fence,
-            request,
-            PreyStoreProduct::ListExpansion,
-        )
-        .await
+        self.reserve_prey_store_purchase(authority, node, fence, request, PreyStoreProduct::ListExpansion).await
     }
 
     pub async fn reserve_prey_store_purchase(
@@ -286,14 +252,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
-        self.release_refused_prey_store_purchase(
-            authority,
-            node,
-            fence,
-            request,
-            PreyStoreProduct::ListExpansion,
-        )
-        .await
+        self.release_refused_prey_store_purchase(authority, node, fence, request, PreyStoreProduct::ListExpansion).await
     }
 
     pub async fn release_refused_prey_store_purchase(

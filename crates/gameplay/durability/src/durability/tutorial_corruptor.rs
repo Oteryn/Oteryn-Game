@@ -29,7 +29,10 @@ impl TutorialCorruptorClaim {
     }
 
     /// Retain the frozen selection while the same lease reconnects or its revision cursor advances.
-    pub fn with_current_fence(mut self, fence: CurrentCharacterGameplayFence) -> Option<Self> {
+    pub fn with_current_fence(
+        mut self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Option<Self> {
         if self.fence.character_id != fence.character_id
             || self.fence.game_session_id != fence.game_session_id
             || self.fence.character_lease_generation != fence.character_lease_generation

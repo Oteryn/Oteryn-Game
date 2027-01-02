@@ -39,11 +39,7 @@ pub(super) async fn write(
     if let Some(row) = previous {
         if row.try_get::<Vec<u8>, _>("intent")? != request.intent
             || row.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
-            || row.try_get::<Vec<u8>, _>("source")?
-                != match &request.funding {
-                    SoulpitFunding::Core { source, .. } => *source,
-                    _ => return Err(SoulpitWriteError::ConflictingOccurrence),
-                }
+            || row.try_get::<Vec<u8>, _>("source")? != match &request.funding {SoulpitFunding::Core {source,..}=>*source,_=>return Err(SoulpitWriteError::ConflictingOccurrence)}
             || row.try_get::<Option<Vec<u8>>, _>("handoff")?.as_deref()
                 != Some(request.handoff_id.as_slice())
         {
@@ -59,9 +55,7 @@ pub(super) async fn write(
             replayed: true,
         });
     }
-    if let Some(previous) = super::seal_entry::replay(tx, fence, request).await? {
-        return Ok(previous);
-    }
+    if let Some(previous)=super::seal_entry::replay(tx,fence,request).await? {return Ok(previous);}
     match assert_current_equipment_in_transaction(
         tx,
         recovery,
@@ -126,7 +120,8 @@ pub(super) async fn write(
             slot,
             level,
             // The Soulseal exception uses current staff authority in this transaction.
-            game_master: seal_payment && root.soulseal_staff_exempt(tx, facts[0].character).await?,
+            game_master: seal_payment
+                && root.soulseal_staff_exempt(tx, facts[0].character).await?,
         };
         if seal_payment {
             entry_fact.validate_soulseal_level()?;
@@ -154,13 +149,11 @@ pub(super) async fn write(
         request.started_at_micros,
         &entry_facts.iter().map(|fact| fact.slot).collect::<Vec<_>>(),
     )?;
-    let debit = match &request.funding {
-        SoulpitFunding::Core { .. } => burn_entry_core(tx, fence, request, native).await?,
-        SoulpitFunding::Soulseals { species } => {
-            if request.participants.len() != 1 || actor_slot != Some(0) {
-                return Err(SoulpitWriteError::AuthorityRejected);
-            }
-            super::seal_entry::debit(tx, fence, request, native, species).await?
+    let debit=match &request.funding {
+        SoulpitFunding::Core {..}=>burn_entry_core(tx,fence,request,native).await?,
+        SoulpitFunding::Soulseals {species}=>{
+            if request.participants.len()!=1 || actor_slot!=Some(0) {return Err(SoulpitWriteError::AuthorityRejected);}
+            super::seal_entry::debit(tx,fence,request,native,species).await?
         }
     };
     sqlx::query("INSERT INTO game_soulpit_encounters(handoff_id,species_key,source_transaction_id,seal_transaction_id,started_at_micros,revision,checkpoint,terminal) VALUES(encode($1,'hex')::uuid,$2,CASE WHEN $6 THEN NULL ELSE encode($3,'hex')::uuid END,CASE WHEN $6 THEN encode($3,'hex')::uuid ELSE NULL END,$4,0,$5,false)")

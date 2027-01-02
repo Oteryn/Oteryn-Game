@@ -118,20 +118,11 @@ pub(in crate::durability) async fn retire_top(
     };
     message.arena_reset = Some(cause.clone());
     let contents = world_reset_cause::retire_death_contents(
-        tx,
-        permit,
-        &fence,
-        node,
-        step,
-        &admitted,
-        Some(world_reset_cause::ArenaBatch {
-            cause: &cause,
-            room,
-        }),
+        tx, permit, &fence, node, step, &admitted,
+        Some(world_reset_cause::ArenaBatch { cause: &cause, room }),
         #[cfg(any(test, feature = "test-support"))]
         None,
-    )
-    .await?;
+    ).await?;
     if !contents.whole {
         return Ok(RetiredTop {
             items: contents.entries,

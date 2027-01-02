@@ -1,6 +1,6 @@
 //! WRITE-0 §5.3: one closed, text-free PRESERVE_INSTANCE transform audit.
-use super::*;
 use crate::durability::db::commit_semantic_read;
+use super::*;
 use crate::durability::item_mint_audit::{self as audit, Type2Transaction};
 use crate::durability::item_transfer_audit::OneItemCommandRefV1;
 use prost::Message;

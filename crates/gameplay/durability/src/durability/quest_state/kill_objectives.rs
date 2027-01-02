@@ -1,9 +1,6 @@
 //! Native death descendants join the existing XP transaction and shared Quest persistence.
 use super::*;
-use oteryn_gameplay_quests::quest::{
-    death_objectives::{self, DeathObjective},
-    kill_objectives::KillObjective,
-};
+use oteryn_gameplay_quests::quest::{death_objectives::{self, DeathObjective}, kill_objectives::KillObjective};
 
 /// Captured from a committed native death and a sealed objective or damage witness.
 /// No wire command can construct the sealed death identity.
@@ -67,14 +64,7 @@ impl NativeObjectiveDeath {
         if observed_revision == 0 {
             return None;
         }
-        Self::capture_damage(
-            runtime,
-            target,
-            actor,
-            session,
-            observed_revision,
-            DamageWitness::GraveBoss,
-        )
+        Self::capture_damage(runtime, target, actor, session, observed_revision, DamageWitness::GraveBoss)
     }
 
     fn capture_damage(
@@ -91,11 +81,7 @@ impl NativeObjectiveDeath {
             .all_source_player_damage_shares(target)
             .ok()?
             .iter()
-            .any(|share| {
-                share.actor == actor
-                    && share.character.as_bytes() == character.as_bytes()
-                    && share.total > 0
-            })
+            .any(|share| share.actor == actor && share.character.as_bytes() == character.as_bytes() && share.total > 0)
         {
             return None;
         }
@@ -238,12 +224,7 @@ impl Binding {
         match self {
             Self::Overlord(rule) => vec![rule.creature.as_str()],
             Self::GraveBoss(rule)
-                if rule.matches(
-                    &rule.creature,
-                    source.position.0,
-                    source.position.1,
-                    source.position.2,
-                ) =>
+                if rule.matches(&rule.creature, source.position.0, source.position.1, source.position.2) =>
             {
                 vec![rule.creature.as_str()]
             }
@@ -415,13 +396,7 @@ pub async fn apply_batch_in_transaction(
                     .map_err(DurabilityError::from)?)
         {
             if matches!(rule, Binding::GraveBoss(_)) {
-                if oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
-                    catalogue,
-                    rule.quest(),
-                    &hash,
-                )
-                .is_none()
-                {
+                if oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, rule.quest(), &hash).is_none() {
                     return Ok(None);
                 }
             } else if !matches!(rule, Binding::Overlord(_)) {
@@ -596,7 +571,7 @@ async fn authorize(
                AND (NOT d.personal_rewards OR EXISTS(
                  SELECT 1 FROM game_boss_reward_deaths r
                   WHERE (r.world_id,r.death_id)=(d.world_id,d.death_id)
-                    AND r.settlement_outcome=1 AND r.eligible_count>0)))",
+                    AND r.settlement_outcome=1 AND r.eligible_count>0)))"
         )
         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .bind(death.as_slice())
@@ -604,9 +579,7 @@ async fn authorize(
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(&objective.quest)
         .bind(source.observed_revision.to_string())
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(DurabilityError::from);
+        .fetch_one(&mut **tx).await.map_err(DurabilityError::from);
     }
     if matches!(rule, Binding::Overlord(_)) {
         let death = boss_death_id(source, fence)?;

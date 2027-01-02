@@ -99,10 +99,7 @@ pub(super) async fn insert(
 }
 
 fn transition(request: &NpcPurchaseRequest) -> Option<&str> {
-    request
-        .quest_stage
-        .as_ref()
-        .map(|offer| offer.transition.as_str())
+    request.quest_stage.as_ref().map(|offer| offer.transition.as_str())
 }
 
 pub(super) async fn insert_stage(

@@ -1,8 +1,8 @@
+use crate::durability::db::commit_semantic_read;
 use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{DeliveryReceipt, StoreValidationError, uuid_v7};
 use super::storage::StoreDurabilityError;
-use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 
 impl DurabilityRoot {
@@ -15,27 +15,27 @@ impl DurabilityRoot {
             return Err(StoreValidationError::InvalidQuantity.into());
         }
         self.run_unfenced_look(move |tx| {
-            Box::pin(async move {
-                let rows = sqlx::query(
-                    "SELECT r.receipt FROM store_receipt_outbox o \
+                Box::pin(async move {
+                    let rows = sqlx::query(
+                        "SELECT r.receipt FROM store_receipt_outbox o \
                          JOIN store_delivery_receipts r USING(operation_id) \
                          WHERE o.acknowledged_at IS NULL \
                          ORDER BY o.publish_attempts,r.decided_at,r.operation_id LIMIT $1",
-                )
-                .bind(i64::from(limit))
-                .fetch_all(&mut **tx)
-                .await?;
-                let mut receipts = Vec::with_capacity(rows.len());
-                for row in rows {
-                    receipts.push(
-                        serde_json::from_slice(&row.try_get::<Vec<u8>, _>("receipt")?)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?,
-                    );
-                }
-                Ok(Ok(receipts))
+                    )
+                    .bind(i64::from(limit))
+                    .fetch_all(&mut **tx)
+                    .await?;
+                    let mut receipts = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        receipts.push(
+                            serde_json::from_slice(&row.try_get::<Vec<u8>, _>("receipt")?)
+                                .map_err(|_| DurabilityError::InvalidStoredState)?,
+                        );
+                    }
+                    Ok(Ok(receipts))
+                })
             })
-        })
-        .await?
+            .await?
     }
     /// Read the reconciled generation installed by the Game recovery owner.
     pub async fn store_publication_generation(
@@ -181,17 +181,12 @@ impl DurabilityRoot {
         &self,
         delivery_id: [u8; 16],
     ) -> Result<Option<StoreClaimSource>, StoreDurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let source = claim_source_in_transaction(&mut tx, delivery_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(source))
-                })
-            })
-            .await?
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let source = claim_source_in_transaction(&mut tx, delivery_id).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(source))
+        })).await?
     }
 
     /// Preserve the Platform-issued claim identity for player commands and replays.
@@ -329,6 +324,7 @@ impl DurabilityRoot {
     }
 }
 
+
 pub type StoreClaimSource = (DeliveryReceipt, [u8; 16]);
 
 pub(in crate::durability) async fn claim_source_in_transaction(
@@ -363,6 +359,5 @@ pub(in crate::durability) async fn claim_source_in_transaction(
         receipt.decided_at = decided_at.to_string();
         receipt.recovery_generation = generation;
         Ok::<_, DurabilityError>((receipt, *unit.as_bytes()))
-    })
-    .transpose()
-}
+    }).transpose()
+ }

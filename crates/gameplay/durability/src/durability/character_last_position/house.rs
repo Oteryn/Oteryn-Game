@@ -1,9 +1,9 @@
 //! Q16: named-House positions use the existing Character projection and order key.
 //! Origin Channel and its cell are routing history, never substituted for House authority.
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::commit_semantic_read;
 use super::super::house_scope_handoff::HouseId;
 use super::*;
-use crate::durability::db::commit_semantic_read;
-use crate::durability::db::pass_locks::PassKeys;
 use crate::foundation::ChannelId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,20 +55,11 @@ impl DurabilityRoot {
                     let mut outcomes = Vec::with_capacity(writes.len());
                     for entry in writes {
                         let Some(house) = entry.house else {
-                            outcomes.push(
-                                write_periodic(
-                                    &mut tx,
-                                    &node,
-                                    entry.write,
-                                    entry.pending_vocation_refill,
-                                )
-                                .await?,
-                            );
+                            outcomes.push(write_periodic(&mut tx, &node, entry.write, entry.pending_vocation_refill).await?);
                             continue;
                         };
                         let write = entry.write;
-                        if entry.pending_vocation_refill.is_some()
-                            || write.write_sequence == 0
+                        if entry.pending_vocation_refill.is_some() || write.write_sequence == 0
                             || write.fence.character_lease_generation == 0
                             || house.house.world_id() != write.record.world_id
                             || house.house.runtime_scope()? != write.fence.runtime_scope

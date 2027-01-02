@@ -14,12 +14,7 @@ fn atelier_initialization_grants_elemental_resistance_gems() -> Result<(), super
         ..AtelierState::default()
     };
     let character = [41; 16];
-    initialize_gems(
-        &mut state,
-        &character,
-        initial_occurrence(&character),
-        &[0; 32],
-    )?;
+    initialize_gems(&mut state, &character, initial_occurrence(&character), &[0; 32])?;
     assert_eq!(state.gems.len(), 8);
     for gem in state.gems.values() {
         assert!(

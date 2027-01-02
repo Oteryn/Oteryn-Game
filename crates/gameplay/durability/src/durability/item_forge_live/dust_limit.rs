@@ -26,15 +26,9 @@ pub(super) async fn apply(
         Ok(plan) => plan,
         Err(error) => {
             let reason = match error {
-                ForgeDustLimitError::InsufficientDust => {
-                    (RefusalReason::InsufficientDust, "INSUFFICIENT_DUST")
-                }
-                ForgeDustLimitError::MaximumLimitReached => {
-                    (RefusalReason::MaximumDustLimit, "MAXIMUM_LIMIT")
-                }
-                ForgeDustLimitError::StageChanged => {
-                    (RefusalReason::DustLimitChanged, "STAGE_CHANGED")
-                }
+                ForgeDustLimitError::InsufficientDust => (RefusalReason::InsufficientDust, "INSUFFICIENT_DUST"),
+                ForgeDustLimitError::MaximumLimitReached => (RefusalReason::MaximumDustLimit, "MAXIMUM_LIMIT"),
+                ForgeDustLimitError::StageChanged => (RefusalReason::DustLimitChanged, "STAGE_CHANGED"),
                 _ => (RefusalReason::InvalidRequest, "INVALID_INPUT"),
             };
             let reply = actions::refused(request, reason);

@@ -61,17 +61,10 @@ pub(super) async fn read_reply(
         .bind(fence.game_session_id.as_bytes().as_slice())
         .fetch_optional(&mut **tx).await.map_err(DurabilityError::from)?;
     row.map(|row| {
-        if !row
-            .try_get::<bool, _>("same_session")
-            .map_err(DurabilityError::from)?
-        {
+        if !row.try_get::<bool, _>("same_session").map_err(DurabilityError::from)? {
             return Err(ForgeDustLimitError::AuthorityRejected);
         }
-        if row
-            .try_get::<Vec<u8>, _>("intent")
-            .map_err(DurabilityError::from)?
-            != intent
-        {
+        if row.try_get::<Vec<u8>, _>("intent").map_err(DurabilityError::from)? != intent {
             return Err(ForgeDustLimitError::ConflictingOccurrence);
         }
         Ok(terminal_reply(&row)?)
@@ -96,30 +89,22 @@ pub(super) async fn read_command(
             return Ok(Some(CommandReceipt::Stale));
         }
         if row.try_get::<Vec<u8>, _>("intent")? != wire {
-            return Ok(Some(CommandReceipt::Forge(Err(
-                RefusalReason::InvalidRequest,
-            ))));
+            return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
         }
         return Ok(Some(CommandReceipt::Forge(Ok(terminal_reply(&row)?))));
     }
 
     if prepared_command_matches(tx, fence, command, wire).await? == Some(false) {
-        return Ok(Some(CommandReceipt::Forge(Err(
-            RefusalReason::InvalidRequest,
-        ))));
+        return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
     }
     let Some(request) = Request::decode(wire) else {
-        return Ok(Some(CommandReceipt::Forge(Err(
-            RefusalReason::InvalidRequest,
-        ))));
+        return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
     };
     if request.operation == Operation::QueryHistory {
         return Ok(None);
     }
     if check_uuid_v7(&request.occurrence).is_err() {
-        return Ok(Some(CommandReceipt::Forge(Err(
-            RefusalReason::InvalidRequest,
-        ))));
+        return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
     }
     // A retry can carry the same occurrence under a new ordinal. Check
     // immutable occurrence receipts before consulting any live authority.
@@ -128,9 +113,7 @@ pub(super) async fn read_command(
         Ok(None) => {}
         Err(ForgeDustLimitError::AuthorityRejected) => return Ok(Some(CommandReceipt::Stale)),
         Err(ForgeDustLimitError::ConflictingOccurrence) => {
-            return Ok(Some(CommandReceipt::Forge(Err(
-                RefusalReason::InvalidRequest,
-            ))));
+            return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
         }
         Err(ForgeDustLimitError::Unavailable(error)) => return Err(error),
         Err(_) => return Err(DurabilityError::InvalidStoredState),
@@ -143,10 +126,8 @@ pub(super) async fn read_command(
              AND NOT EXISTS(SELECT 1 FROM game_forge_operations p
                WHERE p.character_id=d.character_id AND p.occurrence_id=d.occurrence_id))",
     )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(request.occurrence.as_slice())
-    .fetch_one(&mut **tx)
-    .await?;
+    .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice())
+    .fetch_one(&mut **tx).await?;
     Ok(legacy_only.then_some(CommandReceipt::Stale))
 }
 
@@ -228,18 +209,14 @@ pub(super) async fn record_prepared_command(
 }
 
 fn terminal_reply(row: &sqlx::postgres::PgRow) -> NativeResult<ForgeReply> {
-    let refusal = row
-        .try_get::<Option<i16>, _>("refusal_reason")?
+    let refusal = row.try_get::<Option<i16>, _>("refusal_reason")?
         .map(|code| {
             let code = u8::try_from(code).map_err(|_| DurabilityError::InvalidStoredState)?;
             RefusalReason::decode(&[RefusalReason::InvalidRequest.encode()[0], code])
                 .ok_or(DurabilityError::InvalidStoredState)
         })
         .transpose()?;
-    Ok(ForgeReply {
-        payload: row.try_get("reply")?,
-        refusal,
-    })
+    Ok(ForgeReply { payload: row.try_get("reply")?, refusal })
 }
 
 pub(super) async fn load(

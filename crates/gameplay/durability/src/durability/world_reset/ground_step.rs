@@ -266,13 +266,7 @@ fn order_death_tree(
         ),
         _ => (0, 0),
     };
-    order_ground_tree(
-        root,
-        entries,
-        depth_limit,
-        descendants_limit,
-        CORPSE_CONTAINER_ENTRIES_MAX as usize,
-    )
+    order_ground_tree(root, entries, depth_limit, descendants_limit, CORPSE_CONTAINER_ENTRIES_MAX as usize)
 }
 
 fn order_ground_tree(
@@ -304,7 +298,10 @@ fn order_ground_tree(
         } else {
             crate::durability::item_transfer::GAMEITEM01_CONTAINER_ENTRIES_MAX as usize
         };
-        if *corpse != is_corpse || !ordinals.insert(entry.ordinal) || ordinals.len() > capacity {
+        if *corpse != is_corpse
+            || !ordinals.insert(entry.ordinal)
+            || ordinals.len() > capacity
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
     }

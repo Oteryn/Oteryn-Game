@@ -65,9 +65,7 @@ pub(super) async fn advance(
     generation: u64,
     house: String,
 ) -> Result<()> {
-    let recovery = authority
-        .record_for(root)
-        .map_err(|_| HouseDispositionError::Rejected)?;
+    let recovery = authority.record_for(root).map_err(|_| HouseDispositionError::Rejected)?;
     let mut p = scope_payload(scope, generation)?;
     let mut context = permit;
 
@@ -77,10 +75,11 @@ pub(super) async fn advance(
         .await?
         .run_with_context(&mut context, move |holder, deadline, permit| {
             Box::pin(async move {
-                let mut tx = super::super::spell_item_transaction::begin_spell_owner_transaction(
-                    holder, deadline,
-                )
-                .await?;
+                let mut tx =
+                    super::super::spell_item_transaction::begin_spell_owner_transaction(
+                        holder, deadline,
+                    )
+                    .await?;
                 super::super::spell_item_transaction::assert_spell_item_scope_with_recovery(
                     &mut tx, permit, &recovery, &node, scope, generation,
                 )

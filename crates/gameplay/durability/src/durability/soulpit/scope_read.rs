@@ -1,6 +1,6 @@
 //! Bounded current-Instance lookup; a handoff UUID is never a placement grant.
-use super::*;
 use crate::durability::character_progression::observe_runtime_scope_fence;
+use super::*;
 use crate::foundation::GameSessionId;
 
 #[derive(Debug, Clone)]

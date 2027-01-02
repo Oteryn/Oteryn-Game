@@ -122,11 +122,7 @@ impl LockedGuild<'_> {
         for (index, name) in edit.names.iter().enumerate() {
             let level = i16::try_from(index + 1).map_err(|_| invalid())?;
             sqlx::query("SELECT game_guild_write_rank(encode($1,'hex')::uuid,$2,$3,true)")
-                .bind(request.guild_id.as_bytes().as_slice())
-                .bind(level)
-                .bind(name)
-                .execute(&mut **tx)
-                .await?;
+                .bind(request.guild_id.as_bytes().as_slice()).bind(level).bind(name).execute(&mut **tx).await?;
         }
         let count = i16::try_from(edit.names.len()).map_err(|_| invalid())?;
         // The immediate membership FK remains enabled: move all removed-tail members first.

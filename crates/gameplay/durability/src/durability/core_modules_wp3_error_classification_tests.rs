@@ -172,10 +172,7 @@ fn bounded_statement_refusals_keep_commit_certainty_and_drop_payloads() {
             PayloadProbe(seen.clone(), Some(code)),
         )));
         if code == "25P04" {
-            assert!(matches!(
-                committed,
-                DurabilityError::CommitTransactionTimeout
-            ));
+            assert!(matches!(committed, DurabilityError::CommitTransactionTimeout));
         } else {
             assert!(matches!(committed, DurabilityError::CommitRejected));
         }

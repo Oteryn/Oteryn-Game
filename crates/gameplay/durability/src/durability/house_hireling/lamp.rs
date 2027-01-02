@@ -1,3 +1,4 @@
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
@@ -8,7 +9,6 @@ use super::super::item_use::{self, ItemUseError, ItemUseInventory, ItemUseKind, 
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::{fence, model, receipts};
-use crate::durability::db::pass_locks::PassKeys;
 use oteryn_protocol_oteryn::hireling::management::{Refusal, Reply};
 use sqlx::Row;
 
@@ -33,15 +33,10 @@ impl DurabilityRoot {
     /// Actor-owned carried projection under the existing current House custody fence.
     /// This read grants no service ACL and performs no later item mutation.
     pub async fn read_house_carried_inventory(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
-        current: CurrentCharacterItemFence,
-        origin_channel: [u8; 16],
+        &self, authority: &ReconciledCharacterAuthority<'_, '_>, node: &NodeIncarnationProof,
+        current: CurrentCharacterItemFence, origin_channel: [u8; 16],
     ) -> Result<ItemUseInventory, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         self.issue_owned_pass_in_turn(PassKeys::of_character(current.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

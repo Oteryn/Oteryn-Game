@@ -25,36 +25,23 @@ impl EncounterDeath {
         session: GameSessionId,
     ) -> Option<Self> {
         let (key, epoch, home) = runtime.world_spawn_cohort(target)?;
-        let cell = (
-            home.x.try_into().ok()?,
-            home.y.try_into().ok()?,
-            home.floor.try_into().ok()?,
-        );
-        let encounter = definitions()
-            .iter()
-            .find(|recipe| recipe.key == key && recipe.owns_spawn(creature, cell))?;
+        let cell = (home.x.try_into().ok()?, home.y.try_into().ok()?, home.floor.try_into().ok()?);
+        let encounter = definitions().iter().find(|recipe| {
+            recipe.key == key && recipe.owns_spawn(creature, cell)
+        })?;
         let lease = runtime.bound_attacker_lease(actor, session).ok()?;
-        let character =
-            crate::domain::CharacterId::from_bytes(*lease.character_id().as_bytes()).ok()?;
+        let character = crate::domain::CharacterId::from_bytes(*lease.character_id().as_bytes()).ok()?;
         let generation = lease.generation();
         let owner = runtime.borrow_combat_death();
         let (death, _) = owner.projected_death(target).ok()?;
         let winner = owner.top_damage_contributor(target).ok()?.present()?;
-        if winner.actor != actor
-            || winner.session != session
+        if winner.actor != actor || winner.session != session
             || winner.lease_generation != generation
             || winner.character.as_bytes() != character.as_bytes()
         {
             return None;
         }
-        Some(Self {
-            encounter,
-            epoch,
-            death,
-            character,
-            session,
-            lease: generation,
-        })
+        Some(Self { encounter, epoch, death, character, session, lease: generation })
     }
 
     fn binds(self, fence: CurrentCharacterItemFence) -> bool {
@@ -75,9 +62,7 @@ impl DurabilityRoot {
         epoch: u64,
         encounter: &'static Encounter,
     ) -> Result<bool, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -108,9 +93,7 @@ impl DurabilityRoot {
         if !source.binds(fence) {
             return Ok(false);
         }
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

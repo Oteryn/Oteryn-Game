@@ -298,10 +298,7 @@ async fn journey(h: &Harness) -> TestResult {
     );
 
     owner.admit_premium(id(BUYER_ACCOUNT), buyer_session);
-    owner
-        .admit_promotion(buyer_session, buyer.item_fence)
-        .await
-        .map_err(debug)?;
+    owner.admit_promotion(buyer_session, buyer.item_fence).await.map_err(debug)?;
     super::item_forge_fusion_fixtures::fixture::seed_bank(h).await?;
     let buyer_before = bank(h, BUYER_ACCOUNT).await?;
     let seller_before = bank(h, SELLER_ACCOUNT).await?;
@@ -380,12 +377,9 @@ async fn journey(h: &Harness) -> TestResult {
     );
     use oteryn_protocol_oteryn::market_details as details;
     let public = exchange(
-        &owner,
-        &mut seller,
-        market::COMMAND_TYPE_MARKET,
+        &owner, &mut seller, market::COMMAND_TYPE_MARKET,
         market::encode_presented_request(book).map_err(debug)?,
-    )
-    .await?;
+    ).await?;
     let public = market::decode_reply(&public).map_err(debug)?;
     let listing = public.rows.first().ok_or("missing live offer")?;
     assert_eq!(listing.offer, offer);
@@ -393,20 +387,10 @@ async fn journey(h: &Harness) -> TestResult {
     assert!(listing.holder_name.is_some());
     assert_eq!(listing.occurred_at_us, None);
     let stock_query = details::encode_query(&details::Query::Catalogue {
-        filter: details::Filter {
-            depot_only: true,
-            ..Default::default()
-        },
+        filter: details::Filter { depot_only: true, ..Default::default() },
         page: 0,
-    })
-    .map_err(|error| format!("seller stock query: {error:?}"))?;
-    let stock = exchange(
-        &owner,
-        &mut seller,
-        details::COMMAND_TYPE_MARKET_DETAILS,
-        stock_query,
-    )
-    .await?;
+    }).map_err(|error| format!("seller stock query: {error:?}"))?;
+    let stock = exchange(&owner, &mut seller, details::COMMAND_TYPE_MARKET_DETAILS, stock_query).await?;
     capture.save("seller-stock", &stock)?;
     let accepted = market_command(
         &capture,
@@ -434,17 +418,13 @@ async fn journey(h: &Harness) -> TestResult {
             .is_empty()
     );
     let dated = exchange(
-        &owner,
-        &mut buyer,
-        market::COMMAND_TYPE_MARKET,
+        &owner, &mut buyer, market::COMMAND_TYPE_MARKET,
         market::encode_presented_request(query(4)).map_err(debug)?,
-    )
-    .await?;
+    ).await?;
     let dated = market::decode_reply(&dated).map_err(debug)?;
     assert_eq!(dated.rows.len(), 2);
     assert!(dated.rows.iter().all(|row| row.occurred_at_us.is_some()
-        && row.expires_at_us.is_none()
-        && row.holder_name.is_none()));
+        && row.expires_at_us.is_none() && row.holder_name.is_none()));
     let settled = offer_row(offer, definition.get(), 2);
     let buyer_history = [settled.clone(), offer_row(cancelled, definition.get(), 2)];
     assert_eq!(

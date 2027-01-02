@@ -10,8 +10,7 @@ use super::character_authority::{
 };
 use super::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use super::db::{
-    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read,
-    commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -61,10 +60,7 @@ async fn tracker_session_current(
         return Ok(true);
     }
     if !allow_house_observation
-        || !matches!(
-            fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }
-        )
+        || !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
     {
         return Ok(false);
     }
@@ -101,12 +97,8 @@ async fn load_tracker_rows(
         .await?;
     rows.into_iter()
         .map(|(creature_key, kill_count)| {
-            let kill_count =
-                u64::try_from(kill_count).map_err(|_| DurabilityError::InvalidStoredState)?;
-            Ok(TrackedCreature {
-                creature_key,
-                kill_count,
-            })
+            let kill_count = u64::try_from(kill_count).map_err(|_| DurabilityError::InvalidStoredState)?;
+            Ok(TrackedCreature { creature_key, kill_count })
         })
         .collect()
 }
@@ -125,16 +117,10 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<(Vec<TrackedCreature>, Vec<TrackedCreature>)>, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        let pooled = matches!(
-            fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Channel { .. }
-        );
-        self.run_read(pooled, &mut (), move |holder, deadline, ()| {
-            Box::pin(async move {
+        let pooled = matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. });
+        self.run_read(pooled, &mut (), move |holder, deadline, ()| Box::pin(async move {
                 let mut tx = if pooled {
                     begin_observation_transaction(holder, deadline).await?
                 } else {
@@ -142,9 +128,7 @@ impl DurabilityRoot {
                 };
                 let current = if pooled {
                     observe_recovery_fence(&mut tx, &recovery).await?;
-                    observe_item_only_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_ok()
+                    observe_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
                 } else {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
@@ -155,15 +139,12 @@ impl DurabilityRoot {
                 }
                 let character = fence.character_id.as_bytes().as_slice();
                 let limit = tracker_row_limit()?;
-                let bestiary =
-                    load_tracker_rows(&mut tx, character, TrackerKind::Bestiary, limit).await?;
-                let bosstiary =
-                    load_tracker_rows(&mut tx, character, TrackerKind::Bosstiary, limit).await?;
+                let bestiary = load_tracker_rows(&mut tx, character, TrackerKind::Bestiary, limit).await?;
+                let bosstiary = load_tracker_rows(&mut tx, character, TrackerKind::Bosstiary, limit).await?;
                 commit_semantic_read(tx, deadline).await?;
                 Ok(Some((bestiary, bosstiary)))
-            })
-        })
-        .await
+            }))
+            .await
     }
 
     /// Applies `change` (or only reads, when `None`) and returns the resulting list. `Ok(None)`

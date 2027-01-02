@@ -47,21 +47,21 @@ impl FreshAdmissionStore {
         }
         // M51, Crystal201189f svargrond_arena.lua:259-313: terminal cleanup
         // shares the fenced release commit; never clear a newer session.
-        super::super::arena_match::terminal::release_terminal_pit(
-            tx,
-            super::super::item_transfer::CurrentCharacterItemFence {
-                character_id: crate::domain::CharacterId::from_bytes(
-                    *current.current_character_lease().character_id().as_bytes(),
-                )
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                game_session_id: session_id,
-                connection_generation: current.current_connection_generation(),
-                character_lease_generation: current.current_character_lease().generation(),
-                runtime_scope: current.current_runtime_scope(),
-                scope_ownership_generation: current.current_scope_generation(),
-            },
-        )
-        .await?;
+            super::super::arena_match::terminal::release_terminal_pit(
+                tx,
+                super::super::item_transfer::CurrentCharacterItemFence {
+                    character_id: crate::domain::CharacterId::from_bytes(
+                        *current.current_character_lease().character_id().as_bytes(),
+                    )
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    game_session_id: session_id,
+                    connection_generation: current.current_connection_generation(),
+                    character_lease_generation: current.current_character_lease().generation(),
+                    runtime_scope: current.current_runtime_scope(),
+                    scope_ownership_generation: current.current_scope_generation(),
+                },
+            )
+            .await?;
         if let Some(node) = &self.house_release_node {
             super::super::character_last_position::release_terminal_house_entry(
                 tx,
@@ -224,15 +224,9 @@ impl FreshAdmissionStore {
             .bind(encoded)
             .execute(&mut **tx)
             .await
-            .map_err(|error| {
-                match error
-                    .as_database_error()
-                    .and_then(|db| db.code())
-                    .as_deref()
-                {
-                    Some("OA005") => StaleTarget,
-                    _ => Write(error.into()),
-                }
+            .map_err(|error| match error.as_database_error().and_then(|db| db.code()).as_deref() {
+                Some("OA005") => StaleTarget,
+                _ => Write(error.into()),
             })?;
         Ok(decided_at)
     }

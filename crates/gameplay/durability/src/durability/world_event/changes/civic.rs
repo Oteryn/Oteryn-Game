@@ -1,11 +1,11 @@
 //! Civic tally and settlement in the existing World change owner.
-use super::*;
 use crate::durability::character_authority::assert_recovery_fence;
+use crate::durability::db::{begin_semantic_transaction, lock_admission_relations};
+use crate::durability::db::pass_locks::PassKeys;
+use super::*;
 use crate::durability::character_progression::{
     CurrentCharacterGameplayFence, assert_gameplay_fence,
 };
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::db::{begin_semantic_transaction, lock_admission_relations};
 use crate::durability::quest_state::QuestCause;
 use oteryn_gameplay_world_change::owner::civic::{
     Ballot, Election, rathleton, rathleton_dungeon_fallback,
@@ -22,14 +22,8 @@ async fn lock_and_read_clock(
         .bind(world.as_bytes().as_slice()).bind(&election.key)
         .execute(&mut **tx).await?;
     let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-        .fetch_one(&mut **tx)
-        .await?;
-    Ok((
-        now,
-        election
-            .period(now)
-            .ok_or(DurabilityError::InvalidStoredState)?,
-    ))
+        .fetch_one(&mut **tx).await?;
+    Ok((now, election.period(now).ok_or(DurabilityError::InvalidStoredState)?))
 }
 
 pub(crate) async fn credit(
@@ -49,12 +43,10 @@ pub(crate) async fn credit(
           WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
             AND cause_ordinal=$3::text::numeric AND cause_kind='command'
             AND transition_key LIKE 'oteryn:quest-reward/rathleton/ballot/%')",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(command.game_session_id().as_bytes().as_slice())
-    .bind(command.command_id().get().to_string())
-    .fetch_one(&mut **tx)
-    .await?;
+    ).bind(fence.character_id.as_bytes().as_slice())
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .fetch_one(&mut **tx).await?;
     if used {
         return Ok(false);
     }
@@ -77,35 +69,21 @@ pub(super) async fn results(
     election: &'static Election,
 ) -> Result<Vec<(&'static str, &'static str)>, DurabilityError> {
     let (now, period) = lock_and_read_clock(tx, world, election).await?;
-    let bound = election
-        .topics
-        .iter()
-        .map(|topic| topic.choices.len())
-        .sum::<usize>();
+    let bound = election.topics.iter().map(|topic| topic.choices.len()).sum::<usize>();
     let totals: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT topic,choice,votes FROM game_world_civic_ballot_totals
           WHERE world_id=encode($1,'hex')::uuid AND election_key=$2 AND period=$3
           ORDER BY topic,choice LIMIT $4",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(&election.key)
-    .bind(period - 1)
-    .bind(i64::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
-    .fetch_all(&mut **tx)
-    .await?;
+    ).bind(world.as_bytes().as_slice()).bind(&election.key).bind(period - 1)
+        .bind(i64::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
+        .fetch_all(&mut **tx).await?;
     if totals.len() > bound {
         return Err(DurabilityError::InvalidStoredState);
     }
-    Ok(election
-        .topics
-        .iter()
-        .filter_map(|topic| {
-            let fallback = (topic.key == "dungeon").then(|| rathleton_dungeon_fallback(now));
-            election
-                .winner(&topic.key, &totals, fallback)
-                .map(|choice| (topic.key.as_str(), choice))
-        })
-        .collect())
+    Ok(election.topics.iter().filter_map(|topic| {
+        let fallback = (topic.key == "dungeon").then(|| rathleton_dungeon_fallback(now));
+        election.winner(&topic.key, &totals, fallback).map(|choice| (topic.key.as_str(), choice))
+    }).collect())
 }
 
 impl DurabilityRoot {
@@ -118,29 +96,18 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
     ) -> Result<Vec<(&'static str, &'static str)>, DurabilityError> {
         let election = rathleton().ok_or(DurabilityError::InvalidStoredState)?;
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if assert_gameplay_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_err()
-                    {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let results =
-                        results(&mut tx, fence.runtime_scope.world_id(), election).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(results)
-                })
-            })
-            .await
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if assert_gameplay_fence(&mut tx, &fence, &node).await?.is_err() {
+                return Err(DurabilityError::Unavailable);
+            }
+            let results = results(&mut tx, fence.runtime_scope.world_id(), election).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(results)
+        })).await
     }
 }

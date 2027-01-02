@@ -220,10 +220,7 @@ macro_rules! composed_methods {
             Some((
                 status,
                 if status == crate::foundation::CommandStatus::Rejected {
-                    oteryn_protocol_oteryn::quick_loot::QuickLootResult {
-                        items: Vec::new(),
-                        committed_corpse_count: None,
-                    }
+                    oteryn_protocol_oteryn::quick_loot::QuickLootResult { items: Vec::new(), committed_corpse_count: None }
                 } else {
                     oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&result).ok()?
                 },
@@ -240,8 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         input: QuickLootInput<'_>,
     ) -> Option<(CommandStatus, Vec<u8>)> {
-        self.execute_quick_loot_with_view(admitted, command, input, None)
-            .await
+        self.execute_quick_loot_with_view(admitted, command, input, None).await
     }
 
     pub(super) async fn execute_quick_loot_with_view(
@@ -269,14 +265,9 @@ mod target_tests {
         let loot = [8; 16];
         let mut table = ItemHandleTable::default();
         table
-            .replace(
-                View::Container,
-                &[ItemKey::Instance(corpse), ItemKey::Instance(loot)],
-            )
+            .replace(View::Container, &[ItemKey::Instance(corpse), ItemKey::Instance(loot)])
             .map_err(|error| format!("{error:?}"))?;
-        let handle = table
-            .handle(&ItemKey::Instance(loot))
-            .ok_or("loot handle")?;
+        let handle = table.handle(&ItemKey::Instance(loot)).ok_or("loot handle")?;
         let request = wire::QuickLootRequest {
             action: wire::QuickLootAction::Click,
             corpse: Some(wire::encode_target_handle(handle)),

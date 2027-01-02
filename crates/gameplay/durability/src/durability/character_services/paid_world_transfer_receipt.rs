@@ -65,19 +65,25 @@ impl DurabilityRoot {
                     return Err(DurabilityError::Unavailable);
                 }
                 lock_service_operation(&mut tx, &key.operation_id).await?;
-                let evidence =
-                    reconcile(&mut tx, &source, &key, &raw, &intent, &recovery, recover).await?;
+                let evidence = reconcile(
+                    &mut tx,
+                    &source,
+                    &key,
+                    &raw,
+                    &intent,
+                    &recovery,
+                    recover,
+                )
+                .await?;
                 match evidence {
                     Lookup::Found(evidence) => {
                         commit_semantic_read(tx, deadline).await?;
                         Ok(evidence)
                     }
                     Lookup::Missing if recover && recovery.predecessor_generation != 0 => {
-                        let Some(rejection) =
-                            close_expired(&mut tx, &source, &key, &raw, &intent, &recovery).await?
-                        else {
-                            return Ok(Evidence::IssuedUnknown);
-                        };
+                        let Some(rejection) = close_expired(
+                            &mut tx, &source, &key, &raw, &intent, &recovery,
+                        ).await? else { return Ok(Evidence::IssuedUnknown) };
                         Ok(match commit_semantic_transaction(tx, deadline).await {
                             Ok(()) => rejection,
                             Err(_) => Evidence::IssuedUnknown,
@@ -134,13 +140,11 @@ async fn reconcile(
     .fetch_optional(&mut **tx)
     .await?;
     let Some(stored) = stored else {
-        return Ok(
-            if operation_decided_by_another_profile(tx, &key.operation_id).await? {
-                Lookup::Found(Evidence::Conflict)
-            } else {
-                Lookup::Missing
-            },
-        );
+        return Ok(if operation_decided_by_another_profile(tx, &key.operation_id).await? {
+            Lookup::Found(Evidence::Conflict)
+        } else {
+            Lookup::Missing
+        });
     };
     if stored.command != WORLD_TRANSFER_COMMAND
         || stored.intent != raw
@@ -149,10 +153,8 @@ async fn reconcile(
     {
         return Ok(Lookup::Found(Evidence::Conflict));
     }
-    let generation =
-        counter(&stored.recovery_generation).ok_or(DurabilityError::InvalidStoredState)?;
-    if stored.stopped
-        || generation > recovery.recovery_generation
+    let generation = counter(&stored.recovery_generation).ok_or(DurabilityError::InvalidStoredState)?;
+    if stored.stopped || generation > recovery.recovery_generation
         || (generation < recovery.recovery_generation && !recover)
     {
         return Ok(Lookup::Found(Evidence::IssuedUnknown));
@@ -187,9 +189,7 @@ async fn reconcile(
         {
             return Err(DurabilityError::InvalidStoredState);
         }
-        return Ok(Lookup::Found(retained_evidence(
-            source, key, raw, recovery, generation, stored,
-        )?));
+        return Ok(Lookup::Found(retained_evidence(source, key, raw, recovery, generation, stored)?));
     }
 
     if stored.moved {
@@ -205,9 +205,7 @@ async fn reconcile(
         | "CHAR_CMD_LIFECYCLE_CONFLICT"
         | "CHAR_CMD_WORLD_NOT_ACCEPTED"
         | "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"
-        | "CHAR_CMD_HOUSING_NOT_PREPARED" => {
-            retained_evidence(source, key, raw, recovery, generation, stored)?
-        }
+        | "CHAR_CMD_HOUSING_NOT_PREPARED" => retained_evidence(source, key, raw, recovery, generation, stored)?,
         "CHAR_CMD_OPERATION_CONFLICT" => Evidence::Conflict,
         _ => Evidence::IssuedUnknown,
     };
@@ -230,16 +228,12 @@ fn retained_evidence(
             sqlx::types::Uuid::from_bytes(recovery.recovery_event_id).to_string(),
             raw,
             stored.receipt,
-        )
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        ).map_err(|_| DurabilityError::InvalidStoredState)?;
         Ok(Evidence::Recovered(Box::new(evidence)))
     } else if stored.moved {
         Ok(Evidence::Committed(stored.receipt))
     } else {
-        Ok(Evidence::Rejected {
-            receipt: stored.receipt,
-            result_code: stored.result_code,
-        })
+        Ok(Evidence::Rejected { receipt: stored.receipt, result_code: stored.result_code })
     }
 }
 
@@ -255,9 +249,7 @@ async fn close_expired(
 ) -> Result<Option<Evidence>, DurabilityError> {
     let now = trusted_now(tx, Some(text(intent, "account_id")?)).await?;
     let now_unsigned = u64::try_from(now).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let expires = intent
-        .field("expires_at_source")
-        .and_then(decimal)
+    let expires = intent.field("expires_at_source").and_then(decimal)
         .ok_or(DurabilityError::InvalidStoredState)?;
     if expires > now_unsigned.min(recovery.issued_at) {
         return Ok(None);
@@ -271,24 +263,19 @@ async fn close_expired(
 
     let result_code = "CHAR_CMD_INTENT_EXPIRED";
     let generation = recovery.recovery_generation.to_string();
-    let receipt = PublishCharacterCommandReceiptV2::from_fields(
-        [
-            ("contract_version", json!(2)),
-            ("operation", json!("PublishCharacterCommandReceiptV2")),
-            ("source_authority", json!(source)),
-            ("command", json!(WORLD_TRANSFER_COMMAND)),
-            ("operation_id", json!(key.operation_id)),
-            ("outcome", json!("REJECTED")),
-            ("result_code", json!(result_code)),
-            ("recovery_generation", json!(generation)),
-            ("decided_at", json!(now.to_string())),
-        ]
-        .into_iter()
-        .map(|(key, value)| (key.into(), value))
-        .collect(),
-    )
-    .and_then(|receipt| receipt.encode())
-    .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let receipt = PublishCharacterCommandReceiptV2::from_fields([
+        ("contract_version", json!(2)),
+        ("operation", json!("PublishCharacterCommandReceiptV2")),
+        ("source_authority", json!(source)),
+        ("command", json!(WORLD_TRANSFER_COMMAND)),
+        ("operation_id", json!(key.operation_id)),
+        ("outcome", json!("REJECTED")),
+        ("result_code", json!(result_code)),
+        ("recovery_generation", json!(generation)),
+        ("decided_at", json!(now.to_string())),
+    ].into_iter().map(|(key, value)| (key.into(), value)).collect())
+        .and_then(|receipt| receipt.encode())
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
     sqlx::query(
         "INSERT INTO game_character_service_receipts
          (operation_id, command, variant, source_revision, intent, receipt, result_code,
@@ -306,10 +293,7 @@ async fn close_expired(
     .bind(now)
     .execute(&mut **tx)
     .await?;
-    Ok(Some(Evidence::Rejected {
-        receipt,
-        result_code: result_code.into(),
-    }))
+    Ok(Some(Evidence::Rejected { receipt, result_code: result_code.into() }))
 }
 
 fn decimal(value: &Value) -> Option<u64> {

@@ -16,10 +16,7 @@ impl DurabilityRoot {
     /// source presentation only for a fresh committed offering, never replay; a lost
     /// acknowledgement is published by the dispatch replay through
     /// [`DurabilityRoot::checkout_dreamer_ring_offering`].
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the existing drop owner retains its full fence and source map proof"
-    )]
+    #[allow(clippy::too_many_arguments, reason = "the existing drop owner retains its full fence and source map proof")]
     pub async fn commit_item_loop_dreamer_ring<C: ItemLoopContent>(
         &self,
         permit: &SpellLanePermit,
@@ -32,11 +29,9 @@ impl DurabilityRoot {
         target: DreamerRingTarget,
     ) -> Result<Option<Result<(LoopMoveReceipt, bool), LoopMoveRefusal>>, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let node = node.clone();
-        let mut context = (permit, content);
+        let record=recovery.record_for(self).map_err(|_|DurabilityError::Unavailable)?;
+        let node=node.clone();
+        let mut context=(permit,content);
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move|holder,deadline,context|Box::pin(async move{
             let (permit,content)=*context;
             let mut tx=crate::durability::db::begin_type2_transaction(holder,deadline).await?;

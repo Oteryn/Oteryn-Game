@@ -1,3 +1,4 @@
+use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::{CurrentCharacterGameplayFence, assert_gameplay_fence};
 use super::super::db::{
@@ -10,7 +11,6 @@ use super::codec::{
     uuid_string, uuid_v7,
 };
 use super::hireling_model::HirelingStorePurchase;
-use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PurchaseRequestState {
@@ -508,9 +508,7 @@ async fn write_delivery(
             ).bind(plan.item_instance_id.as_slice()).bind(plan.world_id.as_slice()).bind(plan.character_id.as_slice())
                 .execute(&mut **tx).await?;
         }
-        if super::hireling_capacity::inbox_occupancy(tx, &plan.character_id).await? - counted_twice
-            > 20
-        {
+        if super::hireling_capacity::inbox_occupancy(tx, &plan.character_id).await? - counted_twice > 20 {
             return Err(StoreDurabilityError::AuthorityRejected);
         }
     }

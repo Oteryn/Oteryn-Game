@@ -418,7 +418,7 @@ pub async fn save_editor_in_transaction(
         command: authority.command(),
         action: HouseManagementAction::ReplaceAcl {
             names: Vec::new(),
-            ordered: false,
+                ordered: false,
             list: managed,
             expected_revision: revision,
             members: resolve_list(tx, authority, text).await?,

@@ -233,14 +233,7 @@ async fn cake_isle_steps(
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
     let step = |direction| async move {
-        assert_eq!(
-            owner
-                .paced_step(actor, session, direction)
-                .await
-                .0
-                .disposition,
-            StepDisposition::Moved
-        );
+        assert_eq!(owner.paced_step(actor, session, direction).await.0.disposition, StepDisposition::Moved);
     };
     let facts = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/i_did_my_part'")
@@ -249,11 +242,7 @@ async fn cake_isle_steps(
     };
 
     step(StepDirection::East).await;
-    assert_eq!(
-        facts().await?,
-        0,
-        "the base tile alone is insufficient during stage two"
-    );
+    assert_eq!(facts().await?, 0, "the base tile alone is insufficient during stage two");
     step(StepDirection::West).await;
     sqlx::query("UPDATE game_cake_phases SET stage=3, layer=4 WHERE event_year=2026")
         .execute(&h.pool)

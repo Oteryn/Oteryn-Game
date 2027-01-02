@@ -12,12 +12,10 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::CharacterId;
+use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest};
 use oteryn_protocol_oteryn::character_info::{
     CharacterTitle, TRACKED_CREATURES, TitleFacts, TitleLifetime, newly_eligible,
     qualified_selection, qualify, valid_at,
-};
-use oteryn_protocol_oteryn::character_info::{
-    HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest,
 };
 use sqlx::Row;
 
@@ -74,7 +72,10 @@ struct Sources {
 }
 
 impl Sources {
-    fn new(cosmetics: Option<NativeCosmeticsView>, discovery: Option<DiscoveryRoster>) -> Self {
+    fn new(
+        cosmetics: Option<NativeCosmeticsView>,
+        discovery: Option<DiscoveryRoster>,
+    ) -> Self {
         Self {
             charm: charm::source(),
             completion: completion::source(),
@@ -98,10 +99,7 @@ pub(super) async fn assert_award_refresh_fence(
     {
         return Ok(true);
     }
-    if !matches!(
-        fence.runtime_scope,
-        crate::foundation::RuntimeScopeRefV1::Instance { .. }
-    ) {
+    if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
         return Ok(false);
     }
     let origin: Option<Vec<u8>> = sqlx::query_scalar(
@@ -115,11 +113,9 @@ pub(super) async fn assert_award_refresh_fence(
     let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
         return Ok(false);
     };
-    Ok(
-        super::house_hireling::fence::assert_house_custody_fence(tx, node, fence, origin)
-            .await?
-            .is_some(),
-    )
+    Ok(super::house_hireling::fence::assert_house_custody_fence(tx, node, fence, origin)
+        .await?
+        .is_some())
 }
 
 /// Only the fenced quest transaction calls this after persisting the Eternity flag.
@@ -168,10 +164,11 @@ pub(super) async fn holds_required_titles(
     required: &[u8],
     cosmetics: Option<&NativeCosmeticsView>,
 ) -> Result<bool, super::DurabilityError> {
-    let now: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?;
+    let now: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
     let ids: Vec<_> = required.iter().copied().map(i16::from).collect();
     let held = sqlx::query_scalar::<_, i16>(
         "SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid \
@@ -188,8 +185,7 @@ pub(super) async fn holds_required_titles(
 
     let mut live_facts = None;
     for id in required {
-        let title =
-            CharacterTitle::from_id(*id).ok_or(super::DurabilityError::InvalidStoredState)?;
+        let title = CharacterTitle::from_id(*id).ok_or(super::DurabilityError::InvalidStoredState)?;
         if !title.permanent() {
             if live_facts.is_none() {
                 let sources = Sources::new(cosmetics.cloned(), None);
@@ -349,6 +345,7 @@ const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_
    FROM unnest($2::text[]) WITH ORDINALITY t(key,n) ORDER BY t.n) AS tracked_kills, \
  COALESCE((SELECT to_timestamp(min(occurred_at)/1000.0)+interval '10 years'<=to_timestamp($3/1000.0) FROM game_character_creation_receipts r WHERE r.character_id=me.character_id),false) AS character_decade \
  FROM me";
+
 
 impl DurabilityRoot {
     /// PAR-P12a automatic unlock (Crystal `PlayerTitle::checkAndUpdateNewTitles`,
@@ -692,14 +689,7 @@ impl DurabilityRoot {
         discovery: Option<DiscoveryRoster>,
     ) -> Result<u64, CharacterAuthorityError> {
         match self
-            .select_character_title_outcome_at(
-                authority,
-                node,
-                fence,
-                title,
-                now_unix_ms,
-                discovery,
-            )
+            .select_character_title_outcome_at(authority, node, fence, title, now_unix_ms, discovery)
             .await?
         {
             TitleSelection::Selected(revision) => Ok(revision),
@@ -721,15 +711,8 @@ impl DurabilityRoot {
         if now_unix_ms < 0 {
             return Err(CharacterAuthorityError::Rejected);
         }
-        self.select_character_title_inner(
-            authority,
-            node,
-            fence,
-            title,
-            Some(now_unix_ms),
-            discovery.and_then(exploration::Source::new),
-        )
-        .await
+        self.select_character_title_inner(authority, node, fence, title, Some(now_unix_ms), discovery.and_then(exploration::Source::new))
+            .await
     }
 
     async fn select_character_title_inner(
@@ -745,10 +728,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let character = fence.character_id;
         let exploration_title = now_unix_ms.is_some()
-            && matches!(
-                title,
-                Some(CharacterTitle::DedicatedEntrepreneur | CharacterTitle::Globetrotter)
-            );
+            && matches!(title, Some(CharacterTitle::DedicatedEntrepreneur | CharacterTitle::Globetrotter));
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
@@ -814,50 +794,23 @@ struct InfoCatalogue {
 fn info_catalogue() -> Result<&'static InfoCatalogue, super::DurabilityError> {
     use oteryn_gameplay_progression::achievement_catalogue::{SHARDS, parse_shards};
     static CATALOGUE: std::sync::LazyLock<Option<InfoCatalogue>> = std::sync::LazyLock::new(|| {
-        let (keys, points) = parse_shards(&SHARDS)
-            .ok()?
-            .into_iter()
-            .map(|(key, entry)| (key, i64::from(entry.points)))
-            .unzip();
+        let (keys, points) = parse_shards(&SHARDS).ok()?.into_iter().map(|(key, entry)| (key, i64::from(entry.points))).unzip();
         Some(InfoCatalogue { keys, points })
     });
-    CATALOGUE
-        .as_ref()
-        .ok_or(super::DurabilityError::InvalidStoredState)
+    CATALOGUE.as_ref().ok_or(super::DurabilityError::InvalidStoredState)
 }
 
-async fn read_info_summary(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    target: CharacterId,
-    catalogue: &InfoCatalogue,
-) -> Result<sqlx::postgres::PgRow, super::DurabilityError> {
+async fn read_info_summary(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, target: CharacterId, catalogue: &InfoCatalogue) -> Result<sqlx::postgres::PgRow, super::DurabilityError> {
     let world: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(world_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE").bind(target.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-    let inventory = super::item_use::read_carried_inventory(
-        tx,
-        target,
-        world
-            .try_into()
-            .map_err(|_| super::DurabilityError::InvalidStoredState)?,
-        String::new(),
-        String::new(),
-    )
-    .await
-    .map_err(|error| match error {
+    let inventory = super::item_use::read_carried_inventory(tx, target, world.try_into().map_err(|_| super::DurabilityError::InvalidStoredState)?, String::new(), String::new()).await.map_err(|error| match error {
         super::item_use::ItemUseError::Unavailable(error) => error,
         _ => super::DurabilityError::InvalidStoredState,
     })?;
-    let inventory = i64::try_from(
-        inventory.equipment.len()
-            + inventory.nested.len()
-            + inventory
-                .backpack
-                .as_ref()
-                .map_or(0, |bag| 1 + bag.entries.len()),
-    )
-    .map_err(|_| super::DurabilityError::InvalidStoredState)?;
+    let inventory = i64::try_from(inventory.equipment.len() + inventory.nested.len() + inventory.backpack.as_ref().map_or(0, |bag| 1 + bag.entries.len())).map_err(|_| super::DurabilityError::InvalidStoredState)?;
     Ok(sqlx::query("SELECT p.level,p.total_experience,(SELECT COALESCE(sum(c.points),0)::bigint FROM game_account_achievements a JOIN game_character_roots r ON r.account_id=a.account_id JOIN unnest($2::text[],$3::bigint[]) c(key,points) ON c.key=a.achievement_key WHERE r.character_id=encode($1,'hex')::uuid) AS achievements,(SELECT count(*) FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid) AS appearances,$4::bigint AS inventory,COALESCE((SELECT sum(committed)::bigint FROM game_character_depot_box_counters WHERE character_id=encode($1,'hex')::uuid),0) AS depot,COALESCE((SELECT committed::bigint FROM game_character_inbox_counters WHERE character_id=encode($1,'hex')::uuid),0) AS inboxes,COALESCE((SELECT sum(quantity)::bigint FROM game_character_stash_balances WHERE character_id=encode($1,'hex')::uuid),0) AS stash FROM game_character_progression_state p WHERE p.character_id=encode($1,'hex')::uuid")
                 .bind(target.as_bytes().as_slice()).bind(&catalogue.keys).bind(&catalogue.points).bind(inventory).fetch_one(&mut **tx).await?)
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -925,14 +878,13 @@ mod tests {
     }
 }
 
+
 #[cfg(test)]
 mod summary_tests {
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
-    async fn fixture(
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<CharacterId, Box<dyn std::error::Error + Send + Sync>> {
+    async fn fixture(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<CharacterId, Box<dyn std::error::Error + Send + Sync>> {
         sqlx::raw_sql("CREATE TEMP TABLE game_character_roots(character_id uuid,account_id uuid,world_id uuid);
             CREATE TEMP TABLE game_character_progression_state(character_id uuid,level bigint,total_experience bigint);
             CREATE TEMP TABLE game_account_achievements(account_id uuid,achievement_key text);
@@ -954,9 +906,7 @@ mod summary_tests {
             CREATE TEMP TABLE game_character_stash_balances(character_id uuid,quantity bigint);
             INSERT INTO game_character_roots VALUES('01020304-0506-7008-800a-0b0c0d0e0f01','01020304-0506-7008-800a-0b0c0d0e0f02','01020304-0506-7008-800a-0b0c0d0e0f03');
             INSERT INTO game_character_progression_state SELECT character_id,10,1000 FROM game_character_roots;").execute(&mut **tx).await?;
-        Ok(CharacterId::from_bytes([
-            1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
-        ])?)
+        Ok(CharacterId::from_bytes([1,2,3,4,5,6,0x70,8,0x80,10,11,12,13,14,15,1])?)
     }
 
     #[test]

@@ -3,9 +3,9 @@
 pub mod phase;
 pub use phase::{BakPhaseOrigin, capture_bak_first_think_in_transaction};
 
+use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use super::super::quest_world_callback::QuestWorldContext;
 use super::*;
-use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use oteryn_gameplay_quests::quest::rotten_blood::flames;
 
@@ -285,11 +285,7 @@ pub(in crate::durability) async fn record_entry_origin(
     if request.activity_key != ROOM_RULES.bakragore_boss {
         return Ok(true);
     }
-    let RuntimeScopeRefV1::Channel {
-        world_id,
-        channel_id,
-    } = source
-    else {
+    let RuntimeScopeRefV1::Channel { world_id, channel_id } = source else {
         return Err(DurabilityError::InvalidStoredState);
     };
     let Some(activation) = request.source_activation_sequence else {
@@ -428,10 +424,8 @@ impl BakFirstThinkClaim {
         ) || !native
             .qualifies_rotten_blood_callbacks(runtime.content_pin().server_artifact_digest())
             || native.source_digest() != runtime.content_pin().server_artifact_digest()
-            || !runtime.matches_live_creature_identity(
-                occurrence.actor,
-                ROOM_RULES.bakragore_creature.as_bytes(),
-            )
+            || !runtime
+                .matches_live_creature_identity(occurrence.actor, ROOM_RULES.bakragore_creature.as_bytes())
             || runtime.native_summon_master(occurrence.actor).is_some()
         {
             return None;

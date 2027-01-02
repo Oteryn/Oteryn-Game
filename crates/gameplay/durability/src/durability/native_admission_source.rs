@@ -1,5 +1,6 @@
 //! Durable non-rollback state for the authenticated native-admission source.
 
+use crate::durability::db::{commit_semantic_observation, commit_semantic_read};
 use super::admission_authority_guards::RowLock;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -9,7 +10,6 @@ use super::runtime_scope_assignment::{
     NodeIncarnationProof, NodeRegistrationFact, prove_current_incarnation,
 };
 use super::{DurabilityError, DurabilityRoot};
-use crate::durability::db::{commit_semantic_observation, commit_semantic_read};
 use sqlx::{Postgres, Row, Transaction};
 use tokio::time::Instant;
 

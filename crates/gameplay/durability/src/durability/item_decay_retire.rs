@@ -157,8 +157,7 @@ impl CorpseDecayDeadline {
     pub fn relocated_position(&self) -> Option<crate::foundation::MovementLocalPosition> {
         let cell = super::spell_items_abi::decode_ground_cell(
             self.loop_ground_spatial_position.as_deref()?,
-        )
-        .ok()?;
+        ).ok()?;
         let floor = i16::try_from(cell.z).ok()?;
         let floor = if self.native_corpse_custody
             && super::item_loop_move::rat_drag_stage(&self.definition.production_key)
@@ -554,9 +553,7 @@ async fn admit(
         .fetch_one(&mut **tx)
         .await?;
         if remaining {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::EntriesRemain,
-            )));
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::EntriesRemain)));
         }
         None
     } else {
@@ -578,13 +575,9 @@ async fn admit(
         .fetch_optional(&mut **tx)
         .await?;
         let Some((ordinal, parent, depth)) = source else {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::NotInCorpse,
-            )));
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::NotInCorpse)));
         };
-        let ordinal = ordinal
-            .parse()
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let ordinal = ordinal.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
         if let Some(parent) = parent {
             use super::world_reset::ground_step::{DeathEntryKind, DeathTreeEntry};
             death_entry = Some(DeathTreeEntry {
@@ -636,15 +629,10 @@ async fn admit(
 fn corpse_entry(
     row: &sqlx::postgres::PgRow,
     item: [u8; 16],
-) -> std::result::Result<
-    (u64, Option<super::world_reset::ground_step::DeathTreeEntry>),
-    DurabilityError,
-> {
+) -> std::result::Result<(u64, Option<super::world_reset::ground_step::DeathTreeEntry>), DurabilityError> {
     use super::world_reset::ground_step::{DeathEntryKind, DeathTreeEntry};
     let ordinal = |field| -> std::result::Result<u64, DurabilityError> {
-        row.try_get::<&str, _>(field)?
-            .parse()
-            .map_err(|_| DurabilityError::InvalidStoredState)
+        row.try_get::<&str, _>(field)?.parse().map_err(|_| DurabilityError::InvalidStoredState)
     };
     let depth: i32 = row.try_get("depth")?;
     let nested = if depth > 0 {
@@ -675,14 +663,15 @@ async fn apply_retire(
     // SPELL-LOCK-2 §1.2: the DELETE fires the key-33 owner lock of the corpse's Ground Channel.
     permit.check_scope(admitted.runtime_scope)?;
     let removed = match admitted.placement_ordinal {
-        None => sqlx::query(
-            "DELETE FROM game_item_ground_locations \
+        None => {
+            sqlx::query(
+                "DELETE FROM game_item_ground_locations \
                   WHERE item_instance_id = encode($1,'hex')::uuid",
-        )
-        .bind(item)
-        .execute(&mut **tx)
-        .await?
-        .rows_affected(),
+            )
+            .bind(item)
+            .execute(&mut **tx)
+            .await?.rows_affected()
+        }
         Some(ordinal) => {
             use super::world_reset::ground_step::DeathEntryKind;
             let (kind, parent) = admitted.death_entry.map_or(
@@ -704,9 +693,7 @@ async fn apply_retire(
                 .fetch_one(&mut **tx)
                 .await?;
                 u64::from(removed)
-            } else if kind == DeathEntryKind::Nested
-                && matches!(step.cause, RetireCause::CorpseDecay)
-            {
+            } else if kind == DeathEntryKind::Nested && matches!(step.cause, RetireCause::CorpseDecay) {
                 let removed: i64 = sqlx::query_scalar(
                     "SELECT game_corpse_decay_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
                 )
@@ -717,24 +704,17 @@ async fn apply_retire(
                 .await?;
                 u64::try_from(removed).map_err(|_| DurabilityError::InvalidStoredState)?
             } else {
-                let query = match kind {
-                    DeathEntryKind::Direct => {
-                        "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)"
-                    }
-                    DeathEntryKind::Nested => {
-                        "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)"
-                    }
-                    DeathEntryKind::Corpse => {
-                        "DELETE FROM game_item_corpse_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)"
-                    }
-                };
-                sqlx::query(query)
-                    .bind(item)
-                    .bind(parent.as_slice())
-                    .bind(ordinal.to_string())
-                    .execute(&mut **tx)
-                    .await?
-                    .rows_affected()
+            let query = match kind {
+                DeathEntryKind::Direct => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
+                DeathEntryKind::Nested => "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
+                DeathEntryKind::Corpse => "DELETE FROM game_item_corpse_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
+            };
+            sqlx::query(query)
+                .bind(item)
+                .bind(parent.as_slice())
+                .bind(ordinal.to_string())
+                .execute(&mut **tx)
+                .await?.rows_affected()
             }
         }
     };

@@ -45,21 +45,13 @@ async fn plan<C: ItemLoopContent>(
     target: Target,
 ) -> LoopResult<Plan> {
     let world = *fence.runtime_scope.world_id().as_bytes();
-    if loop_owner(tx, target.item)
-        .await?
-        .map(|(character, _)| character)
-        != Some(*fence.character_id.as_bytes())
-    {
+    if loop_owner(tx, target.item).await?.map(|(character, _)| character) != Some(*fence.character_id.as_bytes()) {
         return refuse(LoopMoveRefusal::Stale);
     }
     let Some((definition, _, _)) = lock_live_item(tx, target.item, world).await? else {
         return refuse(LoopMoveRefusal::Stale);
     };
-    if content
-        .loop_facts(&definition)
-        .and_then(|facts| facts.container_capacity)
-        .is_none()
-    {
+    if content.loop_facts(&definition).and_then(|facts| facts.container_capacity).is_none() {
         return refuse(LoopMoveRefusal::NotSupported);
     }
     let settings = character_quick_loot::load(tx, fence.character_id.as_bytes()).await?;
@@ -85,25 +77,18 @@ async fn plan<C: ItemLoopContent>(
     for row in rows {
         let item = uuid_text(row.try_get("item_instance_id")?)?;
         if previous.replace(item) == Some(item)
-            || row.try_get::<i32, _>("depth")? > ITEM_LOOP_DEPTH_MAX
-        {
+            || row.try_get::<i32, _>("depth")? > ITEM_LOOP_DEPTH_MAX {
             return refuse(LoopMoveRefusal::NotSupported);
         }
         let definition = definition_of(&row)?;
-        let Some(facts) = content.loop_facts(&definition) else {
-            continue;
-        };
+        let Some(facts) = content.loop_facts(&definition) else { continue };
         if facts.container_capacity.is_some() {
             continue;
         }
         let category = quick_loot::preferred_category(content, &definition, |category| {
             settings.category_targets.contains_key(&category)
         });
-        let recipient = settings
-            .category_targets
-            .get(&category)
-            .copied()
-            .unwrap_or(settings.unassigned_target);
+        let recipient = settings.category_targets.get(&category).copied().unwrap_or(settings.unassigned_target);
         let target_item = match recipient {
             Recipient::MainContainer => continue,
             Recipient::Container(id) => id,
@@ -114,28 +99,19 @@ async fn plan<C: ItemLoopContent>(
         if parent == target_item {
             continue;
         }
-        let destination =
-            quick_loot::recipient(tx, fence.character_id, world, content, recipient).await?;
+        let destination = quick_loot::recipient(tx, fence.character_id, world, content, recipient).await?;
         hash.update(item);
         hash.update(parent);
         hash.update(target_item);
         hash.update(stored_u64(row.try_get("placement_ordinal")?)?.to_be_bytes());
         hash.update(stored_u64(row.try_get("state_revision")?)?.to_be_bytes());
         hash.update(row.try_get::<i64, _>("quantity")?.to_be_bytes());
-        moves.push(LoopMoveRequest {
-            item,
-            count: None,
-            pickup_cell: None,
-            destination,
-        });
+        moves.push(LoopMoveRequest { item, count: None, pickup_cell: None, destination });
     }
     if moves.is_empty() {
         return refuse(LoopMoveRefusal::Stale);
     }
-    Ok(Plan {
-        moves,
-        digest: hash.finalize().into(),
-    })
+    Ok(Plan { moves, digest: hash.finalize().into() })
 }
 
 pub struct Admission<'a> {
@@ -154,17 +130,8 @@ impl DurabilityRoot {
         request: Request,
         content: &C,
     ) -> std::result::Result<Option<ResultView>, DurabilityError> {
-        let Admission {
-            permit,
-            recovery,
-            node,
-            fence,
-            command,
-            allowed,
-        } = admission;
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let Admission { permit, recovery, node, fence, command, allowed } = admission;
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (permit, content);
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {

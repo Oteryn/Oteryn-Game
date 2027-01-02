@@ -6,6 +6,7 @@
 //! Actor admission loads the projection; death/logout do not rewrite it. Unknown content keys
 //! remain durable and inactive until a qualified replacement toggle uses that stored `before`.
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
@@ -17,7 +18,6 @@ use super::db::{
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::{CharacterId, CharacterRevision};
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::RuntimeScopeRefV1;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -276,18 +276,13 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let projection = read_stance_in_transaction(&mut tx, character_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(projection))
-                })
-            })
-            .await?
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder,deadline).await?;
+            assert_recovery_fence(&mut tx,&recovery).await?;
+            let projection = read_stance_in_transaction(&mut tx, character_id).await?;
+            commit_semantic_read(tx,deadline).await?;
+            Ok(Ok(projection))
+        })).await?
     }
 }
 

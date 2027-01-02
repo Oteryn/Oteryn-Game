@@ -126,15 +126,10 @@ async fn classify(
     let mut truncate = vec!["game_character_roots", "game_character_progression_state"];
     truncate.extend_from_slice(RECEIPT_CHAIN_TABLES);
     connection
-        .execute(sqlx::AssertSqlSafe(format!(
-            "TRUNCATE {}",
-            truncate.join(", ")
-        )))
+        .execute(sqlx::AssertSqlSafe(format!("TRUNCATE {}", truncate.join(", "))))
         .await?;
     connection
-        .execute(sqlx::AssertSqlSafe(
-            setup.replace("$C", &format!("'{CHARACTER}'")),
-        ))
+        .execute(sqlx::AssertSqlSafe(setup.replace("$C", &format!("'{CHARACTER}'"))))
         .await?;
     let failed_on_main = sqlx::query(sqlx::AssertSqlSafe(main_integrity_sql()))
         .fetch_optional(&mut *connection)
@@ -209,10 +204,7 @@ async fn cases(connection: &mut PgConnection) -> TestResult {
     let gap = format!("{}{}", state(3, 30), receipt(death, 2, 8, (20, 30)));
     let (violation, failed_on_main) = classify(connection, &gap).await?;
     assert!(failed_on_main);
-    assert_eq!(
-        violation.as_ref().map(|found| found.violation.as_str()),
-        Some("gap")
-    );
+    assert_eq!(violation.as_ref().map(|found| found.violation.as_str()), Some("gap"));
 
     // Fork: two families both commit revision 2 from revision 1.
     let fork = format!(
@@ -282,9 +274,7 @@ fn the_revision_chain_query_runs_on_the_migrated_schema_and_passes_an_empty_one(
             let name = format!("logdbg_c_migrated_{}", std::process::id());
             let mut admin = PgConnection::connect(&admin_url).await?;
             admin
-                .execute(sqlx::AssertSqlSafe(format!(
-                    "DROP DATABASE IF EXISTS {name}"
-                )))
+                .execute(sqlx::AssertSqlSafe(format!("DROP DATABASE IF EXISTS {name}")))
                 .await?;
             admin
                 .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))

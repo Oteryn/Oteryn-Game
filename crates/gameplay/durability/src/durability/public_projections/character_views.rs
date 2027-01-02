@@ -3,8 +3,7 @@ use crate::durability::DurabilityError;
 use oteryn_gameplay_progression::achievement_catalogue::VersionedCatalogue;
 
 fn catalogue() -> Result<(String, serde_json::Value), DurabilityError> {
-    let catalogue =
-        VersionedCatalogue::embedded().map_err(|_| DurabilityError::InvalidStoredState)?;
+    let catalogue = VersionedCatalogue::embedded().map_err(|_| DurabilityError::InvalidStoredState)?;
     let entries = catalogue
         .entries
         .into_iter()
@@ -24,32 +23,20 @@ pub(super) async fn assert_achievement_catalogue(
     let expected = catalogue()?;
     let actual: Option<(String, serde_json::Value)> = sqlx::query_as("SELECT revision,entries FROM game_public_v2_achievement_catalogue WHERE singleton FOR SHARE")
         .fetch_optional(&mut **tx).await?;
-    if actual.as_ref() != Some(&expected) {
-        return Err(DurabilityError::Unavailable);
-    }
+    if actual.as_ref() != Some(&expected) { return Err(DurabilityError::Unavailable); }
     Ok(())
 }
 
 impl super::DurabilityRoot {
     /// Refresh from Game's own validated embedded catalogue, never caller-provided keys.
     pub async fn sync_public_achievement_catalogue(
-        &self,
-        authority: &super::ReconciledCharacterAuthority<'_, '_>,
+        &self, authority: &super::ReconciledCharacterAuthority<'_, '_>,
     ) -> super::Result<()> {
-        if self
-            .sync_public_achievement_catalogue_page(authority)
-            .await?
-        {
-            Ok(())
-        } else {
-            Err(super::CharacterAuthorityError::from(
-                DurabilityError::Unavailable,
-            ))
-        }
+        if self.sync_public_achievement_catalogue_page(authority).await? { Ok(()) }
+        else { Err(super::CharacterAuthorityError::from(DurabilityError::Unavailable)) }
     }
     pub(super) async fn sync_public_achievement_catalogue_page(
-        &self,
-        authority: &super::ReconciledCharacterAuthority<'_, '_>,
+        &self, authority: &super::ReconciledCharacterAuthority<'_, '_>,
     ) -> super::Result<bool> {
         let recovery = authority.record_for(self)?;
         let (revision, entries) = catalogue()?;
@@ -89,8 +76,6 @@ pub(crate) async fn capture_displayed_look<K: AsRef<str>>(
         .bind(character.as_slice()).bind(occurrence.as_slice()).bind(shown.outfit_key.as_ref())
         .bind(shown.colours.map(i32::from).to_vec()).bind(i16::from(shown.addons))
         .fetch_one(&mut **tx).await?;
-    if affected != 1 {
-        return Err(DurabilityError::InvalidStoredState);
-    }
+    if affected != 1 { return Err(DurabilityError::InvalidStoredState); }
     Ok(())
 }

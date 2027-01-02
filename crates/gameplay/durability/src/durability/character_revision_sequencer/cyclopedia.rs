@@ -1,7 +1,5 @@
 use super::*;
-use crate::durability::character_cyclopedia::{
-    CyclopediaCommit, CyclopediaPremiumGate, MapRequest,
-};
+use crate::durability::character_cyclopedia::{CyclopediaCommit, CyclopediaPremiumGate, MapRequest};
 
 impl RevisionSlot {
     pub async fn cyclopedia<G: CyclopediaPremiumGate>(
@@ -29,10 +27,7 @@ impl RevisionSlot {
                     CharacterRevision::new(revision)
                         .map_err(|_| CharacterProgressionError::InvalidInput)?,
                 );
-                Ok(CyclopediaCommit {
-                    bytes,
-                    discovered_now,
-                })
+                Ok(CyclopediaCommit { bytes, discovered_now })
             }
             Err(error) => {
                 *self.cursor = None;

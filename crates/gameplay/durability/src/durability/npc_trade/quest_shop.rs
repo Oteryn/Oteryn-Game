@@ -29,8 +29,7 @@ pub(super) async fn permitted(
     request: &NpcTradeRequest,
 ) -> std::result::Result<bool, sqlx::Error> {
     if let Some((quest, track)) = quest_shops::ordinary_requirement(&request.cause.npc_key)
-        && track_value(tx, character, quest, track).await?
-            != Some(quest_shops::ORDINARY_UNLOCK_VALUE)
+        && track_value(tx, character, quest, track).await? != Some(quest_shops::ORDINARY_UNLOCK_VALUE)
     {
         return Ok(false);
     }

@@ -71,24 +71,16 @@ pub(super) fn check(
     } else if action == "Reshape" {
         // Winter Update 2026 Mod Reshaping: the position fixes gold, fragment kind and count.
         let selector = proof["mutation"]["Reshape"]["position"].as_u64();
-        let &(_, _, needed, key) = PRICES
-            .reshape_materials
-            .iter()
-            .find(|&&(value_key, index, _, _)| {
-                Some(value_key) == selector
-                    && PRICES.reshape.get(index) == Some(&value.fee_gold_units)
-            })
+        let &(_, _, needed, key) = PRICES.reshape_materials.iter()
+            .find(|&&(value_key, index, _, _)| Some(value_key) == selector
+                && PRICES.reshape.get(index) == Some(&value.fee_gold_units))
             .ok_or(AuditError::InvalidInput)?;
         (needed, Some(key))
     } else {
         let selector = proof["mutation"]["GradeUp"]["kind"].as_str();
-        let &(_, _, needed, key) = PRICES
-            .grade_up_materials
-            .iter()
-            .find(|&&(value_key, index, _, _)| {
-                Some(value_key) == selector
-                    && PRICES.grade_up.get(index) == Some(&value.fee_gold_units)
-            })
+        let &(_, _, needed, key) = PRICES.grade_up_materials.iter()
+            .find(|&&(value_key, index, _, _)| Some(value_key) == selector
+                && PRICES.grade_up.get(index) == Some(&value.fee_gold_units))
             .ok_or(AuditError::InvalidInput)?;
         (needed, Some(key))
     };
@@ -329,10 +321,8 @@ mod tests {
 
     #[test]
     fn atelier_audit_binds_reshape_position_to_its_fee_and_fragments() {
-        let lesser =
-            |count: u32| json!({"count":count,"before":{"key":"oteryn:item.tibia.i46625"}});
-        let greater =
-            |count: u32| json!({"count":count,"before":{"key":"oteryn:item.tibia.i46626"}});
+        let lesser = |count: u32| json!({"count":count,"before":{"key":"oteryn:item.tibia.i46625"}});
+        let greater = |count: u32| json!({"count":count,"before":{"key":"oteryn:item.tibia.i46626"}});
         for (position, fee, inputs) in [
             (1, 125_000, json!([lesser(1)])),
             (2, 1_000_000, json!([lesser(1), lesser(1)])),
@@ -367,40 +357,16 @@ mod tests {
             (cause, value)
         };
         for (position, fee, inputs, stash, key) in [
-            (
-                2,
-                1_000_000,
-                json!([lesser(1)]),
-                1,
-                "oteryn:item.tibia.i46625",
-            ),
+            (2, 1_000_000, json!([lesser(1)]), 1, "oteryn:item.tibia.i46625"),
             (2, 1_000_000, json!([]), 2, "oteryn:item.tibia.i46625"),
-            (
-                3,
-                5_000_000,
-                json!([greater(1)]),
-                2,
-                "oteryn:item.tibia.i46626",
-            ),
+            (3, 5_000_000, json!([greater(1)]), 2, "oteryn:item.tibia.i46626"),
         ] {
             let (cause, value) = stashed(position, fee, inputs, stash, key);
             assert_eq!(check(&cause, &value, "Reshape"), Ok(()));
         }
         for (position, fee, inputs, stash, key) in [
-            (
-                2,
-                1_000_000,
-                json!([lesser(1)]),
-                2,
-                "oteryn:item.tibia.i46625",
-            ),
-            (
-                3,
-                5_000_000,
-                json!([greater(1)]),
-                2,
-                "oteryn:item.tibia.i46625",
-            ),
+            (2, 1_000_000, json!([lesser(1)]), 2, "oteryn:item.tibia.i46625"),
+            (3, 5_000_000, json!([greater(1)]), 2, "oteryn:item.tibia.i46625"),
         ] {
             let (cause, value) = stashed(position, fee, inputs, stash, key);
             assert_eq!(

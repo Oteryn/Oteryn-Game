@@ -56,8 +56,7 @@ pub struct PaidTravelRequest {
     pub command: crate::foundation::CommandRef,
     pub arrival: PendingArrival,
     pub route: TravelRoute,
-    pub postman_catalogue:
-        Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>,
+    pub postman_catalogue: Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>,
     /// The active native Item generation for crossings that can take a Sail Pass.
     pub sail_pass_content_digest: Option<[u8; 32]>,
     pub fee: FeeBurnRequest,
@@ -183,13 +182,9 @@ async fn quote(
         .bind(TRAVEL_RULES.cheese)
         .fetch_one(&mut ***tx)
         .await?;
-        if has_cheese && sinbeard {
-            return Ok(Err(TravelRefusal::SinbeardCheese));
-        }
+        if has_cheese && sinbeard { return Ok(Err(TravelRefusal::SinbeardCheese)); }
         if has_cheese {
-            return Ok(Err(TravelRefusal::ScarabCheese {
-                carpet: route.carpet,
-            }));
+            return Ok(Err(TravelRefusal::ScarabCheese { carpet: route.carpet }));
         }
     }
     if route.is_transfer_platform() {
@@ -212,12 +207,8 @@ async fn quote(
         }
     }
     for change in &route.world_changes {
-        if !crate::durability::world_event::change_active(
-            tx,
-            fence.runtime_scope.world_id(),
-            change,
-        )
-        .await?
+        if !crate::durability::world_event::change_active(tx, fence.runtime_scope.world_id(), change)
+            .await?
         {
             return Ok(Err(TravelRefusal::UnavailableRoute));
         }
@@ -291,7 +282,8 @@ async fn quote(
         route.route.price
     };
     if let Some(requirement) = &route.ticket
-        && !(route.service == TRAVEL_RULES.tiberius && route.return_origin.is_some())
+        && !(route.service == TRAVEL_RULES.tiberius
+            && route.return_origin.is_some())
         && !ticket::permitted(tx, fence.character_id, requirement).await?
     {
         if (route.route.key != TRAVEL_RULES.ticket_route

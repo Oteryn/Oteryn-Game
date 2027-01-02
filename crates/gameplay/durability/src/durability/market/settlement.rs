@@ -1,6 +1,6 @@
 //! Native Market transaction adapter. All SQL mutations go through 0191's definer.
-use super::live::own_changes;
 use super::*;
+use super::live::own_changes;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::{
@@ -183,15 +183,12 @@ pub struct MarketPage {
 }
 
 pub fn market_retryable(error: &DurabilityError) -> bool {
-    error.is_holder_unavailable()
-        || matches!(
-            error,
-            DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::CommitTransactionTimeout
-                | DurabilityError::Database(
-                    crate::durability::SqlxFailureClass::RetryableStatement
-                )
-        )
+    error.is_holder_unavailable() || matches!(
+        error,
+        DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
+    )
 }
 
 impl DurabilityRoot {
@@ -208,22 +205,14 @@ impl DurabilityRoot {
         definition: Option<super::super::item_mint::TypedDefinitionRef>,
         town: u16,
     ) -> Result<MarketReply> {
-        Ok(self
-            .commit_market_checked(
-                authority,
-                node,
-                fence,
-                MarketMutation {
-                    command,
-                    request,
-                    definition,
-                    town,
-                },
-                Instant::now() + MARKET_REQUEST_BUDGET,
-                &|| None,
-            )
-            .await?
-            .0)
+        Ok(self.commit_market_checked(
+            authority,
+            node,
+            fence,
+            MarketMutation { command, request, definition, town },
+            Instant::now() + MARKET_REQUEST_BUDGET,
+            &|| None,
+        ).await?.0)
     }
 
     /// Requalify runtime admission after SQL has obtained its locks and prepared
@@ -240,12 +229,7 @@ impl DurabilityRoot {
         mut reprove: &(dyn Fn() -> Option<u8> + Sync),
     ) -> Result<(MarketReply, MarketChanges)> {
         let (receipt, legacy_binding) = mutation.receipt_bindings(fence)?;
-        let MarketMutation {
-            command,
-            request,
-            definition,
-            town,
-        } = mutation;
+        let MarketMutation { command, request, definition, town } = mutation;
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -339,17 +323,9 @@ impl DurabilityRoot {
         request: MarketRequest,
         definition_key: String,
     ) -> Result<Vec<(Offer, Option<u32>)>> {
-        Ok(self
-            .query_market_by(
-                authority,
-                node,
-                fence,
-                request,
-                definition_key,
-                Instant::now() + MARKET_REQUEST_BUDGET,
-            )
-            .await?
-            .offers)
+        Ok(self.query_market_by(
+            authority, node, fence, request, definition_key, Instant::now() + MARKET_REQUEST_BUDGET,
+        ).await?.offers)
     }
 
     pub async fn query_market_by(
@@ -514,26 +490,14 @@ async fn advance_jobs(
             job.rollback().await?;
             continue;
         }
-        let (after_state, after_remaining, after_held, after_pending, after_escrow, _): (
-            i16,
-            i32,
-            String,
-            bool,
-            i64,
-            bool,
-        ) = sqlx::query_as(snapshot)
-            .bind(world.as_bytes().as_slice())
-            .bind(offer.as_bytes().as_slice())
-            .fetch_one(&mut *job)
-            .await?;
+        let (after_state, after_remaining, after_held, after_pending, after_escrow, _):
+            (i16, i32, String, bool, i64, bool) = sqlx::query_as(snapshot)
+                .bind(world.as_bytes().as_slice())
+                .bind(offer.as_bytes().as_slice())
+                .fetch_one(&mut *job)
+                .await?;
         if (state, remaining, held_gold, pending, escrow_count)
-            != (
-                after_state,
-                after_remaining,
-                after_held,
-                after_pending,
-                after_escrow,
-            )
+            != (after_state, after_remaining, after_held, after_pending, after_escrow)
         {
             job.commit().await?;
             return Ok(true);
@@ -566,10 +530,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         world: crate::foundation::WorldId,
     ) -> Result<bool> {
-        Ok(self
-            .advance_market_by(authority, node, world, Instant::now() + MARKET_JOB_BUDGET)
-            .await?
-            .0)
+        Ok(self.advance_market_by(authority, node, world, Instant::now() + MARKET_JOB_BUDGET).await?.0)
     }
 
     /// As [`Self::advance_market`] until `end`, with what the step changed.

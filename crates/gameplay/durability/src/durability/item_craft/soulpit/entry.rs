@@ -15,14 +15,10 @@ pub(crate) async fn burn_entry_core(
     request: &SoulpitEntryRequest,
     native: &NativeGameplayState,
 ) -> Result<EntryDebit, SoulpitWriteError> {
-    let crate::durability::soulpit::SoulpitFunding::Core {
-        source: source_item,
-        definition,
-    } = &request.funding
-    else {
+    let crate::durability::soulpit::SoulpitFunding::Core { source: source_item, definition } = &request.funding else {
         return Err(SoulpitWriteError::AuthorityRejected);
     };
-    let source_item = *source_item;
+    let source_item=*source_item;
     let (world, channel) = scope_of(&fence).map_err(|_| SoulpitWriteError::AuthorityRejected)?;
     let craft = SoulCoreCraftRequest {
         command: request.command,

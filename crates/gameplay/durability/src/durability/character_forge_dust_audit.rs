@@ -154,9 +154,7 @@ pub async fn audit_forge_dust_ledger(
                         entry.before,
                         entry.after,
                         entry.amount,
-                    ) || entry
-                        .before
-                        .matches_historical_v2_raise(entry.after, entry.amount))
+                    ) || entry.before.matches_historical_v2_raise(entry.after, entry.amount))
             }
         };
         if !consistent {

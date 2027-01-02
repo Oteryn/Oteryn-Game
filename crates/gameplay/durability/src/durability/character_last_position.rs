@@ -32,18 +32,18 @@
 //! an actor at its maxima, or a row written before migration 0084) restores the next actor at its
 //! maxima (SPELL-D2).
 
+use super::db::pass_locks::PassKeys;
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_session_fence, numeric_u64,
 };
-use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterId;
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::{RuntimeScopeRefV1, WorldId};
 use oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL;
 use sqlx::Row;
@@ -228,11 +228,7 @@ impl DurabilityRoot {
             node,
             writes
                 .into_iter()
-                .map(|write| ScopedPeriodicLastPosition {
-                    write,
-                    house: None,
-                    pending_vocation_refill: None,
-                })
+                .map(|write| ScopedPeriodicLastPosition { write, house: None, pending_vocation_refill: None })
                 .collect(),
         )
         .await
@@ -295,9 +291,7 @@ async fn write_periodic(
         return Ok(Err(error));
     }
     let preserve_vitals = match pending_vocation_refill {
-        Some(occurrence) => {
-            committed_vocation_refill(tx, write.fence.character_id, occurrence).await?
-        }
+        Some(occurrence) => committed_vocation_refill(tx, write.fence.character_id, occurrence).await?,
         None => false,
     };
     if preserve_vitals {
@@ -385,15 +379,11 @@ async fn load_last_position_in(
                 character_lease_generation::text, write_sequence::text, health, mana, rest \
            FROM game_character_last_positions \
           WHERE character_id = encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock {
-        SQL
-    } else {
-        SQL.trim_end_matches(" FOR UPDATE")
-    };
+    let sql = if lock { SQL } else { SQL.trim_end_matches(" FOR UPDATE") };
     let row = sqlx::query(sql)
-        .bind(character_id.as_bytes().as_slice())
-        .fetch_optional(&mut **tx)
-        .await?;
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
     row.as_ref().map(decode_row).transpose()
 }
 

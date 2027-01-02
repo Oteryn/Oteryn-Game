@@ -55,14 +55,7 @@ pub(super) async fn read_budget(
     let task =
         super::super::task_board::read_promotion_points_in_transaction(tx, character).await?;
     let scrolls = super::super::item_use::promotion_scroll::read_points(tx, character).await?;
-    compose_budget(
-        level,
-        task,
-        scrolls,
-        pilgrimage,
-        pilgrimage_points,
-        grade_iv,
-    )
+    compose_budget(level, task, scrolls, pilgrimage, pilgrimage_points, grade_iv)
 }
 #[derive(Clone, Debug)]
 pub struct WheelPresentationRead {
@@ -152,25 +145,8 @@ pub(in crate::durability) async fn read_in_transaction(
     let vessels = read_vessels(tx, character).await?;
     let vocation = read_vocation(tx, character).await?;
     let promoted = super::super::character_promotion::read_durable_promotion(tx, character).await?;
-    let budget = read_budget(
-        tx,
-        character,
-        level,
-        atelier.as_ref(),
-        ruleset.revision(),
-        pilgrimage_points,
-    )
-    .await?;
-    Ok(WheelPresentationRead {
-        allocation,
-        atelier,
-        vessels,
-        level,
-        vocation,
-        promoted,
-        premium_permitted,
-        budget,
-    })
+    let budget = read_budget(tx, character, level, atelier.as_ref(), ruleset.revision(), pilgrimage_points).await?;
+    Ok(WheelPresentationRead { allocation, atelier, vessels, level, vocation, promoted, premium_permitted, budget })
 }
 
 impl WheelPresentationRead {

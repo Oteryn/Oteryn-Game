@@ -725,24 +725,12 @@ fn shop_kits_count_one_more_row_each_and_fit_the_buy_bounds() {
         value.lines = (0..19_u8)
             .map(|n| {
                 let ordinal = 100 - u64::from(n);
-                burn(
-                    LINE_COIN_BURN,
-                    100 + n,
-                    coin(Coin::Gold, "r"),
-                    ordinal,
-                    1,
-                    0,
-                )
+                burn(LINE_COIN_BURN, 100 + n, coin(Coin::Gold, "r"), ordinal, 1, 0)
             })
             .collect();
-        value.lines.push(burn(
-            LINE_COIN_BURN,
-            119,
-            coin(Coin::Crystal, "r"),
-            50,
-            1,
-            0,
-        ));
+        value
+            .lines
+            .push(burn(LINE_COIN_BURN, 119, coin(Coin::Crystal, "r"), 50, 1, 0));
         value.burned_gold_units = 10_019;
         value.minted_gold_units = 10_019 - value.total_gold_units;
         for (item, kind, ordinal, quantity) in [
@@ -1372,20 +1360,12 @@ fn default_trade_states_reject_nonzero_key_numbers() {
 #[test]
 fn shopping_bag_fee_is_conserved_in_the_purchase_audit() -> Result<(), AuditError> {
     let mut value = buy();
-    value.shopping_bag = Some(
-        mint_line(LINE_ITEM_MINT, 42, sword("s"), 6, 1)
-            .after
-            .ok_or(AuditError::InvalidInput)?
-            .item_instance_id,
-    );
+    value.shopping_bag = Some(mint_line(LINE_ITEM_MINT, 42, sword("s"), 6, 1)
+        .after.ok_or(AuditError::InvalidInput)?.item_instance_id);
     assert_eq!(check_npc_trade(&value), Err(AuditError::InvalidInput));
     value.total_gold_units += 20;
     value.minted_gold_units -= 20;
-    value.lines[2]
-        .after
-        .as_mut()
-        .ok_or(AuditError::InvalidInput)?
-        .quantity -= 20;
+    value.lines[2].after.as_mut().ok_or(AuditError::InvalidInput)?.quantity -= 20;
     let wire = encode_npc_trade_event(identity(), value.clone(), Type2EventTuple::V1)?;
     assert_eq!(decode_npc_trade_envelope(&wire)?.1, value);
     Ok(())

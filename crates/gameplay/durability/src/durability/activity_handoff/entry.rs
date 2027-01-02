@@ -81,17 +81,10 @@ fn binding(
         match &context.request.funding {
             crate::durability::soulpit::SoulpitFunding::Core { source, definition } => {
                 hash_field(&mut hash, source);
-                for text in [
-                    &definition.family,
-                    &definition.production_key,
-                    &definition.revision_ref,
-                ] {
-                    hash_field(&mut hash, text.as_bytes());
-                }
+                for text in [&definition.family,&definition.production_key,&definition.revision_ref] { hash_field(&mut hash,text.as_bytes()); }
             }
             crate::durability::soulpit::SoulpitFunding::Soulseals { species } => {
-                hash_field(&mut hash, b"soulseals-v1");
-                hash_field(&mut hash, species.as_bytes());
+                hash_field(&mut hash,b"soulseals-v1");hash_field(&mut hash,species.as_bytes());
             }
         }
         hash_field(&mut hash, &context.request.intent);
@@ -405,9 +398,7 @@ pub(super) async fn enter_in_transaction<
     )
     .await?
     {
-        return Ok(ActivityEnterOutcome::Refused(
-            ActivityRefusal::ContentChanged,
-        ));
+        return Ok(ActivityEnterOutcome::Refused(ActivityRefusal::ContentChanged));
     }
     // 0265 source-ended trigger would abort PREPARED. Decide before terminalizing
     // any source; its deferred proof checks all fresh destinations at COMMIT.
@@ -532,9 +523,7 @@ pub(super) async fn issue_successor(
         .bind(source.game_session_id.as_bytes().as_slice()).bind(source.character_id.as_bytes().as_slice())
         .bind(source.connection_generation.get().to_string()).bind(source.character_lease_generation.to_string()).fetch_optional(&mut **tx).await?
         .ok_or(DurabilityError::Unavailable)?;
-    let (admission_generation, security_revoked) =
-        super::super::platform_streams::session_security_lineage(tx, source.game_session_id)
-            .await?;
+    let (admission_generation, security_revoked) = super::super::platform_streams::session_security_lineage(tx, source.game_session_id).await?;
     if security_revoked && !terminal_security_return {
         return Err(DurabilityError::Unavailable);
     }

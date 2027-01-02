@@ -1,6 +1,6 @@
 //! Resolve an untrusted name to native Character data, never to an authorization fact.
-use super::*;
 use crate::durability::db::commit_semantic_read;
+use super::*;
 
 /// The living Character of the actor's World with this name.
 pub(in crate::durability) async fn character_by_name(

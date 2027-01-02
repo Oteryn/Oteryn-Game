@@ -1,3 +1,4 @@
+use super::*;
 use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
@@ -5,7 +6,7 @@ use super::super::{
     item_transfer::CurrentCharacterItemFence,
     runtime_scope_assignment::NodeIncarnationProof,
 };
-use super::*;
+
 
 pub struct ListingOutcome {
     pub accepted: bool,
@@ -37,8 +38,7 @@ async fn online_applicants(
     .bind(scope.0.as_slice())
     .bind(scope.1.as_slice())
     .bind(scope.2.to_string())
-    .fetch_all(&mut **tx)
-    .await?;
+    .fetch_all(&mut **tx).await?;
     rows.iter().map(target).collect()
 }
 
@@ -52,39 +52,31 @@ pub async fn deactivate_lapsed_listing_in_transaction(
     fence: &CurrentCharacterItemFence,
     still_lapsed: impl FnOnce() -> bool,
 ) -> std::result::Result<bool, DurabilityError> {
-    let RuntimeScopeRefV1::Channel {
-        world_id,
-        channel_id,
-    } = fence.runtime_scope
-    else {
+    let RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
         return Ok(false);
     };
-    let record = recovery
-        .record_for(root)
-        .map_err(|_| DurabilityError::Unavailable)?;
+    let record = recovery.record_for(root).map_err(|_| DurabilityError::Unavailable)?;
     assert_recovery_fence(tx, &record).await?;
     super::super::db::lock_admission_relations(tx).await?;
     if assert_item_only_fence(tx, fence, node).await?.is_err() || !still_lapsed() {
         return Ok(false);
     }
-    sqlx::query(
-        "DELETE FROM game_team_finder_active_listings
+    sqlx::query("DELETE FROM game_team_finder_active_listings
                  WHERE leader_character_id=encode($1,'hex')::uuid
                    AND leader_game_session_id=encode($2,'hex')::uuid
                    AND connection_generation=$3::text::numeric(20,0)
                    AND character_lease_generation=$4::text::numeric(20,0)
                    AND scope_ownership_generation=$5::text::numeric(20,0)
-                   AND world_id=encode($6,'hex')::uuid AND channel_id=encode($7,'hex')::uuid",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(fence.game_session_id.as_bytes().as_slice())
-    .bind(fence.connection_generation.get().to_string())
-    .bind(fence.character_lease_generation.to_string())
-    .bind(fence.scope_ownership_generation.get().to_string())
-    .bind(world_id.as_bytes().as_slice())
-    .bind(channel_id.as_bytes().as_slice())
-    .execute(&mut **tx)
-    .await?;
+                   AND world_id=encode($6,'hex')::uuid AND channel_id=encode($7,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(fence.connection_generation.get().to_string())
+        .bind(fence.character_lease_generation.to_string())
+        .bind(fence.scope_ownership_generation.get().to_string())
+        .bind(world_id.as_bytes().as_slice())
+        .bind(channel_id.as_bytes().as_slice())
+        .execute(&mut **tx)
+        .await?;
     Ok(true)
 }
 
@@ -108,13 +100,7 @@ pub async fn read_leader_receipt(
     command: crate::foundation::CommandRef,
     listing: Option<LeaderListing>,
 ) -> Result<Option<ListingOutcome>> {
-    leader_receipt(
-        tx,
-        character,
-        command,
-        listing_binding(*character.as_bytes(), listing)?,
-    )
-    .await
+    leader_receipt(tx, character, command, listing_binding(*character.as_bytes(), listing)?).await
 }
 
 async fn leader_receipt(
@@ -131,20 +117,11 @@ async fn leader_receipt(
         character,
     ).await?;
     row.map(|(matches_character, row)| {
-        if !matches_character
-            || row
-                .try_get::<Option<Vec<u8>>, _>("binding")?
-                .is_some_and(|old| old != binding)
-        {
+        if !matches_character || row.try_get::<Option<Vec<u8>>, _>("binding")?.is_some_and(|old| old != binding) {
             return Err(reject("team finder leader command conflict"));
         }
-        Ok(ListingOutcome {
-            accepted: row.try_get("accepted")?,
-            changed: false,
-            applicants: Vec::new(),
-        })
-    })
-    .transpose()
+        Ok(ListingOutcome { accepted: row.try_get("accepted")?, changed: false, applicants: Vec::new() })
+    }).transpose()
 }
 
 /// Existing commands 390/391 now change the retained template and its active
@@ -159,8 +136,7 @@ pub async fn apply_leader_listing_in_transaction(
     let character = authority.character_id_bytes();
     let command = authority.command();
     let binding = listing_binding(character, listing)?;
-    let identity = crate::domain::CharacterId::from_bytes(character)
-        .map_err(|_| reject("team finder Character identity"))?;
+    let identity = crate::domain::CharacterId::from_bytes(character).map_err(|_| reject("team finder Character identity"))?;
     // The caller's SpellItemAuthority already holds this Character root.
     if let Some(replay) = leader_receipt(tx, identity, command, binding).await? {
         return Ok(replay);
@@ -254,9 +230,5 @@ pub async fn apply_leader_listing_in_transaction(
         .bind(command.command_id().get().to_string())
         .bind(character.as_slice()).bind(binding.as_slice())
         .execute(&mut **tx).await?;
-    Ok(ListingOutcome {
-        accepted: true,
-        changed,
-        applicants,
-    })
+    Ok(ListingOutcome { accepted: true, changed, applicants })
 }

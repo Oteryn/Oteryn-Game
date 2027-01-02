@@ -8,13 +8,13 @@ pub mod audit;
 mod snapshot;
 mod storage;
 
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use super::character_authority::ReconciledCharacterAuthority;
 use super::item_loop_move::ItemLoopContent;
 use super::item_transfer::{CurrentCharacterItemFence, scope_of};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
-use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_economy::player_trade::{Refusal, TradeFlag};
 use serde::{Deserialize, Serialize};
@@ -56,10 +56,7 @@ impl TradeLeaf {
         &self,
         definition: u32,
     ) -> Result<oteryn_protocol_oteryn::player_trade::Offer, DurabilityError> {
-        let fluid = self
-            .attributes
-            .as_ref()
-            .and_then(|attrs| attrs.get("fluid"));
+        let fluid = self.attributes.as_ref().and_then(|attrs| attrs.get("fluid"));
         let sub_type = if let Some(fluid) = fluid {
             u32::try_from(snapshot::number(fluid, "fluid_subtype")?)
                 .map_err(|_| DurabilityError::InvalidStoredState)?

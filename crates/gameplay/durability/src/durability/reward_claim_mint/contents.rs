@@ -82,12 +82,10 @@ pub(super) fn validate_items(items: &[RewardClaimMintContent]) -> Result<()> {
             return Err(RewardClaimMintError::InvalidInput);
         }
         if child.fluid_subtype.is_some_and(|fluid| {
-            fluid == 0
-                || child.quantity != 1
+            fluid == 0 || child.quantity != 1
                 || child.item.stack != ItemStackClass::NonStackable
                 || child.item.container_capacity.is_some()
-                || child.key_number.is_some()
-                || child.text.is_some()
+                || child.key_number.is_some() || child.text.is_some()
         }) {
             return Err(RewardClaimMintError::InvalidInput);
         }

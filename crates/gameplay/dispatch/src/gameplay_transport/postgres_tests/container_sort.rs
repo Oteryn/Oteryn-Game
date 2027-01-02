@@ -27,10 +27,7 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-                world,
-                "content-1",
-            )?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
         let generation = controller.active().ok_or("active")?;
         let room = pin.qualified_room().clone();
         let frame_digest = pin.frame_binding().digest();
@@ -148,14 +145,7 @@ fn scenario() -> TestResult {
             };
             // A closed target cannot authorize sorting.
             assert_eq!(
-                send(
-                    &mut client,
-                    1,
-                    168,
-                    &request.encode().ok_or("valid sort request")?
-                )
-                .await?
-                .0,
+                send(&mut client, 1, 168, &request.encode().ok_or("valid sort request")?).await?.0,
                 protocol::CommandStatus::Rejected
             );
             let open = protocol::container_tree::encode_container_view_intent(
@@ -170,13 +160,7 @@ fn scenario() -> TestResult {
                 protocol::CommandStatus::Accepted
             );
             assert_eq!(
-                send(
-                    &mut client,
-                    3,
-                    168,
-                    &request.encode().ok_or("valid sort request")?
-                )
-                .await?,
+                send(&mut client, 3, 168, &request.encode().ok_or("valid sort request")?).await?,
                 (protocol::CommandStatus::Accepted, vec![1])
             );
             loop {
@@ -208,13 +192,7 @@ fn scenario() -> TestResult {
                 "identities, quantities, revisions and parents are conserved"
             );
             assert_eq!(
-                send(
-                    &mut client,
-                    3,
-                    168,
-                    &request.encode().ok_or("valid sort request")?
-                )
-                .await?,
+                send(&mut client, 3, 168, &request.encode().ok_or("valid sort request")?).await?,
                 (protocol::CommandStatus::DuplicateReplay, vec![1])
             );
             assert_eq!(
@@ -265,13 +243,7 @@ fn scenario() -> TestResult {
                         ..request
                     };
                     assert_eq!(
-                        send(
-                            &mut client,
-                            command,
-                            168,
-                            &r.encode().ok_or("valid sort request")?
-                        )
-                        .await?,
+                        send(&mut client, command, 168, &r.encode().ok_or("valid sort request")?).await?,
                         (protocol::CommandStatus::Accepted, vec![1])
                     );
                     let leaves = if descending && key != SortKey::Expiry {

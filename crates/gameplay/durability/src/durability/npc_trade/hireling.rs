@@ -1,9 +1,9 @@
 //! Hirelings extend the existing NPC trade owner with named-House authority and present contents.
+use crate::durability::db::commit_semantic_read;
 use super::super::item_transfer::{ItemWeightLookup, validate_facts};
 use super::super::npc_trade_audit::OneItemHirelingPackageV1;
 use super::*;
 use crate::domain::hireling::catalogue::{PACKAGES, PRESENT_ITEM_ID, ROWS};
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::ChannelId;
 
 #[derive(Debug, Clone)]

@@ -1,9 +1,9 @@
 //! WB2/P02: current-session, root-serialized boss slots and atomic native gold fees.
+use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::domain::bosstiary::{loot_bonus_percent, remove_fee, slot_unlocked};
 use crate::durability::charm_state::CharmRemoveFee;
 use crate::durability::db::begin_type2_transaction;
-use crate::durability::db::commit_semantic_read;
 use crate::durability::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, burn_fee_in_transaction,
 };

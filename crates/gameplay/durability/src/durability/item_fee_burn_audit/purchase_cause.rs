@@ -13,11 +13,11 @@ pub struct OneItemNpcPurchaseV1 {
 
 #[derive(Clone, PartialEq, Eq, Message)]
 pub struct OneItemQuestRewardPaymentV1 {
-    #[prost(message, optional, tag = "1")]
+    #[prost(message, optional, tag="1")]
     pub purchase: Option<OneItemNpcPurchaseV1>,
-    #[prost(uint64, tag = "2")]
+    #[prost(uint64, tag="2")]
     pub fee_gold_units: u64,
-    #[prost(bool, tag = "3")]
+    #[prost(bool, tag="3")]
     pub include_bank: bool,
 }
 

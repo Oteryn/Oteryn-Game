@@ -5,20 +5,14 @@ use crate::content::native_gameplay::NativeGameplayState;
 #[derive(Clone, Debug)]
 pub(crate) enum NativeQuestEvent<'a> {
     Door(native_doors::NativeQuestDoorOpening),
-    Death(
-        native_kills::NativeQuestDeath,
-        Option<&'a NativeGameplayState>,
-    ),
+    Death(native_kills::NativeQuestDeath, Option<&'a NativeGameplayState>),
     Hit(native_hits::NativeQuestHit),
 }
 impl NativeQuestEvent<'_> {
     pub(super) fn permits_scope(&self, fence: &CurrentCharacterGameplayFence) -> bool {
         match self {
             Self::Death(death, _) => death.permits_scope(fence),
-            Self::Hit(_) | Self::Door(_) => matches!(
-                fence.runtime_scope,
-                crate::foundation::RuntimeScopeRefV1::Channel { .. }
-            ),
+            Self::Hit(_) | Self::Door(_) => matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }),
         }
     }
 
@@ -36,10 +30,7 @@ impl NativeQuestEvent<'_> {
     pub(super) fn bind(&self, binding: &mut [u8; 33]) -> Result<()> {
         match self {
             Self::Death(death, _) => death.bind(binding),
-            Self::Door(door) => {
-                door.bind(binding);
-                Ok(())
-            }
+            Self::Door(door) => { door.bind(binding); Ok(()) },
             Self::Hit(hit) => {
                 hit.bind(binding);
                 Ok(())
@@ -67,7 +58,5 @@ impl NativeQuestEvent<'_> {
 }
 
 impl From<native_kills::NativeQuestDeath> for NativeQuestEvent<'_> {
-    fn from(death: native_kills::NativeQuestDeath) -> Self {
-        Self::Death(death, None)
-    }
+    fn from(death: native_kills::NativeQuestDeath) -> Self { Self::Death(death, None) }
 }

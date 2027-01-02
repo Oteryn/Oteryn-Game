@@ -4,7 +4,7 @@ use super::*;
 pub enum EventContainerReplaySource {
     Wire([u8; 16]),
     InstanceTagged,
-    LegacyBluePresent([u8; 16]),
+    LegacyBluePresent([u8;16]),
 }
 
 pub const REWARD_BAG_INSTANCE_INTENT_TAG: &[u8] = b"oteryn:reward-bag-use:v1";
@@ -24,53 +24,35 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
-                    super::super::character_authority::assert_recovery_fence(&mut tx, &record)
-                        .await?;
-                    let source: Option<(Vec<u8>, bool, bool)> = sqlx::query_as(
-                        "SELECT uuid_send(source_item_instance_id), \
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            super::super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
+            let source: Option<(Vec<u8>, bool, bool)> = sqlx::query_as(
+                "SELECT uuid_send(source_item_instance_id), \
                         intent = $5::bytea || uuid_send(source_item_instance_id), recipe=$4 \
                  FROM game_item_craft_records \
                  WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric \
                    AND character_id=encode($3,'hex')::uuid \
                    AND (recipe LIKE 'oteryn:event-container.%' OR recipe IN ($4,$6))",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(BLUE_PRESENT_RECIPE)
-                    .bind(REWARD_BAG_INSTANCE_INTENT_TAG)
-                    .bind(RED_CHRISTMAS_BUNDLE_RECIPE)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    // A proven read: a holder refused later in the same USE can still be repeated.
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    match source {
-                        Some((value, true, true)) => {
-                            Ok(Some(EventContainerReplaySource::LegacyBluePresent(
-                                value
-                                    .try_into()
-                                    .map_err(|_| DurabilityError::InvalidStoredState)?,
-                            )))
-                        }
-                        Some((_, true, false)) => {
-                            Ok(Some(EventContainerReplaySource::InstanceTagged))
-                        }
-                        Some((value, false, _)) => Ok(Some(EventContainerReplaySource::Wire(
-                            value
-                                .try_into()
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        ))),
-                        None => Ok(None),
-                    }
-                })
-            })
-            .await
+            )
+            .bind(command.game_session_id().as_bytes().as_slice())
+            .bind(command.command_id().get().to_string())
+            .bind(fence.character_id.as_bytes().as_slice())
+            .bind(BLUE_PRESENT_RECIPE)
+            .bind(REWARD_BAG_INSTANCE_INTENT_TAG)
+            .bind(RED_CHRISTMAS_BUNDLE_RECIPE)
+            .fetch_optional(&mut *tx).await?;
+            // A proven read: a holder refused later in the same USE can still be repeated.
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            match source {
+                Some((value,true,true)) => Ok(Some(EventContainerReplaySource::LegacyBluePresent(value.try_into().map_err(|_| DurabilityError::InvalidStoredState)?))),
+                Some((_, true,false)) => Ok(Some(EventContainerReplaySource::InstanceTagged)),
+                Some((value, false,_)) => Ok(Some(EventContainerReplaySource::Wire(
+                    value.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+                ))),
+                None => Ok(None),
+            }
+        })).await
     }
 }
 
@@ -265,8 +247,7 @@ pub(super) async fn blue_present_stack_merges(
     for row in candidates {
         let quantity = u32::try_from(row.try_get::<i64, _>("quantity")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        let (added, rest) =
-            oteryn_gameplay_items::stacking::plan_stack(remaining, maximum, quantity);
+        let (added, rest) = oteryn_gameplay_items::stacking::plan_stack(remaining, maximum, quantity);
         outputs.push(json!({
             "item": row.try_get::<String, _>("item_instance_id")?,
             "ordinal": row.try_get::<String, _>("ordinal")?,

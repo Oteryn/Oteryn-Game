@@ -1,6 +1,6 @@
 //! Shared World credit joins the ordinary carried-craft and terrain transaction.
-use super::*;
 use crate::durability::account_achievement::EARNED_AWARDS;
+use super::*;
 use oteryn_gameplay_world_change::phase;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/items/thornfire-craft.json"),
@@ -25,32 +25,18 @@ pub(super) async fn prepare(
     material: u16,
     native: &NativeGameplayState,
 ) -> Result<Option<CookingConversion>, DurabilityError> {
-    let Some(gathering) = request.gathering.as_ref() else {
-        return Ok(None);
-    };
+    let Some(gathering) = request.gathering.as_ref() else { return Ok(None) };
     let mutation = &gathering.mutation;
     let (world, _) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
     let epoch = u64::try_from(gathering.scope.reset_epoch)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let Some((position, appearance)) = phase::placement(&mutation.placement, mutation.before)
-    else {
+    let Some((position, appearance)) = phase::placement(&mutation.placement, mutation.before) else {
         return Ok(None);
     };
-    if mutation.tool != request.source
-        || request.tool.is_some()
-        || request.ingredient.is_some()
+    if mutation.tool != request.source || request.tool.is_some() || request.ingredient.is_some()
         || gathering.scope.content_generation != native.source_digest()
-        || gathering
-            .scope
-            .map_revision
-            .strip_prefix("sha256:")
-            .is_none_or(|digest| {
-                digest
-                    != mutation.placement[..32]
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>()
-            })
+        || gathering.scope.map_revision.strip_prefix("sha256:").is_none_or(|digest|
+            digest != mutation.placement[..32].iter().map(|b| format!("{b:02x}")).collect::<String>())
         || !phase::membership().is_some_and(|data| data.station(position, appearance))
         || !mutation.decay.is_empty()
     {
@@ -62,9 +48,7 @@ pub(super) async fn prepare(
     let Some(output) = phase::station_output(day.thornfire_stage, material, appearance) else {
         return Ok(None);
     };
-    let Some(outputs) = gathering_outputs(native, Some(output)) else {
-        return Ok(None);
-    };
+    let Some(outputs) = gathering_outputs(native, Some(output)) else { return Ok(None) };
     if gathering.attempt.yield_item != Some(output)
         || !gathering.attempt.consumes_bait
         || gathering.attempt.after != (appearance == phase::BOG).then_some(appearance)
@@ -85,16 +69,9 @@ pub(super) async fn prepare(
             request.command.command_id().get(),
             request.source,
         );
-        if (u128::from(draw) * 10) >> 64 == 0 {
-            RELEASE
-        } else {
-            EXTINGUISH
-        }
+        if (u128::from(draw) * 10) >> 64 == 0 { RELEASE } else { EXTINGUISH }
     };
-    Ok(Some(CookingConversion {
-        recipe: recipe.into(),
-        outputs,
-    }))
+    Ok(Some(CookingConversion { recipe: recipe.into(), outputs }))
 }
 
 pub(super) async fn record_extinction(
@@ -127,13 +104,9 @@ pub(super) async fn record_extinction(
     .fetch_one(&mut ***tx).await?;
     if release && progress >= i64::from(phase::FIREFIGHTER_GOAL) {
         super::super::account_achievement::grant_missing(
-            tx,
-            fence.character_id,
-            &[EARNED_AWARDS.thornfire],
-            "thornfire_extinguish",
-            &super::super::item_mint::uuid_text(event)?,
-        )
-        .await?;
+            tx, fence.character_id, &[EARNED_AWARDS.thornfire],
+            "thornfire_extinguish", &super::super::item_mint::uuid_text(event)?,
+        ).await?;
     }
     Ok(())
 }
@@ -150,9 +123,7 @@ impl DurabilityRoot {
         epoch: u64,
     ) -> Result<Option<[u8; 16]>, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
-        let record = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;

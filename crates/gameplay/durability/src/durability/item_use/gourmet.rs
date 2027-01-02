@@ -1,7 +1,7 @@
 //! E12 gourmet USE: closed source classification and native one-unit consumption.
+use crate::durability::db::commit_semantic_read;
 use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::*;
-use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_domain::domain::hireling::food::{
     GOURMET_BUFF_SECONDS, GOURMET_COOLDOWN_SECONDS, GourmetBuff, GourmetConditions,
 };
@@ -183,10 +183,10 @@ async fn receipt(
         command,
         fence.character_id,
     ).await?;
-    let Some((matches_character, row)) = receipt else {
-        return Ok(false);
-    };
-    if !matches_character || row.try_get::<Vec<u8>, _>("wire_binding")?.as_slice() != wire {
+    let Some((matches_character, row)) = receipt else { return Ok(false) };
+    if !matches_character
+        || row.try_get::<Vec<u8>, _>("wire_binding")?.as_slice() != wire
+    {
         return Err(ItemUseError::ConflictingCommand);
     }
     Ok(true)

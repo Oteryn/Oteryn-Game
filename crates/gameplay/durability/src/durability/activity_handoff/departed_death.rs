@@ -1,9 +1,9 @@
 //! Recovery proof for the existing death-item owner. A lost runtime does not
 //! forgive selected item losses or move their Ground to the origin Channel.
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::commit_semantic_read;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::*;
-use crate::durability::db::commit_semantic_read;
-use crate::durability::db::pass_locks::PassKeys;
 
 /// A read-only proof of a retained death whose exact native Instance owner has
 /// been lost. Each item transaction must independently revalidate it.

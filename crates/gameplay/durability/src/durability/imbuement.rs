@@ -235,28 +235,28 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.run_look_in_turn(record, move |tx| {
-            Box::pin(async move {
-                if super::house_hireling::fence::observe_house_custody_fence(
-                    tx,
-                    &node,
-                    &fence.item_fence(),
-                    origin_channel,
-                )
-                .await?
-                .is_none()
-                {
-                    return Err(DurabilityError::Unavailable);
-                }
-                let rows = read_worn_in_transaction(
-                    tx,
-                    fence.character_id,
-                    fence.runtime_scope.world_id(),
-                )
-                .await?;
-                Ok(rows)
+                Box::pin(async move {
+                    if super::house_hireling::fence::observe_house_custody_fence(
+                        tx,
+                        &node,
+                        &fence.item_fence(),
+                        origin_channel,
+                    )
+                    .await?
+                    .is_none()
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let rows = read_worn_in_transaction(
+                        tx,
+                        fence.character_id,
+                        fence.runtime_scope.world_id(),
+                    )
+                    .await?;
+                    Ok(rows)
+                })
             })
-        })
-        .await
+            .await
     }
 
     /// Commit one bounded elapsed checkpoint. Its immutable receipt binds every lifetime
@@ -268,10 +268,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: ImbuementCheckpoint,
     ) -> Result<(), DurabilityError> {
-        match self
-            .checkpoint_imbuements_in_scope(recovery, node, fence, request, None)
-            .await?
-        {
+        match self.checkpoint_imbuements_in_scope(recovery, node, fence, request, None).await? {
             ImbuementCheckpointOutcome::Committed => Ok(()),
             ImbuementCheckpointOutcome::StaleWorn(_) => Err(DurabilityError::InvalidStoredState),
         }

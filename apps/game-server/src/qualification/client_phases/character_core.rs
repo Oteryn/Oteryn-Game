@@ -249,11 +249,7 @@ async fn core_slices(
         Ok(()) => slices.pass("M01.diagonal-step", seconds),
         Err(error) => {
             evidence(&format!("M01_DIAGONAL_GAP error={error}"));
-            slices.fail(
-                "M01.diagonal-step",
-                &verdict::classify(error.as_ref()),
-                seconds,
-            )
+            slices.fail("M01.diagonal-step", &verdict::classify(error.as_ref()), seconds)
         }
     });
     let here = tile(client.world_spatial().actor_position)?;
@@ -364,9 +360,7 @@ async fn checked_step(
             client.service_liveness(Duration::from_millis(500)).await?;
             continue;
         }
-        let published = motion(client)
-            .ok_or("own step motion missing")?
-            .step_duration_ms;
+        let published = motion(client).ok_or("own step motion missing")?.step_duration_ms;
         if step.disposition != StepDisposition::Moved
             || step.world_spatial_delta.is_none()
             || actual != expected

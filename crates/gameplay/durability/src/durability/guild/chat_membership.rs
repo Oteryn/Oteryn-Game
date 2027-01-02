@@ -1,5 +1,5 @@
-use super::*;
 use crate::durability::character_progression::observe_session_fence;
+use super::*;
 impl DurabilityRoot {
     /// Server-selected current membership for send/login; absence is not permission to send.
     pub async fn read_guild_chat_membership(
@@ -38,15 +38,23 @@ impl DurabilityRoot {
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                match observe_guild_chat_data(tx, &node, &fence, payload_guild).await {
-                    Ok(data) => Ok(Ok(data)),
-                    Err(GuildError::Unavailable(error)) => Err(error),
-                    Err(error) => Ok(Err(error)),
-                }
+                Box::pin(async move {
+                    match observe_guild_chat_data(tx,
+                        &node,
+                        &fence,
+                        payload_guild,
+                    )
+                    .await
+                    {
+                        Ok(data) => {
+                            Ok(Ok(data))
+                        }
+                        Err(GuildError::Unavailable(error)) => Err(error),
+                        Err(error) => Ok(Err(error)),
+                    }
+                })
             })
-        })
-        .await?
+            .await?
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]

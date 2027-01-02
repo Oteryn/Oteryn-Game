@@ -37,9 +37,7 @@ impl Source {
             .facts
             .completed_entry_charm_points(tx, character)
             .await?;
-        points.extend(
-            crate::durability::charm_state::echo_warden::earned_points(tx, character).await?,
-        );
+        points.extend(crate::durability::charm_state::echo_warden::earned_points(tx, character).await?);
         let bound = oteryn_protocol_oteryn::charm::MAX_CHARMS;
         let rows = sqlx::query(
             "SELECT charm_key,unlocked_stage FROM game_character_charm_unlocks \

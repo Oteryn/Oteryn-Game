@@ -19,6 +19,8 @@
 //! this path. The existing CHEST backpack commit must never be followed by a
 //! separate Inbox commit and described as an atomic reward delivery.
 
+use crate::durability::db::pass_locks::PassKeys;
+use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::db::{
     begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
@@ -31,8 +33,6 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::{CharacterInboxDeliveryError, numeric_u64};
 use crate::domain::CharacterId;
-use crate::durability::db::commit_semantic_read;
-use crate::durability::db::pass_locks::PassKeys;
 use crate::foundation::{ChannelId, CommandRef, WorldId};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};

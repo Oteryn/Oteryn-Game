@@ -31,34 +31,34 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                if let Err(error) =
-                    crate::durability::character_progression::observe_item_only_fence(
-                        tx, &fence, &node,
-                    )
-                    .await?
-                {
-                    return Ok(Err(error));
-                }
-                let keys: Vec<String> = sqlx::query_scalar(
-                    "SELECT species_key FROM game_character_echo_warden_rewards \
+                Box::pin(async move {
+                    if let Err(error) =
+                        crate::durability::character_progression::observe_item_only_fence(
+                            tx, &fence, &node,
+                        )
+                        .await?
+                    {
+                        return Ok(Err(error));
+                    }
+                    let keys: Vec<String> = sqlx::query_scalar(
+                        "SELECT species_key FROM game_character_echo_warden_rewards \
                      WHERE character_id=encode($1,'hex')::uuid \
                      ORDER BY species_key COLLATE \"C\" LIMIT $2",
-                )
-                .bind(fence.character_id.as_bytes().as_slice())
-                .bind(
-                    i64::try_from(MAX_VIEW_RACES + 1)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?,
-                )
-                .fetch_all(&mut **tx)
-                .await?;
-                if keys.len() > MAX_VIEW_RACES {
-                    return Err(DurabilityError::InvalidStoredState);
-                }
-                Ok(Ok(keys))
+                    )
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(
+                        i64::try_from(MAX_VIEW_RACES + 1)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    )
+                    .fetch_all(&mut **tx)
+                    .await?;
+                    if keys.len() > MAX_VIEW_RACES {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    Ok(Ok(keys))
+                })
             })
-        })
-        .await?
+            .await?
     }
 
     /// Credit one captured Warden death while holding the character's revision slot.

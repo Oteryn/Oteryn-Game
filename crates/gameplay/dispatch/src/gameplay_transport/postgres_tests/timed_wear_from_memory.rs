@@ -438,10 +438,7 @@ async fn expire(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) -> T
         .take_inventory_changed(session);
     play(owner, player, 0).await?;
     assert!(
-        owner
-            .states
-            .tutorial_sessions
-            .take_inventory_changed(session),
+        owner.states.tutorial_sessions.take_inventory_changed(session),
         "the player sees that the ring is gone"
     );
     let lifecycle: i16 = sqlx::query_scalar(

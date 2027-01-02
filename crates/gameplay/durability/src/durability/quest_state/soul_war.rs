@@ -1,5 +1,6 @@
 //! Quest-owned Soul War state, command receipts and native creature-death consumers.
 //! No client command can supply a killed boss or a final encounter outcome.
+use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
@@ -11,7 +12,6 @@ use super::super::db::{
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use crate::domain::CharacterRevision;
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::CommandRef;
 pub use oteryn_gameplay_quests::quest::soul_war::SoulWarState;
 use oteryn_gameplay_quests::quest::soul_war::{SoulWarRefusal, SoulWarTransition};
@@ -97,16 +97,18 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
-                    return Ok(Err(error));
-                }
-                let now = storage::database_time(tx).await?;
-                let state = storage::load(tx, fence.character_id).await?.expired(now);
-                Ok(Ok(state))
+                Box::pin(async move {
+                    if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
+                        return Ok(Err(error));
+                    }
+                    let now = storage::database_time(tx).await?;
+                    let state = storage::load(tx, fence.character_id)
+                        .await?
+                        .expired(now);
+                    Ok(Ok(state))
+                })
             })
-        })
-        .await?
+            .await?
     }
 
     /// Read-only reconciliation after an unknown NPC-command outcome. Absence

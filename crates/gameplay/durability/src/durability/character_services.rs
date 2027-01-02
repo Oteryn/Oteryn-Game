@@ -8,7 +8,8 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
 use crate::domain::character_name_policy::check_new_name;
 use crate::native_admission_source::character_commands::{
-    Decision, Input, character_service_command_enabled, source_authority_valid, uuid_v7,
+    Decision, Input, character_service_command_enabled, source_authority_valid,
+    uuid_v7,
 };
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, MAX_INTENT_TTL_SECONDS, PublishCharacterCommandReceiptV2,
@@ -17,9 +18,9 @@ use crate::native_admission_source::transfer_placement::WORLD_TRANSFER_COMMAND;
 use serde_json::{Value, json};
 use sqlx::Row;
 
+pub mod staff_rename;
 mod paid_world_transfer_receipt;
 mod placement;
-pub mod staff_rename;
 pub use placement::{PreparedPlacement, placement_lock_busy};
 mod world_transfer;
 
@@ -132,8 +133,13 @@ impl DurabilityRoot {
                         raw: &raw,
                         route,
                     };
-                    let result =
-                        decide(&durability, &mut tx, &listed, recovery.recovery_generation).await?;
+                    let result = decide(
+                        &durability,
+                        &mut tx,
+                        &listed,
+                        recovery.recovery_generation,
+                    )
+                    .await?;
                     if matches!(result, Decision::Publish { .. }) {
                         commit_semantic_transaction(tx, deadline).await?;
                     }
@@ -150,22 +156,15 @@ impl DurabilityRoot {
     /// Replay immutable outcomes before fetching fresh eligibility evidence.
     /// A first, timely cancel is retained against its exact schedule before that fetch.
     pub async fn replay_character_service(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        proof: &NodeIncarnationProof,
-        command: &str,
-        operation: &str,
-        listed_source_revision: u64,
-        input: Input<'_>,
-    ) -> Result<Option<Decision>, DurabilityError> {
-        if !uuid_v7(operation) {
-            return Err(DurabilityError::Unavailable);
-        }
-        let raw = match input {
-            Input::Intent(raw) if raw.len() <= 4096 => raw.to_vec(),
-            Input::Intent(_) | Input::Oversized => return Ok(Some(Decision::Conflict)),
-            Input::ReadConflict => return Ok(Some(Decision::Conflict)),
-            Input::Unsupported => return Ok(None),
+        &self,authority:&ReconciledCharacterAuthority<'_, '_>,proof:&NodeIncarnationProof,
+        command:&str,operation:&str,listed_source_revision:u64,input:Input<'_>,
+    )->Result<Option<Decision>,DurabilityError> {
+        if !uuid_v7(operation) {return Err(DurabilityError::Unavailable);}
+        let raw=match input {
+            Input::Intent(raw) if raw.len()<=4096=>raw.to_vec(),
+            Input::Intent(_) | Input::Oversized=>return Ok(Some(Decision::Conflict)),
+            Input::ReadConflict=>return Ok(Some(Decision::Conflict)),
+            Input::Unsupported=>return Ok(None),
         };
         let Ok(binding) = CharacterCommandIntentV2::binding(&raw) else {
             return Ok(Some(Decision::Conflict));
@@ -176,48 +175,23 @@ impl DurabilityRoot {
         {
             return Ok(Some(Decision::Conflict));
         }
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let proof = proof.clone();
-        let command = command.to_owned();
-        let operation = operation.to_owned();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    if !prove_current_incarnation(&mut tx, &proof).await? {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let decision = replay_receipt(
-                        &mut tx,
-                        &command,
-                        &operation,
-                        listed_source_revision,
-                        &raw,
-                        recovery.recovery_generation,
-                    )
-                    .await?;
-                    if decision.is_none()
-                        && command == "CancelCharacterDeletion"
-                        && let Ok(intent) = CharacterCommandIntentV2::decode(&raw)
-                        && !operation_decided_by_another_profile(&mut tx, &operation).await?
-                        && record_pending_cancel(
-                            &mut tx,
-                            &intent,
-                            &raw,
-                            recovery.recovery_generation > 1,
-                        )
-                        .await?
-                    {
-                        commit_semantic_transaction(tx, deadline).await?;
-                    }
-                    Ok(decision)
-                })
-            })
-            .await
+        let recovery=authority.record_for(self).map_err(|_|DurabilityError::Unavailable)?;
+        let proof=proof.clone();let command=command.to_owned();let operation=operation.to_owned();
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
+            let mut tx=begin_semantic_transaction(holder,deadline).await?;
+            assert_recovery_fence(&mut tx,&recovery).await?;
+            if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
+            let decision = replay_receipt(&mut tx, &command, &operation, listed_source_revision, &raw,
+                recovery.recovery_generation).await?;
+            if decision.is_none() && command == "CancelCharacterDeletion"
+                && let Ok(intent) = CharacterCommandIntentV2::decode(&raw)
+                && !operation_decided_by_another_profile(&mut tx, &operation).await?
+                && record_pending_cancel(&mut tx, &intent, &raw, recovery.recovery_generation > 1).await?
+            {
+                commit_semantic_transaction(tx, deadline).await?;
+            }
+            Ok(decision)
+        })).await
     }
 
     /// A refused publication stops this exact immutable receipt across restarts.
@@ -252,9 +226,7 @@ impl DurabilityRoot {
         after: Option<&DeletionCursor>,
         held: &std::collections::BTreeSet<String>,
     ) -> Result<DeletionFinalizationPage, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let after = after.map(|cursor| (cursor.effective_at, cursor.character_id.clone()));
         let candidates = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -278,11 +250,7 @@ impl DurabilityRoot {
             .fetch_all(&mut *tx).await?)
         })).await?;
 
-        let mut page = DeletionFinalizationPage {
-            next: None,
-            finalized: 0,
-            failed: 0,
-        };
+        let mut page = DeletionFinalizationPage { next: None, finalized: 0, failed: 0 };
         let full = candidates.len() == FINALIZATION_PAGE_SIZE;
         for schedule in candidates {
             if full {
@@ -294,10 +262,7 @@ impl DurabilityRoot {
             if held.contains(&schedule.character_id) {
                 continue;
             }
-            match self
-                .finalize_character_service_deletion(&recovery, proof, schedule)
-                .await
-            {
+            match self.finalize_character_service_deletion(&recovery, proof, schedule).await {
                 Ok(true) => page.finalized += 1,
                 Ok(false) => {}
                 Err(_) => page.failed += 1,
@@ -318,8 +283,7 @@ impl DurabilityRoot {
             operation_id: operation,
             effective_at,
             offline_fence: Some(offline_fence),
-        } = schedule
-        else {
+        } = schedule else {
             return Ok(false);
         };
         let recovery = recovery.clone();
@@ -369,10 +333,7 @@ impl DurabilityRoot {
     }
 }
 
-pub(super) async fn trusted_now(
-    tx: &mut Tx<'_>,
-    account: Option<&str>,
-) -> Result<i64, DurabilityError> {
+pub(super) async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Result<i64, DurabilityError> {
     let now: Option<i64> = sqlx::query_scalar("SELECT game_character_service_now()")
         .fetch_one(&mut **tx)
         .await?;
@@ -483,30 +444,19 @@ async fn record_pending_cancel(
          WHERE character_id=$1::uuid AND account_id=$2::uuid AND lifecycle=3
            AND character_revision=$3::numeric FOR UPDATE",
     )
-    .bind(character)
-    .bind(account)
-    .bind(text(intent, "expected_character_revision")?)
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_some();
+    .bind(character).bind(account).bind(text(intent, "expected_character_revision")?)
+    .fetch_optional(&mut **tx).await?.is_some();
     if !locked {
         return Ok(false);
     }
     let now = trusted_now(tx, Some(account)).await? as u64;
-    let issued = text(intent, "issued_at_source")?
-        .parse::<u64>()
+    let issued = text(intent, "issued_at_source")?.parse::<u64>()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let expires = text(intent, "expires_at_source")?
-        .parse::<u64>()
+    let expires = text(intent, "expires_at_source")?.parse::<u64>()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     if issued > now.saturating_add(5)
         || (!restored && expires <= now)
-        || service_revision_decided(
-            tx,
-            text(intent, "variant")?,
-            text(intent, "source_revision")?,
-        )
-        .await?
+        || service_revision_decided(tx, text(intent, "variant")?, text(intent, "source_revision")?).await?
     {
         return Ok(false);
     }
@@ -573,21 +523,8 @@ async fn decide(
     {
         return Ok(Decision::Conflict);
     }
-    if let Some(stored) = replay_receipt(
-        tx,
-        command,
-        operation,
-        listed_source_revision,
-        raw,
-        recovery,
-    )
-    .await?
-    {
-        return Ok(if route == Route::WorldTransfer {
-            Decision::Transient
-        } else {
-            stored
-        });
+    if let Some(stored)=replay_receipt(tx,command,operation,listed_source_revision,raw,recovery).await? {
+        return Ok(if route == Route::WorldTransfer { Decision::Transient } else { stored });
     }
     if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
@@ -644,12 +581,9 @@ async fn decide(
                  WHERE character_id=$1::uuid AND account_id=$2::uuid AND operation_id=$3::uuid
                    AND finalized_at IS NULL AND pending_cancel_sha256=sha256($4))",
             )
-            .bind(text(intent, "character_id")?)
-            .bind(account)
-            .bind(text(intent, "deletion_operation_id")?)
-            .bind(raw)
-            .fetch_one(&mut **tx)
-            .await?
+            .bind(text(intent, "character_id")?).bind(account)
+            .bind(text(intent, "deletion_operation_id")?).bind(raw)
+            .fetch_one(&mut **tx).await?
         } else {
             false
         };
@@ -690,8 +624,7 @@ async fn decide(
             .bind(text(intent, "character_id")?)
             .bind(text(intent, "deletion_operation_id")?)
             .bind(raw)
-            .execute(&mut **tx)
-            .await?;
+            .execute(&mut **tx).await?;
         }
     }
     // A failed cancel did not consume the schedule. Leave its outcome pending
@@ -961,23 +894,15 @@ pub(super) async fn check_rename(
         return Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"));
     }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:'||$1,0))")
-        .bind(&key)
-        .execute(&mut **tx)
-        .await?;
+        .bind(&key).execute(&mut **tx).await?;
     sqlx::query("SELECT game_character_service_release_name($1)")
-        .bind(&key)
-        .execute(&mut **tx)
-        .await?;
+        .bind(&key).execute(&mut **tx).await?;
     let taken: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_name_reservations WHERE name_key=$1
                        UNION ALL
                        SELECT 1 FROM game_store_character_service_reservations
                        WHERE name_key=$1 AND state=1 AND purchase_request_id IS DISTINCT FROM $2)",
-    )
-    .bind(&key)
-    .bind(store_purchase)
-    .fetch_one(&mut **tx)
-    .await?;
+    ).bind(&key).bind(store_purchase).fetch_one(&mut **tx).await?;
     if taken {
         Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"))
     } else {

@@ -1,9 +1,9 @@
 //! A seal funding receipt commits only with its real solo encounter and fresh session.
-use super::*;
-use crate::domain::soulpit::EntryParticipant;
 use crate::durability::db::commit_semantic_read;
+use super::*;
 use crate::durability::item_craft::soulpit::EntryDebit;
 use crate::durability::item_mint::uuid_text;
+use crate::domain::soulpit::EntryParticipant;
 pub(super) async fn replay(
     tx: &mut Type2Transaction<'_>,
     fence: CurrentCharacterItemFence,

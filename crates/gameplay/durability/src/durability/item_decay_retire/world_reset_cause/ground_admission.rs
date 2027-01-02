@@ -52,11 +52,8 @@ pub(in crate::durability::item_decay_retire) async fn admit_ground(
     // Arena reset has its own pit custody and tree proof. Other nested Ground
     // retirement requires a receipt-proven death tree.
     if !matches!(step.cause, RetireCause::ArenaReset(_)) {
-        crate::durability::world_reset::ground_step::validate_root(
-            tx,
-            step.corpse_item_instance_id,
-        )
-        .await?;
+        crate::durability::world_reset::ground_step::validate_root(tx, step.corpse_item_instance_id)
+            .await?;
     }
     let first = sqlx::query(
         "SELECT item_instance_id::text,parent_item_instance_id::text,
@@ -69,23 +66,17 @@ pub(in crate::durability::item_decay_retire) async fn admit_ground(
     .await?;
     let (placement_ordinal, death_entry) = if step.is_corpse_step() {
         if first.is_some() && !matches!(step.cause, RetireCause::ArenaReset(_)) {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::EntriesRemain,
-            )));
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::EntriesRemain)));
         }
         (None, None)
     } else {
         let Some(first) = first else {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::NotInCorpse,
-            )));
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::NotInCorpse)));
         };
         if uuid_text(first.try_get("item_instance_id")?)? != step.item_instance_id {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::EntriesRemain,
-            )));
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::EntriesRemain)));
         }
-        let (ordinal, nested) = corpse_entry(&first, step.item_instance_id)?;
+        let (ordinal, nested) = corpse_entry(&first,step.item_instance_id)?;
         (Some(ordinal), nested)
     };
     Ok(Ok(Admitted {

@@ -16,10 +16,7 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
         .filter(|rule| {
             (rule.key.starts_with("oteryn:quest-npc/dangerous_depths/")
                 || rule.key.starts_with("oteryn:quest-npc/spike/"))
-                && rule
-                    .effects
-                    .iter()
-                    .any(|effect| matches!(effect, NpcRuleEffect::GiveItem { .. }))
+                && rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { .. }))
         })
         .collect();
     assert_eq!(rules.len(), 13);
@@ -28,43 +25,25 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
         let mut level = 100;
         for guard in &rule.guards {
             match guard {
-                NpcRuleGuard::Storage {
-                    track, op, value, ..
-                } => {
-                    let held = if matches!(op, NpcComparison::Lt) {
-                        *value - 1
-                    } else {
-                        *value
-                    };
+                NpcRuleGuard::Storage { track, op, value, .. } => {
+                    let held = if matches!(op, NpcComparison::Lt) { *value - 1 } else { *value };
                     tracks.insert(track.clone(), held);
                 }
                 NpcRuleGuard::StorageTime { track, .. } => {
                     tracks.insert(track.clone(), 1_785_542_399);
                 }
-                NpcRuleGuard::Level {
-                    op: NpcComparison::Ge,
-                    value,
-                    ..
-                } => level = *value as u32,
+                NpcRuleGuard::Level { op: NpcComparison::Ge, value, .. } => level = *value as u32,
                 _ => {}
             }
         }
         let mut claims = Vec::new();
         for (attempt, now) in [(1, 1_785_542_400), (2, 1_785_614_401)] {
             let request = NpcProgramRequest {
-                command: CommandRef::new(
-                    session,
-                    CommandId::new(attempt).map_err(|e| format!("{e:?}"))?,
-                ),
+                command: CommandRef::new(session, CommandId::new(attempt).map_err(|e| format!("{e:?}"))?),
                 npc: rule.npc.clone(),
                 trigger: rule.trigger,
                 message: rule.keywords.first().ok_or("daily keyword")?.clone(),
-                topic: rule
-                    .topics
-                    .as_ref()
-                    .and_then(|topics| topics.first())
-                    .copied()
-                    .unwrap_or(0),
+                topic: rule.topics.as_ref().and_then(|topics| topics.first()).copied().unwrap_or(0),
                 transition_key: rule.key.clone(),
             };
             let plan = evaluate_source(
@@ -88,12 +67,8 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
             .map_err(|e| format!("{}: {e:?}", rule.key))?
             .ok_or_else(|| format!("{}: daily reward has no admitted plan", rule.key))?;
             assert_eq!(plan.selected_rule_keys, [request.transition_key]);
-            let key =
-                hot_cuisine_m42::claim_key(&plan, request.command).map_err(|e| format!("{e:?}"))?;
-            assert_eq!(
-                hot_cuisine_m42::claim_key(&plan, request.command).map_err(|e| format!("{e:?}"))?,
-                key
-            );
+            let key = hot_cuisine_m42::claim_key(&plan, request.command).map_err(|e| format!("{e:?}"))?;
+            assert_eq!(hot_cuisine_m42::claim_key(&plan, request.command).map_err(|e| format!("{e:?}"))?, key);
             claims.push(key);
             for guard in &rule.guards {
                 if let NpcRuleGuard::StorageTime { track, .. } = guard {

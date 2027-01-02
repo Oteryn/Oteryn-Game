@@ -34,8 +34,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         update: PublicHouseCatalogue,
     ) -> Result<()> {
-        self.sync_house_catalogue(authority, node, update, false)
-            .await
+        self.sync_house_catalogue(authority, node, update, false).await
     }
 
     pub async fn admit_world_house_properties(
@@ -44,8 +43,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         update: PublicHouseCatalogue,
     ) -> Result<()> {
-        self.sync_house_catalogue(authority, node, update, true)
-            .await
+        self.sync_house_catalogue(authority, node, update, true).await
     }
 
     async fn sync_house_catalogue(
@@ -60,10 +58,7 @@ impl DurabilityRoot {
         if update.generation == 0 || update.houses.as_ref().is_some_and(|rows| rows.len() > 1000) {
             return Err(CharacterAuthorityError::Rejected);
         }
-        let payload = update
-            .houses
-            .map(serde_json::to_value)
-            .transpose()
+        let payload = update.houses.map(serde_json::to_value).transpose()
             .map_err(|_| CharacterAuthorityError::Rejected)?;
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {

@@ -1,6 +1,6 @@
 //! Current terminal identity for physical cleanup; never a session/placement grant.
-use super::*;
 use crate::durability::character_progression::observe_runtime_scope_fence;
+use super::*;
 
 #[derive(Debug, Clone, Copy)]
 pub struct SoulpitTerminalCleanup {

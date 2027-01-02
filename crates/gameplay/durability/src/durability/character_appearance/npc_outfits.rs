@@ -89,16 +89,9 @@ pub(crate) fn rewards(
                     let candidate = OutfitReward {
                         outfit: key.to_owned(),
                         addons,
-                        sex: Some(if tag == 0 {
-                            CreationSex::Female
-                        } else {
-                            CreationSex::Male
-                        }),
+                        sex: Some(if tag == 0 { CreationSex::Female } else { CreationSex::Male }),
                     };
-                    let neutral = OutfitReward {
-                        sex: None,
-                        ..candidate.clone()
-                    };
+                    let neutral = OutfitReward { sex: None, ..candidate.clone() };
                     if !super::quest_grants::outfit_compatible(native, &candidate)
                         && !super::quest_grants::outfit_compatible(native, &neutral)
                     {

@@ -170,28 +170,13 @@ pub(super) async fn edit_filter_in_transaction(
     add: bool,
 ) -> Result<bool, DurabilityError> {
     let accepted = settings.accept_only;
-    let list = if accepted {
-        &settings.accepted_items
-    } else {
-        &settings.skipped_items
-    };
-    if add
-        && list.len() >= oteryn_gameplay_items::quick_loot::MAX_FILTER_ITEMS
-        && !list.contains(key)
-    {
+    let list = if accepted { &settings.accepted_items } else { &settings.skipped_items };
+    if add && list.len() >= oteryn_gameplay_items::quick_loot::MAX_FILTER_ITEMS && !list.contains(key) {
         return Ok(false);
     }
     let revision: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-    store(
-        tx,
-        character,
-        revision
-            .parse()
-            .map_err(|_| DurabilityError::InvalidStoredState)?,
-        settings,
-    )
-    .await?;
+    store(tx, character, revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?, settings).await?;
     if add {
         sqlx::query("INSERT INTO game_character_quick_loot_filters(character_id,accepted,item_production_key)
             VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
@@ -209,9 +194,7 @@ pub(super) fn category_id(value: LootCategory) -> i16 {
 }
 
 fn category(value: i16) -> std::result::Result<LootCategory, DurabilityError> {
-    usize::try_from(value)
-        .ok()
-        .and_then(|id| LootCategory::ALL.get(id).copied())
+    usize::try_from(value).ok().and_then(|id| LootCategory::ALL.get(id).copied())
         .ok_or(DurabilityError::InvalidStoredState)
 }
 
@@ -283,24 +266,19 @@ pub(super) async fn load_obtain(
     .bind((1 + LootCategory::ALL.len()) as i64)
     .fetch_all(&mut **tx)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            let key = match row.try_get::<i16, _>("category")? {
-                -1 => None,
-                id => Some(category(id)?),
-            };
-            let target = match (
-                bytes(&row, "target")?,
-                row.try_get::<bool, _>("gold_pouch")?,
-            ) {
-                (Some(id), true) => Recipient::GoldPouch(id),
-                (Some(id), false) => Recipient::Container(id),
-                (None, false) => Recipient::MainContainer,
-                (None, true) => return Err(DurabilityError::InvalidStoredState),
-            };
-            Ok((key, target))
-        })
-        .collect()
+    rows.into_iter().map(|row| {
+        let key = match row.try_get::<i16, _>("category")? {
+            -1 => None,
+            id => Some(category(id)?),
+        };
+        let target = match (bytes(&row, "target")?, row.try_get::<bool, _>("gold_pouch")?) {
+            (Some(id), true) => Recipient::GoldPouch(id),
+            (Some(id), false) => Recipient::Container(id),
+            (None, false) => Recipient::MainContainer,
+            (None, true) => return Err(DurabilityError::InvalidStoredState),
+        };
+        Ok((key, target))
+    }).collect()
 }
 
 pub(super) async fn set_obtain(
@@ -326,10 +304,8 @@ pub(super) async fn set_obtain(
             "DELETE FROM game_character_quick_loot_obtain
              WHERE character_id=encode($1,'hex')::uuid AND category=$2",
         )
-        .bind(character.as_slice())
-        .bind(category)
-        .execute(&mut **tx)
-        .await?;
+        .bind(character.as_slice()).bind(category)
+        .execute(&mut **tx).await?;
     }
     Ok(())
 }
@@ -340,7 +316,10 @@ mod tests {
 
     #[test]
     fn category_ids_are_stable() -> std::result::Result<(), DurabilityError> {
-        for (id, value) in LootCategory::ALL.into_iter().enumerate() {
+        for (id, value) in LootCategory::ALL
+        .into_iter()
+        .enumerate()
+        {
             assert_eq!(category_id(value), id as i16);
             assert_eq!(category(id as i16)?, value);
         }

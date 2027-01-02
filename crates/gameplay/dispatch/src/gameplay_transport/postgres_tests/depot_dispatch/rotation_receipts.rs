@@ -11,8 +11,8 @@ use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_protocol_oteryn::item_rotate;
 use oteryn_protocol_oteryn::world_object::{
-    COMMAND_TYPE_USE_INTENT, UseDisposition, UseTarget, WorldObjectTarget,
-    decode_use_intent_target, decode_use_result, encode_use_intent,
+    COMMAND_TYPE_USE_INTENT, UseDisposition, UseTarget, WorldObjectTarget, decode_use_intent_target,
+    decode_use_result, encode_use_intent,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -28,11 +28,9 @@ pub(super) async fn channel(
     pool: &sqlx::PgPool,
     case: Case,
 ) -> TestResult {
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        &[4, 6, 11, 12, 14, 15, 18, 693],
-    )
-    .ok_or("rotation capabilities")?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 12, 14, 15, 18, 693])
+            .ok_or("rotation capabilities")?;
     assert!(
         admitted
             .continuity
@@ -67,10 +65,7 @@ pub(super) async fn channel(
 
     let placement = [&map.overlay.base().digest()[..], &key.to_be_bytes()].concat();
     if case == Case::Alias {
-        let target = WorldObjectTarget {
-            placement,
-            expected_revision: 0,
-        };
+        let target = WorldObjectTarget { placement, expected_revision: 0 };
         let wire = item_rotate::encode(&UseTarget::WorldObject(target.clone())).map_err(debug)?;
         let command = admitted.continuity.next_command_id;
         assert_eq!(
@@ -79,18 +74,8 @@ pub(super) async fn channel(
         );
         // The durable 6466 receipt has these exact bytes and this command ID.
         // Change only the command type on the first request through live ingress.
-        let (replies, _) = exchange(
-            owner,
-            &mut admitted,
-            &[(COMMAND_TYPE_USE_INTENT, wire)],
-            false,
-            false,
-        )
-        .await?;
-        assert_eq!(
-            decode_use_result(&replies[0].1).map_err(debug)?,
-            UseDisposition::StaleState
-        );
+        let (replies, _) = exchange(owner, &mut admitted, &[(COMMAND_TYPE_USE_INTENT, wire)], false, false).await?;
+        assert_eq!(decode_use_result(&replies[0].1).map_err(debug)?, UseDisposition::StaleState);
         assert_eq!(map.facts.object_revision(key), 1);
         return Ok(());
     }
@@ -103,8 +88,7 @@ pub(super) async fn channel(
         reference.command_id().get(),
         Target::Item(ItemKey::Instance(item)),
         &intent,
-    )
-    .await;
+    ).await;
     assert_eq!(result, Some(UseDisposition::Committed));
     // The durable mutation committed, but ingress never published its result.
     owner.states.command_ingress.wait_for_use_receipt(reference);
@@ -128,14 +112,7 @@ pub(super) async fn channel(
         let intent = item_rotate::encode(&UseTarget::WorldObject(target.clone())).map_err(debug)?;
         let (stream, reference) = reserve(owner, &admitted, &intent)?;
         assert_eq!(
-            execute(
-                owner,
-                admitted,
-                reference.command_id().get(),
-                Target::Map(target),
-                &intent
-            )
-            .await,
+            execute(owner, admitted, reference.command_id().get(), Target::Map(target), &intent).await,
             Some(UseDisposition::Committed)
         );
         // Lose the connection after the write but before the result reaches ingress.
@@ -166,76 +143,47 @@ pub(super) async fn channel(
     assert_eq!(long.len(), 62);
     assert_eq!(
         decode_use_intent_target(admitted.continuity.selected_capabilities.as_slice(), &long)
-            .map_err(debug)?
-            .target,
+            .map_err(debug)?.target,
         UseTarget::WorldObject(target.clone())
     );
     assert!(item_rotate::decode(&long).is_err());
     tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
     let (replies, _) = exchange(
-        owner,
-        &mut admitted,
-        &[
-            (item_rotate::COMMAND_TYPE_ITEM_ROTATE, long.clone()),
-            (COMMAND_TYPE_USE_INTENT, long.clone()),
-        ],
-        false,
-        false,
-    )
-    .await?;
-    assert_eq!(
-        replies[0],
-        (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new())
-    );
-    assert_eq!(
-        decode_use_result(&replies[1].1).map_err(debug)?,
-        UseDisposition::NothingToUse
-    );
+        owner, &mut admitted,
+        &[(item_rotate::COMMAND_TYPE_ITEM_ROTATE, long.clone()), (COMMAND_TYPE_USE_INTENT, long.clone())],
+        false, false,
+    ).await?;
+    assert_eq!(replies[0], (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()));
+    assert_eq!(decode_use_result(&replies[1].1).map_err(debug)?, UseDisposition::NothingToUse);
     assert_eq!(map.facts.object_revision(key), 2);
     let rejected_id = admitted.continuity.next_command_id - 1;
     let receipts: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM game_terrain_tool_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
-    )
-    .bind(admitted.game_session_id.as_bytes().as_slice())
-    .bind(rejected_id.to_string())
-    .fetch_one(pool)
-    .await?;
+    ).bind(admitted.game_session_id.as_bytes().as_slice())
+     .bind(rejected_id.to_string()).fetch_one(pool).await?;
     assert_eq!(receipts, 0);
 
     // Nonminimal but valid explicit Rotate must retain the exact original bytes.
     let mut padded = vec![canonical[0] | 0x80, 0];
     padded.extend_from_slice(&canonical[1..]);
-    assert_eq!(
-        item_rotate::decode(&padded).map_err(debug)?,
-        UseTarget::WorldObject(target)
-    );
+    assert_eq!(item_rotate::decode(&padded).map_err(debug)?, UseTarget::WorldObject(target));
     tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
     let (replies, _) = exchange(
-        owner,
-        &mut admitted,
-        &[(item_rotate::COMMAND_TYPE_ITEM_ROTATE, padded.clone())],
-        false,
-        false,
-    )
-    .await?;
-    assert_eq!(
-        decode_use_result(&replies[0].1).map_err(debug)?,
-        UseDisposition::Committed
-    );
+        owner, &mut admitted, &[(item_rotate::COMMAND_TYPE_ITEM_ROTATE, padded.clone())], false, false,
+    ).await?;
+    assert_eq!(decode_use_result(&replies[0].1).map_err(debug)?, UseDisposition::Committed);
     let stored: Vec<u8> = sqlx::query_scalar(
         "SELECT intent FROM game_terrain_tool_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
-    )
-    .bind(admitted.game_session_id.as_bytes().as_slice())
-    .bind((admitted.continuity.next_command_id - 1).to_string())
-    .fetch_one(pool)
-    .await?;
+    ).bind(admitted.game_session_id.as_bytes().as_slice())
+     .bind((admitted.continuity.next_command_id - 1).to_string()).fetch_one(pool).await?;
     assert_eq!(stored, padded);
     assert_eq!(map.facts.object_revision(key), 3);
 
     Ok(())
 }
+
 
 async fn retry_resume_after_read_failure(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -244,30 +192,20 @@ async fn retry_resume_after_read_failure(
     reference: crate::foundation::CommandRef,
     intent: &[u8],
 ) -> TestResult {
-    use super::super::{
-        house_transfer_fixtures::RecoverySource, item_mutation_receipt::resume_replay_command,
-    };
+    use super::super::{house_transfer_fixtures::RecoverySource, item_mutation_receipt::resume_replay_command};
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
-    use crate::gameplay_transport::connection::{
-        ConnectionEnd, ConnectionIdentifiers, ControlLossResult, admit_frame,
-    };
+    use crate::gameplay_transport::connection::{ConnectionEnd, ConnectionIdentifiers, ControlLossResult, admit_frame};
     use oteryn_protocol_oteryn::recovery::{ClientResumeValue, encode_client_resume};
 
     struct Replacement(AuthenticatedTransportRefV1);
     impl ConnectionIdentifiers for Replacement {
-        fn game_session_id(&self) -> Option<GameSessionId> {
-            None
-        }
-        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
-            Some(self.0)
-        }
+        fn game_session_id(&self) -> Option<GameSessionId> { None }
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> { Some(self.0) }
     }
 
     super::super::maintain_ready(owner.root).await?;
     assert_eq!(
-        owner
-            .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
-            .await,
+        owner.lose_control_for_cause(lost, std::time::Duration::ZERO, None).await,
         ControlLossResult::Recorded,
     );
     let sequence = lost.continuity.server_sequence;
@@ -279,8 +217,7 @@ async fn retry_resume_after_read_failure(
         schema_revision: 1,
         client_build_id: "rotation-receipt-read-failure",
         supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
-    })
-    .map_err(debug)?;
+    }).map_err(debug)?;
     let transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
     let (mut server, _client) = tokio::io::duplex(1 << 20);
 
@@ -300,22 +237,10 @@ async fn retry_resume_after_read_failure(
         ingress.pending_reconciliation(reference),
         "a receipt read error must leave the original command pending",
     );
-    assert!(
-        matches!(first, Err(ConnectionEnd::ResumeUnavailable)),
-        "{first:?}"
-    );
+    assert!(matches!(first, Err(ConnectionEnd::ResumeUnavailable)), "{first:?}");
     let (_, reply) = resume_replay_command(
-        owner,
-        lost,
-        reference,
-        item_rotate::COMMAND_TYPE_ITEM_ROTATE,
-        intent,
-        sequence,
-    )
-    .await?;
-    assert_eq!(
-        decode_use_result(&reply).map_err(debug)?,
-        UseDisposition::Committed
-    );
+        owner, lost, reference, item_rotate::COMMAND_TYPE_ITEM_ROTATE, intent, sequence,
+    ).await?;
+    assert_eq!(decode_use_result(&reply).map_err(debug)?, UseDisposition::Committed);
     Ok(())
 }

@@ -48,16 +48,7 @@ where
     F: FnOnce(ServerStream) -> Fut + 'static,
     Fut: std::future::Future<Output = TestResult> + 'static,
 {
-    connect_peer_from(
-        ActorPosition {
-            x: 0,
-            y: 0,
-            floor: 0,
-        },
-        None,
-        script,
-    )
-    .await
+    connect_peer_from(ActorPosition { x: 0, y: 0, floor: 0 }, None, script).await
 }
 
 /// With `other` in view the peer also selects `ATTACK_V1`, so the client may attack it.

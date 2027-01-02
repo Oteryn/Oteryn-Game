@@ -73,16 +73,8 @@ impl DurabilityRoot {
             revision: "starter-kit-r2".into(),
             ..StarterTemplate::main()
         };
-        self.grant_starter_plan(
-            recovery,
-            node,
-            fence,
-            content,
-            &template,
-            Some(loadout),
-            true,
-        )
-        .await
+        self.grant_starter_plan(recovery, node, fence, content, &template, Some(loadout), true)
+            .await
     }
 
     /// Newhaven roots: the main backpack with the donor's no-vocation first items (rope and
@@ -105,16 +97,8 @@ impl DurabilityRoot {
             revision: "newhaven-first-items-r1".into(),
             ..StarterTemplate::main()
         };
-        self.grant_starter_plan(
-            recovery,
-            node,
-            fence,
-            content,
-            &template,
-            Some(loadout),
-            false,
-        )
-        .await
+        self.grant_starter_plan(recovery, node, fence, content, &template, Some(loadout), false)
+            .await
     }
 
     #[allow(

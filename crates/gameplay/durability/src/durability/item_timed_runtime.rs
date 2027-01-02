@@ -230,8 +230,7 @@ impl DurabilityRoot {
         request: TimedRequest,
         house_origin: Option<[u8; 16]>,
     ) -> Result<TimedItemResult> {
-        if (house_origin.is_some()
-            || matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }))
+        if (house_origin.is_some() || matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }))
             && !matches!(request.operation, TimedOperation::Advance(_))
         {
             return Err(TimedWriteError::InvalidInput);

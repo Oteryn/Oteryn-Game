@@ -35,13 +35,8 @@ pub(super) async fn eligible(
     let Some(event) = event else {
         return Ok(false);
     };
-    let (character, cause, ordinal, transition, recorded_grant): (
-        [u8; 16],
-        [u8; 16],
-        u64,
-        String,
-        String,
-    ) = serde_json::from_slice(&event).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (character, cause, ordinal, transition, recorded_grant): ([u8; 16], [u8; 16], u64, String, String) =
+        serde_json::from_slice(&event).map_err(|_| DurabilityError::InvalidStoredState)?;
     if recorded_grant != grant_key {
         return Err(DurabilityError::InvalidStoredState);
     }

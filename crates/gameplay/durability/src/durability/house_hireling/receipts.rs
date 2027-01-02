@@ -106,8 +106,7 @@ impl super::super::DurabilityRoot {
         command: u64,
         digest: [u8; 32],
     ) -> Result<HirelingReceiptRead, DurabilityError> {
-        self.hireling_receipt_state(authority, current, command, digest, true)
-            .await
+        self.hireling_receipt_state(authority, current, command, digest, true).await
     }
 
     /// An initial observation must leave the command lock to the bound writer or resolver.
@@ -118,8 +117,7 @@ impl super::super::DurabilityRoot {
         command: u64,
         digest: [u8; 32],
     ) -> Result<HirelingReceiptRead, DurabilityError> {
-        self.hireling_receipt_state(authority, current, command, digest, false)
-            .await
+        self.hireling_receipt_state(authority, current, command, digest, false).await
     }
 
     async fn hireling_receipt_state(

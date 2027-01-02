@@ -27,39 +27,25 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: HouseBidRequest,
     ) -> Result<bool> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| HouseOwnershipError::AuthorityRejected)?;
+        let recovery = authority.record_for(self).map_err(|_| HouseOwnershipError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if crate::durability::character_progression::assert_session_fence(
-                        &mut tx, &fence, &node,
-                    )
-                    .await?
-                    .is_err()
-                    {
-                        return Ok(Err(HouseOwnershipError::AuthorityRejected));
-                    }
-                    let result = async {
-                        let (binding, found) =
-                            bid::lock_bid_receipt(&mut tx, &fence, &request).await?;
-                        if found || request.kind != "guildhall" {
-                            return Ok(found);
-                        }
-                        guildhall::read_bid_receipt(&mut tx, &request, binding).await
-                    }
-                    .await;
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
-            })
-            .await?
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if crate::durability::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                return Ok(Err(HouseOwnershipError::AuthorityRejected));
+            }
+            let result = async {
+                let (binding, found) = bid::lock_bid_receipt(&mut tx, &fence, &request).await?;
+                if found || request.kind != "guildhall" {
+                    return Ok(found);
+                }
+                guildhall::read_bid_receipt(&mut tx, &request, binding).await
+            }.await;
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?
     }
 
     /// Fund a bid and open the auction atomically for a qualified vacant property.
@@ -146,15 +132,8 @@ impl DurabilityRoot {
             .await?;
         if request.step > 0 {
             return run(
-                self,
-                None,
-                &recovery,
-                node,
-                Work::Settle(request),
-                &accounts,
-                &BTreeSet::new(),
-            )
-            .await;
+                self, None, &recovery, node, Work::Settle(request), &accounts, &BTreeSet::new(),
+            ).await;
         }
         let captured = accounts.clone();
         let root = self.clone();

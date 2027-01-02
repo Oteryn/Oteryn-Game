@@ -1,8 +1,8 @@
 //! Fenced v1 create publication after retirement of its intent feed.
+use crate::durability::db::commit_semantic_read;
 use super::super::db::DB_PASS_DEADLINE;
 use super::*;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
-use crate::durability::db::commit_semantic_read;
 use crate::native_admission_source::SourceError;
 use crate::native_admission_source::character_commands::{
     CreateSendability, RetainedCreateKey, RetainedCreatePage, RetainedCreateScan,

@@ -255,13 +255,7 @@ pub async fn replay_in_transaction(
     check_transaction(tx, authority).await?;
     let character = crate::domain::CharacterId::from_bytes(authority.character_id_bytes())
         .map_err(|_| reject("team finder Character identity"))?;
-    read_member_receipt(
-        tx,
-        character,
-        authority.command(),
-        authority.compatible_content_digest(),
-    )
-    .await
+    read_member_receipt(tx, character, authority.command(), authority.compatible_content_digest()).await
 }
 
 pub async fn read_member_receipt(

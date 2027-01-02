@@ -1,6 +1,6 @@
 //! Current appearance state loaded under recovery, admission and Character fences.
-use super::*;
 use crate::durability::db::commit_semantic_read;
+use super::*;
 #[path = "current_appearance/house_fence.rs"]
 mod house_fence;
 use house_fence::observe_house_root;
@@ -83,14 +83,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         grant_keys: Vec<String>,
     ) -> Result<CurrentCharacterAppearance, AppearanceWriteError> {
-        self.read_appearance_state_in_scope(
-            authority,
-            node,
-            fence,
-            grant_keys,
-            ReadScope::Channel { gallery: false },
-        )
-        .await
+        self.read_appearance_state_in_scope(authority, node, fence, grant_keys, ReadScope::Channel { gallery: false })
+            .await
     }
 
     /// Observe durable appearance grants and familiar looks under one current Character fence.
@@ -101,14 +95,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         grant_keys: Vec<String>,
     ) -> Result<CurrentCharacterAppearance, AppearanceWriteError> {
-        self.read_appearance_state_in_scope(
-            authority,
-            node,
-            fence,
-            grant_keys,
-            ReadScope::Channel { gallery: true },
-        )
-        .await
+        self.read_appearance_state_in_scope(authority, node, fence, grant_keys, ReadScope::Channel { gallery: true })
+            .await
     }
 
     /// Read-only Instance projection. The activity or the native named-House proof replaces

@@ -58,10 +58,7 @@ async fn eligible_stacks<C: ItemLoopContent>(
     .await?;
     let Some(root) = root else { return Ok(None) };
     if root.try_get::<String, _>("definition_family")? != "Item"
-        || content
-            .loop_facts(&definition(&root)?)
-            .and_then(|facts| facts.container_capacity)
-            .is_none()
+        || content.loop_facts(&definition(&root)?).and_then(|facts| facts.container_capacity).is_none()
     {
         return Ok(None);
     }
@@ -76,11 +73,7 @@ async fn eligible_stacks<C: ItemLoopContent>(
     if rows.len() > MAX_STACKS as usize {
         return Ok(None);
     }
-    let mut stacks = Stacks {
-        rows: Vec::new(),
-        quantity: 0,
-        digest: [0; 32],
-    };
+    let mut stacks = Stacks { rows: Vec::new(), quantity: 0, digest: [0; 32] };
     let mut hash = Sha256::new();
     hash.update(content.loop_content_digest());
     hash.update(target.item);
@@ -88,9 +81,7 @@ async fn eligible_stacks<C: ItemLoopContent>(
         if row.try_get::<i32, _>("depth")? > 8 {
             return Ok(None);
         }
-        if !row.try_get::<bool, _>("plain")?
-            || row.try_get::<String, _>("definition_family")? != "Item"
-        {
+        if !row.try_get::<bool, _>("plain")? || row.try_get::<String, _>("definition_family")? != "Item" {
             continue;
         }
         let definition = definition(&row)?;
@@ -135,17 +126,8 @@ impl DurabilityRoot {
         native: &NativeGameplayState,
         content: &C,
     ) -> Result<Option<ResultView>, DurabilityError> {
-        let Admission {
-            permit,
-            recovery,
-            node,
-            fence,
-            command,
-            reachable,
-        } = admission;
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let Admission { permit, recovery, node, fence, command, reachable } = admission;
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (permit, native, content);
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {

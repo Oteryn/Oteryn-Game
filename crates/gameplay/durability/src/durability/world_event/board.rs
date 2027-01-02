@@ -86,75 +86,56 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         epoch: u64,
     ) -> Result<Vec<Cow<'static, str>>, CharacterProgressionError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let world = fence.runtime_scope.world_id();
-                    let current: Option<String> = sqlx::query_scalar(
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let world = fence.runtime_scope.world_id();
+            let current: Option<String> = sqlx::query_scalar(
                 "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)"
             ).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-                    if current.as_deref().unwrap_or("0") != epoch.to_string()
-                        || !bank_robbery::player_fenced(&mut tx, &node, &fence).await?
-                    {
-                        return Ok(Err(CharacterProgressionError::AuthorityRejected));
-                    }
-                    let mut lines = Vec::new();
-                    if epoch != 0 {
-                        let Some(day) = changes::load(&mut tx, world, epoch).await? else {
-                            return Ok(Err(CharacterProgressionError::AuthorityRejected));
-                        };
-                        // Use the same occurrence gates as Channel boot for mutable world changes.
-                        // Read them in key order, as the occurrence writers do.
-                        let fury = change_active(&mut tx, world, "fury_gates").await?;
-                        let granary: Option<(i64, i64, bool)> = sqlx::query_as(
-                            "SELECT counter,kill_goal,active FROM game_world_change_states
+            if current.as_deref().unwrap_or("0") != epoch.to_string()
+                || !bank_robbery::player_fenced(&mut tx, &node, &fence).await?
+            {
+                return Ok(Err(CharacterProgressionError::AuthorityRejected));
+            }
+            let mut lines = Vec::new();
+            if epoch != 0 {
+                let Some(day) = changes::load(&mut tx, world, epoch).await? else {
+                    return Ok(Err(CharacterProgressionError::AuthorityRejected));
+                };
+                // Use the same occurrence gates as Channel boot for mutable world changes.
+                // Read them in key order, as the occurrence writers do.
+                let fury = change_active(&mut tx, world, "fury_gates").await?;
+                let granary: Option<(i64, i64, bool)> = sqlx::query_as(
+                    "SELECT counter,kill_goal,active FROM game_world_change_states
                      WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
-                       AND change_key='granary_watch' AND kill_goal IS NOT NULL FOR SHARE",
-                        )
-                        .bind(world.as_bytes().as_slice())
-                        .bind(epoch.to_string())
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                        let grimvale = change_active(&mut tx, world, "grimvale").await?;
-                        let lumberjack = change_active(&mut tx, world, "lumberjack").await?;
-                        lines.extend(
-                            daily_lines(&day, fury, grimvale, lumberjack)?.map(Cow::Borrowed),
-                        );
-                        let more = super::announcements::active_lines(
-                            &mut tx,
-                            world,
-                            &day,
-                            &LINES.changes,
-                        )
-                        .await?;
-                        lines.extend(more.into_iter().map(Cow::Borrowed));
-                        if let Some((count, goal, active)) = granary {
-                            if count > goal || active != (count < goal) {
-                                return Err(DurabilityError::InvalidStoredState);
-                            }
-                            lines.push(Cow::Owned(if active {
-                                granary_line(LINES.granary_active, count, goal)
-                            } else {
-                                granary_line(LINES.granary_complete, count, goal)
-                            }));
-                        }
+                       AND change_key='granary_watch' AND kill_goal IS NOT NULL FOR SHARE"
+                ).bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut *tx).await?;
+                let grimvale = change_active(&mut tx, world, "grimvale").await?;
+                let lumberjack = change_active(&mut tx, world, "lumberjack").await?;
+                lines.extend(daily_lines(&day, fury, grimvale, lumberjack)?.map(Cow::Borrowed));
+                let more = super::announcements::active_lines(&mut tx, world, &day, &LINES.changes).await?;
+                lines.extend(more.into_iter().map(Cow::Borrowed));
+                if let Some((count, goal, active)) = granary {
+                    if count > goal || active != (count < goal) {
+                        return Err(DurabilityError::InvalidStoredState);
                     }
-                    if bank_robbery::announced(&mut tx, world, epoch).await? {
-                        lines.push(Cow::Borrowed(bank_robbery::BOARD_LINE));
-                    }
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(lines))
-                })
-            })
-            .await?
+                    lines.push(Cow::Owned(if active {
+                        granary_line(LINES.granary_active, count, goal)
+                    } else {
+                        granary_line(LINES.granary_complete, count, goal)
+                    }));
+                }
+            }
+            if bank_robbery::announced(&mut tx, world, epoch).await? {
+                lines.push(Cow::Borrowed(bank_robbery::BOARD_LINE));
+            }
+            commit_semantic_transaction(tx, deadline).await?;
+            Ok(Ok(lines))
+        })).await?
     }
 }
 

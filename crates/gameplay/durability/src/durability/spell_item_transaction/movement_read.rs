@@ -2,7 +2,8 @@
 use super::*;
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{
-    ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, ScopeOwnershipGeneration,
+    ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
+    ScopeOwnershipGeneration,
 };
 
 pub struct PlayerStepRead {
@@ -16,16 +17,9 @@ pub struct PlayerStepRead {
 }
 
 impl PlayerStepRead {
-    pub fn capture(
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Result<Self> {
-        runtime
-            .owner_fence()
-            .map_err(|_| SpellItemError::Rejected("step owner"))?;
-        let lease = runtime
-            .bound_attacker_lease(actor, session)
+    pub fn capture(runtime: &ChannelRuntimeV1, actor: ExactActorRef, session: GameSessionId) -> Result<Self> {
+        runtime.owner_fence().map_err(|_| SpellItemError::Rejected("step owner"))?;
+        let lease = runtime.bound_attacker_lease(actor, session)
             .map_err(|_| SpellItemError::Rejected("step lease"))?;
         let pin = runtime.content_pin();
         let start = pin.entry_start();
@@ -36,12 +30,8 @@ impl PlayerStepRead {
             generation: runtime.binding().scope_generation(),
             lease,
             pin: ChannelContentPin::from_activation(
-                pin.world_id(),
-                pin.activation_sequence(),
-                pin.server_artifact_digest(),
-                pin.client_artifact_digest(),
-                pin.frame_binding_digest(),
-                pin.map_revision_digest(),
+                pin.world_id(), pin.activation_sequence(), pin.server_artifact_digest(),
+                pin.client_artifact_digest(), pin.frame_binding_digest(), pin.map_revision_digest(),
                 (start.x, start.y, start.floor),
             ),
             forced: runtime.forced_player_step_current(actor, session),
@@ -72,10 +62,7 @@ impl PlayerStepRead {
 
     /// The DB independently verifies the current session, node and scope. The SQL
     /// Ground lock stays in the transaction until physical publication or rollback.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "reprove the captured STEP in its lane and SQL transaction"
-    )]
+    #[allow(clippy::too_many_arguments, reason = "reprove the captured STEP in its lane and SQL transaction")]
     pub async fn read_tile(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -94,21 +81,11 @@ impl PlayerStepRead {
         {
             return Err(SpellItemError::Rejected("step read fence mismatch"));
         }
-        let record = recovery
-            .record_for(root)
+        let record = recovery.record_for(root)
             .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
         read_standing_player_tile_with_recovery(
-            tx,
-            permit,
-            root,
-            &record,
-            node,
-            fence,
-            self.content_digest(),
-            target,
-            self.forced,
-        )
-        .await
+            tx, permit, root, &record, node, fence, self.content_digest(), target, self.forced,
+        ).await
     }
 
     /// Read tile policy in the STEP transaction for a live actor position

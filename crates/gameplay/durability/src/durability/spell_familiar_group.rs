@@ -207,16 +207,16 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-            Box::pin(async move {
-                match observe_gameplay_fence(tx, &fence, &node).await? {
-                    Ok(_) => (),
-                    Err(error) => return Ok(Err(error)),
-                };
-                let value = read(tx, fence.character_id).await?;
-                Ok(Ok(value))
+                Box::pin(async move {
+                    match observe_gameplay_fence(tx, &fence, &node).await? {
+                        Ok(_) => (),
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    let value = read(tx, fence.character_id).await?;
+                    Ok(Ok(value))
+                })
             })
-        })
-        .await?
+            .await?
     }
 }
 

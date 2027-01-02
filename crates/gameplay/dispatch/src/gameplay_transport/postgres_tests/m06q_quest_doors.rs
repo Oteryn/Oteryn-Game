@@ -1969,10 +1969,7 @@ async fn queued_behind_busy_holder_read(
         .await?
         .ok_or("the queued read found nothing once the holder returned")?;
     if let Some(baseline) = baseline {
-        assert_eq!(
-            result, baseline,
-            "the busy holder changed the observed policy"
-        );
+        assert_eq!(result, baseline, "the busy holder changed the observed policy");
     }
     Ok(())
 }
@@ -2098,17 +2095,12 @@ async fn step_behind_pending_door(
                     .await
                     .read_actor_position(actor)
                     .map_err(debug)?;
-                Ok::<_, Box<dyn std::error::Error>>(
-                    owner
-                        .item_walk_step(actor, session, expected, StepDirection::West, None)
-                        .await
-                        .0,
-                )
-            } else {
-                Ok(owner
-                    .paced_step(actor, session, StepDirection::West)
+                Ok::<_, Box<dyn std::error::Error>>(owner
+                    .item_walk_step(actor, session, expected, StepDirection::West, None)
                     .await
                     .0)
+            } else {
+                Ok(owner.paced_step(actor, session, StepDirection::West).await.0)
             }
         });
         if during_relocation {
@@ -2284,10 +2276,8 @@ async fn step_behind_pending_door(
         assert!(owner.spell_lane.try_acquire().is_none());
         assert!(
             matches!(
-                DurabilityRoot::with_holder_owner(async {
-                    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
-                })
-                .await,
+                DurabilityRoot::with_holder_owner(async { crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) })
+                    .await,
                 Err(DurabilityError::RootNotReady)
             ),
             "a later holder caller took the queued STEP's turn during checkout"

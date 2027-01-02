@@ -1,10 +1,10 @@
 //! Read-only source pad eligibility. Native effects still require the current
 //! physical owner, exact source policy and original command for every pad.
-use super::*;
 use crate::durability::activity_handoff::boss_room::ROOM_RULES;
 use crate::durability::db::{
     bound_periodic_lock_wait, commit_semantic_read, try_lock_admission_relations,
 };
+use super::*;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_encounter_rules::boss_room::source_prefix::plan_on_use_extra_prefix;
 
