@@ -13,7 +13,7 @@
 //!    once that group is over. The ordinary Character has no spell with a second group. The leg
 //!    runs before the journey, so both Characters never share the protection zone boundary.
 //! 5. Declared fixture: no creature that casts fear has an authored spawn within a player's
-//!    walk, so the qualification control socket places four devoted radiant paragons on open
+//!    walk, so the qualification control socket places up to eight devoted radiant paragons on open
 //!    ground. Send ATTACK, wait for the server's feared condition status from the creatures' own
 //!    spell, then send the ordinary spell CAST; require `Rejected`, no delta, and no debit.
 //!    Leave their sight afterwards, so that they cannot cast fear again in steps 6 and 7.
@@ -429,8 +429,10 @@ async fn secondary_group(
 /// only other attack is melee, and it never moves: from a distance it cannot hurt the Character.
 const FEAR_SOURCE: &str = "oteryn:creature.devoted_radiant_paragon";
 
-/// How many of them step 5 places. One alone casts no fear in almost half of the 20 s waits.
-const FEAR_SOURCES: usize = 4;
+/// How many of them step 5 places: the largest group that fits on some ground near the zone exit.
+/// In a 20 s wait each one gets six casts, so four of them all stay silent in 1 run of 20
+/// (0.88^24) and eight in 1 run of 460 (0.88^48).
+const FEAR_SOURCES: [usize; 3] = [8, 6, 4];
 
 /// Every creature of the content that casts fear.
 const FEAR_CASTERS: [&str; 7] = [
@@ -526,8 +528,13 @@ fn clear_sight(world: &BundleWorld, a: TilePos, b: TilePos) -> bool {
 
 /// The tiles for the fear sources of a Character on `stand`: separate, on one side, 6 or 7 tiles
 /// away inside the client view, in clear sight, with a short way out of their sight. None of them
-/// sees `from`, the zone exit. `None` when fewer than [`FEAR_SOURCES`] tiles are usable.
-fn fear_source_tiles(world: &BundleWorld, from: TilePos, stand: TilePos) -> Option<Vec<TilePos>> {
+/// sees `from`, the zone exit. `None` when fewer than `count` tiles are usable.
+fn fear_source_tiles(
+    world: &BundleWorld,
+    from: TilePos,
+    stand: TilePos,
+    count: usize,
+) -> Option<Vec<TilePos>> {
     if !open_ground(world, stand) {
         return None;
     }
@@ -559,9 +566,9 @@ fn fear_source_tiles(world: &BundleWorld, from: TilePos, stand: TilePos) -> Opti
                     && out_of_sight(from, &[*at])
                     && clear_sight(world, *at, stand)
             })
-            .take(FEAR_SOURCES)
+            .take(count)
             .collect();
-        (tiles.len() == FEAR_SOURCES
+        (tiles.len() == count
             && way_out_of_sight(world, stand, &tiles, &std::collections::BTreeSet::new())
                 .is_some_and(|path| path.len() <= 10))
         .then_some(tiles)
@@ -586,14 +593,25 @@ fn sees_no_protection_zone(world: &BundleWorld, source: TilePos) -> bool {
     })
 }
 
-/// The way to the nearest ground for the fixture, away from a protection zone if there is any.
-fn fear_ground_route(world: &BundleWorld, from: TilePos) -> Option<Vec<StepDirection>> {
+/// The way to the nearest ground for the largest group that fits, and the size of that group.
+/// The ground is away from a protection zone if there is any.
+fn fear_ground_route(world: &BundleWorld, from: TilePos) -> Option<(Vec<StepDirection>, usize)> {
+    FEAR_SOURCES
+        .into_iter()
+        .find_map(|count| Some((fear_ground_route_for(world, from, count)?, count)))
+}
+
+fn fear_ground_route_for(
+    world: &BundleWorld,
+    from: TilePos,
+    count: usize,
+) -> Option<Vec<StepDirection>> {
     let near = |at: TilePos| at.floor == from.floor && tiles_apart(at, from) <= FEAR_GROUND_RADIUS;
     route_avoiding(
         world,
         from,
         |at| {
-            fear_source_tiles(world, from, at).is_some_and(|sources| {
+            fear_source_tiles(world, from, at, count).is_some_and(|sources| {
                 sources
                     .iter()
                     .all(|source| sees_no_protection_zone(world, *source))
@@ -605,7 +623,7 @@ fn fear_ground_route(world: &BundleWorld, from: TilePos) -> Option<Vec<StepDirec
         route_avoiding(
             world,
             from,
-            |at| fear_source_tiles(world, from, at).is_some(),
+            |at| fear_source_tiles(world, from, at, count).is_some(),
             near,
         )
     })
@@ -625,22 +643,22 @@ async fn place_fear_sources(
     world: &BundleWorld,
 ) -> TestResult<Vec<(oteryn_dev_client::EntityRef, TilePos)>> {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = fear_ground_route(world, from).ok_or_else(|| {
+    let (path, count) = fear_ground_route(world, from).ok_or_else(|| {
         format!(
-            "no ground within {FEAR_GROUND_RADIUS} tiles of {from:?} has {FEAR_SOURCES} usable tiles for the fear fixture"
+            "no ground within {FEAR_GROUND_RADIUS} tiles of {from:?} has enough usable tiles for the fear fixture, tried {FEAR_SOURCES:?}"
         )
     })?;
     walk(client, world, &path).await?;
     let stand = tile(client.world_spatial().actor_position)?;
-    let tiles = fear_source_tiles(world, from, stand).ok_or_else(|| {
-        format!("fewer than {FEAR_SOURCES} usable tiles for the fear fixture around {stand:?}")
+    let tiles = fear_source_tiles(world, from, stand, count).ok_or_else(|| {
+        format!("fewer than {count} usable tiles for the fear fixture around {stand:?}")
     })?;
     if feared(client).await? {
         return Err("feared before the fear fixture was placed".into());
     }
     character_prep::declare_seeded(
         "C04.full",
-        "four-placed-devoted-radiant-paragons",
+        "placed-devoted-radiant-paragons",
         "no creature that casts fear has an authored spawn within a player's walk",
     );
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -668,7 +686,7 @@ async fn place_fear_sources(
                 }
                 Err(error) => {
                     return Err(format!(
-                        "{FEAR_SOURCE} fixture {} of {FEAR_SOURCES} at {at:?}: {error}",
+                        "{FEAR_SOURCE} fixture {} of {count} at {at:?}: {error}",
                         sources.len() + 1
                     )
                     .into());
@@ -903,7 +921,7 @@ async fn journey(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("fear_source={FEAR_SOURCE} ATTACK reply={attack:?}; CONDITION_STATUS timeout without feared icon=12 last={status:?}").into());
+            return Err(format!("fear_source={FEAR_SOURCE} sources={source_tiles:?} ATTACK reply={attack:?}; CONDITION_STATUS timeout without feared icon=12 last={status:?}").into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
@@ -1082,9 +1100,12 @@ mod tests {
                 let outside = pz_exit(&world, edge)
                     .and_then(|exit| destination(&world, edge, exit))
                     .ok_or("no tile outside the PZ boundary")?;
-                let path = fear_ground_route(&world, outside)
+                let (path, count) = fear_ground_route(&world, outside)
                     .ok_or_else(|| format!("no ground for the fear fixture near {outside:?}"))?;
-                println!("C04 fear ground: from={outside:?} steps={}", path.len());
+                println!(
+                    "C04 fear ground: from={outside:?} steps={} sources={count}",
+                    path.len()
+                );
                 Ok(())
             })?
             .join()
