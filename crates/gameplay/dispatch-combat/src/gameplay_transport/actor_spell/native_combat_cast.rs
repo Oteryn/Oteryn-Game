@@ -2524,8 +2524,9 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             }
             NativeCastDispatch::Outcome(oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected())
         };
-        let retry_read = || {
+        let retry_read = |stage: &'static str| {
             if legacy.is_some() && !reconcile_only {
+                native_companion_item_cast::note_refused(stage, &"retry");
                 NativeCastDispatch::RuneRefused(
                     oteryn_protocol_oteryn::world_object::UseDisposition::StaleState,
                 )
@@ -2542,13 +2543,13 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 journal.store_corpses_on(&[&x[..], &y[..], &at.floor.to_be_bytes()].concat())
             })
         {
-            return retry_read();
+            return retry_read("corpse_store");
         }
         // Animate Dead takes a corpse with what is in it, and finds it in its transaction. The
         // caller may hold the lane, so it is retried after loot is saved.
         let corpse_write = animate.then(|| self.states.corpse_write(Corpses::Any));
         if matches!(corpse_write, Some(None)) {
-            return retry_read();
+            return retry_read("corpse_write");
         }
         if parameter.as_ref().is_some_and(|p| {
             p.intent != *intent
@@ -2625,10 +2626,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let animate_snapshot = if animate {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return retry_read();
+                return retry_read("states_busy");
             };
             let Ok(objects) = self.door.try_lock() else {
-                return retry_read();
+                return retry_read("objects_busy");
             };
             let Some(snapshot) = crate::gameplay_transport::actor_spell::native_combat_cast::native_animate_read::AnimateSnapshot::capture(
                 &runtime, &states, actor, session, room, &objects, native, spell, intent,
@@ -2651,7 +2652,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .await
             {
                 Ok(Some(staged)) => Some(staged),
-                Ok(None) | Err(_) => return retry_read(),
+                Ok(None) | Err(_) => return retry_read("staged_items"),
             }
         } else {
             None
@@ -2680,7 +2681,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 .await
             {
                 Ok(Some(group)) => Some(group),
-                _ => return retry_read(),
+                _ => return retry_read("staged_group"),
             }
         } else {
             None
@@ -2712,7 +2713,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         let mut states = if animate {
             match self.states.spell_states.try_lock() {
                 Ok(states) => states,
-                Err(_) => return retry_read(),
+                Err(_) => return retry_read("lane_states_busy"),
             }
         } else {
             self.states.spell_states.lock().await
@@ -2721,7 +2722,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             .as_ref()
             .is_some_and(|snapshot| !snapshot.is_current(&runtime, &states, actor, fence))
         {
-            return retry_read();
+            return retry_read("snapshot_moved");
         }
         if runtime.player_control_facts(actor, session).is_err()
             || runtime.owner_fence().is_err()
@@ -2984,7 +2985,8 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             let (owner,access,writer,guards,parameter_output,native_health_names)=ctx;
             let owner=*owner;
             let (permit,pending)=writer.parts();
-            let retry_read=|| if legacy.is_some() && !reconcile_only {
+            let retry_read=|stage:&'static str| if legacy.is_some() && !reconcile_only {
+                native_companion_item_cast::note_refused(stage,&"retry");
                 Ok(NativeCastDispatch::RuneRefused(oteryn_protocol_oteryn::world_object::UseDisposition::StaleState))
             }else{
                 Err(DurabilityError::Unavailable)
@@ -3014,7 +3016,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             let authority=match item_tx::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await{
                 Ok(authority)=>authority,
-                Err(_) if animate && pending.is_none()=>return retry_read(),
+                Err(_) if animate && pending.is_none()=>return retry_read("authority"),
                 Err(_)=>return Err(DurabilityError::Unavailable),
             };
             let (mut held_target,mut pvp_modes)=(held_target,pvp_modes);
@@ -3144,22 +3146,22 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 let read=match Box::pin(crate::gameplay_transport::actor_spell::native_combat_cast::native_animate_read::AnimateRead::read(owner,&mut tx,&authority,snapshot,fence,
                     pending.as_ref().map_or(fence,|attempt|attempt.fence),active,content,rune,pending.is_none())).await{
                     Ok(read)=>read,
-                    Err(_) if pending.is_none()=>return retry_read(),
+                    Err(_) if pending.is_none()=>return retry_read("read"),
                     Err(error)=>return Err(error),
                 };
                 if pending.is_none() && (staged_group.as_ref().is_some_and(|group| group!=&read.group)
                     || staged_items.as_ref().zip(read.corpse.as_ref().ok())
                         .is_some_and(|(staged,corpse)| !staged.matches_corpse(corpse))) {
-                    return retry_read();
+                    return retry_read("read_moved");
                 }
                 let (runtime,states,objects)=match animate_guards(owner){
                     Ok(guards)=>guards,
-                    Err(_) if pending.is_none()=>return retry_read(),
+                    Err(_) if pending.is_none()=>return retry_read("guards_busy"),
                     Err(error)=>return Err(error),
                 };
                 if !snapshot.is_current(&runtime,&states,actor,fence)
                     || !crate::gameplay_transport::actor_spell::native_combat_cast::native_animate_read::AnimateRead::geometry_is_current(snapshot,room,&runtime,&objects) {
-                    return if pending.is_none(){retry_read()}else{Err(DurabilityError::Unavailable)};
+                    return if pending.is_none(){retry_read("geometry")}else{Err(DurabilityError::Unavailable)};
                 }
                 *guards=Some((runtime,states,objects));
                 animate_read=Some(read);
@@ -3223,7 +3225,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     let rune_reservation=if let Some(read)=&animate_read{
                         match read.rune.as_ref(){
                             Ok(reserved)=>Some(reserved.clone()),
-                            Err(_)=>return retry_read(),
+                            Err(_)=>return retry_read("rune_moved"),
                         }
                     }else{match rune.as_ref(){
                         Some(r)=>match match &detached_reservation{
@@ -3507,7 +3509,13 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         disposition:SpellCastDisposition::Rejected,
                         vitals:super::observe_vitals(&runtime,&states,actor,session)}));
                 }
-                Err(_)=>return Err(DurabilityError::Unavailable),
+                Err(cause)=>{
+                    if pending.as_ref().is_some_and(|attempt|attempt.prepared.direct_companion.is_some()
+                        ||attempt.prepared.corpse_companion.is_some()){
+                        native_companion_item_cast::note_refused("items",&cause);
+                    }
+                    return Err(DurabilityError::Unavailable);
+                }
             };
             let historical=matches!(items,SpellItemTransactionOutcome::AlreadyCommitted(_));
             let attempt=pending.take().ok_or(DurabilityError::Unavailable)?;

@@ -1180,7 +1180,12 @@ async fn read_use(
             if let Some((status, disposition)) = expected {
                 let result = decode_command_result(envelope.payload()).map_err(debug)?;
                 assert_eq!(result.command_id, command_id);
-                assert_eq!(result.status, status);
+                assert_eq!(
+                    result.status,
+                    status,
+                    "answer {:?}",
+                    decode_use_result(result.payload)
+                );
                 assert_eq!(
                     decode_use_result(result.payload).map_err(debug)?,
                     disposition
