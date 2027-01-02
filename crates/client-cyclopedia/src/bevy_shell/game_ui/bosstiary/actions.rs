@@ -5,6 +5,8 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Order {
     Request(Intent),
+    /// This hazard level.
+    Hazard(u8),
     /// A way into or out of the room of the boss that was chosen at the click.
     Room {
         intent: Intent,
@@ -35,6 +37,11 @@ impl Order {
         };
         match (self, other) {
             (Self::Request(own), Self::Request(other)) => own == other,
+            // A step between two choices makes the second one a new order.
+            (
+                Self::Hazard(_) | Self::Request(Intent::HazardLower | Intent::HazardRaise),
+                Self::Hazard(_),
+            ) => true,
             (Self::Room { .. }, Self::Room { .. }) | (Self::Pick(_), Self::Pick(_)) => true,
             _ => slot(self).is_some_and(|own| slot(other) == Some(own)),
         }
@@ -164,6 +171,10 @@ fn send(play: &ActivePlay, mut waiting: Waiting) -> Option<Waiting> {
     }
     match waiting.order {
         Order::Request(intent) => link.boss_encounter_request(intent),
+        Order::Hazard(level) => {
+            link.boss_encounter_edit(2, level.to_string());
+            link.boss_encounter_request(Intent::HazardSelect);
+        }
         Order::Room { intent, boss } => {
             if panel.fields[0] != boss {
                 link.boss_encounter_edit(0, boss);
@@ -377,6 +388,7 @@ pub fn activate(
             room(play, &mut state, intent);
         }
         Kind::Request(intent) => order(play, &mut state, Order::Request(intent)),
+        Kind::Hazard(level) => order(play, &mut state, Order::Hazard(level)),
         Kind::Difficulty => play.link.bosstiary_difficulty_open(),
         Kind::Page { forward } => {
             if let Some(Model::Gallery(gallery)) = &state.model {

@@ -1,3 +1,6 @@
+#[path = "build_support/house_towns.rs"]
+mod house_towns;
+
 #[path = "build_support/npc_looks.rs"]
 mod npc_looks;
 
@@ -47,6 +50,8 @@ fn main() -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
     }
+    println!("cargo:rerun-if-changed=build_support/house_towns.rs");
+    house_towns::generate(root, std::path::Path::new(&out))?;
     npc_looks::emit(&root.join("../.."), std::path::Path::new(&out))?;
     println!("cargo:rerun-if-changed=build_support/spell_parameters.rs");
     spell_parameters::generate(root, std::path::Path::new(&out))?;

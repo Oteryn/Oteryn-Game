@@ -1,8 +1,9 @@
 //! The menu of a container's Sort button, by the pointer in the whole client.
 use super::*;
 use crate::{
-    bevy_shell::click_harness::{
-        Client, SIZES, TestResult, player_keys::button_captioned, scenario,
+    bevy_shell::{
+        click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
+        controls::ContainerTool,
     },
     combat_input::PlayCommand,
 };
@@ -320,6 +321,44 @@ fn the_choices_of_the_menu_come_back_at_the_next_login_of_the_character() -> Tes
         assert!(client.link()?.container_manual_sort_active());
         let manual = ["Use Manual Sort Mode [x]", "Move Nested Containers [x]"];
         assert_eq!(marked(&mut client)?, manual);
+        Ok(())
+    })
+}
+
+/// The sort window and the container's menu show one check, and the character keeps it.
+#[test]
+fn the_nested_check_of_the_sort_window_comes_back_at_the_next_login() -> TestResult {
+    const NESTED: &str = "Sort Nested Containers";
+    let window = |client: &mut Client| -> TestResult {
+        let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+        assert!(owner.request_container_tool(ContainerTool::Sort, None, None));
+        client.wait("the sort window", |app| {
+            button_captioned(app, NESTED).is_some()
+        })
+    };
+    let checked = |client: &Client| -> TestResult<bool> {
+        Ok(client.link()?.container_sort_panel().fields[3] == "1")
+    };
+    scenario(move || {
+        let mut client = client(SIZES[1], false)?;
+        login(&mut client, 3)?;
+        window(&mut client)?;
+        assert!(!checked(&client)?);
+        client.click("the nested check", |app| button_captioned(app, NESTED))?;
+        assert!(checked(&client)?);
+
+        login(&mut client, 4)?;
+        window(&mut client)?;
+        assert!(!checked(&client)?, "another character");
+
+        login(&mut client, 3)?;
+        window(&mut client)?;
+        assert!(checked(&client)?, "the window lost the choice");
+
+        login(&mut client, 3)?;
+        open(&mut client)?;
+        let marked = format!("{NESTED} [x]");
+        assert!(client.menu_rows().contains(&marked), "the menu differs");
         Ok(())
     })
 }

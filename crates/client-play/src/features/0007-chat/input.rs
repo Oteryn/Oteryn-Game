@@ -3,6 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+use oteryn_client_runtime::chat::{ChatIntent, ChatSpeechMode};
 use oteryn_client_ui::chat::{Mode, request};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
@@ -156,9 +157,43 @@ fn enqueue_message(
     } else {
         request(&mut mailbox.chat, mode, recipient)
     };
-    let Some(intent) = intent else {
+    let Some(mut intent) = intent else {
         return false;
     };
+    if let ChatIntent::Say {
+        mode: ChatSpeechMode::Say,
+        text,
+    } = &intent
+        && let Some(spell) =
+            super::super::feature_local_spell_action_bar::protocol::spoken_house_list(mailbox, text)
+    {
+        // No chat line is sent, so none is answered.
+        mailbox.chat.pending = false;
+        super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
+        let sent = super::super::feature_local_spell_action_bar::protocol::send_parameter_cast(
+            mailbox, commands, spell, None,
+        );
+        if sent {
+            mailbox.chat.console.sent();
+        } else {
+            mailbox.chat.feedback = Some(tr!("The session has ended").into());
+        }
+        if let Some(completion) = completion {
+            completion.finish(sent);
+        }
+        return sent;
+    }
+    if let ChatIntent::Say {
+        mode: ChatSpeechMode::Say,
+        text,
+    } = &mut intent
+        && let Some(own) =
+            super::super::feature_local_spell_action_bar::protocol::kicked_without_name(
+                mailbox, text,
+            )
+    {
+        *text = format!("alana sio \"{own}\"");
+    }
     let command = match completion {
         Some(completion) => PlayCommand::ChatComposer(intent, completion.clone()),
         None => PlayCommand::ChatPublic(intent),

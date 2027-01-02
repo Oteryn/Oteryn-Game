@@ -60,11 +60,12 @@ impl PlayView {
     ) -> Result<(), oteryn_renderer::BatchError> {
         self.scene
             .set_label_scale(self.preferences().creature_scale());
-        self.scene.set_tile_px(
-            self.preferences()
-                .graphics
-                .tile_pixels(self.preferences().ui_scale, self.local.viewport),
-        )
+        let zoom = self.preferences().ui_scale;
+        let tile = self
+            .preferences()
+            .graphics
+            .tile_pixels(zoom, self.local.viewport);
+        self.scene.set_zoom(tile, crate::scene::SceneSize::at(zoom))
     }
 
     pub fn set_world_viewport(&mut self, viewport: [u32; 2]) -> Result<(), PreferenceError> {

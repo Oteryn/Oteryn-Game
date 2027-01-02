@@ -6,6 +6,7 @@ use super::{
     },
     WorldRegion,
 };
+use crate::scene::SceneSize;
 use bevy::{
     camera::{
         ClearColorConfig, Viewport,
@@ -277,11 +278,12 @@ pub fn project(
     let Ok((node, transform)) = nodes.get(regions.world) else {
         return;
     };
-    let start = (transform.translation - node.size() * 0.5)
+    // The border is the room around a map window that the player made smaller.
+    let start = (transform.translation - node.size() * 0.5 + node.border.min_inset)
         .round()
         .max(Vec2::ZERO)
         .as_uvec2();
-    let end = (transform.translation + node.size() * 0.5)
+    let end = (transform.translation + node.size() * 0.5 - node.border.max_inset)
         .round()
         .max(Vec2::ZERO)
         .as_uvec2()
@@ -294,7 +296,11 @@ pub fn project(
         ViewMode::Panel => (start, size),
         ViewMode::Framed => {
             // Match the whole physical pixels used for tile rendering and picking.
-            let cells = UVec2::new(crate::scene::SCENE_COLUMNS, crate::scene::SCENE_ROWS);
+            let tiles = owner
+                .play
+                .as_ref()
+                .map_or(SceneSize::LIVE, |play| play.view.scene().size());
+            let cells = UVec2::new(tiles.columns, tiles.rows);
             let fitted = cells * (size / cells).min_element();
             (start + (size - fitted) / 2, fitted)
         }

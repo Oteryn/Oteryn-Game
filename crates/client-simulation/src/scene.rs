@@ -5,17 +5,72 @@ use oteryn_client_domain::world::{Draw, MapTile};
 
 /// Sprite cells are 32 px; the scene draws them at 1.5x.
 pub const SCENE_TILE_PX: u32 = 48;
+/// The tiles for which the server sends current data: 15 columns by 11 rows.
 pub const SCENE_COLUMNS: u32 = 15;
 pub const SCENE_ROWS: u32 = 11;
 
-/// Top-left session coordinate of the fixed view centred on the own actor.
+/// Columns and rows of tiles around the own actor, odd so that the actor is in the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SceneSize {
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl SceneSize {
+    /// What the server keeps current. The world is acted on only inside it.
+    pub const LIVE: Self = Self {
+        columns: SCENE_COLUMNS,
+        rows: SCENE_ROWS,
+    };
+    /// The most the map shows, whatever the zoom. Beyond [`Self::LIVE`] there is only fog.
+    pub const MAX: Self = Self {
+        columns: 37,
+        rows: 27,
+    };
+
+    /// The tiles the map shows at a zoom of `percent`; 100 shows the live ones.
+    #[must_use]
+    pub fn at(percent: u16) -> Self {
+        let odd = |half: u32| 2 * half + 1;
+        let rows = odd(SCENE_ROWS * 50 / u32::from(percent.max(1))).min(Self::MAX.rows);
+        Self {
+            columns: odd(rows * SCENE_COLUMNS / (2 * SCENE_ROWS)).min(Self::MAX.columns),
+            rows,
+        }
+    }
+
+    /// As many of these as the server keeps current.
+    #[must_use]
+    pub fn live(self) -> Self {
+        Self {
+            columns: self.columns.min(Self::LIVE.columns),
+            rows: self.rows.min(Self::LIVE.rows),
+        }
+    }
+
+    /// The tile in the upper left corner around `own`.
+    #[must_use]
+    pub fn origin(self, own: (i32, i32)) -> (i32, i32) {
+        (
+            own.0
+                .saturating_sub(i32::try_from(self.columns / 2).unwrap_or(0)),
+            own.1
+                .saturating_sub(i32::try_from(self.rows / 2).unwrap_or(0)),
+        )
+    }
+
+    /// Whether `tile` is one of these around `own`, or of the row beyond them that a walk shows
+    /// while it scrolls.
+    #[must_use]
+    pub fn reaches(self, own: (i32, i32), tile: (i32, i32)) -> bool {
+        own.0.abs_diff(tile.0) <= self.columns / 2 + 1
+            && own.1.abs_diff(tile.1) <= self.rows / 2 + 1
+    }
+}
+
+/// Top-left session coordinate of the largest live view centred on the own actor.
 pub fn scene_origin(own: (i32, i32)) -> (i32, i32) {
-    (
-        own.0
-            .saturating_sub(i32::try_from(SCENE_COLUMNS / 2).unwrap_or(0)),
-        own.1
-            .saturating_sub(i32::try_from(SCENE_ROWS / 2).unwrap_or(0)),
-    )
+    SceneSize::LIVE.origin(own)
 }
 
 /// Visit map cells, a glyph per occupied tile, the player, then over-layer cells.
@@ -62,7 +117,7 @@ pub fn visit_scene_entities_scrolled<'a, E>(
     scroll: [f32; 2],
     mut emit: impl FnMut((i32, i32), Draw) -> Result<(), E>,
 ) -> Result<(), E> {
-    for (x, y) in scan_tiles(origin, scroll) {
+    for (x, y) in scan_tiles(origin, SceneSize::LIVE, scroll) {
         let tile = (x, y);
         let map =
             anchor.and_then(|anchor| tile_at(x.wrapping_add(anchor.0), y.wrapping_add(anchor.1)));
@@ -91,15 +146,19 @@ pub fn visit_scene_entities_scrolled<'a, E>(
 
 /// The tiles of the resting and the scrolled viewport with the guard tiles, in painter order:
 /// one diagonal after the other from the north west, each from the south west up.
-pub fn scan_tiles(origin: (i32, i32), scroll: [f32; 2]) -> impl Iterator<Item = (i32, i32)> {
+pub fn scan_tiles(
+    origin: (i32, i32),
+    size: SceneSize,
+    scroll: [f32; 2],
+) -> impl Iterator<Item = (i32, i32)> {
     let start = scroll.map(|v| (-(v.max(0.).ceil() as i32)).saturating_sub(1));
     let end = scroll.map(|v| {
         (v.min(0.).floor() as i32)
             .saturating_neg()
             .saturating_add(1)
     });
-    let rows = start[1]..(SCENE_ROWS as i32 + SCAN_MARGIN).saturating_add(end[1]);
-    let columns = start[0]..(SCENE_COLUMNS as i32 + SCAN_MARGIN).saturating_add(end[0]);
+    let rows = start[1]..(size.rows as i32 + SCAN_MARGIN).saturating_add(end[1]);
+    let columns = start[0]..(size.columns as i32 + SCAN_MARGIN).saturating_add(end[0]);
     let diagonals = rows.start + columns.start
         ..(rows.end - 1)
             .saturating_add(columns.end - 1)

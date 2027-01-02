@@ -186,8 +186,13 @@ impl Build<'_, '_, '_> {
     }
     fn lists(&mut self, form: Entity, house: &House, state: &HouseWindow) {
         let row = self.line(form, "List:");
-        let names: &[&'static str] = if house.mine {
-            &["Guest List", "Subowner List", "Door where you stand"]
+        let door = if state.draft.ahead {
+            "Door in front of you"
+        } else {
+            "Door where you stand"
+        };
+        let names: &[&'static str] = if house.mine || state.draft.list > 0 {
+            &["Guest List", "Subowner List", door]
         } else {
             // A subowner may change this one only.
             &["Guest List"]
@@ -210,7 +215,7 @@ impl Build<'_, '_, '_> {
         let players = members(&state.panel.fields[4]).len();
         let text = format!("{} {players}", caption("Players on this list:"));
         self.text(form, &text, TEXT, below(6.));
-        let hint = caption("Character names or IDs, one per line");
+        let hint = caption("Character names, one per line");
         self.text(form, hint, LABEL, below(4.));
         self.editor(form, Editor::Members, &state.panel.fields[4], 48.);
         if !state.panel.model.guild_acl_selected {
@@ -447,13 +452,17 @@ pub(super) fn submit(
     state.question = Some(ask(&mut commands, &skins, view.overlay, title, &question));
 }
 
-/// The characters of a list, by ID or name, without repeated ones. A line of IDs holds as many.
+/// The characters of a list, by ID or name, without repeated ones: names match in any case. A
+/// line of IDs holds as many.
 fn members(text: &str) -> Vec<String> {
-    let mut members = Vec::new();
+    let mut members: Vec<String> = Vec::new();
     for line in rules(text) {
         let ids: Option<Vec<String>> = line.split_whitespace().map(character_id).collect();
         for member in ids.unwrap_or_else(|| vec![line.to_owned()]) {
-            if !members.contains(&member) {
+            if !members
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(&member))
+            {
                 members.push(member);
             }
         }

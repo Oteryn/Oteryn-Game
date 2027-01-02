@@ -97,8 +97,12 @@ pub enum Model {
     Slots(Option<Box<Slots>>),
     /// The slots are missing and nothing asks for them any more.
     NoSlots,
-    /// The text beside the boss list.
-    Encounter(String),
+    /// The text beside the boss list, and the highest hazard level the player can choose: zero
+    /// before the server told it.
+    Encounter {
+        text: String,
+        unlocked: u8,
+    },
 }
 
 /// One boss of a list.
@@ -291,7 +295,10 @@ pub fn model(
     match tab {
         BossTab::Catalogue => Model::Gallery(gallery(panel, view, tracking)),
         BossTab::Slots => Model::Slots(slots(panel, gold).map(Box::new)),
-        BossTab::Encounter => Model::Encounter(encounter(panel)),
+        BossTab::Encounter => Model::Encounter {
+            text: encounter(panel),
+            unlocked: panel.hazard.map_or(0, |(unlocked, _)| unlocked),
+        },
     }
 }
 

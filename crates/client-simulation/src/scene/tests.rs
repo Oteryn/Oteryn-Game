@@ -141,3 +141,49 @@ fn scene_visitors_traverse_diagonals_from_south_to_east() -> Result<(), &'static
     assert_eq!(entities, expected);
     Ok(())
 }
+
+#[test]
+fn a_closer_zoom_shows_fewer_tiles_around_the_player_and_a_farther_one_more_up_to_the_most() {
+    let shown = |percent| {
+        let SceneSize { columns, rows } = SceneSize::at(percent);
+        (columns, rows)
+    };
+    for (percent, size) in [
+        (0, (37, 27)),
+        (41, (37, 27)),
+        (44, (35, 25)),
+        (48, (31, 23)),
+        (52, (29, 21)),
+        (58, (25, 19)),
+        (65, (23, 17)),
+        (73, (21, 15)),
+        (85, (17, 13)),
+        (100, (15, 11)),
+        (122, (13, 9)),
+        (157, (9, 7)),
+        (180, (9, 7)),
+    ] {
+        assert_eq!(shown(percent), size, "{percent} percent");
+    }
+    for percent in 1..=400 {
+        let SceneSize { columns, rows } = SceneSize::at(percent);
+        assert!(columns % 2 == 1 && rows % 2 == 1, "{columns} by {rows}");
+        assert!(columns <= SceneSize::MAX.columns && rows <= SceneSize::MAX.rows);
+        // The live area stays in the middle.
+        let live = SceneSize::at(percent).live();
+        assert!(live.columns <= SceneSize::LIVE.columns && live.rows <= SceneSize::LIVE.rows);
+        assert!(live == SceneSize::LIVE || live == SceneSize { columns, rows });
+    }
+    assert_eq!(SceneSize::at(122).origin((100, 200)), (94, 196));
+    let tiles: Vec<_> = scan_tiles((94, 196), SceneSize::at(122), [0.; 2]).collect();
+    let margin = SCAN_MARGIN as usize;
+    assert_eq!(tiles.len(), (13 + margin + 2) * (9 + margin + 2));
+}
+
+#[test]
+fn only_the_tiles_that_the_server_keeps_current_are_in_reach() {
+    let reaches = |x, y| SceneSize::LIVE.reaches((100, 200), (x, y));
+    assert!(reaches(92, 194) && reaches(108, 206));
+    assert!(!reaches(91, 200) && !reaches(109, 200));
+    assert!(!reaches(100, 193) && !reaches(100, 207));
+}

@@ -1,6 +1,6 @@
 //! Persisted heterogeneous slot assignments; every active action uses an existing command path.
 use super::super::protocol::{
-    local_speech, parameterless_cast_selected, send_parameter_cast, send_text_cast, waits_for_chat,
+    bare_parameter, local_speech, send_parameter_cast, send_text_cast, waits_for_chat,
 };
 use super::item_actions::{item_source, rune_entry};
 use crate::combat_input::{BarFallback, PlayCommand};
@@ -259,6 +259,8 @@ pub(crate) struct BarActionsState {
     pub parameters_selected: bool,
     pub self_origin_selected: bool,
     pub parameter_feedback: Option<(String, std::time::Instant)>,
+    /// The access list a house spell opened, until the editor takes it.
+    pub house_list: Option<crate::play::feature_0049_house::state::SpellList>,
     pub equip_pending: bool,
     pub item_cooldowns_selected: bool,
     pub item_cooldowns: BTreeMap<u32, (std::time::Instant, u64)>,
@@ -614,9 +616,9 @@ fn activate_action(
                 }
                 if aim != SpellAim::SelfOrigin
                     && fallback.is_none()
-                    && parameterless_cast_selected(mailbox, &entry.words)
+                    && let Some(parameter) = bare_parameter(mailbox, &entry.words)
                 {
-                    send_parameter_cast(mailbox, commands, index, None);
+                    send_parameter_cast(mailbox, commands, index, parameter);
                     return;
                 }
                 let command = if aim == SpellAim::Cursor {

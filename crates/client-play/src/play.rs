@@ -168,19 +168,6 @@ mod audit_c10_tests;
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
 
-/// The player's own picture over NPCs that talk.
-static NPC_MARK: std::sync::OnceLock<fn() -> Option<Vec<u8>>> = std::sync::OnceLock::new();
-
-/// Called before the first map is drawn.
-pub fn set_npc_mark(mark: fn() -> Option<Vec<u8>>) {
-    let _ = NPC_MARK.set(mark);
-}
-
-#[cfg(bevy_shell)]
-pub(crate) fn npc_mark() -> Option<Vec<u8>> {
-    NPC_MARK.get().and_then(|mark| mark())
-}
-
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
 pub mod test_window;
 #[cfg(any(test, feature = "test-support"))]

@@ -1,7 +1,7 @@
 //! The map as one picture. Like the frame buffer of OTClient it is composed at the size of the
 //! sprites, one texel to a pixel, and then scaled to the view with smoothing.
 use super::*;
-use crate::scene::{SCENE_COLUMNS, SCENE_ROWS};
+use crate::scene::SceneSize;
 use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::image::ImageSampler;
 
@@ -23,7 +23,7 @@ pub(super) struct Picture;
 pub fn install(app: &mut App) {
     app.insert_resource(MapPicture)
         .add_systems(Startup, setup)
-        .add_systems(Update, place.after(super::project));
+        .add_systems(Update, (place, follow_zoom).after(super::project));
 }
 
 fn setup(
@@ -33,8 +33,8 @@ fn setup(
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
     let mut image = Image::new_target_texture(
-        SCENE_COLUMNS * SPRITE_PX,
-        SCENE_ROWS * SPRITE_PX,
+        SceneSize::LIVE.columns * SPRITE_PX,
+        SceneSize::LIVE.rows * SPRITE_PX,
         TextureFormat::Rgba8UnormSrgb,
         None,
     );
@@ -65,7 +65,7 @@ fn setup(
     ));
 }
 
-/// The camera takes in exactly the view of the map, and the picture covers the same place.
+/// The camera takes in exactly the map with its fog, and the picture covers the same place.
 fn place(
     owner: NonSend<HostOwner>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -80,12 +80,16 @@ fn place(
     };
     let shown = match (&owner.play, window.single()) {
         (Some(play), Ok(window)) if viewport.size.min_element() > 0 => {
-            let (width, height) = play.view.scene().view().viewport_px();
-            let scene = UVec2::new(width, height);
+            let fogged = play.view.scene().fogged();
+            let scene = UVec2::from(play.view.scene().shown_px());
             let size = viewport.size.as_vec2();
             let centre = viewport.scene_offset(scene) + (scene.as_vec2() - size) * 0.5;
             let ambient = play.view.scene().sprites().lighting.ambient;
-            let void = super::void_colour(play.view.floor(), ambient);
+            let void = if fogged {
+                fog::mist(ambient)
+            } else {
+                super::void_colour(play.view.floor(), ambient)
+            };
             Some((scene.as_vec2(), centre, window.scale_factor(), void))
         }
         _ => None,
@@ -121,6 +125,38 @@ fn place(
         if transform.translation != next {
             transform.translation = next;
         }
+    }
+}
+
+/// Keeps one texel to a pixel of the sprites when the map shows more or fewer tiles.
+fn follow_zoom(
+    owner: NonSend<HostOwner>,
+    picture: Query<&MeshMaterial2d<ColorMaterial>, With<Picture>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    let (Some(play), Ok(material)) = (&owner.play, picture.single()) else {
+        return;
+    };
+    let SceneSize { columns, rows } = play.view.scene().size();
+    let size = UVec2::new(columns, rows) * SPRITE_PX;
+    let Some(image) = materials
+        .get(&material.0)
+        .and_then(|material| material.texture.clone())
+        .filter(|image| images.get(image).is_some_and(|image| image.size() != size))
+    else {
+        return;
+    };
+    if let Some(mut image) = images.get_mut(&image) {
+        image.resize(Extent3d {
+            width: size.x,
+            height: size.y,
+            depth_or_array_layers: 1,
+        });
+    }
+    // The material holds the old texture until it is prepared again.
+    if let Some(material) = materials.get_mut(&material.0) {
+        material.into_inner();
     }
 }
 

@@ -239,7 +239,13 @@ impl PlayView {
                                 predicted,
                                 duration,
                             )
-                            .zip(previous.map(|(_, started)| started))
+                            .zip(previous)
+                            .map(|(glide, (drawn, started))| {
+                                // A late answer with a longer step does not pull a player back
+                                // who already stands on the new tile.
+                                let stands = drawn.finished(now.saturating_duration_since(started));
+                                (if stands { drawn } else { glide }, started)
+                            })
                         })
                         .flatten();
                 } else {
@@ -363,13 +369,17 @@ impl PlayView {
             [0.; 2]
         };
         let side = f64::from(view.tile_px());
-        Some(oteryn_renderer::TileCoord::new(
+        let tile = oteryn_renderer::TileCoord::new(
             view.origin()
                 .x
                 .checked_add(((x - f64::from(dx)) / side).floor() as i32)?,
             view.origin()
                 .y
                 .checked_add(((y - f64::from(dy)) / side).floor() as i32)?,
-        ))
+        );
+        // Nothing is known about a tile beyond the ones that the server keeps current.
+        crate::scene::SceneSize::LIVE
+            .reaches((self.own.x, self.own.y), (tile.x, tile.y))
+            .then_some(tile)
     }
 }

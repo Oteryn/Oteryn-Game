@@ -8,7 +8,7 @@
   "capability": 809,
   "entry_owner": "native",
   "entry": "features/0023-presentation/actor_hud.rs::draw",
-  "reducer": "features/0023-presentation/actor_hud.rs::npc_badge",
+  "reducer": "features/0023-presentation/npc_icons.rs::draw",
   "test": "features/0023-presentation/actor_hud.rs::npc_badges_distinguish_services",
   "push_messages": [
     "WorldSpatialEntities"
@@ -18,6 +18,6 @@
     "protocol": "Session spatial field 18 requires actor names and capability 809.",
     "input": "Services are server observations.",
     "settings": "The existing NPC icon setting applies.",
-    "view": "The actor HUD draws a service badge beside the NPC."
+    "view": "The actor HUD draws a service icon beside the NPC."
   }
 }

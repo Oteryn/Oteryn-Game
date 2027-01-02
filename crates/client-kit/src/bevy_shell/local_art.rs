@@ -42,15 +42,17 @@ impl Art {
     }
 }
 
-/// The speech bubble of an NPC that talks, the first of the four marks, in the upper left corner of
-/// a clear 32x32 cell.
-pub fn npc_talk_mark() -> Option<Vec<u8>> {
-    talk_mark(&LocalArt::from_env())
+/// The marks of NPCs, each in the upper left corner of a clear 32x32 cell: the speech bubbles of
+/// one that talks, trades, travels and serves in a house.
+pub fn npc_marks() -> [Option<Vec<u8>>; 4] {
+    marks_of(&LocalArt::from_env())
 }
 pub const NPC_MARKS: Art = Art::new("images/creatures/hud/flags/npc-categories.png", 72, 18);
-pub fn talk_mark(art: &LocalArt) -> Option<Vec<u8>> {
-    art.sheet([32; 2], &[(NPC_MARKS, [0, 0, 18, 18], [0; 2])])?
-        .data
+pub fn marks_of(art: &LocalArt) -> [Option<Vec<u8>>; 4] {
+    [0, 18, 36, 54].map(|left| {
+        art.sheet([32; 2], &[(NPC_MARKS, [left, 0, 18, 18], [0; 2])])?
+            .data
+    })
 }
 
 /// A picture that the client uses. Its handle stays the same when its content changes, so every

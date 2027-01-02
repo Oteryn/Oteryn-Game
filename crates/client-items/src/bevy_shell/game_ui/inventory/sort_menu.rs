@@ -83,9 +83,8 @@ pub fn open(
     let choices = ui.choices();
     if ui.sort_seeded != Some((launch.generation, option)) {
         ui.sort_seeded = Some((launch.generation, option));
-        let chosen = choices.nested.filter(|(under, _)| *under == option);
         play.link
-            .seed_container_sort_recursive(chosen.map_or(option, |(_, nested)| nested));
+            .seed_container_sort_recursive(ui.sorts_nested(option));
     }
     let mode = play.link.container_manual_sort_mode();
     let nested = play.link.container_sort_panel().fields[3] == "1";

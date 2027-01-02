@@ -164,20 +164,21 @@ impl Picture {
     }
 }
 
-/// Every run of one colour is one quad.
-fn paint(
+/// Draws a picture of `width` by `height` texels. Every run of one colour is one quad.
+pub fn paint(
     batch: &mut SpriteBatch,
     atlas: &AtlasImage,
+    [width, height]: [usize; 2],
     texel: impl Fn(usize, usize) -> Option<[u8; 3]>,
     at: [f32; 2],
     scale: f32,
 ) -> Result<(), BatchError> {
-    for y in 0..ICON_PX {
+    for y in 0..height {
         let mut x = 0;
-        while x < ICON_PX {
+        while x < width {
             let start = x;
             let colour = texel(x, y);
-            while x < ICON_PX && texel(x, y) == colour {
+            while x < width && texel(x, y) == colour {
                 x += 1;
             }
             if let Some(colour) = colour
@@ -220,7 +221,7 @@ pub fn summon(
         b'o' => Some(colour),
         other => levels(other),
     };
-    paint(batch, atlas, texel, at, scale)
+    paint(batch, atlas, [ICON_PX; 2], texel, at, scale)
 }
 
 impl Scene {
@@ -243,7 +244,14 @@ impl Scene {
                 let below = 5. + 3. * f32::from(rows) + ICON_STEP * index as f32;
                 let at = [x + 27. * scale, y + below * scale];
                 let picture = picture(icon.category, icon.id);
-                paint(sprites, atlas, |x, y| picture.texel(x, y), at, scale)?;
+                paint(
+                    sprites,
+                    atlas,
+                    [ICON_PX; 2],
+                    |x, y| picture.texel(x, y),
+                    at,
+                    scale,
+                )?;
                 if let Some(count) = &icon.count {
                     count.draw(
                         sprites,

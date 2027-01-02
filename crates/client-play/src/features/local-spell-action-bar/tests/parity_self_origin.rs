@@ -172,3 +172,91 @@ fn opted_in_spell_cursor_hotkey_uses_position() -> Result<(), Box<dyn std::error
     }
     Ok(())
 }
+
+/// "alana sio" without a name takes the speaker out of the house. The server wants the name, so
+/// the typed words, the text key and the spell key name the own character.
+#[test]
+fn alana_sio_without_a_name_names_the_own_character() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use crate::play::{BarAction, SpellAim, mailbox::lock};
+    use oteryn_client_runtime::chat::{ChatIntent, ChatSpeechMode};
+    use oteryn_client_ui::chat::Mode;
+    use oteryn_session::actor_spell_v2::decode_parameter_spell_cast_intent;
+    use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = view()?;
+    link.party_own_character("Ari Stone");
+    outbox.chat_initialize(true);
+    let mut said = |link: &crate::play::PlayLink| {
+        lock(&link.mailbox).chat.pending = false;
+        std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+            PlayCommand::ChatPublic(ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text,
+            }) => Some(text),
+            _ => None,
+        })
+    };
+    for (typed, sent) in [
+        ("Alana Sio ", "alana sio \"Ari Stone\""),
+        ("alana sio Bob", "alana sio Bob"),
+        ("alana sio \"Bob Hill\"", "alana sio \"Bob Hill\""),
+        ("alana", "alana"),
+    ] {
+        link.chat_text(typed.into());
+        link.chat_request(Mode::Say, "");
+        assert_eq!(said(&link).as_deref(), Some(sent));
+    }
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::Text {
+            text: "alana sio".into(),
+            send_automatically: true,
+        }
+    ));
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "tick")?;
+    assert_eq!(said(&link).as_deref(), Some("alana sio \"Ari Stone\""));
+
+    let kick = SpellCatalogEntry {
+        cast_index: 73,
+        name: "Kick Player from House".into(),
+        words: "alana sio".into(),
+        level: 1,
+        mana: 0,
+        mana_percent: false,
+        soul: 0,
+        learned: true,
+        available: true,
+        cooldown_groups: vec![],
+        rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
+    };
+    outbox.spell_catalog_initialize(
+        true,
+        Some(encode_catalog(std::slice::from_ref(&kick)).map_err(|error| format!("{error:?}"))?),
+    )?;
+    lock(&link.mailbox).bar_actions.parameters_selected = true;
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::Spell {
+            name: kick.name,
+            words: kick.words,
+            aim: SpellAim::Target,
+        }
+    ));
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "tick")?;
+    let cast = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| match command {
+            PlayCommand::Feature(command) => {
+                decode_parameter_spell_cast_intent(&command.payload).ok()
+            }
+            _ => None,
+        })
+        .ok_or("no parameter cast")?;
+    assert_eq!(cast.intent.spell.get(), 73);
+    assert_eq!(cast.parameter.as_deref(), Some("Ari Stone"));
+    Ok(())
+}

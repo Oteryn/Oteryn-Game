@@ -23,7 +23,7 @@ use crate::{
         owner::HostOwner,
         ui::Skins,
     },
-    play::feature_0049_house::state::Panel,
+    play::feature_0049_house::state::{Panel, SpellList},
 };
 use bevy::{
     input::keyboard::KeyboardInput,
@@ -55,6 +55,10 @@ struct Draft {
     list: usize,
     /// "x y floor" of the door the player stands at.
     door: String,
+    /// The door is the one in front of the player, as a spell takes it.
+    ahead: bool,
+    /// The player's own cell, which has the door of the spell if the cell in front has none.
+    here: Option<String>,
 }
 
 /// The command whose answer the tab waits for.
@@ -103,6 +107,8 @@ pub struct HouseWindow {
     /// The town and the player's own houses are still to be asked for.
     pub query: bool,
     pub own: bool,
+    /// The access list a spell opened, until the houses of its town are here.
+    wanted: Option<SpellList>,
     pub form: Option<Act>,
     draft: Draft,
     /// Counts the forms, so that a new one is drawn.
@@ -162,6 +168,13 @@ impl HouseWindow {
             repaint: true,
             ..Self::default()
         };
+    }
+    /// Opens the tab at the town of the house whose access list a spell opened.
+    fn open_spell_list(&mut self, list: SpellList, generation: u64) {
+        self.navigate(true, generation);
+        self.filter.town = rows::town_number(list.town);
+        self.query = self.filter.town != 0;
+        self.wanted = Some(list);
     }
     pub fn house(&self) -> Option<&House> {
         let chosen = self.chosen.as_ref()?;
@@ -279,6 +292,15 @@ pub fn keyboard(
             .is_some_and(|play| !play.view.gameplay_input_blocked(&play.link))
     {
         state.navigate(true, generation);
+    }
+    // The player may still write in the chat, where the words of the spell were typed.
+    if !owner.input_locked()
+        && (state.open || !guard.locks_input())
+        && let Some(play) = &owner.play
+        && !play.view.gameplay_input_blocked(&play.link)
+        && let Some(list) = play.link.take_house_spell_list()
+    {
+        state.open_spell_list(list, generation);
     }
 }
 

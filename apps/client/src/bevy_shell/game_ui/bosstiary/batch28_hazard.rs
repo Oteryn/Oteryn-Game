@@ -7,6 +7,19 @@ use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
 
 const HAZARD: u32 = 169;
 const RAISE: Kind = Kind::Request(Intent::HazardRaise);
+/// The levels that have a button.
+fn choices(client: &mut Client) -> Vec<u8> {
+    let world = client.app.world_mut();
+    let mut levels: Vec<u8> = (world.query::<&Action>().iter(world))
+        .filter_map(|action| match action.kind {
+            Kind::Hazard(level) => Some(level),
+            _ => None,
+        })
+        .collect();
+    levels.sort_unstable();
+    levels
+}
+
 /// The window's text for a command that it does not send.
 const OUT_OF_RANGE: &str = "Enter valid boss, slot (1-2), or hazard level (1-12)";
 
@@ -80,6 +93,43 @@ fn the_hazard_level_rises_by_one_after_the_answer_and_stops_at_the_unlocked_one(
                 "Hazard level: 4 (unlocked 5)",
                 Some(OUT_OF_RANGE),
             )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_player_chooses_an_unlocked_hazard_level_with_one_click() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = open(size)?;
+            let mut refused = accepted(Vec::new());
+            refused.status = oteryn_session::CommandStatus::Rejected;
+            client.outbox.bevy_bosstiary_result(&refused);
+            open_tab(&mut client, BossTab::Encounter)?;
+            assert!(choices(&mut client).is_empty(), "the levels are not known");
+
+            press(&mut client, "Hazard", Kind::Request(Intent::HazardQuery))?;
+            assert!(payload(&mut client, HAZARD)?.is_empty());
+            levels(&client, 5, 1);
+            shows(&mut client, "Hazard level: 1 (unlocked 5)", None)?;
+            assert_eq!(choices(&mut client), [1, 2, 3, 4, 5]);
+
+            press(&mut client, "level 4", Kind::Hazard(4))?;
+            assert_eq!(payload(&mut client, HAZARD)?, [4]);
+            shows(&mut client, "Hazard level: 1 (unlocked 5)", None)?;
+            levels(&client, 5, 4);
+            shows(&mut client, "Hazard level: 4 (unlocked 5)", None)?;
+
+            // A choice, a step and the same choice again are three orders.
+            press(&mut client, "level 2", Kind::Hazard(2))?;
+            press(&mut client, "Raise hazard", RAISE)?;
+            press(&mut client, "level 2", Kind::Hazard(2))?;
+            for level in [2_u8, 3, 2] {
+                assert_eq!(payload(&mut client, HAZARD)?, [level]);
+                levels(&client, 5, level);
+            }
+            shows(&mut client, "Hazard level: 2 (unlocked 5)", None)?;
         }
         Ok(())
     })

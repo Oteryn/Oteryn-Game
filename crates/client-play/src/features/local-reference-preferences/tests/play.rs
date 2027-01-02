@@ -303,9 +303,9 @@ fn settings_rebind_conflicts_routes_and_survives_restart() -> Result<(), Box<dyn
     let mut play = view()?;
     play.set_preferences(restored.preferences().clone())?;
     play.set_world_viewport([960, 540])?;
-    assert_eq!(play.scene().view().tile_px(), 49);
+    assert_eq!(play.scene().view().tile_px(), 60);
     play.set_world_viewport([600, 330])?;
-    assert_eq!(play.scene().view().tile_px(), 30);
+    assert_eq!(play.scene().view().tile_px(), 36);
     assert_eq!(play.preferences().ui_scale, 125);
     std::fs::remove_file(path)?;
     Ok(())

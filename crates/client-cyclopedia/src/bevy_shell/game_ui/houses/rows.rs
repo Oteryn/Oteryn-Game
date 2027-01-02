@@ -35,7 +35,7 @@ pub const SORTS: [&str; 5] = [
     "Sort by bid",
     "Sort by auction end",
 ];
-const GUILDHALL: u64 = 3;
+pub const GUILDHALL: u64 = 3;
 const SHOP: u64 = 2;
 
 /// What the player chose above the list.
@@ -52,6 +52,12 @@ impl Filter {
         let (_, key) = TOWNS.get(self.town.checked_sub(1)?)?;
         Some(format!("oteryn:content.area.city.{key}"))
     }
+}
+
+/// The place of a town in the box above the list; 0 is no town.
+pub fn town_number(key: &str) -> usize {
+    let name = key.strip_prefix("oteryn:content.area.city.");
+    (TOWNS.iter().position(|(_, town)| name == Some(*town))).map_or(0, |index| index + 1)
 }
 
 /// A house as far as the server described it.

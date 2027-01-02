@@ -13,14 +13,15 @@ use oteryn_renderer::{
 use std::sync::Arc;
 
 /// Compatibility exports for the deterministic viewport policy.
-pub use oteryn_client_simulation::scene::{SCENE_COLUMNS, SCENE_ROWS, SCENE_TILE_PX};
+pub use oteryn_client_simulation::scene::{SCENE_COLUMNS, SCENE_ROWS, SCENE_TILE_PX, SceneSize};
 
 // A full view plus the minimap (background, terrain, creature and user marker per cell, plus own marker)
 // fits one sprite batch.
 // One floor (map cells, a marker per tile, the player and the target) fits one sprite batch.
 // The renderer also bounds the aggregate draws from the visible floors.
 const _: () = assert!(
-    ((SCENE_COLUMNS + SCAN_MARGIN as u32) * (SCENE_ROWS + SCAN_MARGIN as u32)) as usize
+    ((SceneSize::LIVE.columns + SCAN_MARGIN as u32) * (SceneSize::LIVE.rows + SCAN_MARGIN as u32))
+        as usize
         * (MAX_TILE_DRAWS + 1)
         + MAX_TILE_DRAWS
         + (31 * 29 * 4 + 1)
@@ -72,7 +73,10 @@ pub struct Scene {
     own: TileCoord,
     facing: StepDir,
     pub scroll: [f32; 2],
+    /// The live tiles, which are all that is drawn of the world as it is now.
     view: TileView,
+    /// The tiles on the map in all; the ones around `view` lie in fog.
+    shown: SceneSize,
     tiles: TileBatch,
     /// The size of the atlas that `tiles` was made for.
     tiled: (u32, u32),
@@ -143,7 +147,8 @@ impl Scene {
     ) -> Result<Self, BatchError> {
         let (x, y) = scene_origin((own.x, own.y));
         let origin = TileCoord::new(x, y);
-        let view = TileView::new(origin, SCENE_TILE_PX, SCENE_COLUMNS, SCENE_ROWS)?;
+        let SceneSize { columns, rows } = SceneSize::LIVE;
+        let view = TileView::new(origin, SCENE_TILE_PX, columns, rows)?;
         let tiles = blank_tiles(&view, world.atlas())?;
         let tiled = (world.atlas().width(), world.atlas().height());
         let visible = markers
@@ -187,6 +192,7 @@ impl Scene {
             facing,
             scroll: [0.; 2],
             view,
+            shown: SceneSize::LIVE,
             tiles,
             tiled,
             sprites: SpriteBatch::new(),
@@ -252,16 +258,6 @@ impl Scene {
 
     pub(crate) fn put_cells(&mut self, cells: SceneCells) {
         self.cache = cells.0;
-    }
-
-    pub fn set_tile_px(&mut self, tile_px: u32) -> Result<(), BatchError> {
-        if self.view.tile_px() == tile_px {
-            return Ok(());
-        }
-        self.view = TileView::new(self.view.origin(), tile_px, SCENE_COLUMNS, SCENE_ROWS)?;
-        self.tiles = blank_tiles(&self.view, self.atlas())?;
-        self.tiled = (self.atlas().width(), self.atlas().height());
-        self.rebuild_sprites()
     }
 
     pub fn set_ambient(&mut self, ambient: [u8; 3]) -> Result<(), BatchError> {
@@ -362,7 +358,7 @@ impl Scene {
 pub(crate) struct SceneCells(appearance_cache::PresentationCache);
 
 fn blank_tiles(view: &TileView, atlas: &AtlasImage) -> Result<TileBatch, BatchError> {
-    let cells = vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize];
+    let cells = vec![BLACK_CELL; (view.columns() * view.rows()) as usize];
     TileBatch::from_cells(view, atlas, &cells)
 }
 
@@ -379,8 +375,9 @@ mod actor_motion;
 mod creature_icons;
 #[cfg(bevy_shell)]
 pub use creature_icons::icon_pixels as creature_icon_pixels;
-pub(crate) use creature_icons::summon as summon_icon;
+pub(crate) use creature_icons::{paint as paint_picture, summon as summon_icon};
 mod composition;
+pub(crate) mod fog;
 #[cfg(bevy_shell)]
 pub mod hover;
 mod lights;
@@ -390,6 +387,7 @@ mod live_entities;
 mod minimap;
 mod name_layout;
 pub(crate) mod painter;
+mod zoom;
 pub(crate) use painter::{ActorSquares, FloorVisual, Square, palette_uv};
 #[path = "features/local-reference-preferences/scene_hud.rs"]
 mod reference_hud;

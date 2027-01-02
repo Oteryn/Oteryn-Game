@@ -91,16 +91,17 @@ fn creature_names_draw_the_tibia_game_font_from_the_asset_bundle()
 }
 
 #[test]
-fn the_players_own_npc_mark_gets_a_cell_of_the_atlas() -> Result<(), Box<dyn std::error::Error>> {
+fn the_players_own_npc_marks_get_cells_of_the_atlas() -> Result<(), Box<dyn std::error::Error>> {
     let tile = TileCoord::new(100, 200);
     for mark in [None, Some([7, 8, 9, 255].repeat(32 * 32))] {
         let mut scene =
             Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
-        scene.cache.npc_mark.clone_from(&mark);
+        // The first and the last mark, to see that each has a cell of its own.
+        scene.cache.npc_marks[0].clone_from(&mark);
+        scene.cache.npc_marks[3] = mark.as_ref().map(|_| [1, 2, 3, 255].repeat(32 * 32));
         scene.set_presentations_from(&[creature("Rat")?], 0, None)?;
-        let drawn = scene
-            .npc_cell()
-            .map(|cell| {
+        let drawn = scene.npc_cells().map(|cell| {
+            cell.map(|cell| {
                 let atlas = scene.atlas();
                 let uv = atlas.uv_rect(cell)?;
                 let left = (uv[0] * atlas.width() as f32).round() as usize;
@@ -108,8 +109,16 @@ fn the_players_own_npc_mark_gets_a_cell_of_the_atlas() -> Result<(), Box<dyn std
                 let at = (top * atlas.width() as usize + left) * 4;
                 Ok::<_, BatchError>(atlas.rgba()[at..at + 4].to_vec())
             })
-            .transpose()?;
-        assert_eq!(drawn, mark.map(|_| vec![7, 8, 9, 255]));
+            .transpose()
+        });
+        for (index, drawn) in drawn.into_iter().enumerate() {
+            let expected = match (index, &mark) {
+                (0, Some(_)) => Some(vec![7, 8, 9, 255]),
+                (3, Some(_)) => Some(vec![1, 2, 3, 255]),
+                _ => None,
+            };
+            assert_eq!(drawn?, expected, "{index}");
+        }
     }
     Ok(())
 }

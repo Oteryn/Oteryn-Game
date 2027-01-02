@@ -121,6 +121,10 @@ impl WindowLayout {
                 }
             }
         }
+        // An entry that was forgotten since goes from the file as well.
+        active
+            .0
+            .retain(|id, _| self.0.contains_key(id) || !before.0.contains_key(id));
         active.save(path)
     }
 
@@ -169,6 +173,23 @@ mod tests {
             WindowLayout::load(&path)?.bounds("window"),
             Some([31, 42, 640, 480])
         );
+        Ok(())
+    }
+
+    #[cfg(bevy_shell)]
+    #[test]
+    fn a_forgotten_entry_leaves_the_file_and_the_ones_of_others_stay() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("window.json");
+        let mut baseline = WindowLayout::default();
+        baseline.record("map", [10, 20, 640, 480])?;
+        let mut shared = baseline.clone();
+        shared.record("console", [0, 0, 1, 200])?;
+        shared.save(&path)?;
+        WindowLayout::default().save_edits(&path, &baseline)?;
+        let left = WindowLayout::load(&path)?;
+        assert_eq!(left.bounds("map"), None);
+        assert_eq!(left.bounds("console"), Some([0, 0, 1, 200]));
         Ok(())
     }
 

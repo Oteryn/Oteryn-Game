@@ -29,15 +29,12 @@ pub(super) const MAIN: [Row; 13] = [
     ),
     Row {
         id: "graphics.world_zoom",
-        label: "Game Window Scale (%)",
+        label: "Game Map Zoom (%)",
         editor: Editor::Number {
             read: |p| p.ui_scale,
-            // A chosen scale only shows on a map that is not fitted to the window.
-            write: |p, v| {
-                p.ui_scale = v;
-                p.graphics.fit_viewport = false;
-            },
-            min: 80,
+            // A map that fills its window shows fewer tiles above 100 and fog around it below.
+            write: |p, v| p.ui_scale = v,
+            min: 40,
             max: 180,
         },
     },

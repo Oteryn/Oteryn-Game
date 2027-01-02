@@ -136,7 +136,8 @@ pub(super) fn build_app(
     live_shaders::install(&mut app);
     local_art::skin::install(&mut app);
     login::install(&mut app);
-    crate::play::set_npc_mark(local_art::npc_talk_mark);
+    crate::play::set_npc_marks(local_art::npc_marks);
+    scene::fog::install(&mut app);
     scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
     scene::upload::install(&mut app);

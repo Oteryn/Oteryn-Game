@@ -558,6 +558,8 @@ fn native_battle_key_uses_hovered_entity_generation_without_crosshair()
     Ok(())
 }
 
+#[path = "parity_house_lists.rs"]
+mod parity_house_lists;
 #[path = "parity_multiaction.rs"]
 mod parity_multiaction;
 #[path = "parity_renamed_runes.rs"]

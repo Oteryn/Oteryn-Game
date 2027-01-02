@@ -123,7 +123,7 @@ impl PresentationCache {
         (self.graphics.clone(), self.icon_cells)
     }
 
-    pub(super) fn npc_cell(&self) -> Option<u16> {
-        self.npc_cell
+    pub(super) fn npc_cells(&self) -> [Option<u16>; 4] {
+        self.npc_cells
     }
 }

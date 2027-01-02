@@ -70,6 +70,14 @@ impl InventoryUi {
             .map(|session| session.choices)
             .unwrap_or_default()
     }
+    /// Whether a sort reaches nested containers: what the player chose under this saved option,
+    /// or else the option itself.
+    pub fn sorts_nested(&self, option: bool) -> bool {
+        self.choices()
+            .nested
+            .filter(|(under, _)| *under == option)
+            .map_or(option, |(_, nested)| nested)
+    }
     pub fn choose(&mut self, owner: &HostOwner, change: impl FnOnce(&mut Choices)) {
         if let Some(session) = &mut self.choices {
             change(&mut session.choices);

@@ -61,7 +61,7 @@ fn gauge_span_tracks_ui_scale_independently_of_map_zoom() -> Result<(), BatchErr
     assert_eq!(gauge_span(2.), (-31., 62.));
     for zoom in [32, 64] {
         let mut scene = scene(0)?;
-        scene.set_tile_px(zoom)?;
+        scene.set_zoom(zoom, crate::scene::SceneSize::MAX)?;
         let place = scene.information(None, scene.own, 1., 0.);
         assert_eq!(place.width, 31.);
     }
@@ -129,7 +129,7 @@ fn the_name_and_the_bar_stay_in_the_view() -> Result<(), BatchError> {
 fn the_bar_does_not_jump_when_the_name_reaches_the_edge() -> Result<(), BatchError> {
     for zoom in [32, 64, 96] {
         let mut scene = scene(0)?;
-        scene.set_tile_px(zoom)?;
+        scene.set_zoom(zoom, crate::scene::SceneSize::MAX)?;
         let origin = scene.view.origin();
         add(&mut scene, RAT, origin, 0);
         let (_, height) = scene.view.viewport_px();

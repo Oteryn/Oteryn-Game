@@ -202,7 +202,7 @@ impl Row {
             _ => self.value(defaults),
         };
         self.set(p, value);
-        // A zoom set by hand ends the fitted view, so the reset brings that back as well.
+        // A map that does not fill its window is part of the zoom, so the reset brings that back.
         if self.id == "graphics.world_zoom" {
             p.graphics.fit_viewport = defaults.graphics.fit_viewport;
         }
@@ -431,8 +431,15 @@ fn a_page_reset_of_graphics_brings_back_the_fitted_map() -> Result<(), Box<dyn s
     assert!(defaults.graphics.fit_viewport);
     let mut draft = defaults.clone();
     let zoom = find(Page::Graphics, "graphics.world_zoom").ok_or("zoom")?;
-    assert!(zoom.set(&mut draft, Value::Number(150)));
-    assert!(!draft.graphics.fit_viewport, "a chosen scale shows");
+    for percent in [150, 40] {
+        assert!(zoom.set(&mut draft, Value::Number(percent)));
+        assert!(
+            draft.graphics.fit_viewport,
+            "a map at {percent} fills its window"
+        );
+    }
+    // As a file of an older client has it.
+    draft.graphics.fit_viewport = false;
     for row in rows(Page::Graphics) {
         row.reset(&mut draft, &defaults);
     }
