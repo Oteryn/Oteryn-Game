@@ -32,17 +32,15 @@ pub(super) fn cast_bound(link: &crate::play::PlayLink, spell: NonZeroU32) {
         let bound = mailbox.spell_bar.bar.spell(spell);
         if let Some(index) = bound
             && !mailbox.world_input_blocked()
-            && mailbox
+            && let Some(parameter) = mailbox
                 .spell_catalog
                 .catalog
                 .entries()
                 .iter()
                 .find(|entry| entry.cast_index == index.get())
-                .is_some_and(|entry| {
-                    super::protocol::parameterless_cast_selected(&mailbox, &entry.words)
-                })
+                .and_then(|entry| super::protocol::bare_parameter(&mailbox, &entry.words))
         {
-            super::protocol::send_parameter_cast(&mut mailbox, &link.commands, index, None);
+            super::protocol::send_parameter_cast(&mut mailbox, &link.commands, index, parameter);
             return;
         }
         bound

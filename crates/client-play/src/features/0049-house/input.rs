@@ -107,7 +107,8 @@ pub(in crate::play) fn prepare(
             .map_err(str::to_owned);
     }
     let mut members = Vec::new();
-    let mut names = Vec::new();
+    // The server refuses the whole list when it names a character twice, in any case.
+    let mut names: Vec<String> = Vec::new();
     if matches!(selection, 3..=5 | 19) {
         for line in panel.fields[4]
             .lines()
@@ -116,18 +117,23 @@ pub(in crate::play) fn prepare(
         {
             // Keep a loaded member's stable identity, even after a later rename.
             let loaded = panel.model.acl_snapshot.as_ref().and_then(|snapshot| {
-                let index = snapshot.member_names.iter().position(|name| name == line)?;
+                let index = snapshot
+                    .member_names
+                    .iter()
+                    .position(|name| name.eq_ignore_ascii_case(line))?;
                 snapshot.members.get(index).copied()
             });
             if let Some(id) = loaded {
-                members.push(id);
+                if !members.contains(&id) {
+                    members.push(id);
+                }
             } else if let Ok(ids) = line
                 .split_whitespace()
                 .map(uuid)
                 .collect::<Result<Vec<_>, _>>()
             {
                 members.extend(ids);
-            } else {
+            } else if !names.iter().any(|name| name.eq_ignore_ascii_case(line)) {
                 names.push(line.to_owned());
             }
             if members.len() + names.len() > 200 {

@@ -239,7 +239,13 @@ impl PlayView {
                                 predicted,
                                 duration,
                             )
-                            .zip(previous.map(|(_, started)| started))
+                            .zip(previous)
+                            .map(|(glide, (drawn, started))| {
+                                // A late answer with a longer step does not pull a player back
+                                // who already stands on the new tile.
+                                let stands = drawn.finished(now.saturating_duration_since(started));
+                                (if stands { drawn } else { glide }, started)
+                            })
                         })
                         .flatten();
                 } else {

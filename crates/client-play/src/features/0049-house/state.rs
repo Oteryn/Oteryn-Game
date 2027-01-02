@@ -39,12 +39,15 @@ impl Panel {
                 .members
                 .iter()
                 .enumerate()
-                .map(|(index, id)| {
-                    if let Some(name) = snapshot
+                // A deleted character has no name, and the server takes no list with it.
+                .filter(|(index, _)| {
+                    snapshot
                         .member_names
-                        .get(index)
-                        .filter(|name| !name.is_empty())
-                    {
+                        .get(*index)
+                        .is_none_or(|name| !name.is_empty())
+                })
+                .map(|(index, id)| {
+                    if let Some(name) = snapshot.member_names.get(index) {
                         return name.clone();
                     }
                     let mut text = String::with_capacity(36);

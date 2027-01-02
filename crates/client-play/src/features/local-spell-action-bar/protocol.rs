@@ -174,12 +174,29 @@ pub(super) fn send_parameter_cast(
     mailbox.bar_actions.parameter_feedback = Some((message.into(), std::time::Instant::now()));
 }
 
-/// House lists and Magic Rope return private results even with no parameter.
-pub(super) fn parameterless_cast_selected(mailbox: &Mailbox, words: &str) -> bool {
-    mailbox.bar_actions.parameters_selected
-        && ["aleta grav", "aleta sio", "aleta som", "exani tera"]
-            .iter()
-            .any(|incantation| incantation.eq_ignore_ascii_case(words))
+/// The parameter of a spell that command 6380 casts from its words alone; `None` for a spell
+/// that is cast another way. House lists and Magic Rope return private results with none.
+pub(super) fn bare_parameter(mailbox: &Mailbox, words: &str) -> Option<Option<String>> {
+    if !mailbox.bar_actions.parameters_selected {
+        return None;
+    }
+    if let Some(own) = kicked_without_name(mailbox, words) {
+        return Some(Some(own.to_owned()));
+    }
+    ["aleta grav", "aleta sio", "aleta som", "exani tera"]
+        .iter()
+        .any(|incantation| incantation.eq_ignore_ascii_case(words))
+        .then_some(None)
+}
+
+/// The own name for "alana sio" without one: it takes the speaker out of the house. The server
+/// wants the name.
+pub(in crate::play) fn kicked_without_name<'a>(
+    mailbox: &'a Mailbox,
+    words: &str,
+) -> Option<&'a str> {
+    let own = mailbox.party.own_character_name.as_str();
+    (!own.is_empty() && words.trim_matches(' ').eq_ignore_ascii_case("alana sio")).then_some(own)
 }
 
 /// Whether the open chat tab says a text aloud. Chat sends the text of a selected room, private

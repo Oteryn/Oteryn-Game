@@ -98,9 +98,7 @@ pub fn caption(en: &'static str) -> &'static str {
         "Door where you stand" => "Drzwi, przy których stoisz",
         "List:" => "Lista:",
         "Players on this list:" => "Gracze na liście:",
-        "Character names or IDs, one per line" => {
-            "Imiona lub identyfikatory postaci, po jednym w wierszu"
-        }
+        "Character names, one per line" => "Imiona postaci, po jednym w wierszu",
         "Enter a unique character name or UUID per line" => {
             "Wpisz w każdym wierszu imię lub identyfikator jednej postaci, bez powtórzeń"
         }
