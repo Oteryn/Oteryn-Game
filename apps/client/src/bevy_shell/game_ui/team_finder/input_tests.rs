@@ -1,6 +1,6 @@
 use super::tests::{
     Fixture, Result, advertised, applicants_page, click, command, fixture_with_layout,
-    listing_editor, manage_team_with_layout, page, reply, shown,
+    listing_editor, manage_team_with_layout, page, reply, row, shown,
 };
 use super::*;
 use crate::play::Outbox;
@@ -94,7 +94,7 @@ fn regression_selection_has_pickable_controls_in_the_same_frame() -> Result {
     let previous_root = app.world().resource::<State>().root;
     click(&mut app, Kind::Select(1))?;
     app.update();
-    assert!(shown(&mut app, "> Second"));
+    assert!(row(&mut app, "> Second"));
     assert_eq!(app.world().resource::<State>().root, previous_root);
     let (close, node, visibility) = app
         .world_mut()
@@ -190,7 +190,7 @@ fn complete_browse(outbox: &Outbox) -> Result {
 }
 
 fn assert_browse_projected(app: &mut App) {
-    assert!(shown(app, "> First"), "browse reply remained unprojected");
+    assert!(row(app, "> First"), "browse reply remained unprojected");
     assert!(
         app.world()
             .resource::<State>()
@@ -667,7 +667,7 @@ fn regression_next_page_resets_scroll_after_same_page_refresh() -> Result {
     app.update();
     reply(&outbox, encode(101)?);
     app.update();
-    assert!(shown(&mut app, "> Team 101"));
+    assert!(row(&mut app, "> Team 101"));
     assert_eq!(offset(&app), Some(0.));
     Ok(())
 }

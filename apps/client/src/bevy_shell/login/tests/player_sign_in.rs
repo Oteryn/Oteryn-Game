@@ -38,6 +38,7 @@ mod batch31_survey;
 mod batch32_links;
 mod batch34_diagnostics;
 mod batch34_entry;
+mod batch35_picker_help;
 mod stay_signed_in;
 
 /// The folder of the recorded browser page, set only in the second run.

@@ -1,8 +1,8 @@
 //! The player's other inputs: the right button, a click on a world tile and the keyboard.
 use super::{Client, TestResult};
 use crate::bevy_shell::{
-    game_ui::{modal::ModalGuard, viewport::WorldViewport},
-    input::{ChatComposer, enter_taken, route_keyboard},
+    game_ui::{modal::ModalGuard, parts::list::List, viewport::WorldViewport},
+    input::{ChatComposer, belongs_to_window, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
 };
@@ -39,12 +39,24 @@ impl PlayerKey {
     pub const KEYPAD_ENTER: Self = Self::new(KeyCode::NumpadEnter, 88, None);
     pub const O: Self = Self::new(KeyCode::KeyO, 18, Some("o"));
     pub const W: Self = Self::new(KeyCode::KeyW, 26, Some("w"));
+    pub const SPACE: Self = Self::new(KeyCode::Space, 44, None);
+    pub const F2: Self = Self::new(KeyCode::F2, 59, None);
     pub const F5: Self = Self::new(KeyCode::F5, 62, None);
+    pub const ESCAPE: Self = Self::new(KeyCode::Escape, 41, None);
+    pub const UP: Self = Self::new(KeyCode::ArrowUp, 82, None);
+    pub const DOWN: Self = Self::new(KeyCode::ArrowDown, 81, None);
+    pub const RIGHT: Self = Self::new(KeyCode::ArrowRight, 79, None);
 
     fn logical(self) -> Key {
         match (self.code, self.text) {
             (_, Some(text)) => Key::Character(text.into()),
+            (KeyCode::Space, None) => Key::Space,
+            (KeyCode::F2, None) => Key::F2,
             (KeyCode::F5, None) => Key::F5,
+            (KeyCode::Escape, None) => Key::Escape,
+            (KeyCode::ArrowUp, None) => Key::ArrowUp,
+            (KeyCode::ArrowDown, None) => Key::ArrowDown,
+            (KeyCode::ArrowRight, None) => Key::ArrowRight,
             _ => Key::Enter,
         }
     }
@@ -100,7 +112,7 @@ pub(in crate::bevy_shell) fn creature(id: u8, x: i32, y: i32) -> WorldSpatialEnt
     }
 }
 
-/// What `input::route` decides for a key event; the window backend's own key event cannot be
+/// Hands a key event to the same function as `input::route`; the window backend's own key event cannot be
 /// built outside of it.
 fn route_key(
     In(event): In<NormalizedInputEvent>,
@@ -108,16 +120,25 @@ fn route_key(
     focus: Res<InputFocus>,
     editors: Query<Option<&ChatComposer>, With<EditableText>>,
     takes_enter: Query<(), TakesEnter>,
+    lists: Query<&List>,
     guard: ModalGuard,
 ) {
-    if enter_taken(&focus, &takes_enter, &event) {
-        return;
-    }
     let editor = focus
         .get()
         .and_then(|entity| editors.get(entity).ok())
         .map(|composer| composer.is_some());
-    route_keyboard(&mut owner, event, !guard.allows_focus(None), editor);
+    if belongs_to_window(&guard, &event, editor) {
+        return;
+    }
+    let blocked = guard.locks_input();
+    route_other(
+        &mut owner,
+        &focus,
+        (&takes_enter, &lists),
+        event,
+        blocked,
+        editor,
+    );
 }
 
 impl Client {
@@ -179,7 +200,7 @@ impl Client {
     pub fn enter_opens_chat(&mut self) -> TestResult {
         self.app.world_mut().resource_mut::<InputFocus>().clear();
         self.player_key(PlayerKey::ENTER)?;
-        assert_eq!(self.chat_mode()?, ComposerMode::Temporary);
+        assert_eq!(self.chat_mode()?, ComposerMode::On);
         Ok(())
     }
 
@@ -212,6 +233,12 @@ impl Client {
         self.move_to(point.round())?;
         self.button(ButtonState::Pressed)?;
         self.button(ButtonState::Released)
+    }
+
+    /// Clicks a physical pixel of the window with the right button.
+    pub fn player_right_click_at(&mut self, point: Vec2) -> TestResult {
+        self.move_to(point.round())?;
+        self.right_button_click()
     }
 
     /// Clicks the centre of a world tile with the left button.

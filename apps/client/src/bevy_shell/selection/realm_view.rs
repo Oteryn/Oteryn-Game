@@ -3,6 +3,7 @@ use super::route::{Entry, PingCell};
 use super::*;
 use crate::bevy_shell::login::EntryArt;
 use crate::bevy_shell::preview_selection::{Availability, capacity};
+use crate::bevy_shell::ui::sheet;
 
 const COLS: [f32; 5] = [22., 24., 14., 20., 20.];
 
@@ -48,7 +49,7 @@ pub(super) fn label(
     id
 }
 
-fn child(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+fn child(commands: &mut Commands, parent: Entity, node: impl Bundle) -> Entity {
     let id = commands.spawn(node).id();
     commands.entity(parent).add_child(id);
     id
@@ -61,14 +62,15 @@ pub(super) fn feedback(commands: &mut Commands, parent: Entity) {
         .spawn((
             Pickable::IGNORE,
             ChildOf(parent),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: percent(100.),
-                ..default()
-            },
+            sheet::styled(
+                "selection.feedback",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    ..default()
+                },
+            ),
         ))
         .id();
     fn clear(commands: &mut Commands, tint: Entity) {
@@ -132,15 +134,16 @@ pub(super) fn button(
         .spawn((
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            Node {
-                width: px(width),
-                height: px(29.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.button",
+                Node {
+                    width: px(width),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
         ))
         .id();
     if disabled {
@@ -192,23 +195,24 @@ fn list(
     let e = child(
         commands,
         parent,
-        Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_direction: if horizontal {
-                FlexDirection::Row
-            } else {
-                FlexDirection::Column
+        sheet::styled_as(
+            "selection.realm.list",
+            Node {
+                width: percent(100.),
+                flex_direction: if horizontal {
+                    FlexDirection::Row
+                } else {
+                    FlexDirection::Column
+                },
+                overflow: if horizontal {
+                    Overflow::scroll_x()
+                } else {
+                    Overflow::scroll_y()
+                },
+                max_height: px(if horizontal { 65. } else { 320. }),
+                ..default()
             },
-            overflow: if horizontal {
-                Overflow::scroll_x()
-            } else {
-                Overflow::scroll_y()
-            },
-            max_height: px(if horizontal { 65. } else { 320. }),
-            border: px(1.).all(),
-            ..default()
-        },
+        ),
     );
     commands.entity(e).insert((
         Name::new(name.to_owned()),
@@ -263,23 +267,25 @@ fn matrix_cell(
     let c = child(
         commands,
         parent,
-        Node {
-            width: percent(if compact {
-                [36., 39., 25.][col]
-            } else {
-                COLS[col]
-            }),
-            justify_content: if col == 4 {
-                JustifyContent::FlexEnd
-            } else {
-                JustifyContent::FlexStart
+        sheet::styled(
+            "selection.cell",
+            Node {
+                width: percent(if compact {
+                    [36., 39., 25.][col]
+                } else {
+                    COLS[col]
+                }),
+                justify_content: if col == 4 {
+                    JustifyContent::FlexEnd
+                } else {
+                    JustifyContent::FlexStart
+                },
+                flex_shrink: 1.,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
             },
-            min_width: px(0.),
-            flex_shrink: 1.,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        },
+        ),
     );
     label(
         commands,
@@ -308,14 +314,15 @@ pub(super) fn heading(
     let bar = child(
         commands,
         panel,
-        Node {
-            margin: UiRect::all(px(3.)),
-            height: px(25.),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "selection.heading",
+            Node {
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(bar)
@@ -323,14 +330,9 @@ pub(super) fn heading(
     label(commands, bar, sans, title, 13., Role::SelectionText);
     if !subtitle.is_empty() {
         let note = label(commands, panel, sans, subtitle, 11., Role::SelectionMuted);
-        commands.entity(note).insert(Node {
-            margin: UiRect {
-                left: px(16.),
-                top: px(12.),
-                ..default()
-            },
-            ..default()
-        });
+        commands
+            .entity(note)
+            .insert(sheet::styled("selection.subtitle", Node::default()));
     }
 }
 pub(super) fn blocked(request: u64, channel: Option<&str>) -> bool {
@@ -383,14 +385,14 @@ pub(super) fn render(
     let columns = child(
         commands,
         panel,
-        Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(9.),
-            padding: UiRect::axes(px(15.), px(7.)),
-            ..default()
-        },
+        sheet::styled(
+            "selection.realm.columns",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let world_list = list(
         commands,
@@ -417,19 +419,18 @@ pub(super) fn render(
         let b = child(
             commands,
             world_list,
-            Node {
-                width: px(0.),
-                flex_grow: 1.,
-                justify_content: JustifyContent::Center,
-                min_width: px(125.),
-                height: px(40.),
-                align_items: AlignItems::Center,
-                column_gap: px(9.),
-                padding: UiRect::horizontal(px(if compact { 7. } else { 11. })),
-                border: px(1.).all(),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "selection.world",
+                Node {
+                    width: px(0.),
+                    flex_grow: 1.,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::horizontal(px(if compact { 7. } else { 11. })),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
         );
         row_target(
             commands,
@@ -444,11 +445,7 @@ pub(super) fn render(
             let mark = child(
                 commands,
                 b,
-                Node {
-                    width: px(20.),
-                    height: px(26.),
-                    ..default()
-                },
+                sheet::styled("selection.world.mark", Node::default()),
             );
             commands.entity(mark).insert((
                 ImageNode::new(skin.world_shield.clone()),
@@ -463,12 +460,14 @@ pub(super) fn render(
         let labels = child(
             commands,
             b,
-            Node {
-                flex_direction: FlexDirection::Column,
-                min_width: px(0.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.world.labels",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
         );
         label(
             commands,
@@ -483,22 +482,25 @@ pub(super) fn render(
     let right = child(
         commands,
         columns,
-        Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
+        sheet::styled(
+            "selection.realm.channels",
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ),
     );
     let titles = child(
         commands,
         right,
-        Node {
-            width: percent(100.),
-            padding: UiRect::axes(px(10.), px(8.)),
-            border: px(1.).all(),
-            ..default()
-        },
+        sheet::styled(
+            "selection.realm.titles",
+            Node {
+                width: percent(100.),
+                ..default()
+            },
+        ),
     );
     commands
         .entity(titles)
@@ -531,19 +533,20 @@ pub(super) fn render(
         let b = child(
             commands,
             channel_list,
-            Node {
-                width: percent(100.),
-                height: px(if short && state.viewport.y < 560 {
-                    30.
-                } else {
-                    37.
-                }),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                padding: UiRect::horizontal(px(10.)),
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.channel.row",
+                Node {
+                    width: percent(100.),
+                    height: px(if short && state.viewport.y < 560 {
+                        30.
+                    } else {
+                        37.
+                    }),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
         );
         row_target(
             commands,
@@ -579,11 +582,14 @@ pub(super) fn render(
                     child(
                         commands,
                         b,
-                        Node {
-                            width: percent(100.),
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
+                        sheet::styled(
+                            "selection.channel.top",
+                            Node {
+                                width: percent(100.),
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ),
                     )
                 } else {
                     b
@@ -591,14 +597,15 @@ pub(super) fn render(
                 let name = child(
                     commands,
                     top,
-                    Node {
-                        width: percent(if phone { 36. } else { COLS[0] }),
-                        min_width: px(0.),
-                        overflow: Overflow::clip(),
-                        column_gap: px(6.),
-                        align_items: AlignItems::Baseline,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "selection.channel.name",
+                        Node {
+                            width: percent(if phone { 36. } else { COLS[0] }),
+                            overflow: Overflow::clip(),
+                            align_items: AlignItems::Baseline,
+                            ..default()
+                        },
+                    ),
                 );
                 let _ = index;
                 label(
@@ -630,12 +637,14 @@ pub(super) fn render(
                     let lower = child(
                         commands,
                         b,
-                        Node {
-                            width: percent(100.),
-                            align_items: AlignItems::Center,
-                            column_gap: px(12.),
-                            ..default()
-                        },
+                        sheet::styled(
+                            "selection.channel.lower",
+                            Node {
+                                width: percent(100.),
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ),
                     );
                     label(commands, lower, sans, "Ping", 10., Role::SelectionMuted);
                     let ping = label(commands, lower, sans, &value, 10., Role::SelectionMuted);
@@ -668,14 +677,15 @@ pub(super) fn render(
             && blocked(request.id, Some(&request.rows[i].channels[j].id))
         {
             commands.entity(b).with_child((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(0.),
-                    top: px(0.),
-                    width: percent(100.),
-                    height: percent(100.),
-                    ..default()
-                },
+                sheet::styled(
+                    "selection.channel.veil",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                ),
                 Paint(Role::SelectionRowVeil),
                 Pickable::IGNORE,
             ));
@@ -684,16 +694,18 @@ pub(super) fn render(
     let footer = child(
         commands,
         panel,
-        Node {
-            width: percent(100.),
-            justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Center,
-            flex_wrap: FlexWrap::Wrap,
-            border: UiRect::top(px(1.)),
-            padding: UiRect::axes(px(15.), px(if compact || short { 8. } else { 10. })),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "selection.realm.footer",
+            Node {
+                width: percent(100.),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                flex_wrap: FlexWrap::Wrap,
+                padding: UiRect::axes(px(15.), px(if compact || short { 8. } else { 10. })),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
     );
     commands
         .entity(footer)
@@ -784,7 +796,7 @@ pub(super) fn backdrop(
         height: percent(100.),
         ..default()
     };
-    let wall = child(commands, root, full());
+    let wall = child(commands, root, sheet::styled("selection.wall", full()));
     commands
         .entity(wall)
         .insert((Paint(Role::SelectionWall), Pickable::IGNORE));
@@ -797,18 +809,20 @@ pub(super) fn backdrop(
     let board = child(
         commands,
         root,
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(side),
-            right: px(side),
-            top: px(top),
-            bottom: px(bottom),
-            border: px(1.).all(),
-            overflow: Overflow::clip(),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        sheet::styled(
+            "selection.board",
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(side),
+                right: px(side),
+                top: px(top),
+                bottom: px(bottom),
+                overflow: Overflow::clip(),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ),
     );
     commands.entity(board).insert(Paint(Role::SelectionBoard));
     let inside = Vec2::new(
@@ -823,7 +837,7 @@ pub(super) fn backdrop(
         } else {
             Vec2::new(0.5, 0.49)
         };
-    let scene = child(commands, board, full());
+    let scene = child(commands, board, sheet::styled("selection.scene", full()));
     commands.entity(scene).insert((
         ImageNode {
             rect: Some(Rect::from_corners(origin, origin + crop)),
@@ -832,7 +846,7 @@ pub(super) fn backdrop(
         },
         Pickable::IGNORE,
     ));
-    let wash = child(commands, board, full());
+    let wash = child(commands, board, sheet::styled("selection.wash", full()));
     commands
         .entity(wash)
         .insert((Paint(Role::SelectionWash), Pickable::IGNORE));
@@ -841,27 +855,27 @@ pub(super) fn backdrop(
 pub(super) fn panel(commands: &mut Commands, directory: bool, height: f32) -> Entity {
     commands
         .spawn((
-            Name::new("selection.window"),
             TabGroup {
                 order: 5,
                 modal: true,
             },
-            Node {
-                max_width: percent(95.),
-                width: px(if directory { 572. } else { 484. }),
-                max_height: percent(if height <= 260. {
-                    100.
-                } else if height <= 420. {
-                    96.
-                } else {
-                    90.
-                }),
-                border: px(1.).all(),
-                flex_direction: FlexDirection::Column,
-                min_height: px(0.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.window",
+                Node {
+                    max_width: percent(95.),
+                    width: px(if directory { 572. } else { 484. }),
+                    max_height: percent(if height <= 260. {
+                        100.
+                    } else if height <= 420. {
+                        96.
+                    } else {
+                        90.
+                    }),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             Paint(Role::SelectionPanel),
             Surface::Panel,
             // `Paint` supplies the colours.

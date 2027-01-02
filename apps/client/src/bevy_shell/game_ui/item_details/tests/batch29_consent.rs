@@ -27,8 +27,8 @@ const LATE: EntityRef = player(6);
 /// identity.
 fn row(text: &str, target: EntityRef) -> String {
     format!(
-        "{text} Player {:032x}",
-        u128::from_be_bytes(target.identity)
+        "{text} Unknown player {:04x}",
+        u128::from_be_bytes(target.identity) & 0xffff
     )
 }
 

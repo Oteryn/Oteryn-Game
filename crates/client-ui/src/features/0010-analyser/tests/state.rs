@@ -115,7 +115,7 @@ fn every_analyser_tool_marks_a_dropped_server_feed_incomplete() {
 }
 
 #[test]
-fn analyser_recovery_discards_generation_scoped_item_settings() {
+fn analyser_recovery_discards_generation_scoped_item_details_and_keeps_the_prices() {
     let mut panel = Panel {
         selected: true,
         open: true,
@@ -135,8 +135,9 @@ fn analyser_recovery_discards_generation_scoped_item_settings() {
     panel.catalogue_pending.push(6);
     recover(&mut panel);
     assert!(panel.item_info.is_empty());
-    assert!(panel.loot_prices.is_empty());
-    assert!(panel.supply_prices.is_empty());
+    // The shell saves the prices as the player's choice: dropping them would be saved as an edit.
+    assert_eq!(panel.supply_prices.get(&6), Some(&7));
+    assert_eq!(panel.supply_cost(), 0);
     assert!(panel.catalogue_pending.is_empty());
     assert!(panel.goal_xp.is_none());
     assert_eq!(

@@ -69,8 +69,8 @@ pub(super) fn activate(
             None
         }
         Choice::Channel | Choice::Back => {
-            state.back(&request.rows);
-            None
+            // A fixed list holds one World and Channel: the chooser shows the others.
+            (!state.back(&request.rows) && state.route.fixed).then_some(SelectionAction::Worlds)
         }
         Choice::Row(_) => None,
         Choice::Play | Choice::Train => state
@@ -110,6 +110,11 @@ pub(super) fn activate(
             }
             return;
         }
+        Choice::Sort(column) => {
+            // `project` compares the saved order with the list and reorders it.
+            sort::press(&mut owner, column);
+            return;
+        }
         Choice::Account => Some(SelectionAction::AccountServices),
         Choice::Create => Some(SelectionAction::Create),
         Choice::Refresh => Some(SelectionAction::Refresh),
@@ -147,13 +152,16 @@ pub(in crate::bevy_shell) fn keyboard(
         .read()
         .filter(|key| key.state == bevy::input::ButtonState::Pressed && !key.repeat)
     {
-        if owner
+        if let Some(request) = owner
             .selection
             .topology_pending()
-            .is_some_and(|r| state.request == Some(r.id))
+            .filter(|r| state.request == Some(r.id))
         {
-            if key.key_code == KeyCode::Escape {
-                owner.cancel_login();
+            match key.key_code {
+                KeyCode::ArrowDown => state.browse_directory(true, request),
+                KeyCode::ArrowUp => state.browse_directory(false, request),
+                KeyCode::Escape => owner.cancel_login(),
+                _ => {}
             }
             continue;
         }

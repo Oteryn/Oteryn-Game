@@ -1,5 +1,6 @@
 //! Native geometry for the Oteryn login illustration, introduction and identity actions.
 use super::{front_page::*, *};
+use crate::bevy_shell::ui::sheet;
 use bevy::text::LineHeight;
 
 #[derive(Resource, Clone)]
@@ -17,6 +18,9 @@ pub(super) struct Scene(usize);
 struct Gallery([Handle<Image>; 4]);
 #[derive(Component)]
 struct SceneTitle;
+/// A button of the login page that opens a sample world.
+#[derive(Component)]
+struct SampleWorld;
 #[derive(Component)]
 enum Part {
     Panel,
@@ -27,7 +31,21 @@ enum Part {
 }
 pub(super) fn install(app: &mut App) {
     quick::install(app);
-    app.add_systems(Update, (fit, animate_actions));
+    app.add_systems(Update, (fit, animate_actions, sample_worlds));
+}
+fn sample_worlds(
+    mut commands: Commands,
+    owner: NonSend<crate::bevy_shell::owner::HostOwner>,
+    buttons: Query<(Entity, Has<InteractionDisabled>), With<SampleWorld>>,
+) {
+    let disabled = !crate::bevy_shell::preview_selection::available(&owner);
+    for (button, shown) in &buttons {
+        if disabled && !shown {
+            commands.entity(button).insert(InteractionDisabled);
+        } else if !disabled && shown {
+            commands.entity(button).remove::<InteractionDisabled>();
+        }
+    }
 }
 fn fit(
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -136,7 +154,7 @@ fn surface() -> impl Bundle {
 fn title(c: &mut Commands, parent: Entity, name: &str, font: &Handle<Font>) {
     let bar = c
         .spawn((
-            row(percent(100.), 24.),
+            sheet::styled("login.section.title", row(percent(100.), 24.)),
             Paint(Role::LoginCardTitle),
             ChildOf(parent),
         ))
@@ -158,11 +176,7 @@ fn control(c: &mut Commands, parent: Entity, width: Val, h: f32, tab: i32) -> En
         TabIndex(tab),
         Hovered::default(),
         Motion::default(),
-        Node {
-            border: UiRect::all(px(1.)),
-            column_gap: px(8.),
-            ..row(width, h)
-        },
+        sheet::styled("login.control", row(width, h)),
         Paint(Role::LoginButton),
         BoxShadow(vec![ShadowStyle {
             y_offset: px(1.),
@@ -205,23 +219,27 @@ pub(super) fn spawn(
     });
     let board = commands
         .spawn((
-            Name::new("login.frame"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(0.),
-                top: px(40.),
-                bottom: px(40.),
-                justify_content: JustifyContent::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "login.frame",
+                Node {
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             ChildOf(modal),
         ))
         .id();
-    commands.spawn((Scene(0), scene, full(), Pickable::IGNORE, ChildOf(board)));
     commands.spawn((
-        full(),
+        Scene(0),
+        scene,
+        sheet::styled("login.scene", full()),
+        Pickable::IGNORE,
+        ChildOf(board),
+    ));
+    commands.spawn((
+        sheet::styled("login.scene.shade", full()),
         Paint(Role::LoginSceneShade),
         Pickable::IGNORE,
         ChildOf(board),
@@ -229,21 +247,23 @@ pub(super) fn spawn(
     let stack = commands
         .spawn((
             Part::Panel,
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(294.),
-                align_items: AlignItems::Center,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
+            sheet::styled(
+                "login.stack",
+                Node {
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(4.),
+                    ..default()
+                },
+            ),
             ChildOf(board),
         ))
         .id();
     let word = commands
         .spawn((
             Part::Word,
-            row(px(202.), 62.),
+            sheet::styled("login.word", row(px(202.), 62.)),
             Pickable::IGNORE,
             ChildOf(stack),
         ))
@@ -261,11 +281,14 @@ pub(super) fn spawn(
     ] {
         let mut layer = commands.spawn((
             logo.clone(),
-            Node {
-                left: px(x),
-                top: px(y),
-                ..full()
-            },
+            sheet::styled(
+                "login.logo",
+                Node {
+                    left: px(x),
+                    top: px(y),
+                    ..full()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(word),
         ));
@@ -275,16 +298,15 @@ pub(super) fn spawn(
     }
     let panel = commands
         .spawn((
-            Name::new("login.window"),
-            Node {
-                width: percent(100.),
-                min_height: px(201.),
-                padding: UiRect::all(px(4.)),
-                border: UiRect::all(px(1.)),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "login.window",
+                Node {
+                    width: percent(100.),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             surface(),
             ChildOf(stack),
         ))
@@ -299,15 +321,7 @@ pub(super) fn spawn(
         ),
         TextLayout::justify(Justify::Center),
         LineHeight::Px(20.),
-        Node {
-            width: px(258.),
-            margin: UiRect {
-                top: px(20.),
-                bottom: px(8.),
-                ..default()
-            },
-            ..default()
-        },
+        sheet::styled("login.intro", Node::default()),
         ChildOf(panel),
     ));
     let nav = control(commands, board, px(175.), 30., 3);
@@ -315,21 +329,20 @@ pub(super) fn spawn(
         .entity(nav)
         .insert((
             Part::Nav,
-            Name::new("login.next_scene"),
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(18.),
-                bottom: px(15.),
-                column_gap: px(8.),
-                border: UiRect::all(px(1.)),
-                ..row(px(175.), 30.)
-            },
+            sheet::styled(
+                "login.next_scene",
+                Node {
+                    position_type: PositionType::Absolute,
+                    bottom: px(15.),
+                    ..row(px(175.), 30.)
+                },
+            ),
             Paint(Role::LoginSceneButton),
         ))
         .observe(next_scene);
     commands.spawn((
         png(images, include_bytes!("art/map.png"))?,
-        row(px(13.), 13.),
+        sheet::styled("login.next_scene.icon", row(px(13.), 13.)),
         Pickable::IGNORE,
         ChildOf(nav),
     ));
@@ -340,33 +353,34 @@ pub(super) fn spawn(
     ));
     commands.spawn((
         png(images, include_bytes!("art/chev.png"))?,
-        row(px(12.), 12.),
+        sheet::styled("login.next_scene.arrow", row(px(12.), 12.)),
         Pickable::IGNORE,
         ChildOf(nav),
     ));
     let bottom = commands
         .spawn((
             Part::Bottom,
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(15.),
-                column_gap: px(4.),
-                ..row(px(660.), 90.)
-            },
+            sheet::styled(
+                "login.bottom",
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..row(px(660.), 90.)
+                },
+            ),
             ChildOf(board),
         ))
         .id();
     for (i, name) in ["Wskazówka", "Światy w podglądzie"].iter().enumerate() {
         let section = commands
             .spawn((
-                Node {
-                    width: px(if i == 0 { 408. } else { 248. }),
-                    height: px(90.),
-                    padding: UiRect::all(px(4.)),
-                    border: UiRect::all(px(1.)),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "login.bottom.section",
+                    Node {
+                        width: px(if i == 0 { 408. } else { 248. }),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
                 surface(),
                 ChildOf(bottom),
             ))
@@ -374,17 +388,19 @@ pub(super) fn spawn(
         title(commands, section, name, sans);
         let body = commands
             .spawn((
-                Node {
-                    column_gap: px(7.),
-                    ..row(percent(100.), 55.)
-                },
+                sheet::styled(
+                    "login.bottom.row",
+                    Node {
+                        ..row(percent(100.), 55.)
+                    },
+                ),
                 ChildOf(section),
             ))
             .id();
         if i == 0 {
             commands.spawn((
                 png(images, include_bytes!("art/compass.png"))?,
-                row(px(39.), 39.),
+                sheet::styled("login.tip.icon", row(px(39.), 39.)),
                 Pickable::IGNORE,
                 ChildOf(body),
             ));
@@ -396,17 +412,14 @@ pub(super) fn spawn(
                         12.,
                         Role::LoginNote,
                     ),
-                    Node {
-                        width: px(294.),
-                        ..default()
-                    },
+                    sheet::styled("login.tip", Node::default()),
                     ChildOf(body),
                 ))
                 .id();
             let next = control(commands, body, px(22.), 25., 6);
             commands.spawn((
                 png(images, include_bytes!("art/chev.png"))?,
-                row(px(12.), 12.),
+                sheet::styled("login.tip.arrow", row(px(12.), 12.)),
                 Pickable::IGNORE,
                 ChildOf(next),
             ));
@@ -427,19 +440,26 @@ pub(super) fn spawn(
         } else {
             for (j, world) in ["Veyra", "Nerath"].iter().enumerate() {
                 let b = control(commands, body, px(112.), 43., 7 + j as i32);
+                commands.entity(b).insert(SampleWorld);
                 let shield = png(images, include_bytes!("../selection/world-shield.png"))?;
-                let mut shield =
-                    commands.spawn((shield, row(px(22.), 25.), Pickable::IGNORE, ChildOf(b)));
+                let mut shield = commands.spawn((
+                    shield,
+                    sheet::styled("login.world.shield", row(px(22.), 25.)),
+                    Pickable::IGNORE,
+                    ChildOf(b),
+                ));
                 if j == 1 {
                     shield.insert(Drawn::new(Role::LoginShieldSecond));
                 }
                 let info = commands
                     .spawn((
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(2.),
-                            ..default()
-                        },
+                        sheet::styled(
+                            "login.world.labels",
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                ..default()
+                            },
+                        ),
                         Pickable::IGNORE,
                         ChildOf(b),
                     ))
@@ -491,21 +511,20 @@ pub(super) fn actions(
         .entity(button)
         .insert((
             LoginControl::Submit,
-            Name::new("login.primary"),
             Part::Primary,
-            Node {
-                margin: UiRect::horizontal(px(12.)),
-                column_gap: px(12.),
-                border: UiRect::all(px(1.)),
-                ..row(px(260.), 34.)
-            },
+            sheet::styled(
+                "login.primary",
+                Node {
+                    ..row(px(260.), 34.)
+                },
+            ),
             Paint(Role::LoginPrimary),
         ))
         .observe(activate);
     commands.spawn((
         png(images, include_bytes!("art/lightkey.png"))?,
         Drawn::new(Role::LoginPrimaryIcon),
-        row(px(17.), 17.),
+        sheet::styled("login.primary.icon", row(px(17.), 17.)),
         Pickable::IGNORE,
         ChildOf(button),
     ));
@@ -515,13 +534,13 @@ pub(super) fn actions(
     ));
     let bar = commands
         .spawn((
-            Node {
-                margin: UiRect::all(px(12.)),
-                padding: UiRect::top(px(10.)),
-                border: UiRect::top(px(1.)),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row(px(260.), 40.)
-            },
+            sheet::styled(
+                "login.links",
+                Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(px(260.), 40.)
+                },
+            ),
             Paint(Role::LoginRule),
             ChildOf(footer),
         ))
@@ -547,13 +566,13 @@ pub(super) fn actions(
                 .insert(Paint(Role::LoginLink))
                 .remove::<BoxShadow>();
             commands.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    bottom: px(5.),
-                    width: px(75.),
-                    height: px(1.),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.link.rule",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                ),
                 Paint(Role::LoginLinkRule),
                 Pickable::IGNORE,
                 ChildOf(b),

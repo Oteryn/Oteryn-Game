@@ -68,7 +68,9 @@ fn clicking_box_page_and_row_withdraws_that_stack() -> TestResult {
                 .outbox
                 .bevy_depot_result(Some(page(3, 1, &[(75, 401, 4), (77, 402, 5)])));
 
-            let row = "Item 401 ×4 — withdraw stack";
+            let name = item_facts::label(&item_facts::Names::default(), 401);
+            let row = format!("{name} ×4 — withdraw stack");
+            let row = row.as_str();
             client.click(row, |app| button_captioned(app, row))?;
             assert_eq!(
                 depot(&mut client)?,
@@ -79,6 +81,36 @@ fn clicking_box_page_and_row_withdraws_that_stack() -> TestResult {
                     action: DepotAction::Withdraw(75),
                 }
             );
+        }
+        Ok(())
+    })
+}
+
+/// The locker of the original client leads from its depot to the stash and to the search.
+#[test]
+fn the_depot_leads_to_the_stash_and_to_the_search() -> TestResult {
+    use crate::bevy_shell::click_harness::options_page::named;
+
+    scenario(|| {
+        for (button, window) in [
+            ("Supply Stash", "stash.panel"),
+            ("Search Locker", "locker_search.panel"),
+        ] {
+            let mut client = Client::new(SIZES[0], |_, outbox| {
+                outbox.bevy_depot_initialize(true);
+                outbox.bevy_depot_search_initialize();
+                Ok(())
+            })?;
+            client.drain();
+            client.link()?.open_depot();
+            depot(&mut client)?;
+            client
+                .outbox
+                .bevy_depot_result(Some(page(1, 0, &[(11, 101, 1)])));
+            client.click(button, |app| button_captioned(app, button))?;
+            client.wait(window, |app| {
+                named(app, window).is_some() && named(app, "Depot").is_none()
+            })?;
         }
         Ok(())
     })

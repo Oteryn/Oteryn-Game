@@ -9,7 +9,7 @@ use oteryn_session::test_support::wire::{
 };
 use oteryn_session::write_frame;
 
-#[path = "../src/features/0086-house-transfer/tests/refusal_peer.rs"]
+#[path = "../../../crates/client-play/src/features/0086-house-transfer/tests/refusal_peer.rs"]
 mod refusal_peer;
 
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;

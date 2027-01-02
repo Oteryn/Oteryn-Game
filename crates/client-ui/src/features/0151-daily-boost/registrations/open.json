@@ -4,6 +4,6 @@
   "id": "0151-daily-boost-open",
   "status": "supported",
   "context": "gameplay",
-  "chord": "CTRL+B",
+  "chord": "CTRL+ALT+SHIFT+D",
   "entry": "input.rs::open_key"
 }

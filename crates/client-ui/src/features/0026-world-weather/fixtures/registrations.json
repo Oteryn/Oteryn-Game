@@ -4,7 +4,7 @@
     "kind": "panels",
     "id": "0026-world-weather-overlay",
     "status": "supported",
-    "entry": "view.rs::overlay"
+    "entry": "view.rs::sky"
   },
   {
     "mechanic": "0026-world-weather",

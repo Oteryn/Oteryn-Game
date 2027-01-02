@@ -4,7 +4,6 @@ use crate::bevy_shell::{
     click_harness::{TestResult, scenario},
     game_ui::live_client_tests::Server,
 };
-use oteryn_client_ui::achievement_notices::advancement_text;
 use oteryn_session::{
     achievement_notices::{
         AchievementEarned, AchievementWatermark, CAPABILITY_ACHIEVEMENT_NOTICES_V1,
@@ -17,22 +16,17 @@ use std::time::Instant;
 
 /// The text, the opacity and whether it is laid out, of every banner on the screen.
 fn banners(app: &mut App) -> Vec<(String, f32, bool)> {
+    let (text, alpha) = (tests::text(app), tests::alpha(app));
     let world = app.world_mut();
     world
-        .query_filtered::<(&Text, &TextColor, &Node), With<Banner>>()
+        .query_filtered::<&Node, With<Banner>>()
         .iter(world)
-        .map(|(text, colour, node)| {
-            (
-                text.0.clone(),
-                colour.0.alpha(),
-                node.display != Display::None,
-            )
-        })
+        .map(|node| (text.clone(), alpha, node.display != Display::None))
         .collect()
 }
 
-/// OTClient's `infobanner.lua`: a banner fades in for 400 ms, stays for 3000 ms and fades out for
-/// 300 ms, and the next one in the queue starts then.
+/// OTClient's `infobanner.lua`: the paper opens in 360 ms, the words fade in for 400 ms, stay for
+/// 3000 ms and fade out for 300 ms, the paper closes, and the next one in the queue starts then.
 #[test]
 fn two_banner_frames_at_once_are_shown_one_after_the_other() -> TestResult {
     scenario(|| {
@@ -87,7 +81,9 @@ fn two_banner_frames_at_once_are_shown_one_after_the_other() -> TestResult {
         }
 
         for name in ["First Steps", "Second Wind"] {
-            let text = advancement_text(name);
+            let text = format!("New Achievement: You have earned '{name}'");
+            assert_eq!(banners(&mut app), [(text.clone(), 0., true)], "{name}");
+            tests::advance(&mut app, 360);
             assert_eq!(banners(&mut app), [(text.clone(), 0., true)], "{name}");
             tests::advance(&mut app, 400);
             assert_eq!(banners(&mut app), [(text.clone(), 1., true)], "{name}");
@@ -100,7 +96,7 @@ fn two_banner_frames_at_once_are_shown_one_after_the_other() -> TestResult {
             };
             assert_eq!(*shown, text);
             assert!((0. ..0.1).contains(alpha), "{name} fades out: {alpha}");
-            tests::advance(&mut app, 1);
+            tests::advance(&mut app, 361);
         }
         assert_eq!(banners(&mut app), [(String::new(), 0., false)]);
         Ok(())

@@ -27,13 +27,8 @@ pub fn request(panel: &mut ChatPanel, mode: Mode, recipient: &str) -> Option<Cha
             text: panel.text.clone(),
         }
     } else {
-        let mode = match mode {
-            Mode::Whisper => ChatSpeechMode::Whisper,
-            Mode::Yell => ChatSpeechMode::Yell,
-            _ => ChatSpeechMode::Say,
-        };
         ChatIntent::Say {
-            mode,
+            mode: speech(mode),
             text: panel.text.clone(),
         }
     };
@@ -42,8 +37,17 @@ pub fn request(panel: &mut ChatPanel, mode: Mode, recipient: &str) -> Option<Cha
     Some(intent)
 }
 
+fn speech(voice: Mode) -> ChatSpeechMode {
+    match voice {
+        Mode::Whisper => ChatSpeechMode::Whisper,
+        Mode::Yell => ChatSpeechMode::Yell,
+        _ => ChatSpeechMode::Say,
+    }
+}
+
 /// Send the composer text to the selected channel tab; `None` while a fixed tab is selected.
-pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
+/// The voice is for a tab that takes no text of its own.
+pub fn channel_request(panel: &mut ChatPanel, voice: Mode) -> Option<ChatIntent> {
     use super::ChannelTab;
     if panel.selected
         && !panel.pending
@@ -65,7 +69,7 @@ pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
     let intent = match channel {
         // Receive-only tabs redirect typed text to local chat, as the Global client does.
         ChannelTab::Loot | ChannelTab::ServerLog | ChannelTab::Npc => ChatIntent::Say {
-            mode: ChatSpeechMode::Say,
+            mode: speech(voice),
             text,
         },
         ChannelTab::Guild => return crate::chat_guild_room::request(panel),
@@ -177,6 +181,7 @@ fn open_room(chat: &mut ChatPanel, public: &mut ChatPanel, room: ChatRoom) -> Op
     let command = room_request(chat, public, Intent::Open(room), room);
     if command.is_some() {
         chat.console.focus = Some(PendingFocus::Tab(tab));
+        chat.console.await_channel();
     } else {
         chat.feedback = public.feedback.clone();
     }
@@ -214,10 +219,13 @@ pub fn open_entry(
         private.channel = id;
     }
     let command = request(private, intent).map(ChatIntent::PrivateChannel);
-    if command.is_some() && id.is_none() {
-        chat.console.focus = Some(PendingFocus::OwnChannel);
-    } else if command.is_none() {
+    if command.is_none() {
         chat.feedback = private.feedback.clone();
+        return None;
+    }
+    chat.console.await_channel();
+    if id.is_none() {
+        chat.console.focus = Some(PendingFocus::OwnChannel);
     }
     command
 }
@@ -257,8 +265,19 @@ pub fn close_current(
     public: &mut ChatPanel,
     private: &mut Private,
 ) -> Option<ChatIntent> {
+    let tab = chat.console.current.clone()?;
+    close_channel(chat, public, private, tab)
+}
+
+/// Leave or close one channel tab, selected or not.
+pub fn close_channel(
+    chat: &mut ChatPanel,
+    public: &mut ChatPanel,
+    private: &mut Private,
+    tab: super::ChannelTab,
+) -> Option<ChatIntent> {
     use super::ChannelTab;
-    match chat.console.current.clone()? {
+    match tab {
         ChannelTab::Room(room) => {
             // The tab disappears when the server reports the room closed.
             close_room(chat, public, room)
@@ -276,7 +295,7 @@ pub fn close_current(
             command
         }
         ChannelTab::Guild => {
-            chat.console.close_current();
+            chat.console.drop_channel(&tab);
             chat.guild_open = false;
             chat.guild_motd_notice = None;
             None
@@ -286,7 +305,7 @@ pub fn close_current(
         | ChannelTab::Loot
         | ChannelTab::ServerLog
         | ChannelTab::Npc => {
-            chat.console.close_current();
+            chat.console.drop_channel(&tab);
             None
         }
     }
@@ -304,11 +323,13 @@ pub fn private_result(
     use crate::chat_private_channel::Intent;
     use oteryn_client_runtime::chat_private_channel::ChatDisposition;
     if outcome.disposition != ChatDisposition::Ok {
-        chat.console.focus = None;
+        chat.console.forget_awaited();
         return;
     }
     match (intent, channel) {
-        (Some(Intent::Join), Some(id)) => chat.console.open_channel(ChannelTab::Private(id)),
+        (Some(Intent::Join), Some(id)) => {
+            chat.console.channel_confirmed(ChannelTab::Private(id));
+        }
         (Some(Intent::Leave), Some(id)) => chat.console.drop_channel(&ChannelTab::Private(id)),
         _ => {}
     }

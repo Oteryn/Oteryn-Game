@@ -28,11 +28,10 @@ const GROUP: Duration = Duration::from_secs(4);
 /// How much of the slot is shaded, in percent.
 fn shade(app: &mut App, number: usize) -> Option<f32> {
     let entity = named(app, &format!("Action slot {number} cooldown"))?;
-    let node = app.world().get::<Node>(entity)?;
-    match node.height {
-        Val::Percent(height) if node.display != Display::None => Some(height),
-        _ => None,
+    if app.world().get::<Node>(entity)?.display == Display::None {
+        return None;
     }
+    cooldown::swept(app.world().get::<BackgroundGradient>(entity)?)
 }
 
 fn vitals(mana: u32) -> TestResult<Vec<u8>> {

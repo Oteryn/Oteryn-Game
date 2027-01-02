@@ -54,12 +54,16 @@ fn f_w08_recorded_completion_displays_the_new_mastery_and_exact_xp_bonus() -> Re
                     let (link, commands, outbox) = play_channel();
                     let task = tokio::spawn(run_session(session?, commands, outbox));
                     wait_for_panel(&link, |panel| panel.xp_selected).await?;
-                    assert!(link.animus_input(&[NormalizedInputEvent::Key {
-                        code: KeyCode::new(4)?,
-                        state: ButtonState::Pressed,
-                        modifiers: Modifiers::one(Modifier::Control),
-                        repeat: false,
-                    }]));
+                    assert!(
+                        link.animus_input(&[NormalizedInputEvent::Key {
+                            code: KeyCode::new(4)?,
+                            state: ButtonState::Pressed,
+                            modifiers: Modifiers::one(Modifier::Control)
+                                .with(Modifier::Alt)
+                                .with(Modifier::Shift),
+                            repeat: false,
+                        }])
+                    );
                     let command = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
                     let result = wire::decode_wire_envelope(COMPLETION_REPLY)?;
                     let request = wire::decode_wire_envelope(&command)?

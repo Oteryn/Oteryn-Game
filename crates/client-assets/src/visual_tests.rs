@@ -17,6 +17,7 @@ mod visual_tests {
                                 duration_min: Some(75),
                                 duration_max: Some(75),
                             }; 2],
+                            ..Default::default()
                         }),
                         ..Default::default()
                     }),

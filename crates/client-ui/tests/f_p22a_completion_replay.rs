@@ -1,6 +1,5 @@
 use oteryn_client_ui::cyclopedia_tracker::{
-    CyclopediaTrackerPanel, TrackerSort, apply_snapshot, bestiary_rows, panel_text,
-    tracker_selection,
+    CyclopediaTrackerPanel, apply_snapshot, bestiary_rows, panel_text,
 };
 
 // Domain 98 payload recorded from the production dispatch server's SnapshotChunk
@@ -16,7 +15,7 @@ const RAT: &str = "oteryn:creature.rat";
 const BEAR: &str = "oteryn:creature.bear";
 
 #[test]
-fn replayed_bestiary_completion_preserves_label_selection_and_kill_count() {
+fn replayed_bestiary_completion_preserves_label_creature_and_kill_count() {
     let mut panel = CyclopediaTrackerPanel {
         selected: true,
         bestiary_widget_open: true,
@@ -24,12 +23,8 @@ fn replayed_bestiary_completion_preserves_label_selection_and_kill_count() {
         ..Default::default()
     };
 
-    for (sort, order) in [
-        (TrackerSort::Name, [BEAR, RAT]),
-        (TrackerSort::Kills, [RAT, BEAR]),
-        (TrackerSort::Kills, [RAT, BEAR]),
-    ] {
-        panel.sort = sort;
+    // The replayed snapshot arrives again after each resume.
+    for _ in 0..3 {
         assert!(apply_snapshot(&mut panel, COMPLETION_SNAPSHOT));
         assert_eq!(panel.creature_key, RAT);
         let rows = bestiary_rows(&panel);
@@ -37,15 +32,12 @@ fn replayed_bestiary_completion_preserves_label_selection_and_kill_count() {
             rows.iter()
                 .map(|row| row.creature_key.as_str())
                 .collect::<Vec<_>>(),
-            order
+            [BEAR, RAT]
         );
-        let index = usize::from(sort == TrackerSort::Name);
-        assert_eq!(
-            tracker_selection(&panel, false, &panel.creature_key),
-            Some(index)
-        );
-        assert_eq!(rows[index].kill_count, 250);
-        assert!(rows[index].completed);
+        let rat = rows
+            .iter()
+            .find(|row| row.creature_key == panel.creature_key);
+        assert!(rat.is_some_and(|row| row.kill_count == 250 && row.completed));
         assert!(
             panel_text(&panel)
                 .lines()

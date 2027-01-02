@@ -397,6 +397,14 @@ pub struct GatedDelta {
     pub payload: Vec<u8>,
 }
 
+/// The bound of one whole wait for a server answer. Frames for other purposes do not extend it.
+#[derive(Debug, Clone, Copy)]
+struct AnswerWait {
+    until: tokio::time::Instant,
+    /// A frame arrived during the wait, so the link itself is alive.
+    heard: bool,
+}
+
 /// An admitted, joined game session that can issue the registered gameplay commands.
 ///
 /// Discipline (FND-02): every `ClientCommand` carries the admitted `connection_generation` and
@@ -455,7 +463,14 @@ pub struct Session<S> {
     world_object_overlay: Vec<WorldObjectOverlayEntry>,
     join_snapshot: JoinSnapshot,
     unusable: bool,
+    /// The cut that made the session unusable. A caller that keeps an earlier result may drop
+    /// the error, so every later call reports it again.
+    transport_loss: Option<std::io::ErrorKind>,
     command_result_pending: bool,
+    /// `Some` while a sent command waits for its answer.
+    answer_wait: Option<AnswerWait>,
+    /// Commands whose wait was given up. Their late results answer nothing.
+    unanswered: Vec<u64>,
     logout_gate: LogoutGate,
     legacy_logout_results: bool,
     last_refusal_detail: Option<item_movement::RefusalDetail>,

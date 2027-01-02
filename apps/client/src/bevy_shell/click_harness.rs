@@ -20,6 +20,7 @@ mod batch19_pointer;
 mod batch30_window;
 mod batch31_touch;
 mod checks;
+mod held_drag;
 pub(in crate::bevy_shell) mod options_page;
 mod player_input;
 pub(in crate::bevy_shell) mod player_keys;
@@ -33,6 +34,18 @@ pub(in crate::bevy_shell) type TestResult<T = ()> = Result<T, Box<dyn std::error
 
 /// The two window sizes the reachability tests cover.
 pub(in crate::bevy_shell) const SIZES: [[u32; 2]; 2] = [[1280, 720], [1920, 1080]];
+
+/// The windows the layout tests measure on: a large one and the smallest one a dialog must fit.
+/// The client starts at 1:1 there, because the sizes come from the original at 100%.
+pub(in crate::bevy_shell) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
+
+/// Lets one UI pixel be one pixel of a window of this size, as in the original at 100%.
+pub(in crate::bevy_shell) fn one_to_one(owner: &mut HostOwner, [width, height]: [u32; 2]) {
+    let size = Vec2::new(width as f32, height as f32);
+    let scale = |percent| super::render_settings::responsive_scale(size, f32::from(percent) / 100.);
+    let percent = (50..=200_u16).find(|percent| scale(*percent) == 1.);
+    owner.settings.preferences.interface_scale = percent.unwrap_or(100);
+}
 
 /// How long a control or a command may take to appear before the test reports it missing.
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -93,6 +106,9 @@ impl Client {
         view.use_shared_frontend();
         owner.play = Some(ActivePlay { view, link });
         owner.phase = Phase::Playing;
+        if SCREENS.contains(&[width, height]) {
+            one_to_one(&mut owner, [width, height]);
+        }
         prepare(&mut owner, &outbox)?;
         let options = Options {
             ui_assets: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets"),
@@ -193,18 +209,24 @@ impl Client {
     ) -> TestResult<(Entity, Rect)> {
         let end = Instant::now() + DEADLINE;
         let mut previous = None;
+        // A busy machine can spend the whole time on one frame, which proves no movement.
+        let mut frames = 0;
         loop {
+            frames += 1;
             self.app.update();
             let place = find(&mut self.app)
                 .ok_or_else(|| "is missing or disabled".to_owned())
                 .and_then(|entity| Ok((entity, self.place(entity)?)));
+            let before = previous;
             if let Ok(place) = place
                 && previous.replace(place) == Some(place)
             {
                 return Ok(place);
             }
-            if Instant::now() >= end {
-                let fault = place.err().unwrap_or_else(|| "keeps moving".into());
+            if Instant::now() >= end && frames > 5 {
+                let fault = place
+                    .err()
+                    .unwrap_or_else(|| format!("keeps moving from {before:?} to {previous:?}"));
                 return Err(format!("{}: {what} {fault}", self.size).into());
             }
             std::thread::yield_now();
@@ -246,11 +268,32 @@ impl Client {
     /// Drags from one control and releases over another, on top with the button still held.
     pub fn drag(
         &mut self,
+        from: (&str, impl Fn(&mut App) -> Option<Entity>),
+        to: (&str, impl Fn(&mut App) -> Option<Entity>),
+    ) -> TestResult {
+        self.drag_watched(from, to, |_| Ok(()))
+    }
+
+    /// As `drag`; `watch` sees the client over the target before the release.
+    pub fn drag_watched(
+        &mut self,
         (what, find): (&str, impl Fn(&mut App) -> Option<Entity>),
         (onto, target): (&str, impl Fn(&mut App) -> Option<Entity>),
+        watch: impl FnOnce(&mut App) -> TestResult,
     ) -> TestResult {
-        let (_, end) = self.shown(onto, &target)?;
-        let from = self.reach(what, find)?;
+        let deadline = Instant::now() + DEADLINE;
+        let (from, end) = loop {
+            let (_, before) = self.shown(onto, &target)?;
+            let from = self.reach(what, &find)?;
+            // The sidebar can still make room for a window while the pointer goes to the item.
+            let (_, end) = self.shown(onto, &target)?;
+            if before == end {
+                break (from, end);
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("{}: {onto} keeps moving", self.size).into());
+            }
+        };
         let to = end.center().round();
         self.button(ButtonState::Pressed)?;
         for step in 1..=4_u8 {
@@ -258,6 +301,7 @@ impl Client {
         }
         let entity = target(&mut self.app).ok_or_else(|| format!("{onto} vanished"))?;
         self.on_top(onto, entity)?;
+        watch(&mut self.app)?;
         self.button(ButtonState::Released)
     }
 }

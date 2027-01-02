@@ -4,7 +4,7 @@ use oteryn_client::play::{PlayEvent, play_channel, run_session};
 use oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1;
 use oteryn_protocol_oteryn::world_spatial::{self, StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{self as wire, ServerAcceptedValue};
-use oteryn_session::{Admission, CharacterId, Session, read_frame, write_frame};
+use oteryn_session::{Admission, CharacterId, ServerMessage, Session, read_frame, write_frame};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
@@ -113,17 +113,25 @@ async fn replay() -> Result<(), Error> {
     release_notice
         .send(())
         .map_err(|()| "peer dropped before the tutorial delta")?;
+    // A status text belongs to the map's bottom line and the Server Log, not to the tutorial.
     loop {
-        let panel = link.notices_panel();
-        if !panel.tutorial.is_empty() {
-            assert_eq!(panel.tutorial, [HOLE_HINT]);
-            break;
+        match link.poll() {
+            Some(PlayEvent::Pushed(pushed)) if !pushed.server_messages.is_empty() => {
+                let said: Vec<_> = pushed
+                    .server_messages
+                    .iter()
+                    .map(|one| &one.value)
+                    .collect();
+                assert_eq!(said, [&ServerMessage::StatusText(HOLE_HINT.into())]);
+                break;
+            }
+            Some(PlayEvent::Ended(reason)) => {
+                return Err(format!("ended before the tutorial delta: {reason:?}").into());
+            }
+            _ => tokio::task::yield_now().await,
         }
-        if let Some(PlayEvent::Ended(reason)) = link.poll() {
-            return Err(format!("ended before the tutorial delta: {reason:?}").into());
-        }
-        tokio::task::yield_now().await;
     }
+    assert!(link.notices_panel().tutorial.is_empty());
     close_peer
         .send(())
         .map_err(|()| "peer dropped before disconnect")?;

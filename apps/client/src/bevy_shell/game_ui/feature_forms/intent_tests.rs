@@ -22,6 +22,7 @@ mod pointer_tests;
 /// Types `value` into field `index` of the shown form, once the form shows the latest state.
 fn set(app: &mut App, index: usize, value: &str) {
     app.update();
+    let mut typed = false;
     for (field, mut text) in app
         .world_mut()
         .query::<(&Field, &mut EditableText)>()
@@ -29,18 +30,42 @@ fn set(app: &mut App, index: usize, value: &str) {
     {
         if field.0 == index {
             *text = EditableText::new(value);
+            typed = true;
         }
     }
+    if !typed {
+        // The window's own body offers this value as a list, a mark or a small button.
+        app.world_mut()
+            .resource_mut::<native::State>()
+            .draft(index, value);
+        services::pick(app, index, value);
+    }
+}
+
+/// Picks a row of list `list` in a window with its own body, as a press on the row does.
+fn pick(app: &mut App, list: usize, row: usize) -> TestResult {
+    app.update();
+    if !native::choose_row(app, list, row) {
+        return Err("no such list".into());
+    }
+    app.update();
+    Ok(())
 }
 
 /// The shown form's summary text once the last submit has been projected.
 fn summary(app: &mut App) -> String {
     app.update();
     app.world_mut()
-        .query_filtered::<&Text, With<Summary>>()
+        .query_filtered::<&Text, Or<(With<Summary>, With<services::Line>)>>()
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect()
+}
+
+/// All that a window with its own body tells.
+fn shown(app: &mut App) -> String {
+    app.update();
+    native::shown_lines(app.world()).join("\n")
 }
 
 fn with_link<T>(
@@ -209,12 +234,11 @@ fn exiva_refresh_stays_enabled_after_a_refused_read() -> TestResult {
 /// Add, Remove and each permission button send the payload the native window sent.
 #[test]
 fn exiva_buttons_map_to_their_requests() -> TestResult {
-    use oteryn_protocol_oteryn::exiva::PlayerList;
     let (mut app, mut commands, outbox) = capable()?;
     open_key(&mut app, crate::play::PlayLink::exiva_input, 8, ctrl())?;
     drain(&mut commands);
     let list = accepted(
-        PlayerList {
+        oteryn_protocol_oteryn::exiva::PlayerList {
             modes: 2,
             players: vec![([3; 16], "Al".into())],
         }
@@ -231,7 +255,10 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
     );
     outbox.bevy_exiva_result(&list);
     app.update();
-    set(&mut app, 1, "1");
+    click(&mut app, Some(2))?;
+    assert!(commands.try_recv().is_err(), "nobody was picked");
+    assert!(summary(&mut app).contains("Enter a player row from the list"));
+    pick(&mut app, 0, 0)?;
     click(&mut app, Some(2))?;
     let mut remove = vec![2];
     remove.extend([3; 16]);
@@ -239,13 +266,21 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
     outbox.bevy_exiva_result(&list);
     app.update();
     for row in ["5", "0", "x"] {
-        set(&mut app, 1, row);
-        click(&mut app, Some(2))?;
+        with_link(&app, |link| {
+            let form = crate::play::FeatureForm::all()
+                .iter()
+                .find(|form| form.title(link) == "Exiva permissions");
+            if let Some(form) = form {
+                link.feature_form_submit(*form, 2, vec![String::new(), row.into()]);
+            }
+        })?;
         assert!(commands.try_recv().is_err(), "row {row:?} was removed");
         assert!(summary(&mut app).contains("Enter a player row from the list"));
     }
-    for (action, bit) in (3..=7).zip(0..) {
-        click(&mut app, Some(action))?;
+    set(&mut app, 0, "");
+    for bit in 0..5 {
+        set(&mut app, 2, &(2 ^ (1 << bit)).to_string());
+        click(&mut app, Some(3))?;
         assert_eq!(
             commands.try_recv()?,
             PlayCommand::Exiva(vec![0, 2 ^ (1 << bit)])
@@ -401,8 +436,8 @@ fn item_hotkey_clear_removes_the_typed_key() -> TestResult {
     Ok(())
 }
 
-/// The Drome buttons send controls 200-204, Buy sends the typed reward and the reward
-/// buttons send the typed rank; out-of-range numbers are refused with feedback, never a panic.
+/// The Drome buttons send controls 200-204, Buy sends the chosen reward and the reward
+/// buttons send the chosen rank; a missing choice is refused with feedback, never a panic.
 #[test]
 fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
     use oteryn_protocol_oteryn::arena::{ArenaAction, DromeAction, encode_match_request};
@@ -451,13 +486,13 @@ fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
         set(&mut app, 1, reward);
         click(&mut app, Some(16))?;
         assert!(commands.try_recv().is_err(), "reward {reward:?} was bought");
-        assert!(summary(&mut app).contains("Enter a Drome reward number from 1 to 18"));
+        assert!(summary(&mut app).contains("Choose a Drome reward"));
     }
     for rank in ["", "4", "0"] {
         set(&mut app, 0, rank);
         click(&mut app, Some(5))?;
         assert!(commands.try_recv().is_err(), "rank {rank:?} was claimed");
-        assert!(summary(&mut app).contains("Enter a reward rank from 1 to 3"));
+        assert!(summary(&mut app).contains("Choose the rank of the reward"));
     }
     Ok(())
 }
@@ -467,7 +502,8 @@ fn arena_buttons_map_to_drome_and_reward_actions() -> TestResult {
 fn guild_rows_map_to_members_and_invitations() -> TestResult {
     use oteryn_client_runtime::guild::{GuildCommand, guild::GuildIntent};
     let (mut app, mut commands, outbox) = capable()?;
-    press(&mut app, 10, ctrl())?;
+    with_link(&app, |link| link.open_guild())?;
+    app.update();
     assert!(form_open(&app, "Guild")?);
     drain(&mut commands);
     outbox.bevy_guild_listed();
@@ -507,11 +543,11 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         app.update();
     }
     for (action, row, level, message) in [
-        (4, "1", "", "Enter a row number from the list"),
-        (4, "9", "", "Enter a row number from the list"),
-        (6, "3", "", "Enter a row number from the list"),
-        (10, "1", "", "Enter a member row and a rank level"),
-        (10, "9", "1", "Enter a member row and a rank level"),
+        (4, "1", "", "Choose a row in the list"),
+        (4, "9", "", "Choose a row in the list"),
+        (6, "3", "", "Choose a row in the list"),
+        (10, "1", "", "Choose a member and a rank"),
+        (10, "9", "1", "Choose a member and a rank"),
     ] {
         set(&mut app, 1, level);
         set(&mut app, 2, row);
@@ -556,7 +592,8 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
 fn guild_chat_button_opens_the_guild_room() -> TestResult {
     use oteryn_client_runtime::guild::GuildCommand;
     let (mut app, mut commands, outbox) = capable()?;
-    press(&mut app, 10, ctrl())?;
+    with_link(&app, |link| link.open_guild())?;
+    app.update();
     drain(&mut commands);
     outbox.bevy_guild_listed();
     app.update();
@@ -819,10 +856,10 @@ fn gap_0612_achievement_completion_filter_restarts_server_paging() -> TestResult
                     app.update();
                     click(&mut app, Some(2)).map_err(|e| e.to_string())?;
                     wait_for(&app, Some("Earned secret")).await?;
-                    assert!(summary(&mut app).contains("Page 2"));
+                    assert!(shown(&mut app).contains("Page 2"));
                     click(&mut app, Some(5)).map_err(|e| e.to_string())?;
                     wait_for(&app, Some("Public goal")).await?;
-                    let text = summary(&mut app);
+                    let text = shown(&mut app);
                     assert!(text.contains("42 points · 65 earned"));
                     assert!(text.contains("Page 1"));
                     assert!(text.contains("Public goal"));
@@ -832,7 +869,7 @@ fn gap_0612_achievement_completion_filter_restarts_server_paging() -> TestResult
                     app.update();
                     click(&mut app, Some(4)).map_err(|e| e.to_string())?;
                     wait_for(&app, Some("Earned again")).await?;
-                    assert!(summary(&mut app).contains("Page 1"));
+                    assert!(shown(&mut app).contains("Page 1"));
                     for payload in [&[0][..], &[0, 8, 1], &[1], &[1, 8, 1], &[0]] {
                         assert_eq!(commands.try_recv()?, (6387, payload.to_vec()));
                     }
@@ -865,7 +902,7 @@ fn hireling_management_buttons_map_to_configuration_purchases() -> TestResult {
     for row in ["9", "0", ""] {
         set(&mut app, 0, row);
         click(&mut app, Some(0))?;
-        assert!(summary(&mut app).contains("Enter a hireling number from the list"));
+        assert!(summary(&mut app).contains("Choose a hireling in the list"));
         assert_eq!(
             with_link(&app, |link| link.hireling_management_panel())?.identity,
             None
@@ -943,10 +980,14 @@ fn oversized_replacements_reject_the_entire_form_action() -> TestResult {
         // A valid sibling draft makes partial application observable even when
         // the feature would refuse the command for a separate reason.
         set(&mut app, 0, "01010101010171018101010101010101");
-        set(&mut app, 1, &"9".repeat(length));
+        // The move-out date is chosen, so its one typed text is the house.
+        let field = usize::from(title != "House move-out");
+        set(&mut app, field, &"9".repeat(length));
         for &action in actions {
             click(&mut app, Some(action))?;
             assert!(commands.try_recv().is_err(), "{title} action {action}");
+            let told = with_link(&app, |link| link.take_window_notices())?.pop_back();
+            assert_eq!(told.ok_or(title)?.text, "The text is too long.");
             let after = with_link(&app, |link| link.feature_form_view(form))?;
             assert_eq!(after.fields, before.fields, "{title} action {action}");
             assert_eq!(after.text, before.text, "{title} action {action}");

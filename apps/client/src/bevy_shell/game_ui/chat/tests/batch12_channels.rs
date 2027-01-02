@@ -54,6 +54,10 @@ fn join(size: [u32; 2], further: &[u32]) -> TestResult<Live> {
     let client = Client::new(size, |owner, _| {
         owner.play = Some(play);
         owner.settings.preferences.toolbar_order = Some(vec!["private".into()]);
+        let console = &mut owner.settings.preferences.console;
+        console.levels = false;
+        // The option that opens a tab for each private message.
+        console.auto_private_tabs = true;
         Ok(())
     })?;
     let mut live = Live { client, server };

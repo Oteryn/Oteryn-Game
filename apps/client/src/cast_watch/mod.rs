@@ -6,7 +6,7 @@ mod tests;
 #[cfg(bevy_shell)]
 mod viewer;
 use oteryn_client_ui::cast_view::Panel;
-use oteryn_session::{cast::Message, cast_viewer::CastViewerSession};
+use oteryn_session::{SessionError, cast::Message, cast_viewer::CastViewerSession};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -64,15 +64,39 @@ impl WatchLink {
     pub fn snapshot(&self) -> Option<(u64, Panel)> {
         self.state.lock().ok().map(|state| state.clone())
     }
-    pub fn chat(&self, text: String) {
-        if let Ok(mut state) = self.state.lock()
-            && !state.1.picture.chat_enabled
-        {
-            state.1.feedback = tr!("Cast chat is disabled").into();
-            state.0 = state.0.wrapping_add(1);
-            return;
+    /// Hands the text back when the cast cannot take it, so the viewer keeps the draft.
+    pub fn chat(&self, text: String) -> Option<String> {
+        if let Ok(mut state) = self.state.lock() {
+            if state.1.picture.ended {
+                return Some(text);
+            }
+            if !state.1.picture.chat_enabled {
+                Self::chat_disabled(&mut state);
+                return Some(text);
+            }
         }
-        let _ = self.commands.send(Input::Chat(text));
+        match self.commands.send(Input::Chat(text)) {
+            Err(tokio::sync::mpsc::error::SendError(Input::Chat(text))) => Some(text),
+            _ => None,
+        }
+    }
+    fn chat_disabled(state: &mut (u64, Panel)) {
+        state.1.feedback = tr!("Cast chat is disabled").into();
+        state.0 = state.0.wrapping_add(1);
+    }
+    /// The caster may switch the chat off while a message waits; the cast itself goes on.
+    fn chat_sent(&self, result: Result<(), SessionError>) -> Result<(), &'static str> {
+        match result {
+            Err(SessionError::CapabilityNotSelected { .. }) => {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|_| tr!("Watch state unavailable"))?;
+                Self::chat_disabled(&mut state);
+                Ok(())
+            }
+            result => result.map_err(|_| "Cast chat unavailable"),
+        }
     }
     pub fn leave(&self) {
         let _ = self.commands.send(Input::Leave);
@@ -157,7 +181,7 @@ async fn watch(
                 if end {return Ok(());}
             }
             input=inputs.recv()=> match input {
-                Some(Input::Chat(text))=>session.chat(&text).await.map_err(|_|"Cast chat unavailable")?,
+                Some(Input::Chat(text))=>link.chat_sent(session.chat(&text).await)?,
                 Some(Input::Leave)|None=> {let _=session.leave().await;link.apply(Message::End)?;return Ok(());}
             },
             _=keepalive.tick()=>session.keepalive().await.map_err(|_|"Watch keepalive failed")?,

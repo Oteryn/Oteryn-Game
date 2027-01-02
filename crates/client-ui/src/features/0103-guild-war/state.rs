@@ -16,6 +16,8 @@ pub struct Panel {
     pub fields: [String; 5],
     pub feedback: String,
     pub summary: String,
+    /// The wars the server named to this session, the newest first.
+    pub wars: Vec<String>,
 }
 impl Panel {
     pub fn begin(&mut self, kind: u32) -> bool {

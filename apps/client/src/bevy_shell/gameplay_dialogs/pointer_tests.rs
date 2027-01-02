@@ -420,7 +420,9 @@ fn green_bars(app: &App) -> Vec<([f32; 2], [f32; 2])> {
         .sprites()
         .instances()
         .iter()
-        .filter(|quad| [[side, 2.], [2., side]].contains(&quad.size) && green(quad.uv))
+        .filter(|quad| {
+            [[side, side / 16.], [side / 16., side]].contains(&quad.size) && green(quad.uv)
+        })
         .map(|quad| (quad.position, quad.size))
         .collect()
 }
@@ -452,13 +454,15 @@ fn follow_from_the_menu_is_sent_and_the_answer_frames_that_player_green() -> Tes
                 (view.tile_to_screen(FRIEND_TILE), view.tile_px() as f32)
             };
             let [x, y] = corner;
+            // The frame is two pixels of the artwork wide.
+            let edge = side / 16.;
             assert_eq!(
                 green_bars(&client.app),
                 [
-                    ([x, y], [side, 2.]),
-                    ([x, y + side - 2.], [side, 2.]),
-                    ([x, y], [2., side]),
-                    ([x + side - 2., y], [2., side]),
+                    ([x, y], [side, edge]),
+                    ([x, y + side - edge], [side, edge]),
+                    ([x, y], [edge, side]),
+                    ([x + side - edge, y], [edge, side]),
                 ]
             );
         }

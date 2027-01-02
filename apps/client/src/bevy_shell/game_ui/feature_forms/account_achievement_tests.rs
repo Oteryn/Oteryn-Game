@@ -42,20 +42,17 @@ fn account_achievements_form_renders_in_german() -> TestResult {
             }
             outbox.bevy_achievements_result(&mut commands, &page);
             app.update();
-            if !app
-                .world_mut()
-                .query_filtered::<&Text, With<Summary>>()
-                .iter(app.world())
-                .any(|text| text.0.lines().any(|line| line == expected))
-            {
+            if !shown_lines(app.world()).iter().any(|line| line == expected) {
                 missing.push(expected);
             }
         }
         missing.extend(
             [
                 "Suche",
-                "Filter: 0 alle, 1 regulär, 2 geheim",
-                "Sortierung: 0 Name, 1 Punkte, 2 Stufe, 3 Erhalt",
+                "Alle",
+                "Regelmäßige",
+                "Sortierung",
+                "Punkte",
                 "Alle laden",
                 "Zurück",
                 "Weiter",
@@ -65,8 +62,8 @@ fn account_achievements_form_renders_in_german() -> TestResult {
             .into_iter()
             .filter(|expected| !has_text(&mut app, expected)),
         );
-        let row = "Entdecker — Stufe 2 — 7 Punkte — Geheimer Erfolg";
-        if !summary(&mut app).contains(row) {
+        let row = "Entdecker | Geheimnis | 2 | 7";
+        if !shown_lines(app.world()).iter().any(|line| line == row) {
             missing.push(row);
         }
         assert!(missing.is_empty(), "Missing German text: {missing:?}");

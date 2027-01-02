@@ -83,12 +83,12 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
             "control-kill-tracker",
             "control-lens-help",
             "control-logout",
-            "control-manage",
             "control-manage-shortcuts",
             "control-options",
             "control-party",
             "control-player-guide",
             "control-prey",
+            "control-prey-widget",
             "control-quest-log",
             "control-quest-tracker",
             "control-skills",
@@ -96,6 +96,7 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
             "control-spellbook",
             "control-store",
             "control-task-board",
+            "control-task-tracker",
             "control-unjustified-points",
             "control-vip",
             "control-weapon-proficiency",
@@ -103,7 +104,11 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
         ]
     );
 
-    let titles: Vec<&str> = Widget::ALL.iter().map(|widget| widget.title()).collect();
+    let titles: Vec<&str> = Widget::ALL
+        .iter()
+        .filter(|widget| !matches!(widget, Widget::Container(_) | Widget::BattleExtra(_)))
+        .map(|widget| widget.title())
+        .collect();
     assert_eq!(
         titles,
         [
@@ -118,12 +123,11 @@ fn one_fixed_right_sidebar_holds_the_panel_then_the_default_widgets() -> TestRes
     Ok(())
 }
 
-#[cfg(feature = "live-ui")]
 #[test]
 fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
     use crate::bevy_shell::ui::toolbar::widget_styles::Current;
     let fixture = tempfile::tempdir()?;
-    let mut app = playing_app(fixture.path().join("live-dock.json"))?;
+    let mut app = playing_app_with(fixture.path().join("live-dock.json"), (1920, 1440), |_| {})?;
     let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
     for (raw, expected) in [
         (r#"{"Skills":{"height":348}}"#, 329.),
@@ -145,6 +149,32 @@ fn docked_style_tracks_changes_and_restores_saved_size() -> TestResult {
 }
 
 #[test]
+fn a_low_window_keeps_the_lower_widgets() -> TestResult {
+    use crate::bevy_shell::ui::toolbar::widget_styles::Current;
+    let fixture = tempfile::tempdir()?;
+    for (index, (size, expected)) in [
+        ((1280, 720), 131.),
+        ((1920, 1080), 131.),
+        ((1920, 1440), 329.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = fixture.path().join(format!("low-{index}.json"));
+        let mut app = playing_app_with(path, size, |_| {})?;
+        app.insert_resource(Current::from_json(r#"{"Skills":{"height":348}}"#).ok_or("sheet")?);
+        app.update();
+        let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
+        assert_eq!(
+            app.world().get::<Node>(body).ok_or("body")?.height,
+            px(expected),
+            "{size:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     let fixture = tempfile::tempdir()?;
     let path = fixture.path().join("chrome.json");
@@ -155,6 +185,12 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     })?;
     activate(&mut app, minimise);
     assert_eq!(frame_node(&mut app, Widget::Skills)?.height, px(MINIMISED));
+    let picture = |app: &App| {
+        app.world()
+            .get::<crate::bevy_shell::game_ui::art::ArtSlot>(minimise)
+            .map(|slot| slot.key.clone())
+    };
+    assert_eq!(picture(&app).as_deref(), Some("widget-maximise"));
     let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
     assert_eq!(
         app.world().get::<Node>(body).ok_or("body")?.display,
@@ -162,6 +198,7 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     );
     activate(&mut app, minimise);
     assert_eq!(frame_node(&mut app, Widget::Skills)?.height, Val::Auto);
+    assert_eq!(picture(&app).as_deref(), Some("widget-minimise"));
     assert_eq!(
         app.world().get::<Node>(body).ok_or("body")?.height,
         px(131.)
@@ -198,6 +235,23 @@ fn title_buttons_minimise_to_the_header_and_close_the_widget() -> TestResult {
     Ok(())
 }
 
+/// The window clears to black, so what stands beside and above the map has a ground of its own.
+#[test]
+fn nothing_beside_the_map_stays_black() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let mut app = playing_app(fixture.path().join("ground.json"))?;
+    app.update();
+    let arrow = entity_with::<SidebarArrow>(&mut app, |_| true)?;
+    let strip = app.world().get::<ChildOf>(arrow).ok_or("strip")?.parent();
+    let bar = app.world().resource::<super::super::StatusBar>().0;
+    for part in [strip, bar] {
+        let ground = app.world().get::<BackgroundColor>(part).ok_or("ground")?.0;
+        assert_eq!(ground.alpha(), 1.);
+        assert_ne!(ground, Color::BLACK);
+    }
+    Ok(())
+}
+
 #[test]
 fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestResult {
     let fixture = tempfile::tempdir()?;
@@ -212,7 +266,37 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
                 add: true,
             }
     })?;
+    let dead = |app: &App, arrow: Entity| {
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(arrow)
+            .is_some()
+    };
+    app.update();
+    assert!(!dead(&app, add_left));
     activate(&mut app, add_left);
+    app.update();
+    assert!(!dead(&app, add_left), "the second left sidebar is missing");
+    activate(&mut app, add_left);
+    app.update();
+    assert!(dead(&app, add_left), "a third left sidebar is offered");
+    let shown = |app: &App, column: Entity| {
+        app.world()
+            .get::<Node>(column)
+            .is_some_and(|node| node.display == Display::Flex)
+    };
+    assert!(shown(&app, sidebar.left_inner));
+    app.world_mut()
+        .resource_mut::<SidebarWidgets>()
+        .place(Widget::Vip, Dock::LeftInner, None);
+    app.update();
+    app.update();
+    assert_eq!(
+        pane(&mut app, sidebar.left_inner_widgets)?
+            .into_iter()
+            .map(|(widget, _)| widget)
+            .collect::<Vec<_>>(),
+        [Widget::Vip]
+    );
     assert_eq!(
         app.world().get::<Node>(sidebar.left).ok_or("left")?.display,
         Display::Flex
@@ -233,7 +317,15 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
                 add: false,
             }
     })?;
+    assert!(!dead(&app, remove_left));
     activate(&mut app, remove_left);
+    app.update();
+    assert!(!shown(&app, sidebar.left_inner) && shown(&app, sidebar.left));
+    assert_eq!(pane(&mut app, sidebar.left_inner_widgets)?, []);
+    assert!(!dead(&app, remove_left));
+    activate(&mut app, remove_left);
+    app.update();
+    assert!(dead(&app, remove_left), "no left sidebar is left to remove");
     assert_eq!(
         app.world().get::<Node>(sidebar.left).ok_or("left")?.display,
         Display::None
@@ -247,8 +339,8 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
         [
             Widget::BattleList,
             Widget::Containers,
-            Widget::Vip,
             Widget::AnalyticsSelector,
+            Widget::Vip,
             Widget::Skills,
         ]
     );
@@ -265,6 +357,7 @@ fn widgets_reorder_before_another_widget_or_at_the_end_of_a_dock() {
     let order: Vec<_> = state
         .entries
         .iter()
+        .filter(|entry| !matches!(entry.widget, Widget::Container(_) | Widget::BattleExtra(_)))
         .map(|entry| (entry.widget, entry.dock))
         .collect();
     assert_eq!(
@@ -303,7 +396,21 @@ fn the_bottom_edge_resizes_the_content_within_bounds() -> TestResult {
         button: PointerButton::Primary,
         hit: hit.clone(),
     });
-    for (distance, height) in [(25., 100.), (-1000., MIN_CONTENT), (1000., 600.)] {
+    // Another button that is pressed and let go meanwhile leaves the resize alone.
+    app.world_mut().trigger(PointerDrag {
+        entity: handle,
+        pointer: pointer.clone(),
+        button: PointerButton::Secondary,
+        distance: Vec2::new(0., 200.),
+        delta: Vec2::ZERO,
+    });
+    app.world_mut().trigger(PointerDragEnd {
+        entity: handle,
+        pointer: pointer.clone(),
+        button: PointerButton::Secondary,
+        distance: Vec2::new(0., 200.),
+    });
+    for (distance, height) in [(25., 100.), (-1000., 80.), (1000., 600.)] {
         app.world_mut().trigger(PointerDrag {
             entity: handle,
             pointer: pointer.clone(),
@@ -361,7 +468,7 @@ fn tibia_control_buttons_open_their_oteryn_windows() -> TestResult {
     let path = fixture.path().join("extra-controls.json");
     let _ = std::fs::remove_file(&path);
     let mut app = playing_app(path.clone())?;
-    // Also exercise the two optional controls that are outside the starter grid.
+    // Also exercise the optional control that is outside the starter grid.
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         let mut prefs = owner.settings.preferences.clone();
@@ -369,7 +476,7 @@ fn tibia_control_buttons_open_their_oteryn_windows() -> TestResult {
             .iter()
             .map(|id| (*id).to_owned())
             .collect();
-        order.extend(["tibia.prey_widget".to_owned(), "tibia.friends".to_owned()]);
+        order.push("tibia.friends".to_owned());
         prefs.toolbar_order = Some(order);
         owner.settings.apply(prefs);
     }
@@ -490,10 +597,16 @@ fn sidebar_scrollbars_address_their_own_widget_body() -> TestResult {
     let mut found = Vec::new();
     for (bar, children, handle) in tracks.iter(app.world()) {
         let world = app.world();
-        let body = if handle.0 == Widget::BattleList {
+        let body = if let Some(list) = handle.0.battle() {
+            let page = world.get::<BattlePage>(bar.target).ok_or("battle page")?;
+            assert_eq!(page.list, list);
+            if list == 0 {
+                let rows = world.resource::<super::super::GameRegions>().battle;
+                assert_eq!(page.rows, rows);
+            }
             assert_eq!(
                 world
-                    .get::<ChildOf>(world.resource::<super::super::GameRegions>().battle)
+                    .get::<ChildOf>(page.rows)
                     .ok_or("battle list")?
                     .parent(),
                 bar.target
@@ -542,7 +655,7 @@ fn battle_filter_host_is_outside_the_creature_scroll_area() -> TestResult {
     let fixture = tempfile::tempdir()?;
     let mut app = playing_app(fixture.path().join("pinned.json"))?;
     let battle = app.world().resource::<super::super::GameRegions>().battle;
-    let host = entity_with::<BattleFilterHost>(&mut app, |_| true)?;
+    let host = entity_with::<BattleFilterHost>(&mut app, |host| host.0 == 0)?;
     let world = app.world();
     let rows = world.get::<ChildOf>(battle).ok_or("row parent")?.parent();
     assert!(world.get::<bevy::ui_widgets::ScrollArea>(rows).is_some());
@@ -579,5 +692,48 @@ fn battle_filter_host_is_outside_the_creature_scroll_area() -> TestResult {
             (px(28.), px(3.), px(15.))
         );
     }
+    Ok(())
+}
+
+/// Measured in the original at one pixel per pixel: two rows of frame edge, twelve rows of
+/// buttons that touch each other, the dividing line below them.
+#[test]
+fn a_widget_title_lies_where_the_original_draws_it() -> TestResult {
+    let mut app = laid_out_app(1920, 1080)?;
+    let bar = entity_with::<TitleBar>(&mut app, |bar| bar.widget == Widget::BattleList)?;
+    let area = rect(&app, bar)?;
+    assert_eq!(area.height(), 15.);
+    let mut found = Vec::new();
+    for (entity, slot) in app
+        .world_mut()
+        .query::<(Entity, &art::ArtSlot)>()
+        .iter(app.world())
+    {
+        if app.world().get::<ChildOf>(entity).map(ChildOf::parent) == Some(bar) {
+            found.push((slot.key.clone(), entity));
+        }
+    }
+    let mut left = Vec::new();
+    for (key, entity) in found {
+        let icon = rect(&app, entity)?;
+        assert_eq!(
+            (icon.min.y - area.min.y, icon.max.y - area.min.y),
+            (2., 14.),
+            "{key}"
+        );
+        left.push((area.max.x - icon.min.x, key));
+    }
+    left.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let left: Vec<_> = left.iter().map(|(x, key)| (*x, key.as_str())).collect();
+    assert_eq!(
+        left[1..],
+        [
+            (64., "widget-float"),
+            (52., "battle-sort"),
+            (40., "battle-fold"),
+            (24., "widget-minimise"),
+            (12., "widget-close"),
+        ]
+    );
     Ok(())
 }

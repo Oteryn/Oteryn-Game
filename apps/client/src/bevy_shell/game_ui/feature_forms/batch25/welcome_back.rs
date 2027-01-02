@@ -1,5 +1,5 @@
 //! The Welcome-back reward: only an announced gift is claimed, by its own identity and once.
-use super::{id, press, reads};
+use super::{fits, id, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -74,6 +74,7 @@ fn an_announced_gift_is_claimed_once() -> TestResult {
                 &mut played.client,
                 "Claim one health potion for your Inbox.\nReturner reward available",
             )?;
+            fits(&mut played.client, 400.)?;
             press(&mut played.client, "Claim gift")?;
             assert_eq!(played.sent(CLAIM)?, GIFT);
             reads(

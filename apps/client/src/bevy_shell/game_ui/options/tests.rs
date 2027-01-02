@@ -70,7 +70,7 @@ fn native_slider_apply_reaches_the_existing_persistence_owner() -> TestResult {
                 .master_volume,
             37
         );
-        assert_eq!(owner.settings.preferences.audio.master_volume, 100);
+        assert_eq!(owner.settings.preferences.audio.master_volume, 25);
         let apply = app.world_mut().spawn(Control::Apply).observe(activate).id();
         app.world_mut().trigger(Activate { entity: apply });
         let owner = app.world().non_send::<HostOwner>();
@@ -143,7 +143,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
             .ok_or("draft")?
             .audio
             .master_volume,
-        100
+        25
     );
     app.world_mut().resource_mut::<OptionsState>().generation = Some(generation);
     app.world_mut().non_send_mut::<HostOwner>().cancel();
@@ -159,7 +159,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
             .preferences
             .audio
             .master_volume,
-        100
+        25
     );
     Ok(())
 }
@@ -216,9 +216,9 @@ fn foreground_game_modal_blocks_background_options_value_changes() -> TestResult
             .ok_or("draft")?
             .audio
             .master_volume,
-        100
+        25
     );
-    assert_eq!(owner.settings.preferences.audio.master_volume, 100);
+    assert_eq!(owner.settings.preferences.audio.master_volume, 25);
     Ok(())
 }
 
@@ -371,7 +371,7 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
             p.move_special_condition(0, true);
             p.move_status_entry(true, 0, true);
             p.set_language(oteryn_client_ui::localization::Language::Sv);
-            p.resource_hud.soul = false;
+            p.resource_hud.soul = true;
         });
     let reset = app.world_mut().spawn(Control::Reset).observe(activate).id();
     for page in [
@@ -420,7 +420,7 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
     );
     assert_eq!(draft.skill_order, defaults.skill_order);
     assert_eq!(draft.language(), defaults.language());
-    assert!(draft.resource_hud.soul);
+    assert!(!draft.resource_hud.soul);
     Ok(())
 }
 #[test]
@@ -489,6 +489,7 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
                 stamina: false,
                 conditions: false,
                 rest: false,
+                ..default()
             }
         );
         Ok(())
@@ -597,7 +598,7 @@ fn console_display_checkboxes_edit_independent_options() -> TestResult {
         .settings
         .sync_local_preferences(&link);
     let display = link.chat_panel().console.display;
-    assert_eq!(display.timestamp(3661), "[01:01:01 UTC] ");
+    assert_eq!(display.timestamp(3661), "01:01:01 ");
     let crate::combat_input::PlayCommand::Feature(query) = commands.try_recv()? else {
         return Err("level query".into());
     };
@@ -621,6 +622,8 @@ mod batch19_keys_transfer;
 mod batch20_pacing;
 mod batch29_every_row;
 mod batch34_theme;
+mod complete_pages;
+mod options_look;
 mod sound;
 
 #[test]
@@ -653,6 +656,9 @@ fn action_bar_visibility_edits_take_effect_in_three_rows() -> TestResult {
             assert!(!link.bar_layout().rows[3].enabled, "{id}");
             let reloaded = crate::play::SettingsState::new(Some(path.clone()));
             assert_eq!(reloaded.preferences.bar_layout.rows[0].enabled, enabled);
+            // "Show All" saves no bar that three rows have no place for.
+            assert!(!reloaded.preferences.bar_layout.rows[3].enabled, "{id}");
+            assert!(!reloaded.preferences.bar_layout.rows[4].enabled, "{id}");
         }
     }
     Ok(())
@@ -677,7 +683,7 @@ fn side_lock_switches_update_the_live_rows_at_each_dock() -> TestResult {
             .id();
         app.world_mut().trigger(ValueChange {
             source: checkbox,
-            value: false,
+            value: true,
             is_final: true,
         });
         let ok = app.world_mut().spawn(Control::Ok).observe(activate).id();
@@ -688,7 +694,7 @@ fn side_lock_switches_update_the_live_rows_at_each_dock() -> TestResult {
             .settings
             .sync_bar_actions(&link);
         for row in link.bar_layout().rows {
-            assert_eq!(row.locked, row.dock != dock, "{id}");
+            assert_eq!(row.locked, row.dock == dock, "{id}");
         }
     }
     Ok(())
@@ -903,6 +909,8 @@ fn basic_groups_use_the_same_real_controls_as_their_advanced_pages() {
             "action_bars.right_2",
             "action_bars.right_3",
             "game_window.loot_style",
+            "interface.scale",
+            "graphics.world_zoom",
             "graphics.antialiasing",
             "graphics.fullscreen",
             "sound.master",

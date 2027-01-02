@@ -111,8 +111,11 @@ fn public_channel_commands_leave_the_outbox_and_server_state_updates_the_panel()
                 };
                 assert!(link.chat_public_input(&[event]));
                 assert!(link.chat_public_panel().open);
+                // As in OTClient, a line shows its speaker and no room label by default.
                 assert!(
-                    panel_text(&link.chat_public_panel()).contains("[World] Other Player: welcome")
+                    panel_text(&link.chat_public_panel())
+                        .lines()
+                        .any(|line| line == "Other Player: welcome")
                 );
                 link.chat_public_request(Intent::Open(ChatRoom::Tutor));
                 wait_for(&link, |panel| panel.rooms.contains(ChatRoom::Tutor)).await?;
@@ -132,7 +135,8 @@ fn public_channel_commands_leave_the_outbox_and_server_state_updates_the_panel()
                 .await?;
                 assert!(
                     panel_text(&link.chat_public_panel())
-                        .contains("[Tutor] Player One: hello tutors")
+                        .lines()
+                        .any(|line| line == "Player One: hello tutors")
                 );
                 link.chat_public_request(Intent::Close(ChatRoom::Tutor));
                 wait_for(&link, |panel| {

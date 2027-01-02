@@ -87,6 +87,15 @@ fn inventory_tooltip_obeys_delay_preferences_and_current_stack() -> TestResult {
     {
         use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
         use oteryn_client_ui::inspection::{InspectedItem, Reply, Request};
+        // The item's name is there before anybody inspected it.
+        outbox.bevy_item_named(42, "silver sword");
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == "silver sword\nCount: 12")
+        );
         let owner = app.world().non_send::<HostOwner>();
         let link = &owner.play.as_ref().ok_or("play")?.link;
         link.bevy_item_details_selected(true);
@@ -117,8 +126,7 @@ fn inventory_tooltip_obeys_delay_preferences_and_current_stack() -> TestResult {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0
-                == "Silver sword\nAttack: 25\nCount: 12\nRight-click for Look and item actions")
+            .any(|text| text.0 == "Silver sword\nAttack: 25\nCount: 12")
     );
     let mut preferences = app
         .world()
@@ -139,7 +147,7 @@ fn inventory_tooltip_obeys_delay_preferences_and_current_stack() -> TestResult {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Count: 4\nRight-click for Look and item actions")
+            .any(|text| text.0 == "Count: 4")
     );
     inventory(&outbox, vec![]);
     app.update();
@@ -199,12 +207,6 @@ fn equipment_and_open_container_cells_receive_tooltips() -> TestResult {
         .map(|text| text.0.clone())
         .collect::<Vec<_>>();
     texts.sort();
-    assert_eq!(
-        texts,
-        vec![
-            "Count: 2\nRight-click for Look and item actions",
-            "Count: 3\nRight-click for Look and item actions",
-        ]
-    );
+    assert_eq!(texts, vec!["Count: 2", "Count: 3",]);
     Ok(())
 }

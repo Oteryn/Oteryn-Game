@@ -102,7 +102,7 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
         has_more: false,
         rows: vec![StashRow {
             handle: [21; 16],
-            definition_key: "oteryn:item.weapon.club.mace".into(),
+            definition_key: "oteryn:item.tibia.i3286".into(),
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
@@ -112,8 +112,8 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
     })
     .map_err(fault)?;
     live.reply(id, CommandStatus::Accepted, &reply)?;
-    live.client
-        .option_reads(&format!("oteryn:item.weapon.club.mace (r1) × {quantity}"))
+    let name = format!("Item 3286 × {quantity}");
+    live.client.wait(&name, |app| listed(app, &name).is_some())
 }
 
 fn press(live: &mut Live, caption: &str) -> TestResult {
@@ -130,7 +130,8 @@ fn asked(live: &mut Live, request: ContainerRequest) -> TestResult<u64> {
 
 /// Chooses the second bag and asks for its quote; returns the number of the request.
 fn preview_the_second_bag(live: &mut Live) -> TestResult<u64> {
-    press(live, "Stow item 2002 × 1")?;
+    let bag = item_facts::label(&item_facts::Names::default(), 2002);
+    press(live, &format!("Stow {bag} × 1"))?;
     press(live, "Preview whole container")?;
     asked(
         live,

@@ -26,6 +26,8 @@ pub struct Panel {
     pub reset_at: [u64; 14],
     pub party_split_error: Option<&'static str>,
     pub party_import: Option<super::party_import::Summary>,
+    /// Imported while a party read was on its way; that older answer leaves the import alone.
+    pub party_import_newer: bool,
     pub boss_drops: std::collections::VecDeque<super::bosses::Drop>,
     pub boss_drops_truncated: bool,
     pub tool: Tool,
@@ -49,6 +51,8 @@ pub struct Panel {
     pub received_chart: Series,
     pub input_types: std::collections::BTreeMap<u32, u64>,
     pub input_sources: std::collections::BTreeMap<(u8, u32), u64>,
+    /// The same amounts for each element of a source.
+    pub input_source_types: std::collections::BTreeMap<((u8, u32), u32), u64>,
     pub impact_types: std::collections::BTreeMap<u32, u64>,
     pub loot: std::collections::BTreeMap<u32, ItemStats>,
     pub auto_track_value: u64,
@@ -76,6 +80,8 @@ pub struct Panel {
     pub supply_quote_refusals: u8,
     pub npc_prices_pending: Vec<u32>,
     pub loot_sources: std::collections::BTreeMap<u32, super::PriceSource>,
+    /// Items whose source behind an own value is the market.
+    pub loot_market: std::collections::BTreeSet<u32>,
     pub loot_prices: std::sync::Arc<std::collections::BTreeMap<u32, u64>>,
     pub price_input: [String; 2],
     pub omitted_items: u64,
@@ -99,6 +105,26 @@ pub struct Panel {
     pub healing: u64,
     pub received: u64,
     pub dropped: u64,
+}
+
+impl Panel {
+    /// The settings the player keeps per character; automatic tracking belongs to one hunt.
+    pub fn take_preferences(&mut self) -> Self {
+        let automatic = std::mem::take(&mut self.auto_tracked);
+        let mut tracked = std::mem::take(&mut self.loot_tracked);
+        tracked.retain(|item| !automatic.contains(item));
+        Self {
+            display: std::mem::take(&mut self.display),
+            auto_track_value: self.auto_track_value,
+            loot_tracked: tracked,
+            loot_only_tracked: self.loot_only_tracked,
+            loot_sources: std::mem::take(&mut self.loot_sources),
+            loot_market: std::mem::take(&mut self.loot_market),
+            loot_prices: std::mem::take(&mut self.loot_prices),
+            supply_prices: std::mem::take(&mut self.supply_prices),
+            ..Self::default()
+        }
+    }
 }
 
 /// Dedicated cyclopedia and analytics views over the same confirmed session facts.

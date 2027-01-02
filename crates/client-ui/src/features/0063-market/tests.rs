@@ -447,3 +447,51 @@ fn a_refused_legacy_book_does_not_keep_another_listings_page() -> Result<(), &'s
     assert_eq!(panel.page, 0);
     Ok(())
 }
+
+/// An offer sold in part between two reads of the book shows what is left of it.
+#[test]
+fn a_later_page_corrects_the_amount_of_a_shown_offer() -> Result<(), String> {
+    use oteryn_client_runtime::market::market_details::encode_reply;
+    let mut offer = [7; 16];
+    offer[6] = 0x70;
+    offer[8] = 0x80;
+    let row = |amount| market::MarketRow {
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
+        offer,
+        definition: 42,
+        side: 2,
+        amount,
+        price: 100,
+        state: 1,
+        anonymous: false,
+    };
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    for (page, amount) in [(0, 9), (1, 4)] {
+        let query = details::Query::Book {
+            definition: 42,
+            page,
+        };
+        let command = details::request(&mut panel, query).ok_or("book request")?;
+        let payload = encode_reply(&details::Reply::Book {
+            definition: 42,
+            page,
+            rows: vec![row(amount)],
+            statistics: details::Statistics {
+                definition: 42,
+                as_of_us: 2_592_000_000_000,
+                ..Default::default()
+            },
+            has_next: page == 0,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        details::apply(&mut panel, &command, CommandStatus::Accepted, &payload);
+    }
+    assert_eq!(panel.page, 1);
+    assert_eq!(panel.rows, vec![row(4)]);
+    Ok(())
+}

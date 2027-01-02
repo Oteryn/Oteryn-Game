@@ -62,7 +62,7 @@ pub(super) fn console(size: [u32; 2]) -> TestResult<Live> {
     Ok(live)
 }
 
-fn status(live: &mut Live, base: u64, text: &str) -> TestResult {
+pub(super) fn status(live: &mut Live, base: u64, text: &str) -> TestResult {
     let payload = zones_nologout::encode_server_message(&ServerMessage::StatusText(text.into()))
         .map_err(|error| format!("{error:?}"))?;
     live.server
@@ -188,19 +188,24 @@ fn status_and_look_texts_are_in_the_server_log_and_party_loot_in_the_loot_tab() 
 /// OTClient's `displayMessage` puts a loot text into the Loot tab while that tab is open.
 #[test]
 fn the_players_own_loot_text_is_in_the_loot_tab() -> TestResult {
-    const OWN: &str = "Loot of a rat: 3 gold coins, a cheese.";
+    const OWN: &str = "Loot of a rat: 3 gold coins,";
+    const REST: &str = "a cheese.";
     const LAST: &str = "Your depot is full.";
     scenario(|| {
         for size in SIZES {
             let mut live = console(size)?;
             status(&mut live, 0, OWN)?;
-            status(&mut live, 1, LAST)?;
+            status(&mut live, 1, REST)?;
+            status(&mut live, 2, LAST)?;
             open(&mut live, &SERVER_LOG)?;
             // The later text is here, so the client has routed the loot text as well.
             live.client.wait("the later text", |app| shows(app, LAST))?;
-            assert!(!shows(&live.client.app, OWN), "Server Log shows {OWN:?}");
+            for part in [OWN, REST] {
+                assert!(!shows(&live.client.app, part), "Server Log shows {part:?}");
+            }
             open(&mut live, &LOOT)?;
-            live.client.wait("the loot text", |app| shows(app, OWN))?;
+            live.client
+                .wait("the loot text", |app| shows(app, OWN) && shows(app, REST))?;
         }
         Ok(())
     })

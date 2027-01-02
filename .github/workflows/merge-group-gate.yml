@@ -725,7 +725,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libudev-dev
-          cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-fail-fast
+          cargo +1.100.1 nextest run --locked -p oteryn-client -p oteryn-client-play -p oteryn-client-kit -p oteryn-client-character -p oteryn-client-cyclopedia -p oteryn-client-hud -p oteryn-client-items -p oteryn-client-options -p oteryn-client-trade --features bevy-shell --lib --no-fail-fast
 
       # Draws the real game window and fails when the map or the player is not visible. The
       # library run above skips it, because it has no display and no asset path.

@@ -116,12 +116,8 @@ fn partial_page(outbox: &Outbox, action: u8) {
 }
 
 fn assert_partial_page_visible(app: &mut App) {
+    assert!(shows_text(app, "Sell Offers (1):"));
     let mut captions = app.world_mut().query::<&Text>();
-    assert!(
-        captions
-            .iter(app.world())
-            .any(|text| text.0.contains("amount 5"))
-    );
     assert!(
         captions
             .iter(app.world())

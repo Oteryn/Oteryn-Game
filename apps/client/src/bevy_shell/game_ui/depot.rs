@@ -1,161 +1,33 @@
-//! Depot boxes over capability 37's authoritative, paged owner.
+//! The tests here need more than one window; the code they test is in `client-items`.
+#[allow(unused_imports)]
+#[cfg(test)]
+use super::item_facts;
+#[allow(unused_imports)]
+#[cfg(test)]
+use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
+#[allow(unused_imports)]
+#[cfg(test)]
+use crate::bevy_shell::owner::HostOwner;
+#[allow(unused_imports)]
+#[cfg(test)]
+use crate::bevy_shell::owner::Phase;
+#[allow(unused_imports)]
+#[cfg(test)]
+use crate::play::feature_0037_depot::view::DepotUiAction as Kind;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::prelude::*;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::text::EditableText;
+#[allow(unused_imports)]
+#[cfg(test)]
+use bevy::ui_widgets::Activate;
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::depot::*;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_client_items::bevy_shell::game_ui::depot::{Control, TownField, install};
+
 #[cfg(test)]
 mod tests;
-mod widgets;
-use super::{GameModal, modal::ModalGuard};
-use crate::bevy_shell::{
-    owner::{HostOwner, Phase},
-    ui::Skins,
-};
-use crate::play::feature_0037_depot::view::DepotUiAction as Kind;
-use bevy::{prelude::*, text::EditableText, ui_widgets::Activate};
-use oteryn_client_ui::depot::DepotPanel;
-use oteryn_client_ui_bevy as source;
-
-#[derive(Component, Clone, Copy)]
-struct Control {
-    generation: u64,
-    revision: u64,
-    kind: Kind,
-}
-#[derive(Component)]
-struct TownField;
-/// The dialog's scroll areas in the order they are built.
-#[derive(Component)]
-struct Scroll(usize);
-
-#[derive(Resource, Default)]
-struct State {
-    generation: u64,
-    revision: u64,
-    panel: Option<DepotPanel>,
-    root: Option<Entity>,
-    /// The typed Town ID and the scroll offsets carried over a rebuild.
-    draft: Option<String>,
-    scrolls: Vec<Vec2>,
-}
-pub(super) fn install(app: &mut App) {
-    app.init_resource::<State>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project).chain());
-}
-fn project(
-    mut commands: Commands,
-    owner: NonSend<HostOwner>,
-    skins: Res<Skins>,
-    mut state: ResMut<State>,
-    towns: Query<&EditableText, With<TownField>>,
-    scrolls: Query<(&Scroll, &ScrollPosition)>,
-) {
-    let panel = owner
-        .play
-        .as_ref()
-        .filter(|_| owner.phase == Phase::Playing)
-        .map(|play| play.link.depot_panel())
-        .filter(|panel| panel.open);
-    if state.generation == owner.generation() && state.panel == panel {
-        return;
-    }
-    let town = |panel: &Option<DepotPanel>| {
-        panel
-            .as_ref()
-            .and_then(|panel| panel.reply.as_ref())
-            .and_then(|reply| reply.town)
-    };
-    // The offsets and typed town belong to this session and the same confirmed town.
-    let retained = state.root.is_some()
-        && state.generation == owner.generation()
-        && town(&state.panel) == town(&panel);
-    state.draft = towns
-        .single()
-        .ok()
-        .filter(|_| retained)
-        .map(|field| field.value().to_string());
-    let mut offsets: Vec<_> = scrolls.iter().filter(|_| retained).collect();
-    offsets.sort_by_key(|(scroll, _)| scroll.0);
-    state.scrolls = offsets.into_iter().map(|(_, offset)| offset.0).collect();
-    // Another box or page is another list: it starts at the top. It is built before the carried one.
-    let shown = |panel: &Option<DepotPanel>| {
-        panel
-            .as_ref()
-            .and_then(|panel| panel.reply.as_ref())
-            .map(|reply| (reply.box_number, reply.page))
-    };
-    if shown(&state.panel) != shown(&panel)
-        && shown(&state.panel).is_some()
-        && let Some(index) = state.scrolls.len().checked_sub(2)
-    {
-        state.scrolls[index] = Vec2::ZERO;
-    }
-    if let Some(root) = state.root.take() {
-        commands.entity(root).despawn();
-    }
-    state.generation = owner.generation();
-    state.revision = state.revision.saturating_add(1);
-    state.panel = panel;
-    if let Some(panel) = &state.panel {
-        state.root = Some(widgets::build(&mut commands, &skins, &state, panel));
-    }
-}
-fn perform(owner: &HostOwner, state: &State, control: Control, town: Option<u16>) {
-    if owner.phase != Phase::Playing
-        || owner.modal_active()
-        || control.generation != owner.generation()
-        || control.generation != state.generation
-        || control.revision != state.revision
-    {
-        return;
-    }
-    if let (Some(play), Some(panel)) = (&owner.play, &state.panel)
-        && (control.kind == Kind::Close || !play.view.gameplay_input_blocked(&play.link))
-    {
-        play.link.depot_action_bound(panel, control.kind, town);
-    }
-}
-fn activate(
-    event: On<Activate>,
-    controls: Query<(&Control, Has<bevy::ui::InteractionDisabled>)>,
-    towns: Query<&EditableText, With<TownField>>,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    guard: ModalGuard,
-) {
-    if guard.allows(event.entity)
-        && let Ok((control, false)) = controls.get(event.entity)
-    {
-        let town = if control.kind == Kind::OpenTown {
-            towns
-                .single()
-                .ok()
-                .and_then(|field| field.value().to_string().trim().parse().ok())
-        } else {
-            None
-        };
-        perform(&owner, &state, *control, town);
-    }
-}
-fn keyboard(
-    mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    guard: ModalGuard,
-) {
-    for event in events.read() {
-        if event.state == bevy::input::ButtonState::Pressed
-            && !event.repeat
-            && event.key_code == KeyCode::Escape
-            && state.root.is_some_and(|root| guard.allows(root))
-        {
-            perform(
-                &owner,
-                &state,
-                Control {
-                    generation: state.generation,
-                    revision: state.revision,
-                    kind: Kind::Close,
-                },
-                None,
-            );
-        }
-    }
-}

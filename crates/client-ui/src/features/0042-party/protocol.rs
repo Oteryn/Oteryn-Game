@@ -166,6 +166,13 @@ pub fn unavailable_roster(panel: &mut PartyPanel) {
     panel.feedback = Some(tr!("The current party view is unavailable; refresh again"));
 }
 
+/// A roster has arrived: the line that asks for one goes, the answer to an action stays.
+pub fn available_roster(panel: &mut PartyPanel) {
+    if panel.feedback == Some(tr!("The current party view is unavailable; refresh again")) {
+        panel.feedback = None;
+    }
+}
+
 fn disposition_text(value: party::PartyDisposition) -> &'static str {
     match value {
         party::PartyDisposition::Ok => tr!("The server confirmed the party request"),

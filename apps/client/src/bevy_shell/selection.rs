@@ -1,15 +1,19 @@
 //! Shared desktop character picker over server-owned rows and the existing selector callback.
-mod bridge;
 mod characters_view;
 mod pin;
 mod realm_view;
 mod route;
+mod sort;
 mod welcome;
+use crate::bevy_shell::ui::sheet;
 use route::{Entry, Stage};
 mod training;
+use super::selection_bridge;
+#[cfg(test)]
+use super::selection_bridge::SelectionBridge;
 use super::{
     game_ui::{
-        GameModal,
+        CharacterPicker as Picker, GameModal,
         modal::ModalGuard,
         options::theme::{Drawn, Ink, Paint, Role, Surface},
     },
@@ -22,12 +26,9 @@ use bevy::{
     ui::{Checked, InteractionDisabled},
     ui_widgets::Activate,
 };
-pub(super) use bridge::SelectionBridge;
 #[cfg(test)]
 use oteryn_client_ui_bevy as source;
 
-#[derive(Component)]
-pub(super) struct Picker;
 /// Stable semantic identifiers for native UI audits; no character identity is exported.
 #[derive(Component)]
 pub(super) struct PickerControl {
@@ -53,6 +54,8 @@ enum Choice {
     Cancel,
     /// Keeps this row's character at the top of the list, or releases it.
     Pin(usize),
+    /// Sorts the list by this column, or turns its order around.
+    Sort(u8),
 }
 #[derive(Component)]
 struct Target {
@@ -72,6 +75,8 @@ pub(super) struct PickerState {
     channel: Option<usize>,
     /// Show outfits: 66px rows with the outfit column, otherwise 29px rows.
     outfits: bool,
+    /// Auto Reconnect After Death, as the options last had it.
+    reconnect: bool,
     list: Option<Entity>,
     reveal_selection: bool,
     revision: u64,
@@ -81,6 +86,8 @@ pub(super) struct PickerState {
     marked: Vec<(usize, Option<usize>)>,
     /// Pinned character ids as last applied; `None` while this request offers no pins.
     pinned: Option<Vec<String>>,
+    /// The column and the direction as last applied.
+    sort: (u8, bool),
 }
 #[derive(Resource)]
 pub(super) struct Skin {
@@ -95,6 +102,9 @@ pub(super) struct Skin {
 /// The Show outfits checkbox of one request.
 #[derive(Component)]
 struct OutfitToggle(u64);
+/// The automatic reconnect checkbox of one request.
+#[derive(Component)]
+struct ReconnectToggle(u64);
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -122,15 +132,18 @@ pub(super) fn setup(
         Picker,
         GameModal,
         GlobalZIndex(200),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "selection.overlay",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+        ),
         Paint(Role::SelectionScrim),
     ));
 }
@@ -256,6 +269,8 @@ pub(super) fn project(
     };
     let preview = owner.selection.preview_active();
     let pins = pin::offered(request, &owner.settings.preferences, preview);
+    let saved = owner.settings.preferences.miscellaneous;
+    let sort = (saved.character_sort_column, saved.character_sort_descending);
     if state.request != Some(request.id) {
         let outfits = state.outfits;
         let preferences = &owner.settings.preferences;
@@ -269,6 +284,7 @@ pub(super) fn project(
                 .or_else(|| order.iter().copied().find(|&i| request.rows[i].available)),
             sorted: order,
             pinned: pins.map(<[String]>::to_vec),
+            sort,
             outfits,
             reveal_selection: true,
             ..PickerState::default()
@@ -312,15 +328,27 @@ pub(super) fn project(
             }
         }
     }
-    // A pin press, or the saved settings arriving late, reorders the open list.
-    if state.pinned.as_deref() != pins {
+    // A pin or heading press, or the saved settings arriving late, reorders the open list.
+    if state.pinned.as_deref() != pins || state.sort != sort {
         state.sorted = pin::roster_order(request, &owner.settings.preferences, preview, pins);
         state.pinned = pins.map(<[String]>::to_vec);
+        state.sort = sort;
         if state.route.stage == Stage::Characters {
             state.list_rows(&request.rows);
         }
         state.reveal_selection = true;
         state.last_click = None;
+        state.revision = state.revision.wrapping_add(1);
+    }
+    if state.outfits != saved.show_character_emblems {
+        state.outfits = saved.show_character_emblems;
+        state.reveal_selection = true;
+        state.revision = state.revision.wrapping_add(1);
+    }
+    let reconnect = owner.settings.preferences.game_window.auto_reconnect;
+    if state.reconnect != reconnect {
+        state.reconnect = reconnect;
+        state.reveal_selection = true;
         state.revision = state.revision.wrapping_add(1);
     }
     for (mut cell, mut text) in &mut pings {
@@ -454,7 +482,25 @@ impl PickerState {
             format!("selection.channel.{index}")
         })
     }
-    fn pick_directory(&mut self, req: &bridge::TopologyRequest, entry: Entry) {
+    fn browse_directory(&mut self, forward: bool, req: &selection_bridge::TopologyRequest) {
+        let entries = if self.route.stage == Stage::Worlds {
+            &self.route.worlds
+        } else {
+            &self.route.channels
+        };
+        let cursor = self.route.cursor();
+        let next = if forward {
+            cursor.checked_add(1)
+        } else {
+            cursor.checked_sub(1)
+        };
+        if let Some(&entry) = next.and_then(|next| entries.get(next)) {
+            self.pick_directory(req, entry);
+            self.reveal_selection = true;
+        }
+    }
+
+    fn pick_directory(&mut self, req: &selection_bridge::TopologyRequest, entry: Entry) {
         match entry {
             Entry::World(i) if i < req.worlds.len() => {
                 self.route.world_row = Some(i);
@@ -505,15 +551,34 @@ fn toggle_outfits(
     event: On<bevy::ui_widgets::ValueChange<bool>>,
     toggles: Query<&OutfitToggle>,
     guard: ModalGuard,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<PickerState>,
 ) {
     if guard.allows(event.source)
         && let Ok(toggle) = toggles.get(event.source)
         && state.request == Some(toggle.0)
     {
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.miscellaneous.show_character_emblems = event.value;
+        owner.settings.apply(preferences);
         state.outfits = event.value;
         state.reveal_selection = true;
         state.revision = state.revision.wrapping_add(1);
+    }
+}
+/// `autoReconnectButton` of OTClient's `characterlist.lua`; `render` shows what was saved.
+fn toggle_reconnect(
+    event: On<bevy::ui_widgets::ValueChange<bool>>,
+    toggles: Query<&ReconnectToggle>,
+    guard: ModalGuard,
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<PickerState>,
+) {
+    if guard.allows(event.source)
+        && let Ok(toggle) = toggles.get(event.source)
+        && state.request == Some(toggle.0)
+    {
+        owner.settings.pick_auto_reconnect(event.value);
     }
 }
 fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Choice) {
@@ -532,6 +597,7 @@ fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Cho
         Choice::Create => "selection.create".into(),
         Choice::Cancel => "selection.cancel".into(),
         Choice::Pin(index) => format!("selection.pin.{index}"),
+        Choice::Sort(column) => format!("selection.sort.{column}"),
     };
     commands
         .entity(entity)

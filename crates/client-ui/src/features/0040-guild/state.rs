@@ -1,5 +1,5 @@
 //! Guild actions addressed by character name (capability 801).
-use super::{GuildPanel, Intent};
+use super::{GuildCommand, GuildPanel, Intent};
 use oteryn_client_runtime::guild::ChatDisposition;
 
 /// The longest character or guild name a guild request can carry.
@@ -55,5 +55,50 @@ pub(super) fn guest_edit_feedback(disposition: ChatDisposition) -> &'static str 
         ),
         ChatDisposition::ChatUnavailable => tr!("Chat is unavailable"),
         _ => tr!("Guild request refused by the server"),
+    }
+}
+
+/// The message of the guild as the guild window sends it. A text that cannot be sent says why.
+pub fn request_window_message(panel: &mut GuildPanel, text: &str) -> Option<GuildCommand> {
+    if !panel.selected || panel.pending {
+        return None;
+    }
+    let text = text.trim();
+    let refusal = match &panel.own {
+        None => tr!("You are not in a guild"),
+        Some(own) if own.own_rank != 1 => tr!("Only the guild leader can set the guild message"),
+        Some(own) => match super::request_message(own, text) {
+            Ok(command) => {
+                panel.pending = true;
+                panel.messaging = true;
+                panel.feedback = None;
+                return Some(command);
+            }
+            Err(_) => tr!("The guild message is longer than 255 bytes"),
+        },
+    };
+    panel.feedback = Some(refusal.into());
+    None
+}
+
+/// The server's answer to a guild change as the window reads it.
+pub(super) fn guild_intent_feedback(code: u8) -> &'static str {
+    // The server sends the durable GuildResult code plus one, with 14 for an invalid name.
+    match code {
+        1 => tr!("Guild action accepted"),
+        2 => tr!("You cannot perform this guild action"),
+        3 => tr!("You are already in a guild"),
+        4 => tr!("The guild is full"),
+        5 => tr!("You have not been invited to this guild"),
+        6 => tr!("The guild has reached its invitation limit"),
+        7 => tr!("The guild is disbanding"),
+        8 => tr!("The guild deadline has passed"),
+        9 => tr!("That guild name is already taken"),
+        10 => tr!("This account already holds a guild position"),
+        11 => tr!("Premium Time is required for this guild action"),
+        12 => tr!("Characters on the starter island cannot hold this guild position"),
+        13 => tr!("The guild has changed. Refresh and try again"),
+        14 => tr!("Enter a valid guild name"),
+        _ => tr!("Invalid guild reply"),
     }
 }

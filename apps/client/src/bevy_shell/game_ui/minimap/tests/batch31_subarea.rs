@@ -86,6 +86,18 @@ fn the_current_area_is_named_after_a_click_and_forgotten_after_a_step() -> TestR
                     _ => Ok(Answer::reject(Vec::new())),
                 })?;
             assert!(!visible_texts(&mut played.client.app).contains(&"Nibelor".to_owned()));
+            // The original map has no such button, so it shows only under the mouse.
+            assert!(!visible_texts(&mut played.client.app).contains(&"Current area".to_owned()));
+            let minimap = {
+                let world = played.client.app.world_mut();
+                world
+                    .query_filtered::<&bevy::prelude::UiGlobalTransform, bevy::prelude::With<super::super::MiniImage>>()
+                    .iter(world)
+                    .next()
+                    .ok_or("minimap")?
+                    .translation
+            };
+            played.client.move_to(minimap)?;
             played.press_at("Current area")?;
             assert!(played.sent(QUERY)?.is_empty());
             let named = |texts: &[String]| texts.iter().any(|text| text == "Nibelor");

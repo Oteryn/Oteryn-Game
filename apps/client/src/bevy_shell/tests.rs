@@ -38,10 +38,15 @@ fn ctrl_m_toggles_server_messages_only_outside_blocked_input() -> TestResult {
     let before = shown(&host);
     press(&mut host, true);
     assert_eq!(shown(&host), before);
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     press(&mut host, false);
     assert_eq!(shown(&host), before);
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    host.open_graphics();
     press(&mut host, false);
     assert_eq!(
         shown(&host),
@@ -107,10 +112,15 @@ fn taskboard_shortcut_opens_the_portable_owner_only_outside_blocked_input() -> T
     };
     host.route_input(std::slice::from_ref(&shortcut), true);
     assert!(!is_open(&host));
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     host.route_input(std::slice::from_ref(&shortcut), false);
     assert!(!is_open(&host));
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    host.open_graphics();
     host.route_input(std::slice::from_ref(&shortcut), false);
     assert!(
         is_open(&host),
@@ -397,6 +407,8 @@ fn existing_input_owners_turn_before_walk_and_clear_all_held_mappings_on_modal_r
     host.open_graphics();
     host.route_input(&[key(Modifiers::NONE)], true);
     host.cancel();
+    // No step goes out in the 100 ms after a turn.
+    std::thread::sleep(std::time::Duration::from_millis(120));
     host.route_input(&[key(Modifiers::NONE)], false);
     let play = host.play.as_mut().ok_or("play")?;
     play.view
@@ -473,10 +485,15 @@ fn proficiency_shortcut_requests_catalogue_only_outside_blocked_input() -> TestR
     };
     owner.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&key), false);
     assert!(commands.try_recv().is_err());
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    owner.open_graphics();
     owner.route_input(&[key], false);
     let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("proficiency catalogue request missing".into());
@@ -590,7 +607,11 @@ fn exercise_failed_channel_entry() -> TestResult {
 fn arrow_chord_observes_modal_resets_and_consumed_releases() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
     let mut host = HostOwner::new(None)?;
-    let (view, _) = admitted_view([9; 16])?;
+    let (mut view, _) = admitted_view([9; 16])?;
+    let mut preferences = view.preferences().clone();
+    preferences.controls.smart_walk = true;
+    view.set_preferences(preferences)
+        .map_err(|_| "preferences")?;
     let (link, _, outbox) = crate::play::play_channel();
     crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(&outbox);
     host.install_play(view, link);
@@ -614,7 +635,11 @@ fn arrow_chord_observes_modal_resets_and_consumed_releases() -> TestResult {
 fn arrow_chord_observes_releases_consumed_by_chat() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
     let mut host = HostOwner::new(None)?;
-    let (view, _) = admitted_view([9; 16])?;
+    let (mut view, _) = admitted_view([9; 16])?;
+    let mut preferences = view.preferences().clone();
+    preferences.controls.smart_walk = true;
+    view.set_preferences(preferences)
+        .map_err(|_| "preferences")?;
     let (link, _, outbox) = crate::play::play_channel();
     crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(&outbox);
     host.install_play(view, link);
@@ -705,10 +730,15 @@ fn cardinal_keypad_routes_through_gameplay_focus_gates() -> TestResult {
             modifiers: Modifiers::NONE,
             repeat: false,
         };
-        host.open_graphics();
+        let dialog = {
+            let play = host.play.as_ref().ok_or("play")?;
+            play.link.bevy_server_modal_fixture()
+        };
         host.route_input(std::slice::from_ref(&key), false);
         assert_eq!(host.play.as_mut().ok_or("play")?.view.next_step(), None);
-        host.cancel();
+        drop(dialog);
+        // The options are an ordinary window: the player's keys work beside them.
+        host.open_graphics();
         host.route_input(&[key], false);
         assert_eq!(
             host.play.as_mut().ok_or("play")?.view.next_step(),
@@ -733,10 +763,15 @@ fn nearby_loot_shortcut_dispatches_without_opening_panel() -> TestResult {
         modifiers: Modifiers::one(Modifier::Alt),
         repeat: false,
     };
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     host.route_input(std::slice::from_ref(&event), false);
     assert!(commands.try_recv().is_err());
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    host.open_graphics();
     host.route_input(&[event], false);
     let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("loot command missing".into());
@@ -767,7 +802,7 @@ fn holding_a_spell_key_does_not_queue_unacknowledged_casts() -> TestResult {
     host.install_play(view, link);
     let key = |repeat| -> Result<_, oteryn_input_actions::InputError> {
         Ok(NormalizedInputEvent::Key {
-            code: KeyCode::new(30)?,
+            code: KeyCode::new(58)?,
             state: ButtonState::Pressed,
             modifiers: Modifiers::NONE,
             repeat,

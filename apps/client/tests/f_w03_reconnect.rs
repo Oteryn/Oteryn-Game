@@ -5,6 +5,7 @@ use oteryn_session::{
 };
 use std::time::Duration;
 use tokio::io::DuplexStream;
+use wire::boss_encounter;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -141,6 +142,18 @@ async fn scenario() -> Result<(), Error> {
     let previous = session.disconnect();
     drop(initial_peer.await??);
 
+    // The boss window lists the deaths with rewards as soon as it opens.
+    let chest = boss_encounter::encode_reward_chest(
+        initial.expires_at_unix_ms - 1,
+        &[boss_encounter::BossRewardChestEntry {
+            death: DEATH,
+            boss_key: "oteryn:boss.dragon_lord".into(),
+            minted_at_unix_ms: initial.expires_at_unix_ms - boss_encounter::BOSS_REWARD_EXPIRY_MS,
+            expires_at_unix_ms: initial.expires_at_unix_ms,
+            item_count: 2,
+        }],
+    )
+    .map_err(|error| format!("{error:?}"))?;
     let (client, mut server) = tokio::io::duplex(4096);
     let resume_peer = tokio::spawn(async move {
         let frame = read_frame(&mut server).await?;
@@ -164,7 +177,16 @@ async fn scenario() -> Result<(), Error> {
         )
         .await?;
         snapshot(&mut server, 2).await?;
-        for id in [3, 4] {
+        exchange(
+            &mut server,
+            2,
+            3,
+            boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN,
+            &[],
+            &chest,
+        )
+        .await?;
+        for id in [4, 5] {
             exchange(
                 &mut server,
                 2,
@@ -192,7 +214,7 @@ async fn scenario() -> Result<(), Error> {
     let (link, incoming, outbox) = play_channel();
     link.use_shared_frontend();
     let game = tokio::spawn(run_session(resumed, incoming, outbox));
-    while !link.boss_rewards_panel().selected {
+    while !link.boss_rewards_panel().selected || !link.boss_encounter_panel().selected {
         tokio::task::yield_now().await;
     }
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
@@ -214,6 +236,18 @@ async fn scenario() -> Result<(), Error> {
     for _ in 0..2 {
         assert_eq!(browse_form(&link, form).await?, expected);
     }
+    let rewards = link
+        .boss_encounter_panel()
+        .rewards
+        .ok_or("the boss list was not displayed")?;
+    assert_eq!(
+        rewards
+            .entries
+            .iter()
+            .map(|entry| (entry.death, entry.item_count))
+            .collect::<Vec<_>>(),
+        [(DEATH, 2)]
+    );
     drop(link);
     game.await?;
     drop(resume_peer.await??);

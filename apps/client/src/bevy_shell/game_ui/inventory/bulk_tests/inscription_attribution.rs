@@ -195,7 +195,13 @@ fn inscription_window(
                             .map_err(|error| error.to_string())?;
                         link.feature_form_view(form).text
                     };
-                    let rendered = has_text(&mut app, &text);
+                    // The window has the first line as its caption.
+                    let answer: Vec<&str> = text
+                        .lines()
+                        .skip(1)
+                        .filter(|line| !line.trim().is_empty())
+                        .collect();
+                    let rendered = has_text(&mut app, &answer.join("\n"));
                     drop(app);
                     tokio::time::timeout(DEADLINE, task).await??;
                     tokio::time::timeout(DEADLINE, peer).await???;

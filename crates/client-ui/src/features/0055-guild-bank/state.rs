@@ -17,6 +17,8 @@ pub struct Panel {
     pub fields: [String; 2],
     pub feedback: String,
     pub summary: String,
+    /// The open claims at the end of the summary: the guild and the amount.
+    pub claims: Vec<(String, String)>,
     pub next: Option<u64>,
     pub next_claim: Option<[u8; 16]>,
     pub loaded_guild: String,

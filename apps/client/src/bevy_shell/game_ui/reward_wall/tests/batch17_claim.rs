@@ -1,7 +1,10 @@
 //! The daily reward previewed and claimed once by the player's mouse over a real session.
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
+    game_ui::live_client_tests::{
+        batch17_script::{Answer, Played, fault},
+        batch36_layout::SCREENS,
+    },
 };
 use oteryn_session::test_support::wire::{
     daily_reward::{
@@ -84,9 +87,11 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_QUERY)?.is_empty());
             played.reads("Day 2 - today")?;
             played.reads("Free: 2 Cosmetic Tokens")?;
+            // Each tile shows the amount for a Free and a Premium account.
+            played.reads("2 / 12")?;
 
             // Another day only shows its reward; Collect does not take it.
-            played.press_named("reward_wall.free.4")?;
+            played.press_named("reward_wall.reward.4")?;
             played.reads("Day 4 - preview")?;
             played.reads("Free: 4 Cosmetic Tokens")?;
             played.reads("Premium: 14 Cosmetic Tokens")?;
@@ -95,9 +100,10 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             played.reads("Day 2 - today")?;
             assert!(played.unread(COMMAND_TYPE_DAILY_REWARD_CLAIM).is_empty());
 
-            played.press("Collect")?;
+            // The tile of today collects.
+            played.press_named("reward_wall.reward.2")?;
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_CLAIM)?.is_empty());
-            played.reads("Open the daily reward shrine within reach, then refresh")?;
+            played.reads("Use a reward shrine to collect your daily reward")?;
             played.reads("Day 2 - today")?;
 
             played.press("Collect")?;
@@ -110,6 +116,50 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             played.press("Refresh")?;
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_QUERY)?.is_empty());
             assert!(played.unread(COMMAND_TYPE_DAILY_REWARD_CLAIM).is_empty());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_reward_wall_has_the_sizes_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut wall = DailyRewardWall {
+                lane_day: 9,
+                streak: 9,
+                jokers: 2,
+                claimed: false,
+                claim_enabled: true,
+            };
+            let mut refused = false;
+            let mut played = Played::new(size, &[6, 182], &[], move |kind, _| {
+                reward_server(kind, &mut wall, &mut refused)
+            })?;
+            played.open("rewards")?;
+            played.reads("Day 2 - today")?;
+            let client = &mut played.client;
+            let window = client.measures("reward_wall.window", 832., 331.)?;
+            let days = client.measures("reward_wall.days", 518., 249.)?;
+            assert!((days.min.x - window.min.x - 16.).abs() <= 1., "{size:?}");
+            assert!((days.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
+            let streak = client.measures("reward_wall.streak", 248., 249.)?;
+            assert!((streak.min.x - days.max.x - 34.).abs() <= 1., "{size:?}");
+            assert!((streak.min.y - days.min.y).abs() <= 1., "{size:?}");
+            // Seven cells of 66 pixels on a pitch of 71 stand in the middle of their panel.
+            let mut edge = days.min.x + 13.;
+            for day in 1..=7 {
+                let cell = client.measures(&format!("reward_wall.reward.{day}"), 66., 66.)?;
+                assert!((cell.min.x - edge).abs() <= 1., "{size:?} {day}: {cell:?}");
+                edge += 71.;
+            }
+            let claim = client.measures("reward_wall.claim", 66., 20.)?;
+            let today = client.part("reward_wall.reward.2")?;
+            assert!((claim.min.y - today.max.y - 5.).abs() <= 1., "{size:?}");
+            client.measures("reward_wall.premium_offers", 128., 37.)?;
+            let footer = client.measures("reward_wall.footer", 800., 27.)?;
+            assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
+            client.texts_fit("reward_wall.window")?;
         }
         Ok(())
     })

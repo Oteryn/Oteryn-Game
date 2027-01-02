@@ -1,10 +1,11 @@
 //! The prey window opened, clicked and typed into over a real session.
 use super::{Action, Intent, Kind, prey_reply};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, options_page::named, scenario},
-    game_ui::live_client_tests::Live,
+    click_harness::{SIZES, TestResult, options_page::named, player_keys::PlayerKey, scenario},
+    game_ui::live_client_tests::{Live, batch36_layout::SCREENS},
 };
 use bevy::prelude::*;
+use oteryn_client_ui::localization::{Language, with_language};
 use oteryn_session::{
     prey::{self, COMMAND_TYPE_PREY, Reply, Request},
     refusal_detail::{
@@ -111,9 +112,15 @@ fn the_fourth_monster_of_slot_two_is_chosen_and_then_hunted() -> TestResult {
             let mut live = open(size, &offering()?)?;
             live.client
                 .click_scrolled("the troll", |app| named(app, "prey.candidate.2.4"))?;
-            live.shows("Choose troll in slot 2?")?;
+            // The choice only marks the creature; another one can still be clicked.
+            live.shows("Slot 2 · Troll")?;
             live.client
-                .click_scrolled("Choose", |app| named(app, "prey.wildcard.confirm"))?;
+                .click_scrolled("the rat", |app| named(app, "prey.candidate.2.1"))?;
+            live.shows("Slot 2 · Rat")?;
+            live.client
+                .click_scrolled("the troll", |app| named(app, "prey.candidate.2.4"))?;
+            live.client
+                .click_scrolled("Choose", |app| named(app, "prey.choose.2"))?;
             let id = live.asks_for(
                 "the choice",
                 COMMAND_TYPE_PREY,
@@ -123,7 +130,7 @@ fn the_fourth_monster_of_slot_two_is_chosen_and_then_hunted() -> TestResult {
             live.server.accept(id, &encoded(&hunted)?)?;
             reads_again(&mut live, &hunted)?;
             live.shows("Slot 2 · Active")?;
-            live.shows("troll · Defense +14% · 2/10 · 02:00")?;
+            live.shows("Troll · Defense +14% · 2/10 · 02:00")?;
         }
         Ok(())
     })
@@ -134,15 +141,32 @@ fn a_typed_creature_costs_five_wildcards_and_a_refusal_keeps_the_offer() -> Test
     scenario(|| {
         for size in SIZES {
             let mut live = open(size, &offering()?)?;
-            let field = |app: &mut App| named(app, "prey.wildcard.creature.2");
-            live.client.click_scrolled("the name", field)?;
-            live.client.option_type("the name", field, "Dragon Lord")?;
-            live.client.click_scrolled("Choose creature", |app| {
-                named(app, "prey.wildcard.choose.2")
-            })?;
-            live.shows("Use 5 Prey wildcard cards for dragon lord in slot 2?")?;
+            let pay = |app: &mut App| named(app, "prey.wildcard.choose.2");
+            let question = "Are you sure you want to use 5 of your remaining 5 Prey Wildcards?";
+            live.client.click_scrolled("any creature", pay)?;
+            live.shows(question)?;
+            live.client.player_key(PlayerKey::ESCAPE)?;
             live.client
-                .click_scrolled("Confirm", |app| named(app, "prey.wildcard.confirm"))?;
+                .wait("the offer again", |app| pay(app).is_some())?;
+            live.client.click_scrolled("any creature", pay)?;
+            live.shows(question)?;
+            live.client.player_key(PlayerKey::ENTER)?;
+            let field = |app: &mut App| named(app, "prey.wildcard.creature.2");
+            live.client.option_type("the name", field, "zzz")?;
+            let first = |app: &mut App| named(app, "prey.catalogue.oteryn:creature.dragon_lord");
+            live.client
+                .wait("no creature", |app| first(app).is_none())?;
+            live.client.click("the cross of the search", |app| {
+                named(app, "Clear the search")
+            })?;
+            live.client
+                .wait("every creature", |app| first(app).is_some())?;
+            live.client.option_type("the name", field, "dragon lo")?;
+            live.client.click_scrolled("dragon lord", |app| {
+                named(app, "prey.catalogue.oteryn:creature.dragon_lord")
+            })?;
+            live.client
+                .click_scrolled("Choose", |app| named(app, "prey.choose.2"))?;
             let id = live.asks_for(
                 "the typed creature",
                 COMMAND_TYPE_PREY,
@@ -189,7 +213,7 @@ fn slot_two_rerolls_its_bonus_and_list_and_switches_auto_and_lock() -> TestResul
         let slot = rolled.slots.get_mut(1).ok_or("slot 2")?;
         (slot.bonus, slot.grade, slot.percent) = (3, 3, 16);
         answer(&mut live, id, &rolled)?;
-        live.shows("troll · Experience +16% · 3/10 · 02:00")?;
+        live.shows("Troll · Experience +16% · 3/10 · 02:00")?;
         live.shows("Prey Wildcards: 8 / 52")?;
 
         for (option, name, cost) in [(1, "automatic bonus reroll", 1), (2, "locked bonus", 5)] {
@@ -217,7 +241,7 @@ fn slot_two_rerolls_its_bonus_and_list_and_switches_auto_and_lock() -> TestResul
         let id = confirmed(
             &mut live,
             &Kind::Reroll(2),
-            "Reroll the creature list in slot 2? Free list reroll available.",
+            "Reroll the creature list in slot 2? Free list reroll available. The current hunt ends and the bonus stays.",
             &Kind::Confirm,
             &Request::ListReroll { slot: 2 },
         )?;
@@ -226,5 +250,73 @@ fn slot_two_rerolls_its_bonus_and_list_and_switches_auto_and_lock() -> TestResul
         live.client.wait("the ninth creature", |app| {
             named(app, "prey.candidate.2.9").is_some()
         })
+    })
+}
+
+#[test]
+fn the_prey_window_has_the_sizes_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            for language in [Language::En, Language::Pl] {
+                with_language(language, || -> TestResult {
+                    let mut live = open(size, &offering()?)?;
+                    live.client.wait("the offer", |app| {
+                        named(app, "prey.candidate.2.1").is_some()
+                    })?;
+                    let window = live.measures("prey.frame", 698., 563.)?;
+                    let tab = live.measures("prey.tab", 666., 36.)?;
+                    assert!((tab.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
+                    let mut edge = window.min.x + 16.;
+                    for slot in 1..=3 {
+                        let card = live.measures(&format!("prey.slot.{slot}"), 218., 329.)?;
+                        assert!((card.min.x - edge).abs() <= 1., "{size:?} {slot}: {card:?}");
+                        assert!((card.min.y - window.min.y - 70.).abs() <= 1., "{size:?}");
+                        edge = card.max.x + 6.;
+                    }
+                    live.measures("prey.creature.1", 134., 134.)?;
+                    live.measures("prey.bonus.1", 66., 134.)?;
+                    live.measures("prey.time.1", 204., 20.)?;
+                    live.measures("prey.face.2", 204., 204.)?;
+                    live.measures("prey.nobody", 134., 134.)?;
+                    live.measures("prey.nobonus", 66., 134.)?;
+                    let first = live.measures("prey.candidate.2.1", 66., 66.)?;
+                    let third = live.measures("prey.candidate.2.3", 66., 66.)?;
+                    let fourth = live.measures("prey.candidate.2.4", 66., 66.)?;
+                    assert!((third.min.y - first.min.y).abs() <= 1., "{size:?}");
+                    assert!((fourth.min.y - first.max.y).abs() <= 1., "{size:?}");
+                    live.measures("prey.details", 666., 101.)?;
+                    let footer = live.measures("prey.footer", 666., 32.)?;
+                    assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
+                    live.texts_fit("prey.frame")?;
+
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_box_explains_what_the_pointer_is_on() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut live = open(size, &offering()?)?;
+            live.client
+                .reach("the troll", |app| named(app, "prey.candidate.2.4"))?;
+            live.shows("Select · Troll")?;
+            live.client
+                .reach("any creature", |app| named(app, "prey.wildcard.choose.2"))?;
+            live.shows("Lets you choose from all creatures.")?;
+            live.client
+                .reach("the bonus", |app| named(app, "prey.bonus.1"))?;
+            live.shows("You deal +19% extra damage against your prey creature.")?;
+            live.client
+                .reach("the locked slot", |app| named(app, "prey.nobonus"))?;
+            live.shows("This prey is not available for your character yet.")?;
+            live.measures("prey.details", 666., 101.)?;
+            live.texts_fit("prey.details")?;
+        }
+        Ok(())
     })
 }

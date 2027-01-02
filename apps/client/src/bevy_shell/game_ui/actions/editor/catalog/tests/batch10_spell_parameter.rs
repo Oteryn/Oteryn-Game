@@ -62,6 +62,10 @@ fn typed_parameter_is_shown_on_the_slot_and_sent_with_the_cast() -> TestResult {
         })?;
         client.player_right_click("slot 2", |app| slot(app, 1).ok())?;
         client.click("Assign Spell", |app| button_captioned(app, "Assign Spell"))?;
+        // OTClient picks the spell first; its parameter is typed after that.
+        client.click("the Heal Friend row", |app| {
+            button_captioned(app, "Heal Friend")
+        })?;
         client.click("the parameter field", parameter_field)?;
         client.wait("the focused parameter field", |app| {
             let field = parameter_field(app);
@@ -83,14 +87,7 @@ fn typed_parameter_is_shown_on_the_slot_and_sent_with_the_cast() -> TestResult {
                 .is_some_and(|text| text.value() == "Bob")
         })?;
         client.drain();
-        client.click("the Heal Friend row", |app| {
-            button_captioned(app, "Heal Friend")
-        })?;
-        assert_eq!(
-            client.app.world().resource::<EditorState>().message,
-            "Assigned Heal Friend"
-        );
-        client.click("Close", |app| button_captioned(app, "Close"))?;
+        client.click("Ok", |app| button_captioned(app, "Ok"))?;
         client.wait("the editor closed", |app| {
             !app.world().resource::<EditorState>().active()
         })?;

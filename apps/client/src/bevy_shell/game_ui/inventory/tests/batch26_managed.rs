@@ -10,33 +10,12 @@ use oteryn_session::{
 
 const QUESTION: &str = "Move 9 stacks to managed destinations? Includes nested contents.";
 
-/// The Move contents button of the window that shows this item.
-fn move_contents_of(app: &mut App, item: u64) -> Option<Entity> {
-    let mut above = cell(app, item);
-    while let Some(entity) = above {
-        let world = app.world();
-        let mut open = vec![entity];
-        while let Some(entity) = open.pop() {
-            if world
-                .get::<Name>(entity)
-                .is_some_and(|name| name.as_str() == "inventory.bulk.open")
-            {
-                return Some(entity);
-            }
-            if let Some(children) = world.get::<Children>(entity) {
-                open.extend(children.iter());
-            }
-        }
-        above = world.get::<ChildOf>(entity).map(ChildOf::parent);
-    }
-    None
-}
-
 /// Asks for the managed move of the bag; returns the number of the preview command.
 fn preview(live: &mut Live) -> TestResult<u64> {
-    let find = |app: &mut App| move_contents_of(app, 21);
-    live.client.scroll_sidebar_to("Move contents", find)?;
-    live.client.click("Move contents", find)?;
+    crate::bevy_shell::game_ui::inventory::bulk_tests::move_nested(&mut live.client.app);
+    open_menu(live, 5)?;
+    live.client
+        .click("Move contents", |app| named(app, "inventory.bulk.open"))?;
     press(live, "Managed destinations")?;
     let (id, payload) = live.request(COMMAND_TYPE_MANAGED_CONTAINER_MOVE)?;
     let wanted = Request::Preview {
@@ -147,5 +126,50 @@ fn a_managed_move_names_the_second_container_and_a_changed_one_needs_a_new_previ
                 .wait("the moved stacks", |app| reads(app, "Moved 9 stacks."))?;
         }
         Ok(())
+    })
+}
+
+/// `gameplay.confirm_managed_move` off: the quote is confirmed as it comes, and only once.
+#[test]
+fn a_managed_move_without_the_question_is_confirmed_at_once() -> TestResult {
+    scenario(|| {
+        let mut live = join(
+            SIZES[0],
+            &[
+                CAPABILITY_QUICK_LOOT_V1,
+                CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+            ],
+            vec![
+                window(4, BACKPACK, single(&[11])?)?,
+                window(5, BAG, single(&[21, 22])?)?,
+            ],
+        )?;
+        live.client
+            .app
+            .world_mut()
+            .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
+            .settings
+            .preferences
+            .gameplay
+            .confirm_managed_move = false;
+        live.client
+            .wait("the items", |app| shown(app, 5) == [21, 22])?;
+        let quote = Reply::Preview(9).encode().ok_or("no quote")?;
+        let asked = preview(&mut live)?;
+        live.reply(asked, CommandStatus::Accepted, &quote)?;
+        let (moved, payload) = live.request(COMMAND_TYPE_MANAGED_CONTAINER_MOVE)?;
+        let wanted = Request::Confirm {
+            preview: asked.try_into()?,
+        };
+        assert_eq!(payload, wanted.encode());
+        live.client.wait("the wait for the server", |app| {
+            reads(app, "Moving contents…")
+        })?;
+        assert!(!reads(&mut live.client.app, QUESTION));
+        assert_eq!(choice(&mut live.client.app, "Confirm move"), None);
+        let answer = Reply::Committed(9).encode().ok_or("no answer")?;
+        live.reply(moved, CommandStatus::Accepted, &answer)?;
+        live.client
+            .wait("the moved stacks", |app| reads(app, "Moved 9 stacks."))
     })
 }

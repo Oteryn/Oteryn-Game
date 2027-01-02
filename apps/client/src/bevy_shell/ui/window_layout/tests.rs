@@ -30,8 +30,7 @@ fn app(width: u32, height: u32, scale: f32) -> App {
 #[test]
 fn every_window_starts_at_its_global_size_and_has_a_minimum() -> TestResult {
     for (id, size) in [
-        ("cyclopedia", Some(Vec2::new(700., 560.))),
-        ("cyclopedia_map", Some(Vec2::new(700., 560.))),
+        ("cyclopedia", Some(Vec2::new(700., 538.))),
         ("wheel", Some(Vec2::new(1000., 645.))),
         ("store", Some(Vec2::new(780., 537.))),
         ("market", Some(Vec2::new(1000., 645.))),
@@ -95,13 +94,13 @@ fn zoom_150_scales_rows_icons_and_the_minimum() -> TestResult {
     assert_eq!(node(row)?.min_height, px(52.5));
     assert_eq!((node(icon)?.width, node(icon)?.height), (px(48.), px(48.)));
     let window = node(root)?;
-    assert_eq!((window.min_width, window.min_height), (px(630.), px(525.)));
-    assert_eq!(window.width, px(900.));
+    assert_eq!((window.min_width, window.min_height), (px(595.5), px(591.)));
+    assert_eq!(window.width, px(895.5));
     let mut npc = layout("npc")?;
     npc.set_zoom(9., screen);
     assert_eq!(npc.zoom, MAX_ZOOM);
     npc.reset_zoom(screen);
-    assert_eq!((npc.zoom, npc.min()), (1., Vec2::new(420., 350.)));
+    assert_eq!((npc.zoom, npc.min()), (1., Vec2::new(397., 394.)));
     Ok(())
 }
 
@@ -695,7 +694,7 @@ mod persistence;
 pub(super) mod stacking;
 
 #[test]
-fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
+fn selection_auto_height_fits_remaining_width() -> TestResult {
     let mut app = app(1600, 900, 1.);
     // Other windows already fit the smaller viewport, so only the screen changes.
     for layout in app
@@ -706,10 +705,10 @@ fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
     {
         layout.fit(Vec2::new(800., 600.));
     }
-    let gem_atelier = app
+    let selection = app
         .world_mut()
         .spawn(window(
-            "gem_atelier",
+            "selection",
             Node {
                 left: percent(8.),
                 ..default()
@@ -718,11 +717,8 @@ fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
         .id();
     app.update();
     assert_eq!(
-        app.world()
-            .get::<Node>(gem_atelier)
-            .ok_or("gem_atelier")?
-            .width,
-        px(760.)
+        app.world().get::<Node>(selection).ok_or("selection")?.width,
+        px(745.)
     );
     app.world_mut()
         .query::<&mut Window>()
@@ -730,7 +726,7 @@ fn gem_atelier_auto_height_fits_remaining_width() -> TestResult {
         .resolution
         .set(800., 600.);
     app.update();
-    let node = app.world().get::<Node>(gem_atelier).ok_or("gem_atelier")?;
+    let node = app.world().get::<Node>(selection).ok_or("selection")?;
     assert_eq!(node.width, px(736.));
     assert_eq!(node.height, Val::Auto);
     Ok(())
@@ -886,11 +882,11 @@ fn concurrent_first_bosstiary_resizes_merge_each_axis() -> TestResult {
                 },
                 PrimaryWindow,
             ));
-            let panel = app.world_mut().spawn(window("bosstiary", default())).id();
+            let panel = app.world_mut().spawn(window("cyclopedia", default())).id();
             app.update();
             assert_eq!(
-                app.world().resource::<WindowLayouts>().0["bosstiary"].size,
-                Some(Vec2::new(700., 560.))
+                app.world().resource::<WindowLayouts>().0["cyclopedia"].size,
+                Some(Vec2::new(700., 538.))
             );
             let side = if horizontal { IVec2::X } else { IVec2::Y };
             drag_grip(app, panel, side, side.as_vec2() * 100.)?;
@@ -900,8 +896,8 @@ fn concurrent_first_bosstiary_resizes_merge_each_axis() -> TestResult {
             app.update();
         }
         assert_eq!(
-            WindowLayouts::load(&path)?.0["bosstiary"].size,
-            Some(Vec2::new(700. + 100., 560. + 100.)),
+            WindowLayouts::load(&path)?.0["cyclopedia"].size,
+            Some(Vec2::new(700. + 100., 538. + 100.)),
             "horizontal first: {horizontal_first}"
         );
     }
@@ -943,7 +939,7 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
         }
         assert_eq!(
             WindowLayouts::load(&path)?.0["forge"].size,
-            Some(Vec2::new(760. + 100., 300. + 100.)),
+            Some(Vec2::new(500. + 100., 300. + 100.)),
             "horizontal first: {horizontal_first}"
         );
     }
@@ -953,11 +949,10 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
 #[test]
 fn imported_sizes_survive_window_projection_defaults() -> TestResult {
     for (name, size) in [
-        ("bestiary", otui::CYCLOPEDIA),
-        ("cyclopedia_items", otui::CYCLOPEDIA),
-        ("quick_loot", otui::QUICKLOOT),
+        ("cyclopedia", otui::CYCLOPEDIA),
+        ("quick_loot", [700., 425.]),
         ("reward_wall", otui::REWARDWALL),
-        ("stash", otui::STASH),
+        ("stash", [789., 570.]),
     ] {
         assert_eq!(layout(name)?.size, Some(Vec2::from_array(size)), "{name}");
     }

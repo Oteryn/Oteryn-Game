@@ -15,6 +15,7 @@ pub fn dialog_caption(
     let header = commands
         .spawn((
             DialogCaption,
+            Name::new("dialog.caption"),
             Node {
                 position_type: PositionType::Absolute,
                 left: px(10.),
@@ -31,6 +32,7 @@ pub fn dialog_caption(
     let caption = commands
         .spawn(super::text(value, super::font(bold_face, false)))
         .insert((
+            Name::new("dialog.caption.text"),
             TextColor(Color::srgb_u8(144, 144, 144)),
             Node {
                 flex_shrink: 0.,

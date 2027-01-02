@@ -25,13 +25,16 @@ path = "src/bin/oteryn-client-bevy.rs"
 required-features = ["bevy-shell"]
 
 [features]
-live-ui = ["bevy-shell"]
-system-profile = ["bevy-shell", "bevy_ecs/trace", "dep:bevy_utils", "dep:tracing"]
-parallel-ecs = ["bevy-shell", "bevy/multi_threaded"]
-bevy-shell = ["dep:bevy_ecs", "dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit"]
-e2e-automation = []
+dev-tools = ["live-ui", "dep:bevy-inspector-egui", "dep:bevy_remote"]
+live-ui = ["bevy-shell", "oteryn-client-play/live-ui", "oteryn-client-kit/live-ui", "oteryn-client-character/live-ui", "oteryn-client-cyclopedia/live-ui", "oteryn-client-hud/live-ui", "oteryn-client-items/live-ui", "oteryn-client-options/live-ui", "oteryn-client-trade/live-ui"]
+system-profile = ["bevy-shell", "bevy_ecs/trace", "bevy/track_location", "dep:bevy_utils", "dep:tracing", "oteryn-client-kit/system-profile", "oteryn-client-options/system-profile"]
+parallel-ecs = ["bevy-shell", "bevy/multi_threaded", "oteryn-client-options/parallel-ecs"]
+bevy-shell = ["oteryn-client-play/bevy-shell", "dep:bevy_ecs", "dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit", "oteryn-client-kit/bevy-shell", "oteryn-client-character/bevy-shell", "oteryn-client-cyclopedia/bevy-shell", "oteryn-client-hud/bevy-shell", "oteryn-client-items/bevy-shell", "oteryn-client-options/bevy-shell", "oteryn-client-trade/bevy-shell"]
+e2e-automation = ["oteryn-client-play/e2e-automation"]
 
 [dependencies]
+bevy-inspector-egui = { version = "=0.38.0", optional = true, default-features = false, features = ["2d"] }
+bevy_remote = { version = "=0.20.1", optional = true, default-features = false, features = ["http"] }
 bevy_ecs = { version = "=0.20.1", default-features = false, optional = true }
 bevy_utils = { version = "=0.20.1", default-features = false, features = ["debug"], optional = true }
 tracing = { version = "=0.1.44", default-features = false, features = ["std"], optional = true }
@@ -39,9 +42,17 @@ bevy = { version = "=0.20.1", optional = true, default-features = false, feature
 # Enable worker threads for Bevy's I/O pool without changing ECS scheduling.
 bevy_tasks = { version = "=0.20.1", optional = true, default-features = false, features = ["multi_threaded"] }
 oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets" }
+oteryn-client-character = { version = "=0.1.0", path = "../../crates/client-character" }
+oteryn-client-cyclopedia = { version = "=0.1.0", path = "../../crates/client-cyclopedia" }
 oteryn-client-domain = { version = "=0.1.0", path = "../../crates/client-domain" }
+oteryn-client-hud = { version = "=0.1.0", path = "../../crates/client-hud" }
+oteryn-client-items = { version = "=0.1.0", path = "../../crates/client-items" }
+oteryn-client-kit = { version = "=0.1.0", path = "../../crates/client-kit" }
+oteryn-client-options = { version = "=0.1.0", path = "../../crates/client-options" }
+oteryn-client-play = { version = "=0.1.0", path = "../../crates/client-play" }
 oteryn-client-runtime = { version = "=0.1.0", path = "../../crates/client-runtime" }
 oteryn-client-simulation = { version = "=0.1.0", path = "../../crates/client-simulation" }
+oteryn-client-trade = { version = "=0.1.0", path = "../../crates/client-trade" }
 oteryn-client-ui = { version = "=0.1.0", path = "../../crates/client-ui" }
 oteryn-client-ui-bevy = { version = "=0.1.0", path = "../../crates/client-ui-bevy", optional = true }
 oteryn-diagnostics = { version = "=0.1.0", path = "../../crates/diagnostics" }
@@ -74,7 +85,8 @@ rustix = { workspace = true, features = ["process"] }
 [target.'cfg(windows)'.dependencies]
 bevy_ecs = { version = "=0.20.1", default-features = false }
 # The Windows client is the Bevy host: the same pins as the optional `bevy-shell` set above.
-bevy = { version = "=0.20.1", default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
+# `multi_threaded` draws on a thread of its own, beside the one that prepares the next frame.
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
 bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }
 oteryn-client-ui-bevy = { version = "=0.1.0", path = "../../crates/client-ui-bevy" }
 oteryn-input-platform = { version = "=0.1.0", path = "../../crates/input-platform", features = ["native-winit"] }
@@ -85,6 +97,14 @@ winit.workspace = true
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets", features = ["test-support"] }
+oteryn-client-character = { version = "=0.1.0", path = "../../crates/client-character", features = ["test-support"] }
+oteryn-client-cyclopedia = { version = "=0.1.0", path = "../../crates/client-cyclopedia", features = ["test-support"] }
+oteryn-client-hud = { version = "=0.1.0", path = "../../crates/client-hud", features = ["test-support"] }
+oteryn-client-items = { version = "=0.1.0", path = "../../crates/client-items", features = ["test-support"] }
+oteryn-client-kit = { version = "=0.1.0", path = "../../crates/client-kit", features = ["test-support"] }
+oteryn-client-options = { version = "=0.1.0", path = "../../crates/client-options", features = ["test-support"] }
+oteryn-client-play = { version = "=0.1.0", path = "../../crates/client-play", features = ["test-support"] }
+oteryn-client-trade = { version = "=0.1.0", path = "../../crates/client-trade", features = ["test-support"] }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session", features = ["test-support"] }
 rcgen.workspace = true
@@ -93,7 +113,6 @@ tokio-rustls.workspace = true
 winit = { workspace = true, features = ["x11"] }
 
 [build-dependencies]
-oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets" }
 serde_json.workspace = true
 
 # The workspace lints with one change: `unsafe_code` is `deny` instead of `forbid`, so the

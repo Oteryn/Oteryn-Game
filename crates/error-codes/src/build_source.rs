@@ -3,7 +3,7 @@
 
 const CHANNELS: [&str; 3] = ["dev", "preproduction", "stable"];
 const ROUTES: [&str; 2] = ["ci", "rel"];
-/// The client refuses a longer release id (`apps/client/src/build_info.rs`).
+/// The client refuses a longer release id (`crates/client-play/src/build_info.rs`).
 const MAX_RELEASE_ID_BYTES: usize = 50;
 
 /// `<source>`: `<channel>.<route>.g<first 12 digits of the 40-digit OTERYN_BUILD_SHA>`. The

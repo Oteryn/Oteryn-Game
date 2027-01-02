@@ -28,7 +28,7 @@ class Replay:
     server: str = SERVERS[-1]
 
 
-CLIENT = 'oteryn-client'
+CLIENT = 'oteryn-client-play'
 ITEM = 'play::tests::feature_0015_item_use::activity_scope::actual_capture::'
 BOSS = 'play::tests::feature_0117_boss_encounter::actual_capture::'
 CASES = (

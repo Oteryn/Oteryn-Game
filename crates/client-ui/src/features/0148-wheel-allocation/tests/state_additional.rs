@@ -124,7 +124,7 @@ fn modifier_labels_distinguish_weaknesses_and_paid_spell_variants() {
 }
 
 #[test]
-fn open_shortcut_requires_a_fresh_control_w_press() -> Result<(), Error> {
+fn open_shortcut_requires_a_fresh_control_shift_w_press() -> Result<(), Error> {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let code = KeyCode::new(26)?;
     let event = |state, modifiers, repeat| NormalizedInputEvent::Key {
@@ -134,19 +134,16 @@ fn open_shortcut_requires_a_fresh_control_w_press() -> Result<(), Error> {
         repeat,
     };
     let control = Modifiers::one(Modifier::Control);
-    assert!(open_key(&[event(ButtonState::Pressed, control, false)]));
+    let chord = control.with(Modifier::Shift);
+    assert!(open_key(&[event(ButtonState::Pressed, chord, false)]));
     assert!(!open_key(&[event(
         ButtonState::Pressed,
         Modifiers::NONE,
         false
     )]));
-    assert!(!open_key(&[event(ButtonState::Pressed, control, true)]));
-    assert!(!open_key(&[event(ButtonState::Released, control, false)]));
-    assert!(!open_key(&[event(
-        ButtonState::Pressed,
-        control.with(Modifier::Shift),
-        false
-    )]));
+    assert!(!open_key(&[event(ButtonState::Pressed, chord, true)]));
+    assert!(!open_key(&[event(ButtonState::Released, chord, false)]));
+    assert!(!open_key(&[event(ButtonState::Pressed, control, false)]));
     Ok(())
 }
 

@@ -44,16 +44,19 @@ fn character(name: &str, world: &str, channels: Vec<ChannelChoice>) -> Character
     }
 }
 
+/// Whether the sample worlds can be opened now: not during a sign-in or another choice.
+pub(in crate::bevy_shell) fn available(owner: &HostOwner) -> bool {
+    owner.phase == Phase::Offline
+        && !owner.login.form.pending()
+        && !owner.login.save_pending()
+        && owner.selection.pending().is_none()
+        && !owner.selection.preview_active()
+}
 pub(in crate::bevy_shell) fn open(owner: &mut HostOwner) {
     open_world(owner, 0);
 }
 pub(in crate::bevy_shell) fn open_world(owner: &mut HostOwner, index: usize) {
-    if owner.phase != Phase::Offline
-        || owner.login.form.pending()
-        || owner.login.save_pending()
-        || owner.selection.pending().is_some()
-        || owner.selection.preview_active()
-    {
+    if !available(owner) {
         return;
     }
     let veyra = vec![

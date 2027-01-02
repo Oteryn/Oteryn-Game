@@ -125,7 +125,7 @@ fn native_minimap_click_reaches_the_server_walk_path()
                         Ok::<_, String>(())
                     })
                     .await??;
-                    assert!(view.minimap_click(66.0, 50.0));
+                    assert!(view.minimap_click(66.0, 58.0));
                     view.tick(&link).map_err(|e| format!("{e:?}"))?;
                     let goal = tokio::time::timeout(Duration::from_secs(5), received.recv())
                         .await?

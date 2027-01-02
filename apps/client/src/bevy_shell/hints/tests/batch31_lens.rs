@@ -1,10 +1,7 @@
 //! The help lens over parts of the whole client: the text, and no action from its click.
 use super::*;
 use crate::{
-    bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
-        game_ui::fixture_transcript_text,
-    },
+    bevy_shell::click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
     combat_input::{CombatCommand, PlayCommand},
     play::{MouseScheme, Outbox, feature_0007_chat::protocol::bevy_chat_fixture},
 };
@@ -46,6 +43,20 @@ fn tooltip(app: &mut App) -> Option<String> {
         .filter(|_| shown)
 }
 
+/// Whether this text is on the screen outside the hint.
+fn line_shown(app: &mut App, line: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(&Text, &Node, &ComputedNode, &InheritedVisibility), Without<HintText>>()
+        .iter(world)
+        .any(|(text, node, computed, visible)| {
+            text.0 == line
+                && node.display != Display::None
+                && computed.size().min_element() > 0.
+                && visible.get()
+        })
+}
+
 /// The commands of a click on the map, the minimap or the battle list.
 fn acted(client: &mut Client) -> Vec<String> {
     let mut found = Vec::new();
@@ -70,16 +81,25 @@ fn acted(client: &mut Client) -> Vec<String> {
 
 enum Part {
     Tile(TileCoord),
-    Region(fn(&GameRegions) -> Entity),
+    Region(fn(&World) -> Entity),
 }
 
 /// The part of the window and the beginning of its help.
 const PARTS: [(Part, &str); 5] = [
     (Part::Tile(RAT_TILE), "A creature or player:"),
     (Part::Tile(FREE_TILE), "Game window:"),
-    (Part::Region(|regions| regions.minimap), "Minimap:"),
-    (Part::Region(|regions| regions.vitals), "Status panel:"),
-    (Part::Region(|regions| regions.battle), "Combat panel:"),
+    (
+        Part::Region(|world| world.resource::<GameRegions>().minimap),
+        "Minimap:",
+    ),
+    (
+        Part::Region(|world| world.resource::<crate::bevy_shell::game_ui::StatusBar>().0),
+        "Status panel:",
+    ),
+    (
+        Part::Region(|world| world.resource::<GameRegions>().battle),
+        "Combat panel:",
+    ),
 ];
 
 #[test]
@@ -90,14 +110,12 @@ fn the_lens_explains_five_parts_and_its_click_neither_attacks_nor_walks() -> Tes
             let point = match part {
                 Part::Tile(tile) => client.tile_pixel(tile)?,
                 Part::Region(region) => {
-                    let (_, place) = client.shown(help, |app| {
-                        Some(region(app.world().resource::<GameRegions>()))
-                    })?;
+                    let (_, place) = client.shown(help, |app| Some(region(app.world())))?;
                     place.center().round()
                 }
             };
             client.drain();
-            client.press_chord("CTRL+H")?;
+            client.press_chord("CTRL+ALT+SHIFT+G")?;
             client.app.update();
             assert!(
                 client.link()?.lens_active(),
@@ -110,8 +128,12 @@ fn the_lens_explains_five_parts_and_its_click_neither_attacks_nor_walks() -> Tes
             client.player_click_at(point)?;
             assert_eq!(acted(&mut client), Vec::<String>::new(), "{help}");
             assert!(!client.link()?.lens_active(), "{help} the lens stays on");
-            let console = fixture_transcript_text(&client.link()?.chat_panel());
-            assert!(console.contains(help), "{help} missing in {console:?}");
+            let feedback = client.link()?.chat_panel().feedback.unwrap_or_default();
+            assert!(feedback.starts_with(help), "{help} missing in {feedback:?}");
+            assert!(
+                line_shown(&mut client.app, &feedback),
+                "{feedback:?} is not above the input"
+            );
         }
 
         // The same click without the lens is an attack.

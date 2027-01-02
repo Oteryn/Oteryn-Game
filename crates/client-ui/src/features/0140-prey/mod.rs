@@ -5,7 +5,7 @@ mod protocol;
 mod state;
 mod view;
 pub use input::open_key;
-pub use protocol::{Intent, apply_result, request};
+pub use protocol::{Intent, apply_result, quiet_request, request};
 pub use state::{PickConfirmation, PreyPanel};
 pub use view::{GridLayout, creature_label, panel_text, slot_text, tier_choices};
 

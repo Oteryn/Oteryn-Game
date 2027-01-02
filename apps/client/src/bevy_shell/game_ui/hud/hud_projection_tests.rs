@@ -217,37 +217,32 @@ fn parity_a_battle_chord_and_stacked_row_preserve_exact_target() -> TestResult {
 }
 
 #[test]
-fn edit_lists_button_opens_the_battle_list_editor_form() -> TestResult {
+fn edit_name_asks_for_the_name_of_the_list() -> TestResult {
     let (mut app, _, _) = app()?;
-    let menu = app
-        .world_mut()
-        .query::<(Entity, &HudAction)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| {
-            matches!(action.command, Command::BattleMenu).then_some(entity)
-        })
-        .ok_or("battle list menu button")?;
-    app.world_mut().trigger(Activate { entity: menu });
-    app.update();
-    let button = app
-        .world_mut()
-        .query::<(Entity, &HudAction)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| {
-            matches!(action.command, Command::BattleListEditor).then_some(entity)
-        })
-        .ok_or("edit lists button")?;
-    app.world_mut().trigger(Activate { entity: button });
+    for wanted in [true, false] {
+        let button = app
+            .world_mut()
+            .query::<(Entity, &HudAction)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| {
+                match action.command {
+                    Command::BattleMenu => wanted,
+                    Command::BattleListRename => !wanted,
+                    _ => false,
+                }
+                .then_some(entity)
+            })
+            .ok_or("the button of the battle list")?;
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+    }
     let owner = app.world().non_send::<HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
-    let form = crate::play::FeatureForm::all()
-        .iter()
-        .copied()
-        .find(|form| form.title(link) == "Battle lists")
-        .ok_or("battle list form")?;
-    let view = link.feature_form_view(form);
-    assert!(view.open);
-    assert_eq!(view.fields.first().map(String::as_str), Some("Nearby"));
+    assert_eq!(
+        link.battle_list_naming().as_deref(),
+        Some(""),
+        "a list without a name of its own starts from nothing"
+    );
     Ok(())
 }
 
@@ -394,10 +389,15 @@ fn top_status_bar_shows_vitals_level_xp_and_conditions_above_the_game_window() -
     assert_eq!(ticks, 9);
     // Below: the centred condition row.
     let status = named(&mut app, "Status icons")?;
-    let centre = app
+    let sunken = app
         .world()
         .get::<ChildOf>(status)
         .ok_or("status parent")?
+        .parent();
+    let centre = app
+        .world()
+        .get::<ChildOf>(sunken)
+        .ok_or("states bar parent")?
         .parent();
     assert_eq!(
         app.world()
@@ -509,6 +509,31 @@ fn status_bar_projects_selected_skills_and_visibility() -> TestResult {
     let shown = texts_under(&app, top);
     assert!(shown.contains(&"Sword 24".to_owned()));
     assert!(!shown.contains(&"Axe 24".to_owned()));
+    // The bar beside the level has the progress to the next one.
+    let fills: Vec<_> = app
+        .world_mut()
+        .query::<(&super::top_bar::SkillFill, &Node)>()
+        .iter(app.world())
+        .filter_map(|(skill, node)| (skill.0 == 3).then_some(node.width))
+        .collect();
+    assert_eq!(fills, [percent(45.)]);
+    // Alone it has the whole row, with a second skill half of it.
+    let widths = |app: &mut App| -> Vec<Val> {
+        app.world_mut()
+            .query::<(&super::top_bar::SkillCell, &Node)>()
+            .iter(app.world())
+            .filter(|(_, node)| node.display == Display::Flex)
+            .map(|(_, node)| node.width)
+            .collect()
+    };
+    assert_eq!(widths(&mut app), [percent(100.)]);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .status_bar_skills[4] = true;
+    app.update();
+    assert_eq!(widths(&mut app), [percent(50.); 2]);
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .settings
@@ -618,11 +643,19 @@ fn hud_resource_and_monk_options_hide_their_widgets() -> TestResult {
     let world = app.world_mut();
     assert!(
         world
-            .query::<&Text>()
+            .query_filtered::<&Text, Without<super::skills::ResourceValue>>()
             .iter(world)
             .all(|text| text.0 != "91" && text.0 != "47"),
         "hit point and mana values are hidden"
     );
+    // The option is for the bars: the skills keep their rows, as in Tibia.
+    let shown: Vec<_> = world
+        .query::<(&super::skills::ResourceRow, &Node)>()
+        .iter(world)
+        .filter(|(row, node)| matches!(row.0, 2 | 3) && node.display == Display::Flex)
+        .map(|(row, _)| row.0)
+        .collect();
+    assert_eq!(shown.len(), 2, "hit points and mana stay in Skills");
     let node = world
         .query_filtered::<&Node, With<MonkRow>>()
         .single(world)?;

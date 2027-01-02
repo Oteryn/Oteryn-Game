@@ -563,43 +563,80 @@ fn analyser_tracker_edits_preserve_already_earned_receipts() -> TestResult {
 }
 
 fn cyclopedia_tracker_edit_before_replay(untrack: bool) -> TestResult {
-    use std::num::NonZeroU32;
-    use oteryn_client_ui::inspection as wire;
+    use bevy::ui_widgets::ValueChange;
     use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    use oteryn_client_ui::inspection as wire;
+    use std::num::NonZeroU32;
 
     let (mut app, outbox) = app()?;
     super::super::cyclopedia_items::install(&mut app);
     analyser_link(&app)?.bevy_item_details_selected(true);
     analyser_link(&app)?.item_catalogue_open();
-    analyser_link(&app)?.bevy_item_details_response(&ServerMechanicResponse {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload: wire::encode_reply(&wire::Reply {
-            status: 1,
-            requests: vec![],
-            catalogue: None,
-            items: vec![wire::InspectedItem {
-                slot: 0,
-                definition_ref: 42,
-                count: 1,
-                tier: 0,
-                name: "Confirmed sword".into(),
-                attributes: vec![("Catalogue next".into(), "42".into())],
-            }],
-        }).map_err(|error| format!("{error:?}"))?,
+    let page = |app: &App| -> TestResult {
+        analyser_link(app)?.bevy_item_details_response(&ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_reply(&wire::Reply {
+                status: 1,
+                requests: vec![],
+                catalogue: None,
+                items: vec![wire::InspectedItem {
+                    slot: 0,
+                    definition_ref: 42,
+                    count: 1,
+                    tier: 0,
+                    name: "Confirmed sword".into(),
+                    attributes: vec![("Catalogue categories".into(), "Swords".into())],
+                }],
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        });
+        Ok(())
+    };
+    page(&app)?;
+    app.update();
+    // A search shows its first result.
+    let world = app.world_mut();
+    let search = world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .find_map(|(entity, name)| {
+            (name.as_str() == "cyclopedia.items.search").then_some(entity)
+        })
+        .ok_or("search field")?;
+    world.trigger(ValueChange {
+        source: search,
+        value: "sword".to_owned(),
+        is_final: false,
     });
     app.update();
-    click_caption(&mut app, "Confirmed sword")?;
+    page(&app)?;
+    app.update();
     let sword = NonZeroU32::new(42).ok_or("sword")?;
     analyser_link(&app)?.analyser_auto_value("100");
     analyser_test_drop(&outbox, NonZeroU32::new(204).ok_or("blocker")?);
     analyser_test_drop(&outbox, sword);
-    click_caption(&mut app, "Track drops")?;
-    assert!(analyser_link(&app)?.analyser_panel().loot_tracked.contains(&42));
-    if untrack {
-        click_caption(&mut app, "Stop tracking drops")?;
-        assert!(!analyser_link(&app)?.analyser_panel().loot_tracked.contains(&42));
+    for tracked in [true, false] {
+        if !tracked && !untrack {
+            continue;
+        }
+        let world = app.world_mut();
+        let track = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, row)| {
+                (text.0 == "Track drops of this item").then_some(row.parent())
+            })
+            .ok_or("tracking check box")?;
+        world.trigger(ValueChange {
+            source: track,
+            value: tracked,
+            is_final: true,
+        });
+        app.update();
+        let panel = analyser_link(&app)?.analyser_panel();
+        assert_eq!(panel.loot_tracked.contains(&42), tracked);
     }
     let ids = catalogue_command(&mut app)?;
     use oteryn_session::analyser_catalogue::{ItemInfo, encode_reply};

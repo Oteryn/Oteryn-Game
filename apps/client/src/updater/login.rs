@@ -10,8 +10,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Lets a refused login start the updater; the login code is in `oteryn-client-play`.
+pub fn install_login_update() {
+    crate::native_entry::set_update_starter(|update| start_login_update(update).is_ok());
+}
+
 /// Use the running build's pinned root for the gate update.
-pub(crate) fn start_login_update(update: &UpdatePointer) -> Result<(), UpdateError> {
+fn start_login_update(update: &UpdatePointer) -> Result<(), UpdateError> {
     let channel = update.update_channel.as_str();
     require_update_root(pinned_root(channel))?;
     #[cfg(windows)]

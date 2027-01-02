@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     bevy_shell::{
         game_ui::{GameRegions, WorldRegion, modal, viewport::WorldViewport},
+        input_route::{NativeInput, route},
         owner::{ActivePlay, HostOwner, Phase},
     },
     combat_input::PlayCommand,
@@ -22,7 +23,9 @@ use winit::{
 mod batch15_chase;
 mod batch15_mount;
 mod batch31_touch;
+mod batch34_newest_action;
 mod battle_keys;
+mod click_schemes;
 mod click_walk;
 mod crosshair;
 mod gestures;
@@ -64,7 +67,7 @@ fn fixture_with(
     let (w, h) = view.scene().view().viewport_px();
     owner.play = Some(ActivePlay { view, link });
     owner.phase = Phase::Playing;
-    let input = super::super::NativeInput {
+    let input = NativeInput {
         adapter: oteryn_input_platform::InputPlatformAdapter::new(),
         generation: Some(owner.generation()),
         physical_pointer: None,
@@ -77,7 +80,7 @@ fn fixture_with(
         .add_message::<RawWinitWindowEvent>()
         .insert_non_send(owner)
         .insert_non_send(input)
-        .add_systems(Update, super::super::route);
+        .add_systems(Update, route);
     modal::install(&mut app);
     crate::bevy_shell::game_ui::initialize_item_pointer_test_state(&mut app);
     let world = app.world_mut().spawn((WorldRegion, Node::default())).id();
@@ -144,7 +147,19 @@ fn fixture_with(
         window,
     })
 }
+/// A right click: the button goes down and up in one frame.
 fn mouse(app: &mut App, point: Vec2) {
+    mouse_down(app, point);
+    app.world_mut().write_message(RawWinitWindowEvent {
+        window_id: WindowId::dummy(),
+        event: WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Right,
+        },
+    });
+}
+fn mouse_down(app: &mut App, point: Vec2) {
     app.world_mut().write_message(RawWinitWindowEvent {
         window_id: WindowId::dummy(),
         event: WindowEvent::CursorMoved {
@@ -241,6 +256,22 @@ fn upstream_world_descendants_pass_but_mixed_or_nonprimary_hits_fail_closed() ->
             .map_err(|error| format!("{error:?}"))?,
         (true, true)
     );
+    // The scrolled text of the last death stands in the world and takes its own clicks.
+    f.app
+        .world_mut()
+        .entity_mut(child)
+        .insert(bevy::ui_widgets::ScrollArea);
+    assert_eq!(
+        f.app
+            .world_mut()
+            .run_system_once(probe)
+            .map_err(|error| format!("{error:?}"))?,
+        (true, false)
+    );
+    f.app
+        .world_mut()
+        .entity_mut(child)
+        .remove::<bevy::ui_widgets::ScrollArea>();
     f.app
         .world_mut()
         .resource_mut::<HoverMap>()
@@ -555,16 +586,23 @@ fn mouse_over_panel(f: &mut Fixture) -> TestResult {
     f.app.update();
     Ok(())
 }
-fn next_step(f: &mut Fixture) -> Result<Option<crate::input::StepDir>, Box<dyn std::error::Error>> {
+/// The way the player walks now: the step the next tick sends turns the player.
+fn walks(f: &mut Fixture) -> Result<crate::input::StepDir, Box<dyn std::error::Error>> {
     let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
-    Ok(owner.play.as_mut().ok_or("play")?.view.next_step())
+    let play = owner.play.as_mut().ok_or("play")?;
+    play.view.tick(&play.link).map_err(|_| "the play ended")?;
+    Ok(play.view.facing())
 }
 fn diagonal(
     outbox: &crate::play::Outbox,
     _: &crate::play::PlayLink,
-    _: &mut PlayView,
+    view: &mut PlayView,
 ) -> TestResult {
     crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(outbox);
+    let mut preferences = view.preferences().clone();
+    preferences.controls.smart_walk = true;
+    view.set_preferences(preferences)
+        .map_err(|_| "preferences")?;
     Ok(())
 }
 #[test]
@@ -576,7 +614,7 @@ fn moving_the_mouse_over_a_panel_keeps_a_held_diagonal() -> TestResult {
     press_key(&mut f, key(RIGHT, true, false))?;
     mouse_over_panel(&mut f)?;
     press_key(&mut f, key(RIGHT, true, true))?;
-    assert_eq!(next_step(&mut f)?, Some(crate::input::StepDir::NorthEast));
+    assert_eq!(walks(&mut f)?, crate::input::StepDir::NorthEast);
     Ok(())
 }
 #[test]
@@ -597,7 +635,7 @@ fn moving_the_mouse_over_a_panel_keeps_a_held_key_repeating_after_the_delay() ->
     mouse_over_panel(&mut f)?;
     std::thread::sleep(std::time::Duration::from_millis(5));
     press_key(&mut f, key(UP, true, true))?;
-    assert_eq!(next_step(&mut f)?, Some(crate::input::StepDir::North));
+    assert_eq!(walks(&mut f)?, crate::input::StepDir::North);
     Ok(())
 }
 #[test]
@@ -699,7 +737,7 @@ fn bound_spell(
 fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestResult {
     // The right click loots: a context menu would block the key.
     let mut f = fixture_with(1., false, true, bound_spell)?;
-    mouse(&mut f.app, Vec2::splat(64.));
+    mouse_down(&mut f.app, Vec2::splat(64.));
     f.app.update();
     assert!(!f.app.world().non_send::<HostOwner>().modal_active());
     mouse_over_panel(&mut f)?;
@@ -713,7 +751,7 @@ fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestRe
     });
     f.app.update();
     while f.commands.try_recv().is_ok() {}
-    press_key(&mut f, key(30, true, false))?;
+    press_key(&mut f, key(58, true, false))?;
     {
         // The key queues the cast; the frame's tick sends it.
         let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();

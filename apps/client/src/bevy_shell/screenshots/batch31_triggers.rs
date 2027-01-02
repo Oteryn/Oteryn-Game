@@ -121,7 +121,7 @@ impl Case {
         let [file] = files.as_slice() else {
             return Err(format!("{what} wrote {} files", files.len()).into());
         };
-        assert_eq!(file.get(..2), Some(&b"BM"[..]), "{what}");
+        crate::play::screenshot::saved_pixels(file).map_err(|error| format!("{what}: {error}"))?;
         Ok(())
     }
 }

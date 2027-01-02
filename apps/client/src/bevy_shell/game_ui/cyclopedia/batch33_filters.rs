@@ -47,7 +47,8 @@ fn achievements(character: [u8; 16], payload: &[u8]) -> Option<Vec<u8>> {
                     key: format!("oteryn:achievement/award_{page}_{row}"),
                     name: format!("{name} {}", page * 64 + row),
                     description: "Found in play".into(),
-                    grade: 1,
+                    // One achievement of the last page stands above the others.
+                    grade: if (page, row) == (2, 5) { 3 } else { 1 },
                     points: 1,
                     earned_at,
                     secret: false,
@@ -75,11 +76,11 @@ fn a_filter_chosen_on_the_third_page_starts_at_the_first() -> TestResult {
             live.client.press_chord("Ctrl+U")?;
             // The filter (0 completed, 1 not completed, 2 all), the page, and the line shown.
             let steps: [(&str, [u8; 2], &str); 6] = [
-                ("Achievements", [0, 0], "Done 0 | "),
-                ("All", [2, 0], "Any 0 | "),
-                ("Next", [2, 1], "Any 64 | "),
-                ("Next", [2, 2], "Any 128 | "),
-                ("Completed", [0, 0], "Done 0 | "),
+                ("Achievements", [0, 0], "Done 0"),
+                ("All", [2, 0], "Any 0"),
+                ("Next", [2, 1], "Any 64"),
+                ("Next", [2, 2], "Any 128"),
+                ("Completed", [0, 0], "Done 0"),
                 (
                     "Not Completed",
                     [1, 0],
@@ -95,7 +96,54 @@ fn a_filter_chosen_on_the_third_page_starts_at_the_first() -> TestResult {
                 assert_eq!(live.sent(kind), expected, "{button}");
             }
             // The refused filter leaves the shown list as it is.
-            assert!(texts_in(&mut live.client.app, PAGE).contains("Done 63 | "));
+            assert!(texts_in(&mut live.client.app, PAGE).contains("Done 63"));
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn an_order_by_grade_goes_over_every_page() -> TestResult {
+    scenario(|| {
+        let character = oteryn_platform_client::native_login::parse_uuid_v7(CHARACTER)
+            .ok_or("the character's UUID")?;
+        for size in SIZES {
+            let (capability, kind) = FILTER;
+            let mut live = Live::as_character(size, CHARACTER, &[6, BADGES.0, capability], &[])?
+                .answered(move |sent, payload| {
+                    (sent == kind)
+                        .then(|| achievements(character, payload))
+                        .flatten()
+                });
+            live.client.press_chord("Ctrl+U")?;
+            for (button, line) in [
+                ("Achievements", "Done 0"),
+                ("All", "Any 0"),
+                // It stands on the last page of the server's own order.
+                ("By Grade", "Any 133"),
+            ] {
+                live.client
+                    .option_press(button, |app| button_in(app, WINDOW, button))?;
+                live.until(line, |app| texts_in(app, PAGE).contains(line))?;
+            }
+            let shown = texts_in(&mut live.client.app, PAGE);
+            for line in [
+                "Page 1 / 3",
+                "Grade 1: 191 | Grade 2: 0 | Grade 3: 1 | Grade 4: 0",
+                "Regular: 192 / 192 | Secret: 0 / 0",
+            ] {
+                assert!(shown.contains(line), "{line}: {shown}");
+            }
+            // The pages of this order are here already.
+            let asked = live.sent(kind);
+            assert_eq!(asked, [[0, 0], [2, 0], [2, 1], [2, 2]].map(Vec::from));
+            live.client
+                .option_press("Next", |app| button_in(app, WINDOW, "Next"))?;
+            live.until("the second page", |app| {
+                let shown = texts_in(app, PAGE);
+                shown.contains("Page 2 / 3") && !shown.contains("Any 133")
+            })?;
+            assert_eq!(live.sent(kind), asked);
         }
         Ok(())
     })

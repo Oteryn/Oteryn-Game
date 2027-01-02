@@ -121,12 +121,22 @@ fn recorded_approach_open_and_seek_publish_the_requested_tile_and_page() -> Resu
                 })
                 .await?;
                 check_page(&opened, 0, 51..=80);
-                let own = std::iter::from_fn(|| link.poll())
-                    .filter_map(|event| match event {
-                        PlayEvent::Pushed(update) => update.own,
-                        _ => None,
-                    })
-                    .last();
+                // The answer is shown a moment before the walk to the tile is.
+                let own = tokio::time::timeout(DEADLINE, async {
+                    loop {
+                        let own = std::iter::from_fn(|| link.poll())
+                            .filter_map(|event| match event {
+                                PlayEvent::Pushed(update) => update.own,
+                                _ => None,
+                            })
+                            .last();
+                        if own.is_some() {
+                            return own;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
                 assert_eq!(
                     own,
                     Some(ActorPosition {

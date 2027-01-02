@@ -1,4 +1,4 @@
-//! The read-only mirror opened from the message menu keeps the exact tab it mirrors and its
+//! The read-only mirror opened from the tab menu keeps the exact tab it mirrors and its
 //! own share of the console.
 use super::*;
 use crate::play::play_channel;
@@ -61,6 +61,23 @@ fn menu(app: &mut App, message: &str, label: &str) -> TestResult {
     choose(app, label)
 }
 
+/// Right-clicks the selected tab and picks `label` from its menu.
+fn tab_menu(app: &mut App, label: &str) -> TestResult {
+    open_tab_menu(app)?;
+    choose(app, label)
+}
+
+fn open_tab_menu(app: &mut App) -> TestResult {
+    let tab = app
+        .world_mut()
+        .query_filtered::<(Entity, &Control), With<bevy::ui::Checked>>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control.action, Action::Tab(_)).then_some(entity))
+        .ok_or("selected tab")?;
+    right_click(app, tab);
+    Ok(())
+}
+
 fn open_menu(app: &mut App, message: &str) -> TestResult {
     let row = app
         .world_mut()
@@ -71,8 +88,13 @@ fn open_menu(app: &mut App, message: &str) -> TestResult {
                 .then_some(entity)
         })
         .ok_or("message row missing")?;
+    right_click(app, row);
+    Ok(())
+}
+
+fn right_click(app: &mut App, entity: Entity) {
     app.world_mut().trigger(PointerClick {
-        entity: row,
+        entity,
         pointer: Pointer::new(
             PointerId::Mouse,
             Location {
@@ -89,7 +111,6 @@ fn open_menu(app: &mut App, message: &str) -> TestResult {
         count: 1,
     });
     app.update();
-    Ok(())
 }
 
 fn choose(app: &mut App, label: &str) -> TestResult {
@@ -104,6 +125,20 @@ fn choose(app: &mut App, label: &str) -> TestResult {
     app.update();
     Ok(())
 }
+/// The text of the lines in the mirror pane.
+pub(super) fn mirrored(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
+    let world = app.world_mut();
+    let rows = world
+        .query_filtered::<Entity, With<MirrorText>>()
+        .single(world)?;
+    Ok(world
+        .get::<Children>(rows)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some(world.get::<EditableText>(*row)?.value().to_string()))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
 /// The mirror pane's display and text, and the original transcript's width.
 fn panes(app: &mut App) -> Result<(Display, String, Val), Box<dyn std::error::Error>> {
     let display = app
@@ -111,12 +146,7 @@ fn panes(app: &mut App) -> Result<(Display, String, Val), Box<dyn std::error::Er
         .query_filtered::<&Node, With<MirrorPane>>()
         .single(app.world())?
         .display;
-    let text = app
-        .world_mut()
-        .query_filtered::<&Text, With<MirrorText>>()
-        .single(app.world())?
-        .0
-        .clone();
+    let text = mirrored(app)?;
     let width = app
         .world_mut()
         .query_filtered::<&Node, With<HistoryScroll>>()
@@ -144,7 +174,7 @@ fn mirrored_conversation_keeps_its_partner_shares_the_console_and_closes_with_it
     with_link(&mut app, |link| {
         link.chat_open_conversation("Alice");
     })?;
-    menu(&mut app, "from alice", "Mirror This Tab")?;
+    tab_menu(&mut app, "Mirror This Tab")?;
     let (display, text, width) = panes(&mut app)?;
     assert_eq!(display, Display::Flex);
     assert!(text.contains("from alice"), "{text}");
@@ -152,8 +182,19 @@ fn mirrored_conversation_keeps_its_partner_shares_the_console_and_closes_with_it
         !text.contains("from bob"),
         "another conversation leaked: {text}"
     );
-    // The original transcript gives the mirror its third instead of running under it.
-    assert_eq!(width, percent(100. - 100. / 3.));
+    // The original transcript gives the mirror its half instead of running under it.
+    assert_eq!(width, percent(50.));
+    // The copy has the colour of the original line and no menu of its own.
+    let world = app.world_mut();
+    let copy = world
+        .query::<(Entity, &EditableText, &TextReadWriteMode)>()
+        .iter(world)
+        .find_map(|(entity, _, mode)| (*mode == TextReadWriteMode::Static).then_some(entity))
+        .ok_or("the copied line")?;
+    assert_eq!(
+        world.get::<TextColor>(copy).map(|colour| colour.0),
+        Some(Color::srgb_u8(96, 248, 248))
+    );
 
     // The original moves on; the mirror keeps the conversation.
     with_link(&mut app, |link| link.chat_console_tab(ConsoleTab::All))?;
@@ -201,7 +242,7 @@ fn mirrored_public_channel_shows_its_own_messages() -> TestResult {
             )),
         );
     })?;
-    menu(&mut app, "help answer", "Mirror This Tab")?;
+    tab_menu(&mut app, "Mirror This Tab")?;
     let (display, text, _) = panes(&mut app)?;
     assert_eq!(display, Display::Flex);
     assert!(
@@ -231,7 +272,7 @@ fn outgoing_message_menu_opens_recipient_and_copies_one_multiline_notice() -> Te
             panel
                 .console
                 .notices
-                .push(NoticeClass::Loot, "gold\n[Loot] still gold", 0);
+                .push(NoticeClass::Loot, "gold\nstill gold", 0);
             panel.console.notices.push(NoticeClass::Loot, "silver", 1);
         })
     })?;
@@ -262,10 +303,7 @@ fn outgoing_message_menu_opens_recipient_and_copies_one_multiline_notice() -> Te
     })?;
     capture_copy(&mut app);
     menu(&mut app, "still gold", "Copy Message")?;
-    assert_eq!(
-        app.world().resource::<Copied>().0,
-        "[Loot] gold\n[Loot] still gold\n"
-    );
+    assert_eq!(app.world().resource::<Copied>().0, "gold\nstill gold\n");
     Ok(())
 }
 
@@ -392,12 +430,13 @@ fn copy_name_from_private_speech_menu() -> TestResult {
 }
 
 #[test]
-fn select_all_in_message_menu_focuses_the_whole_read_only_transcript() -> TestResult {
+fn select_all_in_message_menu_marks_every_line() -> TestResult {
     let lines = ["first", "second"].map(|message| ChatLine::Private {
         speaker_name: "Alice".into(),
         text: message.into(),
     });
     let (mut app, _) = console_app(ChatRoomSet::default(), lines.into())?;
+    capture_copy(&mut app);
     menu(&mut app, "first", "Select All")?;
     app.update();
     let focused = app
@@ -405,16 +444,24 @@ fn select_all_in_message_menu_focuses_the_whole_read_only_transcript() -> TestRe
         .resource::<InputFocus>()
         .get()
         .ok_or("transcript focus")?;
-    let selected = app
-        .world()
-        .get::<EditableText>(focused)
-        .ok_or("editable transcript")?
-        .value()
-        .to_string();
-    assert!(selected.contains("first") && selected.contains("second"));
     assert_eq!(
         app.world().get::<TextReadWriteMode>(focused),
         Some(&TextReadWriteMode::ReadOnly)
+    );
+    let marked: Vec<_> = app
+        .world()
+        .resource::<ChatState>()
+        .row_entities
+        .iter()
+        .filter_map(|row| app.world().get::<EditableText>(*row))
+        .map(|row| row.pending_edits.clone())
+        .collect();
+    assert!(marked.len() >= 2, "{marked:?}");
+    assert!(
+        marked
+            .iter()
+            .all(|edits| matches!(edits.last(), Some(bevy::text::TextEdit::SelectAll))),
+        "{marked:?}"
     );
     Ok(())
 }
@@ -426,7 +473,7 @@ fn clear_channel_menu_keeps_other_tabs_and_future_messages() -> TestResult {
         text: "before clear".into(),
     };
     let (mut app, outbox) = console_app(ChatRoomSet::default(), vec![first.clone()])?;
-    menu(&mut app, "before clear", "Clear Messages")?;
+    tab_menu(&mut app, "Clear Messages")?;
     let visible = |app: &mut App, needle: &str| {
         app.world_mut()
             .query_filtered::<&EditableText, With<Transcript>>()
@@ -468,7 +515,7 @@ fn stale_clear_action_cannot_clear_the_newly_selected_tab() -> TestResult {
             text: "keep this message".into(),
         }],
     )?;
-    open_menu(&mut app, "keep this message")?;
+    open_tab_menu(&mut app)?;
     with_link(&mut app, |link| link.chat_console_tab(ConsoleTab::Private))?;
     choose(&mut app, "Clear Messages")?;
     assert!(

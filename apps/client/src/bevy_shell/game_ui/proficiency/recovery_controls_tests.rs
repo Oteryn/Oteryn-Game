@@ -1,7 +1,7 @@
 use super::*;
 
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_close_recovery_head(
+impl crate::window_tests::ProficiencyCloseFixture for crate::play::PlayLink {
+    fn test_proficiency_close_recovery_head(
         self,
         first: &str,
         second: &str,
@@ -92,8 +92,10 @@ fn confirm_logout(app: &mut App, dialog: Entity) -> Result {
         .filter(|(text, _)| text.0 == tr!("Ok"))
         .map(|(_, parent)| parent.parent())
         .find(|&button| {
+            // The button stands in the row under the text.
             world
                 .get::<ChildOf>(button)
+                .and_then(|row| world.get::<ChildOf>(row.parent()))
                 .is_some_and(|parent| parent.parent() == dialog)
         })
         .ok_or("logout confirmation button")?;
@@ -290,14 +292,15 @@ fn proficiency_recovery_logout_cancels_paced_arrow() -> Result {
 
 #[test]
 fn proficiency_deferred_close_acknowledges_requested_head() -> Result {
+    crate::window_tests::install();
     for control in ["Close", "Escape", "Save draft and close"] {
         crate::play::PlayLink::test_proficiency_recovered_pair(control)?;
     }
     Ok(())
 }
 
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_deferred_close(
+impl crate::window_tests::ProficiencyDeferredCloseFixture for crate::play::PlayLink {
+    fn test_proficiency_deferred_close(
         self,
         mut commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
         outbox: &crate::play::Outbox,
@@ -328,6 +331,8 @@ impl crate::play::PlayLink {
                 click(&mut app, |kind| matches!(kind, Kind::Close))?;
                 app.update();
                 click(&mut app, |kind| matches!(kind, Kind::SaveClose))?;
+                // The answered question takes the input until the frame ends.
+                app.update();
             } else {
                 click(&mut app, |kind| matches!(kind, Kind::Apply))?;
                 app.update();
@@ -531,8 +536,8 @@ fn proficiency_recovery_dismiss_r60_german_and_other_locales() -> Result {
     Ok(())
 }
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_render_reconnect_instruction(
+impl crate::window_tests::ProficiencyReconnectFixture for crate::play::PlayLink {
+    async fn test_proficiency_render_reconnect_instruction(
         self,
     ) -> std::result::Result<(), String> {
         let scenario = async move {
@@ -557,8 +562,8 @@ impl crate::play::PlayLink {
     }
 }
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_forget_guidance(
+impl crate::window_tests::ProficiencyGuidanceFixture for crate::play::PlayLink {
+    async fn test_proficiency_forget_guidance(
         self,
         remember: bool,
         marker_failure: bool,
@@ -615,8 +620,8 @@ impl crate::play::PlayLink {
     }
 }
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_forget_while_writing(
+impl crate::window_tests::ProficiencyWriteFixture for crate::play::PlayLink {
+    async fn test_proficiency_forget_while_writing(
         self,
         operation: oteryn_client_runtime::weapon_proficiency::ModificationOperation,
         started: tokio::sync::oneshot::Receiver<()>,
@@ -857,7 +862,7 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
         ])?;
         view.use_shared_frontend();
         if matches!(input, WorldInput::Follow) {
-            view.click(tile)?;
+            view.bevy_select_actor(tile)?;
         }
         app.world_mut()
             .non_send_mut::<HostOwner>()
@@ -893,8 +898,12 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
                     false,
                 );
             }
-            WorldInput::Walk | WorldInput::Attack => {
+            WorldInput::Walk => {
                 owner.play.as_mut().ok_or("play")?.view.click(tile)?;
+            }
+            WorldInput::Attack => {
+                let play = owner.play.as_ref().ok_or("play")?;
+                assert!(!play.view.attack_toggle_click(tile, &play.link));
             }
         }
     }

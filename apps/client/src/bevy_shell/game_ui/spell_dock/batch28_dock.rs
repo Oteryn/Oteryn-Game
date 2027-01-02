@@ -40,8 +40,8 @@ const BRUTAL: u32 = 2;
 const CURE: u32 = 3;
 const HASTE: u32 = 4;
 const LIGHT: u32 = 5;
-/// The own spells by level.
-const OWN: [u32; 5] = [LIGHT, CURE, HASTE, BRUTAL, BERSERK];
+/// The own spells by name, as the expanded list shows them.
+const OWN: [u32; 5] = [BERSERK, BRUTAL, CURE, HASTE, LIGHT];
 
 const KNIGHTS: u16 = 0b000_0110_0000;
 const EVERY: u16 = 0b111_1111_1110;
@@ -269,13 +269,16 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
             played.open("shell.spells")?;
             asked(&mut played)?;
             card(&mut played, "Light", "1 / 5")?;
-            press(&mut played, "next", |action| {
-                matches!(action, Action::Move(true))
+            for name in ["Light", "Cure Poison", "Haste", "Brutal Strike", "Berserk"] {
+                card(&mut played, name, "1 / 5")?;
+            }
+            press(&mut played, "the second spell", |action| {
+                matches!(action, Action::Pick(1))
             })?;
             card(&mut played, "Cure Poison", "2 / 5")?;
             card(&mut played, "30 / 0", "10")?;
-            press(&mut played, "previous", |action| {
-                matches!(action, Action::Move(false))
+            press(&mut played, "the first spell", |action| {
+                matches!(action, Action::Pick(0))
             })?;
             card(&mut played, "Light", "1 / 5")?;
 
@@ -290,8 +293,8 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
             played.client.scroll_sidebar_to("the search", search)?;
             played.client.option_type("the search", search, "exori")?;
             card(&mut played, "Brutal Strike", "1 / 2")?;
-            press(&mut played, "next", |action| {
-                matches!(action, Action::Move(true))
+            press(&mut played, "the second spell", |action| {
+                matches!(action, Action::Pick(1))
             })?;
             card(&mut played, "Berserk", "2 / 2")?;
             press(&mut played, "the level", |action| {
@@ -318,6 +321,25 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
             })?;
             assert!(played.unread(BOOK).is_empty(), "a filter asked the server");
 
+            // The list answers beside the open options too.
+            let app = &mut played.client.app;
+            app.world_mut()
+                .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
+                .open_graphics();
+            app.update();
+            let entity = control(app, fold).ok_or("the fold button")?;
+            app.world_mut()
+                .trigger(bevy::ui_widgets::Activate { entity });
+            played.texts("folded beside the options", |texts| {
+                texts.iter().all(|text| text != "1 / 5")
+            })?;
+            let app = &mut played.client.app;
+            app.world_mut()
+                .non_send_mut::<crate::bevy_shell::owner::HostOwner>()
+                .cancel();
+            app.update();
+            press(&mut played, "unfold after the options", fold)?;
+
             press(&mut played, "close", |action| {
                 matches!(action, Action::Close)
             })?;
@@ -339,19 +361,20 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
     })
 }
 
+fn choice(app: &mut App, wanted: Choice) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Action)>()
+        .iter(world)
+        .find_map(|(entity, action)| {
+            matches!(action, Action::Expanded(choice) if *choice == wanted).then_some(entity)
+        })
+}
+
 fn choose(played: &mut Played, wanted: Choice) -> TestResult {
     played
         .client
-        .option_press("a choice of the spell list", |app| {
-            let world = app.world_mut();
-            world
-                .query::<(Entity, &Action)>()
-                .iter(world)
-                .find_map(|(entity, action)| {
-                    matches!(action, Action::Expanded(choice) if *choice == wanted)
-                        .then_some(entity)
-                })
-        })
+        .option_press("a choice of the spell list", |app| choice(app, wanted))
 }
 
 /// The rows of the expanded list from top to bottom.
@@ -395,25 +418,55 @@ fn the_expanded_list_keeps_the_spells_of_every_filter_and_shows_the_chosen_one()
         for size in SIZES {
             let mut played = join(size, Arc::default())?;
             expand(&mut played)?;
+            // The box of the own vocation is chosen, as OTClient's `selectDefaultVocation` does.
+            played.client.wait("the own vocation", |app| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<&Action, With<bevy::ui::Checked>>()
+                    .iter(world)
+                    .any(|action| matches!(action, Action::Expanded(Choice::Family(KNIGHT))))
+            })?;
+            // The list starts at the spell of the sidebar, which is the last one by name.
+            let start = played
+                .client
+                .app
+                .world()
+                .resource::<crate::bevy_shell::game_ui::spell_dock_state::Dock>()
+                .expanded
+                .as_ref()
+                .and_then(|list| list.selection);
+            assert_eq!(start, Some(LIGHT));
+            for (filter, wanted) in [
+                (Choice::Level, "Hide spells for higher exp. levels"),
+                (Choice::Mine, "Hide spells for other vocations"),
+            ] {
+                let button = choice(&mut played.client.app, filter).ok_or("filter")?;
+                let hint = played
+                    .client
+                    .app
+                    .world()
+                    .get::<crate::bevy_shell::hints::Hint>(button);
+                assert_eq!(hint.map(|hint| hint.0.as_str()), Some(wanted));
+            }
             choose(&mut played, Choice::Select(BRUTAL))?;
             played.texts("the chosen spell", |texts| {
-                texts.iter().any(|text| text == "Knight, Elite Knight")
+                texts.iter().any(|text| text == "Knight")
                     && texts.iter().any(|text| text == "30 / 0")
             })?;
 
             let steps: [(Choice, &[u32]); 12] = [
-                (Choice::Family(2), &[LIGHT, CURE, HASTE]),
-                (Choice::Group(3), &[LIGHT, HASTE]),
-                (Choice::Family(0), &[LIGHT, HASTE]),
-                (Choice::Group(1), &[BRUTAL, BERSERK]),
+                (Choice::Family(2), &[CURE, HASTE, LIGHT]),
+                (Choice::Group(3), &[HASTE, LIGHT]),
+                (Choice::Family(0), &[HASTE, LIGHT]),
+                (Choice::Group(1), &[BERSERK, BRUTAL]),
                 (Choice::Premium(Some(true)), &[BERSERK]),
                 (Choice::Premium(Some(false)), &[BRUTAL]),
                 (Choice::Clear, &OWN),
                 // 45 mana: enough for all of the own level but Haste.
-                (Choice::Available, &[LIGHT, CURE, BRUTAL]),
+                (Choice::Available, &[BRUTAL, CURE, LIGHT]),
                 (Choice::Available, &OWN),
                 (Choice::Mine, &OWN),
-                (Choice::Level, &[LIGHT, CURE, HASTE, BRUTAL]),
+                (Choice::Level, &[BRUTAL, CURE, HASTE, LIGHT]),
                 (Choice::Premium(Some(true)), &[]),
             ];
             for (choice, left) in steps {
@@ -466,6 +519,135 @@ fn refused_details_are_loaded_by_the_button() -> TestResult {
             })?;
             choose(&mut played, Choice::Premium(Some(true)))?;
             lists(&mut played, &[BERSERK])?;
+        }
+        Ok(())
+    })
+}
+
+/// The details arrive while the player holds a filter down. The list repaints them only after the
+/// release, so the click still counts.
+#[test]
+fn a_filter_held_down_while_the_details_arrive_still_counts() -> TestResult {
+    scenario(|| {
+        let refuses = Arc::new(AtomicBool::new(true));
+        let mut played = join(SIZES[0], Arc::clone(&refuses))?;
+        expand(&mut played)?;
+        asked(&mut played)?;
+        played.texts("the refusal", |texts| {
+            texts
+                .iter()
+                .any(|text| text.contains("Details unavailable"))
+        })?;
+
+        refuses.store(false, Ordering::SeqCst);
+        played
+            .client
+            .hold_down("Premium", |app| choice(app, Choice::Premium(Some(true))))?;
+        assert!(
+            played
+                .client
+                .link()?
+                .spellbook_request(Default::default(), 0)
+        );
+        asked(&mut played)?;
+        played.client.wait("the details", |app| {
+            Live::play(app).is_some_and(|play| play.link.spellbook_state().page.is_some())
+        })?;
+        // Two polls of the list.
+        let arrived = std::time::Instant::now();
+        played.client.wait("the next polls", |_| {
+            arrived.elapsed() >= std::time::Duration::from_millis(600)
+        })?;
+        played.client.drop_held()?;
+        lists(&mut played, &[BERSERK])
+    })
+}
+
+#[test]
+fn the_field_beside_the_expanded_list_keeps_the_keyboard_and_ctrl_arrows_choose_nothing()
+-> TestResult {
+    use bevy::input::{ButtonState, keyboard::Key};
+    scenario(|| {
+        let mut played = join(SIZES[1], Arc::default())?;
+        expand(&mut played)?;
+        choose(&mut played, Choice::Select(LIGHT))?;
+        played.texts("the chosen spell", |texts| {
+            texts.iter().all(|text| text != "30 / 0")
+        })?;
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            if state == ButtonState::Pressed {
+                played
+                    .client
+                    .key(KeyCode::ControlLeft, Key::Control, state)?;
+            }
+            played
+                .client
+                .key(KeyCode::ArrowDown, Key::ArrowDown, state)?;
+        }
+        played
+            .client
+            .key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+        // Cure Poison, the next row, costs 30 mana.
+        played.texts("the same spell", |texts| {
+            texts.iter().all(|text| text != "30 / 0")
+        })?;
+
+        let search = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<Search>>()
+                .iter(world)
+                .next()
+        };
+        played.client.scroll_sidebar_to("the search", search)?;
+        played.client.option_type("the search", search, "ex")?;
+        // Two polls of the list.
+        let typed = std::time::Instant::now();
+        played.client.wait("the next polls", |_| {
+            typed.elapsed() >= std::time::Duration::from_millis(600)
+        })?;
+        let app = &mut played.client.app;
+        let field = search(app);
+        assert_eq!(
+            app.world()
+                .resource::<bevy::input_focus::InputFocus>()
+                .get(),
+            field
+        );
+        Ok(())
+    })
+}
+
+/// The value column is half of the sidebar, so a long word for the kind of a spell was cut.
+#[test]
+fn the_kind_of_a_spell_fits_its_column_in_every_language() -> TestResult {
+    use bevy::text::TextLayoutInfo;
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        for (language, kind) in [
+            (Language::Pl, "Zaklęcie"),
+            (Language::De, "Sofort"),
+            (Language::Es, "Hechizo"),
+            (Language::Pt, "Feitiço"),
+            (Language::Sv, "Direkt"),
+        ] {
+            with_language(language, || -> TestResult {
+                let mut played = join(SIZES[0], Arc::default())?;
+                played.open("shell.spells")?;
+                let mut seen = None;
+                played.client.wait(kind, |app| {
+                    let world = app.world_mut();
+                    seen = world
+                        .query::<(&Text, &TextLayoutInfo, &ComputedNode)>()
+                        .iter(world)
+                        .find(|(text, _, node)| text.0 == kind && node.size().x > 0.)
+                        .map(|(_, drawn, node)| (drawn.size.x, node.size().x));
+                    seen.is_some()
+                })?;
+                let (drawn, column) = seen.ok_or("kind")?;
+                assert!(drawn <= column + 0.5, "{kind}: {drawn} in {column}");
+                Ok(())
+            })?;
         }
         Ok(())
     })

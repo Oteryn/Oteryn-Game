@@ -70,14 +70,13 @@ pub enum ComposerMode {
     Temporary,
 }
 impl ComposerMode {
-    /// The toggle order of the chat mode button: On, Auto, Off. A one-message composer
-    /// counts as Off.
+    /// What the chat button and OTClient's `toggleChat` do: on and off. Chat Auto
+    /// stays only for a character that already uses it.
     #[must_use]
     pub fn next(self) -> Self {
         match self {
-            Self::On => Self::Auto,
-            Self::Auto => Self::Off,
-            Self::Off | Self::Temporary => Self::On,
+            Self::Off => Self::On,
+            Self::On | Self::Auto | Self::Temporary => Self::Off,
         }
     }
 }
@@ -90,7 +89,6 @@ pub struct Console {
     pub(super) sequences_available: Option<bool>,
     /// Sender and whether Local Chat was unread if no conversation opens for this receipt.
     pub(super) pending_private_receipts: std::collections::VecDeque<(String, bool)>,
-    npc_serial: u64,
     pub display: super::ConsoleDisplay,
     pub metadata: super::Metadata,
     pub presentation: super::Presentation,
@@ -108,19 +106,36 @@ pub struct Console {
     pub show_server_messages: bool,
     pub filters: super::ConsoleFilters,
     pub notices: super::ConsoleNotices,
+    /// The last status text was a loot report that the next one goes on with.
+    pub loot_continues: bool,
     tab_filters: [bool; 4],
     /// Opened channel tabs after the fixed tabs, in opening order.
     pub channels: Vec<ChannelTab>,
     /// The selected channel tab; `None` while a fixed tab is selected.
     pub current: Option<ChannelTab>,
     pub focus: Option<PendingFocus>,
+    /// Counts the tabs the player chose. A channel the server confirms after another choice
+    /// opens its tab, but the draft stays with the tab the player is on.
+    choices: u64,
+    /// The choice at which the awaited channel was asked for.
+    asked_at: Option<u64>,
+    /// Rooms the server does not let this character into; a saved room is not asked for again.
+    pub barred_rooms: oteryn_client_runtime::chat_public_channels::ChatRoomSet,
     /// Counts the drafts lost with a selected channel that the server ended. An editor holding
     /// text from an older count clears it, and that text is not sent.
     pub drafts: u64,
+    /// Counts the lines that the client did not send, so the same reason is shown again.
+    pub refusals: u64,
     /// The latest of them still has to leave the composer text ([`ChatPanel::discard_ended_draft`]).
     draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
+    /// How many lines the NPCs said so far.
+    npc_serial: u64,
+    /// The lines of the NPCs tab, the player's own among them.
+    pub npc_log: Vec<NpcEntry>,
+    /// How many of them this session has seen.
+    pub npc_entries: u64,
     pub dialog: super::ChannelDialog,
     /// Capability 656: the guild chats this session was invited to.
     pub guests: crate::chat_guild_guest::GuestChats,
@@ -130,6 +145,8 @@ pub struct Console {
     pub participants: std::collections::BTreeMap<u16, Vec<String>>,
     /// Capability 495: join, leave and exclude notices in arrival order.
     pub channel_notices: Vec<crate::chat_channel_participants::NoticeLine>,
+    /// For the serial of each of them, how many chat lines had arrived before it.
+    pub(super) channel_notice_order: std::collections::BTreeMap<u64, u64>,
     /// Capability 494: the joined channels of the previous list.
     pub(super) joined_seen: std::collections::BTreeSet<u16>,
     /// Capability 495: the last notice taken.
@@ -145,7 +162,6 @@ impl Default for Console {
             unread_channels: Vec::new(),
             sequences_available: None,
             pending_private_receipts: Default::default(),
-            npc_serial: 0,
             display: Default::default(),
             metadata: Default::default(),
             presentation: Default::default(),
@@ -159,18 +175,27 @@ impl Default for Console {
             show_server_messages: true,
             filters: Default::default(),
             notices: Default::default(),
+            loot_continues: false,
             tab_filters: [true; 4],
             channels: Vec::new(),
             current: None,
             focus: None,
+            choices: 0,
+            asked_at: None,
+            barred_rooms: Default::default(),
             drafts: 0,
+            refusals: 0,
             draft_ended: false,
             npc_lines: Vec::new(),
+            npc_serial: 0,
+            npc_log: Vec::new(),
+            npc_entries: 0,
             dialog: Default::default(),
             guests: Default::default(),
             owners: Default::default(),
             participants: Default::default(),
             channel_notices: Vec::new(),
+            channel_notice_order: Default::default(),
             joined_seen: Default::default(),
             notice_seen: 0,
             sequence_seen: 0,
@@ -202,6 +227,7 @@ impl Console {
     pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
         use oteryn_client_runtime::chat::ChatLine;
         if matches!(line, ChatLine::Dropped)
+            || super::view::monster_talk(line)
             || super::display::speaker(line).is_some_and(|name| name.eq_ignore_ascii_case(own_name))
             || !self.communication.visible(line)
             || !self.presentation.shows(line)
@@ -245,6 +271,7 @@ impl Console {
         }
     }
     pub fn select(&mut self, tab: ConsoleTab) {
+        self.choices = self.choices.wrapping_add(1);
         self.tab_filters[self.tab as usize] = self.show_messages;
         self.tab = tab;
         self.current = None;
@@ -277,12 +304,14 @@ impl Console {
     /// Retain a notice and notify the most specific open tab that displays it.
     pub fn push_notice(&mut self, class: super::NoticeClass, text: &str, received: u64) {
         self.notices.push(class, text, received);
+        self.notices.place_last(self.metadata.arrived());
         self.mark_notice_unread(class);
     }
 
     /// Preserve the full typed loot message and notify its destination tab.
     pub fn push_party_loot(&mut self, text: &str, received: u64) {
         self.notices.push_party_loot(text, received);
+        self.notices.place_last(self.metadata.arrived());
         self.mark_notice_unread(super::NoticeClass::Loot);
     }
 
@@ -300,6 +329,31 @@ impl Console {
             self.unread_local = true;
         }
     }
+    /// The player asked for a channel that opens once the server confirms it.
+    pub(super) fn await_channel(&mut self) {
+        self.asked_at = Some(self.choices);
+    }
+    /// The channel asked for last opens beside the selected tab: nobody chose it now.
+    pub fn await_in_background(&mut self) {
+        self.asked_at = Some(self.choices.wrapping_sub(1));
+    }
+    pub fn forget_awaited(&mut self) {
+        self.focus = None;
+        self.asked_at = None;
+    }
+    /// Opens the tab of a confirmed channel, and selects it unless the player chose another
+    /// tab since it was asked for.
+    pub(super) fn channel_confirmed(&mut self, channel: ChannelTab) {
+        if self
+            .asked_at
+            .take()
+            .is_none_or(|asked| asked == self.choices)
+        {
+            self.open_channel(channel);
+        } else if !self.channels.contains(&channel) {
+            self.channels.push(channel);
+        }
+    }
     fn select_channel(&mut self, channel: ChannelTab) {
         self.unread_channels.retain(|tab| *tab != channel);
         if let ChannelTab::Conversation(name) = &channel {
@@ -310,6 +364,7 @@ impl Console {
     }
     /// Open a channel tab (once) and select it.
     pub fn open_channel(&mut self, channel: ChannelTab) {
+        self.choices = self.choices.wrapping_add(1);
         if let Some(existing) = self.channels.iter().find(|tab| match (tab, &channel) {
             (ChannelTab::Conversation(open), ChannelTab::Conversation(name)) => {
                 open.eq_ignore_ascii_case(name)
@@ -322,8 +377,8 @@ impl Console {
             self.select_channel(channel);
         }
     }
-    /// Close the selected channel tab and fall back to its left neighbour. The fixed tabs,
-    /// the default channel among them, cannot be closed.
+    /// Close the selected channel tab and return to Local Chat, as OTClient's `removeTab`.
+    /// The fixed tabs, the default channel among them, cannot be closed.
     pub fn close_current(&mut self) -> Option<ChannelTab> {
         let closed = self.current.take()?;
         let at = self.channels.iter().position(|tab| *tab == closed)?;
@@ -331,11 +386,7 @@ impl Console {
         self.unread_channels.retain(|tab| *tab != closed);
         self.cleared
             .retain(|cut| cut.channel.as_ref() != Some(&closed));
-        if let Some(left) = at.checked_sub(1) {
-            self.select_channel(self.channels[left].clone());
-        } else {
-            self.select(self.tab);
-        }
+        self.select(ConsoleTab::All);
         self.close_mirror_of(&closed);
         Some(closed)
     }
@@ -366,10 +417,20 @@ impl Console {
             self.close();
         }
     }
+    /// Whether the log or its read-only copy shows this channel.
+    #[must_use]
+    pub fn shows_channel(&self, channel: &ChannelTab) -> bool {
+        self.current.as_ref() == Some(channel)
+            || self.mirror.is_some() && self.mirror_channel.as_ref() == Some(channel)
+    }
     /// Mirror the selected tab, fixed or channel, read-only beside the console.
     pub fn mirror_current(&mut self) {
-        self.mirror = Some(self.tab);
-        self.mirror_channel = self.current.clone();
+        self.mirror_tab(self.tab, self.current.clone());
+    }
+    /// Mirror this tab, selected or not.
+    pub fn mirror_tab(&mut self, tab: ConsoleTab, channel: Option<ChannelTab>) {
+        self.mirror = Some(tab);
+        self.mirror_channel = channel;
     }
     /// Tab positions: the fixed tabs, then the opened channels.
     pub fn tab_count(&self) -> usize {
@@ -389,6 +450,7 @@ impl Console {
         }
     }
     pub fn select_index(&mut self, index: usize) -> bool {
+        self.choices = self.choices.wrapping_add(1);
         if let Some(tab) = FIXED_TABS.get(index) {
             self.select(*tab);
         } else if let Some(channel) = self
@@ -434,7 +496,7 @@ impl Console {
             }
             if rooms.contains(room) && self.focus == Some(PendingFocus::Tab(tab.clone())) {
                 self.focus = None;
-                self.select_channel(tab);
+                self.channel_confirmed(tab);
             }
         }
     }
@@ -462,39 +524,21 @@ impl Console {
             && let Some(id) = list.and_then(|list| list.own_channel)
         {
             self.focus = None;
-            self.open_channel(ChannelTab::Private(id));
+            self.channel_confirmed(ChannelTab::Private(id));
         }
     }
-    /// Record lines from a fresh talk command, including lines identical to earlier replies.
-    pub fn append_npc_reply(&mut self, lines: &[String], continues: bool) {
-        if !continues {
-            self.npc_lines.clear();
-        }
-        self.npc_lines.extend_from_slice(lines);
-        let limit = usize::from(self.presentation.limit).max(lines.len());
-        self.npc_lines
-            .drain(..self.npc_lines.len().saturating_sub(limit));
-        self.npc_serial = self.npc_serial.saturating_add(lines.len() as u64);
-        if !lines.is_empty() {
-            self.mark_channel_unread(ChannelTab::Npc);
-        }
+    /// The kept NPC lines and how many lines arrived so far, repeated ones included.
+    pub fn npc_replies(&self) -> (u64, &[String]) {
+        (self.npc_serial, &self.npc_lines)
     }
 
-    /// Keep the NPC tab's lines: an empty update after the conversation closed keeps the
-    /// last reply, a new conversation replaces it.
-    pub fn sync_npc(&mut self, lines: &[String]) {
-        if !lines.is_empty() {
-            let overlap = (0..=self.npc_lines.len().min(lines.len()))
-                .rev()
-                .find(|n| self.npc_lines[self.npc_lines.len() - n..] == lines[..*n])
-                .unwrap_or(0);
-            self.npc_serial = self
-                .npc_serial
-                .saturating_add((lines.len() - overlap) as u64);
-            self.npc_lines = lines.to_vec();
-            if lines.len() > overlap {
-                self.mark_channel_unread(ChannelTab::Npc);
-            }
+    /// Puts a dragged channel tab in the place of another one. The fixed tab stays first, so a
+    /// drop on it (`onto` is `None`) makes the dragged tab the first channel.
+    pub fn move_channel(&mut self, moved: &ChannelTab, onto: Option<&ChannelTab>) {
+        let at = |wanted: &ChannelTab| self.channels.iter().position(|tab| tab == wanted);
+        if let (Some(from), Some(to)) = (at(moved), onto.map_or(Some(0), at)) {
+            let tab = self.channels.remove(from);
+            self.channels.insert(to, tab);
         }
     }
     /// Select the next (or previous) tab, wrapping around.
@@ -579,10 +623,16 @@ impl ChatPanel {
     }
     /// A scope handoff starts a new console on Local Chat. The counts go on from the old one, so
     /// nothing waits for an answer to a line the handoff dropped. A draft typed for the selected
-    /// channel is lost with it; text typed on a receive-only tab was for Local Chat and stays.
-    pub fn follow_handoff(&mut self, old: &Self) {
+    /// channel is lost with it, as is one for the NPC the player talked to; other text typed on a
+    /// receive-only tab was for Local Chat and stays.
+    pub fn follow_handoff(&mut self, old: &Self, talking_to_npc: bool) {
         self.scope = old.scope.wrapping_add(1);
         self.console.drafts = old.console.drafts;
+        // The player's choice holds for the lines that arrive before the preferences are applied.
+        self.console.filters = old.console.filters;
+        self.console
+            .communication
+            .clone_from(&old.console.communication);
         if old.draft_discarded() {
             self.feedback.clone_from(&old.feedback);
         }
@@ -590,7 +640,7 @@ impl ChatPanel {
             .console
             .current
             .as_ref()
-            .filter(|tab| !tab.receive_only())
+            .filter(|tab| !tab.receive_only() || talking_to_npc && **tab == ChannelTab::Npc)
         {
             self.console.current = Some(channel.clone());
             self.console.end_channel(channel);
@@ -700,3 +750,6 @@ impl CommunicationLists {
 
 #[path = "state/clear.rs"]
 mod clear;
+#[path = "state/npc_log.rs"]
+mod npc_log;
+pub use npc_log::{NpcEntry, NpcSpeaker};

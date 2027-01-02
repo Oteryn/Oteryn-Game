@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::portraits::Portrait;
 
 #[test]
 fn cooldown_tracker_resolves_catalogue_names_in_native_rows() -> TestResult {
@@ -29,13 +30,30 @@ fn cooldown_tracker_resolves_catalogue_names_in_native_rows() -> TestResult {
         .map_err(|error| format!("{error:?}"))?,
     );
     app.update();
-    let text = report(&mut app)?;
-    assert!(text.contains("Catalogue Champion: Ready"));
-    assert!(text.contains("Unknown Champion: Ready"));
-    click_caption(&mut app, "Bosstiary: Catalogue Champion")?;
-    let cmd = boss_command(&mut app, 133)?;
-    let query = wire::catalogue::Query::decode(&cmd.payload).ok_or("catalogue query")?;
-    assert_eq!(query.search, "Catalogue Champion");
+    let ready = |name: &str| (name.to_owned(), "No Cooldown".to_owned());
+    let rows = bosses(&mut app);
+    assert!(rows.contains(&ready("Catalogue Champion")), "{rows:?}");
+    assert!(rows.contains(&ready("Unknown Champion")), "{rows:?}");
+    // Only the boss of the loaded list has a creature to show.
+    let world = app.world_mut();
+    let portraits: Vec<_> = world
+        .query::<(&Portrait, &ChildOf)>()
+        .iter(world)
+        .filter_map(|(portrait, row)| {
+            let link = world.get::<boss_rows::BossLink>(row.parent())?;
+            Some((link.1.clone(), portrait.look))
+        })
+        .collect();
+    assert_eq!(portraits, [("oteryn:boss.known".to_owned(), 1)]);
+    assert!(!report(&mut app)?.contains("Catalogue Champion"));
+    click_caption(&mut app, "Catalogue Champion")?;
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert_eq!(
+        link.boss_encounter_panel().fields[0],
+        "oteryn:creature.known"
+    );
+    assert!(owner.settings.preferences.panel_visible("bosstiary"));
     Ok(())
 }
 
@@ -87,8 +105,12 @@ fn reward_refresh_shows_catalogue_name_and_death_id() -> TestResult {
         report(&mut app)?
             .contains("Catalogue Champion | 2 items | death 07070707070770078007070707070707")
     );
+    let settled = report(&mut app)?;
     click_caption(&mut app, "Refresh rewards")?;
     assert!(boss_command(&mut app, 340)?.payload.is_empty());
+    app.update();
+    // The open question neither adds nor takes a line.
+    assert_eq!(report(&mut app)?, settled);
     outbox.bevy_bosstiary_result(&oteryn_session::GatedCommandResult {
         command_id: 5,
         server_sequence: 5,
@@ -209,7 +231,10 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
             Page {
                 next: None,
                 points: 0,
-                entries: vec![entry(creature, name)],
+                entries: vec![
+                    entry("oteryn:creature.decoy", "Target Decoy"),
+                    entry(creature, name),
+                ],
             }
             .encode()
             .ok_or("cached catalogue")?,
@@ -230,29 +255,8 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
         )
         .map_err(|error| format!("{error:?}"))?,
     );
-    if cached_name == Some("Target") {
-        let owner = app.world().non_send::<HostOwner>();
-        owner
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .boss_visibility_toggle(true, 1);
-    }
     app.update();
-    click_caption(
-        &mut app,
-        &format!("Bosstiary: {}", cached_name.unwrap_or("Target")),
-    )?;
-    let query = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("first query")?;
-    assert_eq!(query.after, 0);
-    assert_eq!(
-        query.search,
-        cached_name
-            .filter(|name| name.len() <= 48)
-            .unwrap_or_default()
-    );
-
+    click_caption(&mut app, cached_name.unwrap_or("Target"))?;
     let target = |app: &App| -> Result<String, Box<dyn std::error::Error>> {
         let owner = app.world().non_send::<HostOwner>();
         Ok(owner
@@ -264,6 +268,15 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
             .fields[0]
             .clone())
     };
+    if cached_name.is_some() {
+        // The list is loaded: the boss is selected without asking the server again.
+        assert_eq!(target(&app)?, creature);
+        assert!(boss_command(&mut app, 133).is_err());
+        return Ok(());
+    }
+    let query = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("first query")?;
+    assert_eq!((query.after, query.search.as_str()), (0, ""));
+
     publish_boss_result(
         &outbox,
         3,
@@ -285,7 +298,7 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
         Page {
             next: None,
             points: 0,
-            entries: vec![entry(creature, cached_name.unwrap_or("Target"))],
+            entries: vec![entry(creature, "Target")],
         }
         .encode()
         .ok_or("target page")?,
@@ -299,13 +312,12 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
 fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
     use oteryn_client_runtime::boss_encounter as wire;
     fn remaining(app: &mut App) -> Result<u64, Box<dyn std::error::Error>> {
-        Ok(report(app)?
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("Catalogue Champion: ")?
-                    .strip_suffix(" ms remaining")
+        Ok(bosses(app)
+            .iter()
+            .find_map(|(name, time)| {
+                (name == "Catalogue Champion").then(|| time.strip_suffix('s'))?
             })
-            .ok_or("cooldown line")?
+            .ok_or("cooldown row")?
             .parse()?)
     }
     let (mut app, outbox) = app()?;
@@ -320,7 +332,7 @@ fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
             100,
             &[wire::BossCooldownEntry {
                 boss_key: "oteryn:boss.known".into(),
-                available_at_unix_ms: 3_600_100,
+                available_at_unix_ms: 60_100,
             }],
             false,
         )
@@ -328,12 +340,12 @@ fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
     );
     app.update();
     let first = remaining(&mut app)?;
-    assert!(first <= 3_600_000);
+    assert!((50..=60).contains(&first));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while remaining(&mut app)? >= first {
         assert!(
             std::time::Instant::now() < deadline,
-            "the shown cooldown stands still at {first} ms"
+            "the shown cooldown stands still at {first} s"
         );
         std::thread::yield_now();
         app.update();

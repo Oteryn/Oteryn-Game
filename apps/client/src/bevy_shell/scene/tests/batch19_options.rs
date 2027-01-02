@@ -21,7 +21,7 @@ const SCENE: Vec2 = Vec2::new(15., 11.);
 
 const GRAPHICS: &str = "options.page.Graphics";
 
-fn grass(x: i32, y: i32, floor: i16) -> MapTile {
+pub(super) fn grass(x: i32, y: i32, floor: i16) -> MapTile {
     MapTile {
         position: ActorPosition { x, y, floor },
         items: vec![MapItem {
@@ -78,18 +78,17 @@ const fn night() -> Option<WorldClock> {
 /// The light on the tile as it is drawn with sides of this length: 0 is black, 1 is full light.
 fn drawn(app: &mut App, tile: IVec2, side: f32) -> Option<f32> {
     let at = Vec2::new(tile.x as f32, -tile.y as f32) * side;
-    let world = app.world_mut();
-    world
-        .query_filtered::<(&Sprite, &Transform, &RenderLayers), With<WorldQuad>>()
-        .iter(world)
-        .find(|(sprite, transform, layers)| {
-            **layers == RenderLayers::layer(1)
-                && sprite
-                    .custom_size
-                    .is_some_and(|size| (size - side).abs().max_element() < 0.5)
-                && (transform.translation.truncate() - at).abs().max_element() <= 1.
+    let world = app.world();
+    let cache = world.get_resource::<SceneCache>()?;
+    cache
+        .smooth
+        .quads(world.get_resource::<Assets<Mesh>>()?, picture::LAYER)
+        .into_iter()
+        .find(|quad| {
+            (quad.size - side).abs().max_element() < 0.5
+                && (quad.centre.truncate() - at).abs().max_element() <= 1.
         })
-        .map(|(sprite, ..)| sprite.color.to_srgba().red)
+        .map(|quad| Color::from(quad.colour).to_srgba().red)
 }
 
 /// The length of the sides that the map gives its tiles now.
@@ -123,10 +122,12 @@ fn wait_for_light(client: &mut Client, tile: IVec2, wanted: f32) -> TestResult {
 fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
     const ZOOM: &str = "graphics.world_zoom";
     scenario(|| {
+        // OTClient's `uimap.cpp` fits the map to its panel; a chosen scale replaces the fit.
         // Only the taller window has room for tiles above 100 percent.
         let mut client = Client::new(SIZES[1], |owner, _| on_a_roof(owner, None))?;
         light(&mut client, NEAR)?;
-        let normal = side(&client.app).ok_or("play")?;
+        let fitted = side(&client.app).ok_or("play")?;
+        let normal = crate::scene::SCENE_TILE_PX as f32;
         let room = client
             .app
             .world()
@@ -135,6 +136,10 @@ fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
             .as_vec2();
         let most = (room / SCENE).min_element().floor();
         assert!(normal < most, "{normal} pixels fill {room} already");
+        assert!(
+            (fitted - most).abs() < 0.5,
+            "{fitted} pixels, not {most} in {room}"
+        );
 
         client.open_options(&["options.advanced", GRAPHICS])?;
         assert_eq!(client.option_number(ZOOM)?, 100);
@@ -150,7 +155,7 @@ fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
             client.wait(&format!("tiles of {expected} pixels"), |app| {
                 drawn(app, NEAR, expected).is_some()
             })?;
-            assert!(drawn(&mut client.app, NEAR, normal).is_none());
+            assert!(drawn(&mut client.app, NEAR, fitted).is_none());
         }
         Ok(())
     })
@@ -183,7 +188,7 @@ fn the_ambient_slider_lights_up_a_night_scene() -> TestResult {
             let mut client = Client::new(size, |owner, _| on_a_roof(owner, night()))?;
             let dark = light(&mut client, NEAR)?;
             assert!(dark < 0.5, "{size:?}: a night of {dark}");
-            client.open_options(&["options.advanced", GRAPHICS])?;
+            client.open_options(&["options.advanced", GRAPHICS, "options.page.Effects"])?;
             let mut previous = dark;
             for full in [false, true] {
                 client.option_slide(AMBIENT, if full { -1. } else { -0.6 })?;
@@ -208,14 +213,14 @@ fn the_floor_dimming_slider_darkens_only_the_floor_below() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, _| on_a_roof(owner, None))?;
-            for tile in [NEAR, BELOW] {
-                let light = light(&mut client, tile)?;
-                assert!(light > 0.99, "{size:?}: {tile} starts at {light}");
-            }
-            client.open_options(&["options.advanced", GRAPHICS])?;
-            client.option_slide(DIMMING, -0.5)?;
+            // The shadow of a new player leaves 30 percent of the light.
+            wait_for_light(&mut client, BELOW, 0.3)?;
+            let near = light(&mut client, NEAR)?;
+            assert!(near > 0.99, "{size:?}: the own floor starts at {near}");
+            client.open_options(&["options.advanced", GRAPHICS, "options.page.Effects"])?;
+            client.option_slide(DIMMING, 0.25)?;
             let shadow = f32::from(client.option_number(DIMMING)?) / 100.;
-            assert!(shadow > 0.2, "{size:?}: the slider stays at {shadow}");
+            assert!(shadow < 0.6, "{size:?}: the slider stays at {shadow}");
             client.option_click("options.apply")?;
             wait_for_light(&mut client, BELOW, 1. - shadow)?;
             let own = light(&mut client, NEAR)?;

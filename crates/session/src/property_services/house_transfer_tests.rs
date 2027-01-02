@@ -140,7 +140,18 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                         house: "oteryn:content.house.test".into(),
                     })
                     .map_err(|e| format!("{e:?}"))?;
+                    // A spell learnt in the source raised the revision of the catalogue.
+                    let spells =
+                        oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG;
+                    session.gated_revisions.push((spells, 2));
                     session.gated_command(86, 102, &payload).await?;
+                    assert!(
+                        session
+                            .gated_revisions
+                            .iter()
+                            .all(|(domain, _)| *domain != spells),
+                        "the destination numbers its spell catalogue from one"
+                    );
                     assert!(session.raw_world_entity_deltas().is_empty());
                     let spatial = session.admission_snapshot(STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY);
                     let scope = session.admission_snapshot(wire::STATE_DOMAIN_HOUSE_SCOPE);

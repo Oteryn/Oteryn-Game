@@ -152,7 +152,7 @@ pub fn request(panel: &mut VipPanel, intent: Intent) -> Option<VipCommand> {
         panel.pending = true;
         panel.feedback = None;
     } else {
-        panel.feedback = Some(tr!("Invalid VIP request").into());
+        panel.feedback = Some(tr!("Sorry, not possible.").into());
     }
     command
 }
@@ -160,34 +160,22 @@ pub fn request(panel: &mut VipPanel, intent: Intent) -> Option<VipCommand> {
 pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
     panel.pending = false;
     if response.result.code == 0 {
-        panel.feedback = Some(tr!("VIP request rejected").into());
+        panel.feedback = Some(tr!("Sorry, not possible.").into());
         return;
     }
     if let Some(wait) = response.rate_limit_wait() {
-        let limited = tr!("VIP request rate limited");
+        let limited = tr!("You are exhausted.");
         panel.feedback = Some(if wait == 0 {
             limited.to_owned()
         } else {
             let delay = lfmt!("Wait {time}", time = format!("{wait} s"));
-            format!("{limited}. {delay}")
+            format!("{limited} {delay}")
         });
         return;
     }
     if response.result.code == 9 {
-        let detail = serde_json::from_str::<serde_json::Value>(&response.result.view).ok();
-        let reason = detail
-            .as_ref()
-            .and_then(|value| value.get("reason"))
-            .and_then(serde_json::Value::as_str);
-        panel.feedback = Some(
-            match reason {
-                Some("holder_unavailable") => {
-                    tr!("VIP data is temporarily unavailable. Try again in a moment.")
-                }
-                _ => tr!("VIP service unavailable"),
-            }
-            .into(),
-        );
+        panel.feedback =
+            Some(tr!("VIP data is temporarily unavailable. Try again in a moment.").into());
         return;
     }
     // Account results carry revision 0; the VIP list keeps its own.
@@ -214,13 +202,13 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
     }
     panel.feedback = (response.result.code != 1).then(|| {
         match response.result.code {
-            2 => tr!("Unknown character name"),
-            3 => tr!("Character is already listed"),
-            4 => tr!("VIP list is full"),
+            2 => tr!("A player with this name does not exist."),
+            3 => tr!("This player is already in your list."),
+            4 => tr!("You cannot add more buddies."),
             5 => tr!("VIP group limit reached"),
             6 => tr!("That group name is taken"),
-            7 => tr!("VIP entry was not found"),
-            _ => tr!("VIP request rejected"),
+            7 => tr!("This player is not in your list."),
+            _ => tr!("Sorry, not possible."),
         }
         .to_owned()
     });

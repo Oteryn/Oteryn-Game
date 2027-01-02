@@ -1,6 +1,8 @@
 use super::super::*;
 mod batch17_ankh;
 mod batch35_key;
+mod layout;
+mod pictures;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::Stepper,
@@ -14,7 +16,7 @@ use oteryn_session::{
     GatedCommandResult, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
 };
 use std::time::Duration;
-type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 struct Feed(tokio::sync::mpsc::UnboundedReceiver<Vec<String>>);
 impl Stepper for Feed {
     fn feature_selected(&self, capability: u32) -> bool {
@@ -133,13 +135,17 @@ fn run(check: impl FnOnce(&mut App) -> TestResult + Send + 'static) -> TestResul
         .map_err(|_| "blessings test thread failed")?
 }
 fn check_state(app: &mut App, active: bool) -> TestResult {
+    check_counted(app, [if active { "+ SS" } else { "- SS" }, "- TF"], active)
+}
+
+fn check_counted(app: &mut App, shown: [&str; 2], active: bool) -> TestResult {
     let world = app.world_mut();
     let mut query = world.query::<(&Name, &Text, &TextColor)>();
     let (_, text, color) = query
         .iter(world)
         .find(|(name, _, _)| name.as_str() == "oteryn:blessing.the_spiritual_shielding")
         .ok_or("blessing icon missing")?;
-    assert_eq!(text.0, if active { "+ SS" } else { "- SS" });
+    assert_eq!(text.0, shown[0]);
     assert_eq!(
         color.0,
         if active {
@@ -152,7 +158,7 @@ fn check_state(app: &mut App, active: bool) -> TestResult {
         .iter(world)
         .find(|(name, _, _)| name.as_str() == "oteryn:blessing.twist_of_fate")
         .ok_or("inactive blessing icon missing")?;
-    assert_eq!(inactive.0, "- TF");
+    assert_eq!(inactive.0, shown[1]);
     let (_, tooltip, _) = query
         .iter(world)
         .find(|(name, _, _)| name.as_str() == "Blessings tooltip")
@@ -209,45 +215,69 @@ fn pick_ankh(app: &mut App, button: Entity) -> TestResult {
     Ok(())
 }
 
+/// The shown texts of the window that hold this part.
+fn shown_texts(app: &mut App, part: &str) -> usize {
+    let world = app.world_mut();
+    let found: Vec<Entity> = world
+        .query::<(Entity, &Text)>()
+        .iter(world)
+        .filter_map(|(entity, text)| text.0.contains(part).then_some(entity))
+        .collect();
+    found
+        .into_iter()
+        .filter(|entity| {
+            let mut next = Some(*entity);
+            while let Some(entity) = next {
+                if world
+                    .get::<Node>(entity)
+                    .is_some_and(|node| node.display == Display::None)
+                {
+                    return false;
+                }
+                next = world.get::<ChildOf>(entity).map(ChildOf::parent);
+            }
+            true
+        })
+        .count()
+}
+
+fn history_button(app: &mut App) -> TestResult<Entity> {
+    Ok(app
+        .world_mut()
+        .query_filtered::<Entity, With<super::history::ToggleHistory>>()
+        .single(app.world())?)
+}
+
 #[test]
-fn ankh_opens_ownership_and_penalty_details() -> TestResult {
+fn the_history_button_changes_the_rules_for_the_history_and_back() -> TestResult {
     run(|app| {
         app.add_plugins((
             bevy::picking::PickingPlugin,
             bevy::picking::InteractionPlugin,
             bevy::ui_widgets::ButtonPlugin,
         ));
-        let button = app
-            .world_mut()
-            .query::<(Entity, &super::ToggleDetails)>()
-            .iter(app.world())
-            .next()
-            .map(|(entity, _)| entity)
-            .ok_or("ankh button")?;
+        let button = history_button(app)?;
+        assert_eq!(shown_texts(app, "red or black skulls"), 1);
         pick_ankh(app, button)?;
         app.update();
-        let (text, node) = app
-            .world_mut()
-            .query_filtered::<(&Text, &Node), With<super::Details>>()
-            .single(app.world())?;
-        assert_eq!(node.display, Display::Flex);
-        assert!(text.0.contains("The Spiritual Shielding: missing"));
-        assert!(text.0.contains("red or black skulls"));
-        assert!(
-            text.0
-                .contains("Skill and magic progress are preserved on death.")
-        );
-        assert!(text.0.contains("Exact next-death losses"));
-        app.update();
+        // This server has told the ownership alone.
+        assert_eq!(shown_texts(app, "red or black skulls"), 0);
+        assert_eq!(shown_texts(app, "has not sent the history"), 1);
+        assert_eq!(app.world().get::<Text>(button).ok_or("caption")?.0, "Back");
         app.world_mut().trigger(Activate { entity: button });
         app.update();
-        assert_eq!(
-            app.world_mut()
-                .query_filtered::<&Node, With<super::Details>>()
-                .single(app.world())?
-                .display,
-            Display::None
-        );
+        assert_eq!(shown_texts(app, "red or black skulls"), 1);
+        assert_eq!(shown_texts(app, "has not sent the history"), 0);
+        Ok(())
+    })
+}
+#[test]
+fn the_window_of_one_character_does_not_open_for_the_next() -> TestResult {
+    run(|app| {
+        assert!(app.world().resource::<EquipmentWidget>().blessings);
+        app.world_mut().non_send_mut::<HostOwner>().play = None;
+        app.update();
+        assert!(!app.world().resource::<EquipmentWidget>().blessings);
         Ok(())
     })
 }
@@ -317,16 +347,37 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
         let payload = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/client-ui/src/features/0503-blessings-dialog/fixtures/server-reply.bin")).map_err(|e| e.to_string())?;
         outbox.bevy_cyclopedia_result(&GatedCommandResult { command_id: 1, server_sequence: 1, status: oteryn_session::CommandStatus::Accepted, payload });
         app.update();
-        let text = app.world_mut().query_filtered::<&Text, With<super::Details>>().single(app.world()).map_err(|e| e.to_string())?;
-        assert!(text.0.contains("Experience loss protection:"));
-        assert!(text.0.contains("Promotion:"));
-        assert!(text.0.contains("Creature death · XP"));
-        assert!(text.0.contains("Player death · XP"));
-        assert!(text.0.contains("The Spiritual Shielding: owned"));
-        assert!(text.0.contains("Heart of the Mountain: missing"));
-        assert!(text.0.contains("Acquired:"));
-        assert!(text.0.contains("UTC"));
-        assert!(text.0.contains("Backpack, including its contents:"));
+        // The numbers of the next death and the promotion stand below the blessings.
+        for line in [
+            "Death by a creature: you lose 1000 experience points, 16% less",
+            "Death by a creature: 0% chance to lose your container, 0% for each worn item.",
+            "Death by a player: you lose 1000 experience points",
+            "You lose your regular blessings.",
+            "You lose your Twist of Fate.",
+            "Skill and magic progress is protected in 100%.",
+            "You have no promotion with Premium status",
+        ] {
+            assert_eq!(shown_texts(&mut app, line), 1, "{line}");
+        }
+        let world = app.world_mut();
+        let frame = world.query_filtered::<&Node, With<super::Promotion>>().single(world).map_err(|e| e.to_string())?;
+        assert_eq!((frame.display, frame.min_height), (Display::Flex, px(74.)));
+        let button = history_button(&mut app).map_err(|e| e.to_string())?;
+        app.world_mut().trigger(Activate { entity: button });
+        app.update();
+        assert_eq!(shown_texts(&mut app, "Death by a creature"), 0);
+        assert_eq!(shown_texts(&mut app, "You have no promotion"), 0);
+        for event in [
+            "Received: The Spark of the Phoenix",
+            "Received: Twist of Fate",
+            "Received: The Spiritual Shielding",
+        ] {
+            assert_eq!(shown_texts(&mut app, event), 1, "{event}");
+        }
+        // All three within one second, at the time of this computer.
+        let time = super::history::local_time(1_794_776_208_935);
+        assert!(time.starts_with("2026-11-1") && time.len() == 20, "{time}");
+        assert_eq!(shown_texts(&mut app, &time), 3);
         Ok(())
     })?.join().map_err(|_| "blessings Bevy thread")??;
     Ok(())
@@ -378,7 +429,7 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
                 .world_mut()
                 .query::<(&Text, &ChildOf)>()
                 .iter(app.world())
-                .find(|(text, _)| text.0 == "Confirm Paladin")
+                .find(|(text, _)| text.0 == "Confirm")
                 .map(|(_, parent)| parent.parent())
                 .ok_or("Paladin confirmation")?;
             app.world_mut()
@@ -635,16 +686,13 @@ fn xp_boost_store_button_still_browses_featured_products() -> TestResult {
 }
 
 #[test]
-fn ankh_shows_blessing_refusal_before_first_snapshot() -> TestResult {
+fn the_history_shows_the_refusal_before_the_first_snapshot() -> TestResult {
     let (mut app, _commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
     app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
     outbox.bevy_cyclopedia_initialize(true, false, false);
     outbox.bevy_blessings_details_initialize();
     app.update();
-    let button = app
-        .world_mut()
-        .query_filtered::<Entity, With<super::ToggleDetails>>()
-        .single(app.world())?;
+    let button = history_button(&mut app)?;
     app.world_mut().trigger(Activate { entity: button });
     outbox.bevy_cyclopedia_result(&GatedCommandResult {
         command_id: 1,
@@ -653,12 +701,11 @@ fn ankh_shows_blessing_refusal_before_first_snapshot() -> TestResult {
         payload: Vec::new(),
     });
     app.update();
-    let (text, node) = app
-        .world_mut()
-        .query_filtered::<(&Text, &Node), With<super::Details>>()
-        .single(app.world())?;
-    assert_eq!(node.display, Display::Flex);
-    assert!(text.0.contains("The server refused the blessings query"));
+    app.update();
+    assert_eq!(
+        shown_texts(&mut app, "The server refused the blessings query"),
+        1
+    );
     Ok(())
 }
 
@@ -674,7 +721,7 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
     outbox.bevy_blessings_details_initialize();
     outbox.bevy_blessing_holdings_initialize();
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
     ));
 
     let details = include_bytes!(concat!(
@@ -719,7 +766,7 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
         ));
         app.update();
         if index < 2 {
-            check_state(&mut app, true)?;
+            check_counted(&mut app, ["1 (1)", "- TF 0 (0)"], true)?;
         } else {
             let world = app.world_mut();
             let mut query = world.query::<(&Name, &Text)>();
@@ -733,29 +780,36 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
             }));
         }
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            Duration::from_secs(5),
+            Duration::from_secs(30),
         ));
     }
     Ok(())
 }
 
+/// The server names the held blessings but refuses how many were bought in the Store.
 #[test]
-fn blessing_details_wrap_and_scroll() -> TestResult {
-    run(|app| {
-        let world = app.world_mut();
-        let panel = world
-            .query_filtered::<(Entity, &GlobalZIndex), With<bevy::ui_widgets::ScrollArea>>()
-            .iter(world)
-            .find_map(|(entity, z)| (z.0 == 110).then_some(entity))
-            .ok_or("scrollable blessing details")?;
-        let child = world
-            .get::<Children>(panel)
-            .and_then(|children| children.first().copied())
-            .ok_or("details text")?;
-        assert_ne!(
-            world.get::<TextLayout>(child).ok_or("layout")?.linebreak,
-            bevy::text::LineBreak::NoWrap
-        );
-        Ok(())
-    })
+fn the_window_tells_that_the_store_copies_are_not_known() -> TestResult {
+    use oteryn_session::CommandStatus::{Accepted, Rejected};
+    let (mut app, _commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    outbox.bevy_blessing_holdings_initialize();
+    app.update();
+    let result = |id, status, payload| GatedCommandResult {
+        command_id: id,
+        server_sequence: id,
+        status,
+        payload,
+    };
+    let details = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/client-ui/src/features/0503-blessings-dialog/fixtures/server-reply.bin"
+    ));
+    outbox.bevy_blessing_holdings_result(&result(1, Rejected, Vec::new()));
+    outbox.bevy_cyclopedia_result(&result(2, Accepted, details.to_vec()));
+    app.update();
+    app.update();
+    assert_eq!(shown_texts(&mut app, "bought in the Store"), 1);
+    Ok(())
 }

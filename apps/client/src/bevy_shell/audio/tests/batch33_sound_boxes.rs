@@ -11,8 +11,8 @@ use crate::{
 use BattleClass::{Attack, Death, GenericSpell, Healing, Noise, Support, Weapon};
 use PresentationSource::{Creatures, Others, Own};
 use oteryn_session::{
-    ChatLine, ChatRoom, GuildChatLine, ServerMessage, VipPresenceBatch, VipPresenceEntry,
-    VipPresenceStatus,
+    ActorPosition, ChatLine, ChatRoom, ChatSpeaker, ChatSpeechMode, GuildChatLine, ServerMessage,
+    VipPresenceBatch, VipPresenceEntry, VipPresenceStatus,
 };
 
 type Battle = (PresentationSource, BattleClass);
@@ -80,6 +80,7 @@ const BATTLE_BOXES: [(&str, &[Battle]); 15] = [
 enum Heard {
     Global,
     Guild,
+    Local,
     Npc,
     Party,
     Private,
@@ -91,9 +92,10 @@ enum Heard {
     Cue(SoundChannel),
 }
 use Heard::Cue;
-const HEARD: [Heard; 16] = [
+const HEARD: [Heard; 17] = [
     Heard::Global,
     Heard::Guild,
+    Heard::Local,
     Heard::Npc,
     Heard::Party,
     Heard::Private,
@@ -110,10 +112,11 @@ const HEARD: [Heard; 16] = [
     Cue(SoundChannel::PrivateWithoutTab),
 ];
 /// Each box and the sounds that it alone switches off.
-const UI_BOXES: [(&str, &[Heard]); 14] = [
+const UI_BOXES: [(&str, &[Heard]); 15] = [
     ("eating", &[Cue(SoundChannel::Eating)]),
     ("global", &[Heard::Global]),
     ("guild", &[Heard::Guild]),
+    ("local_chat", &[Heard::Local]),
     ("move_item", &[Cue(SoundChannel::MoveItem)]),
     ("npc", &[Heard::Npc]),
     ("party_messages", &[Heard::Party]),
@@ -135,6 +138,7 @@ const UI_BOXES: [(&str, &[Heard]); 14] = [
         &[
             Heard::Global,
             Heard::Guild,
+            Heard::Local,
             Heard::Npc,
             Heard::Party,
             Heard::Private,
@@ -154,13 +158,23 @@ struct Sound {
     player: Player<Recording>,
     events: Rc<RefCell<Vec<Event>>>,
     sent: u64,
+    /// The sound settings of the game after the last change.
+    applied: AudioSettings,
 }
 impl Sound {
     fn open(page: &str) -> TestResult<Self> {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         assert!(client.link()?.chat_open_conversation("Friend"));
         client.open_options(&["options.advanced", "options.page.Sound", page])?;
+        let applied = client
+            .app
+            .world()
+            .non_send::<HostOwner>()
+            .settings
+            .preferences
+            .audio;
         Ok(Self {
+            applied,
             client,
             player: Player::default(),
             events: Rc::new(RefCell::new(Vec::new())),
@@ -168,9 +182,10 @@ impl Sound {
         })
     }
 
-    /// Clicks Apply and waits until the game itself has other sound settings.
+    /// Clicks Apply and waits until the game itself has other sound settings. An edit takes
+    /// effect at once, so the game may have them before the click.
     fn apply(&mut self) -> TestResult {
-        let before = self.settings()?;
+        let before = self.applied;
         self.client.option_click("options.apply")?;
         self.client.wait("the applied sound settings", |app| {
             let owner = app.world().non_send::<HostOwner>();
@@ -180,12 +195,10 @@ impl Sound {
                     .play
                     .as_ref()
                     .is_some_and(|play| play.view.preferences().audio == now)
-        })
-    }
-
-    fn settings(&self) -> TestResult<AudioSettings> {
+        })?;
         let owner = self.client.app.world().non_send::<HostOwner>();
-        Ok(owner.settings.preferences.audio)
+        self.applied = owner.settings.preferences.audio;
+        Ok(())
     }
 
     fn toggle(&mut self, name: &str) -> TestResult {
@@ -274,6 +287,20 @@ fn event(sound: Heard, number: u64) -> SessionEvent {
             speaker_name,
             text,
         }),
+        Heard::Local => ChatLine::Local {
+            speaker: ChatSpeaker {
+                identity: [1; 16],
+                generation: std::num::NonZeroU64::MIN,
+            },
+            speaker_name,
+            mode: ChatSpeechMode::Say,
+            text,
+            position: ActorPosition {
+                x: 101,
+                y: 100,
+                floor: 7,
+            },
+        },
         Heard::Party => ChatLine::Party { speaker_name, text },
         Heard::Private => ChatLine::Private { speaker_name, text },
         // Nobody has a tab for a new name.
@@ -357,7 +384,15 @@ fn each_interface_box_silences_its_own_sounds_only() -> TestResult {
     scenario(|| {
         let mut sound = Sound::open("options.page.UiSounds")?;
         assert_eq!(sound.interface()?, HEARD);
-        for (name, silent) in UI_BOXES {
+        // Eating and moved items stand with the item sounds on the first page.
+        let (first, own): (Vec<_>, Vec<_>) = UI_BOXES
+            .into_iter()
+            .partition(|(name, _)| matches!(*name, "eating" | "move_item"));
+        let count = own.len();
+        for (index, (name, silent)) in own.into_iter().chain(first).enumerate() {
+            if index == count {
+                sound.client.option_click("options.page.Sound")?;
+            }
             let name = format!("ui_sound.{name}");
             sound.toggle(&name)?;
             assert_eq!(sound.interface()?, without(&HEARD, silent), "{name} off");

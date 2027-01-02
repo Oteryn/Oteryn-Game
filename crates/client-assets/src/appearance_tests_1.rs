@@ -73,6 +73,7 @@ mod tests {
                     };
                     2
                 ],
+                ..AnimationMsg::default()
             });
             let appearance = convert(9, message).ok_or("converted effect")?;
             assert_eq!(appearance.phase_ms, [expected, expected]);

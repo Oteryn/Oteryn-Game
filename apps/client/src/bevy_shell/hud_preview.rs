@@ -1,26 +1,14 @@
 //! Developer-only HUD with an in-process mailbox. No login, account or game server.
-use super::*;
+#[cfg(test)]
+use super::preview_mode::COMPACT;
+use super::{preview_mode::Preview, *};
 #[cfg(test)]
 #[path = "hud_snapshot.rs"]
 mod snapshot;
-#[derive(Resource)]
-pub(super) struct Preview;
-
-/// The fixture is independent of every saved character. All IDs are native actions.
-pub(super) const COMPACT: [&str; 8] = [
-    "shell.skills",
-    "battle",
-    "shell.spells",
-    "vip",
-    "shell.quests",
-    "tibia.quest_tracker",
-    "prey",
-    "shell.analysers",
-];
 
 fn parse_toolbar(raw: &str) -> Option<Vec<String>> {
     let ids: Vec<String> = serde_json::from_str(raw).ok()?;
-    if ids.len() > 64
+    if ids.len() > crate::play::ReferencePreferences::MAX_TOOLBAR_BUTTONS
         || ids.iter().enumerate().any(|(i, id)| {
             ids[..i].contains(id)
                 || !ui::toolbar::grid::entries().any(|(_, key, _)| key == id.as_str())

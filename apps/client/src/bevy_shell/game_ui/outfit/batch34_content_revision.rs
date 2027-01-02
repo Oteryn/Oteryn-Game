@@ -1,5 +1,8 @@
 //! OK in the outfit window sends a change that names the server's content revision.
-use super::batch33_familiar::{looks, press};
+use super::{
+    Action, Kind,
+    batch33_familiar::{looks, press},
+};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::Live,
@@ -17,7 +20,7 @@ use oteryn_session::test_support::wire::{CommandStatus, DomainSnapshot};
 #[test]
 fn ok_sends_the_outfit_with_the_revision_of_the_server() -> TestResult {
     scenario(|| {
-        let looks = looks()?;
+        let looks = looks(None)?;
         let context = Snapshot::decode(&looks)
             .map_err(|error| format!("{error:?}"))?
             .catalogue
@@ -63,7 +66,14 @@ fn ok_sends_the_outfit_with_the_revision_of_the_server() -> TestResult {
                 .encode()
                 .map_err(|error| format!("{error:?}"))?;
             live.reply(id, CommandStatus::Accepted, &committed)?;
-            live.shows("Appearance committed at revision 5")?;
+            // The window closes only after the server took the outfit.
+            live.client.wait("the closed outfit window", |app| {
+                let world = app.world_mut();
+                !world
+                    .query::<&Action>()
+                    .iter(world)
+                    .any(|action| matches!(action.kind, Kind::Ok))
+            })?;
         }
         Ok(())
     })

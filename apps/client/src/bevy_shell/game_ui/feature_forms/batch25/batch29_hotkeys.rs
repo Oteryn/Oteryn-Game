@@ -1,9 +1,12 @@
 //! A carried item put on a function key: the key equips it, also after a restart.
-use super::{fill, press, reads, window};
+use super::{fits, pick, press, reads, window};
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
-        game_ui::live_client_tests::{Live, Server, batch17_script::fault},
+        game_ui::{
+            item_facts,
+            live_client_tests::{Live, Server, batch17_script::fault},
+        },
         owner::HostOwner,
     },
     play::SettingsState,
@@ -20,8 +23,15 @@ use oteryn_session::{
 use std::{num::NonZeroU32, path::Path};
 
 const COMMAND: u32 = 348;
+/// The main backpack, itself an item that a key can equip.
+const BACKPACK: u32 = 2854;
 const FIRST: u32 = 3351;
 const SECOND: u32 = 3366;
+
+/// The second item as the form calls it while the server has not named it.
+fn second() -> String {
+    item_facts::label(&item_facts::Names::default(), SECOND)
+}
 
 fn item(handle: u64, definition: u32) -> TestResult<ItemEntry> {
     Ok(ItemEntry {
@@ -38,7 +48,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
     let entries = vec![item(2, SECOND)?, item(3, FIRST)?];
     let inventory = item_view::encode_character_inventory_with_equip_drop(
         &item_view::CharacterInventory {
-            main_backpack: Some(item(100, 2854)?),
+            main_backpack: Some(item(100, BACKPACK)?),
             entries: entries.clone(),
             equipment: Vec::new(),
         },
@@ -78,7 +88,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
     client.wait("the carried items of the session", |app| {
         Live::play(app).is_some_and(|play| {
             let panel = play.link.hotkey_equip_panel();
-            panel.selected && panel.items == [FIRST, SECOND]
+            panel.selected && panel.items == [BACKPACK, FIRST, SECOND]
         })
     })?;
     Ok(Live { client, server })
@@ -86,7 +96,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
 
 fn open(live: &mut Live) -> TestResult {
     live.client.press_chord("CTRL+SHIFT+E")?;
-    reads(&mut live.client, "2. Item 3366")
+    reads(&mut live.client, &second())
 }
 
 fn close(live: &mut Live) -> TestResult {
@@ -116,13 +126,14 @@ fn the_second_item_on_a_key_is_equipped_by_it_also_after_a_restart() -> TestResu
             open(&mut live)?;
             press(&mut live.client, "Assign item")?;
             reads(&mut live.client, "Enter a key number from 1 to 12")?;
-            fill(&mut live.client, 0, "6")?;
-            fill(&mut live.client, 1, "2")?;
+            fits(&mut live.client, 450.)?;
+            pick(&mut live.client, "F6:")?;
+            pick(&mut live.client, &second())?;
             press(&mut live.client, "Assign item")?;
-            reads(
-                &mut live.client,
-                "F5: Unassigned\nF6: Item 3366\nF7: Unassigned",
-            )?;
+            let assigned = format!("F6: {}", second());
+            for key in ["F5: Unassigned", assigned.as_str(), "F7: Unassigned"] {
+                reads(&mut live.client, key)?;
+            }
             close(&mut live)?;
             // The key without an item says nothing: the first command is that of F6.
             live.client.press_chord("F5")?;
@@ -136,13 +147,13 @@ fn the_second_item_on_a_key_is_equipped_by_it_also_after_a_restart() -> TestResu
 
             let mut live = started(size, &settings)?;
             open(&mut live)?;
-            reads(&mut live.client, "F6: Item 3366")?;
+            reads(&mut live.client, &assigned)?;
             close(&mut live)?;
             equips(&mut live, 1, 1, "Equipment updated")?;
 
             // A cleared key is empty again.
             open(&mut live)?;
-            fill(&mut live.client, 0, "6")?;
+            pick(&mut live.client, "F6:")?;
             press(&mut live.client, "Clear key")?;
             reads(&mut live.client, "F6: Unassigned")?;
         }

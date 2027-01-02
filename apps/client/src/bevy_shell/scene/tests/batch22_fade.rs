@@ -147,3 +147,26 @@ fn a_roof_is_half_transparent_at_half_of_its_fade() -> Result<(), Error> {
     }
     on_large_stack(scenario)
 }
+
+/// The Floor Fading slider of OTClient: twice the time is half as fast, and zero is at once.
+#[test]
+fn the_player_chooses_how_long_a_roof_fades() -> Result<(), Error> {
+    fn scenario() -> Result<(), Error> {
+        let door = ActorPosition { x: 101, ..OWN };
+        for (fade_ms, elapsed, expected) in [(1000, FADE, 0.5), (0, Duration::ZERO, 0.)] {
+            let (mut served, mut app) = village()?;
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            let mut preferences = play.view.preferences().clone();
+            preferences.graphics.floor_fade_ms = fade_ms;
+            play.view
+                .set_preferences(preferences)
+                .map_err(|error| format!("{error:?}"))?;
+            shows("outside", roof(&mut app, Duration::ZERO)?, 1.);
+            step(&mut served, &mut app, door, 7)?;
+            shows("in", roof(&mut app, elapsed)?, expected);
+        }
+        Ok(())
+    }
+    on_large_stack(scenario)
+}

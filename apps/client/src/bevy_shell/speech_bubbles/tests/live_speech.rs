@@ -21,7 +21,8 @@ fn bubble(app: &mut App, wording: &str) -> TestResult<Entity> {
         app.update();
         let world = app.world_mut();
         let texts: Vec<_> = world
-            .query::<(Entity, &Text2d)>()
+            .query_filtered::<(Entity, &Text2d), Without<crate::bevy_shell::text_outline::Outline>>(
+            )
             .iter(world)
             .map(|(entity, text)| (entity, text.0.clone()))
             .collect();
@@ -37,7 +38,7 @@ fn bubble(app: &mut App, wording: &str) -> TestResult<Entity> {
     }
 }
 
-/// The middle of the text's lower edge and the top left corner of `tile`, in scene pixels.
+/// The middle of the text's lower edge and the top of a name on `tile`, in scene pixels.
 fn places(app: &mut App, entity: Entity, size: Vec2, tile: [i32; 2]) -> TestResult<[Vec2; 2]> {
     let world = app.world_mut();
     let (screen, scale) = {
@@ -61,12 +62,15 @@ fn places(app: &mut App, entity: Entity, size: Vec2, tile: [i32; 2]) -> TestResu
     // The scene is centred in the window; the world camera looks at the window's centre, y up.
     let corner = Vec2::new(at.x * scale + screen.x / 2., screen.y / 2. - at.y * scale) - margin;
     Ok([
-        (corner + Vec2::new(size.x / 2., size.y) * scale) / scale,
-        Vec2::from(view.tile_to_screen(oteryn_renderer::TileCoord::new(tile[0], tile[1]))) / scale,
+        (corner + Vec2::new(WRAP_WIDTH_PX / 2., size.y) * scale) / scale,
+        (Vec2::from(view.tile_to_screen(oteryn_renderer::TileCoord::new(tile[0], tile[1])))
+            + Vec2::new(8., -10.) * view.tile_px() as f32 / 32.)
+            / scale
+            - Vec2::Y * 9.,
     ])
 }
 
-/// OTClient's `StaticText`: header and colour by mode, bottom centre at the tile plus (20, 5).
+/// Header and colour by mode, bottom centre over the name of the speaker.
 #[test]
 fn each_speech_frame_is_over_its_speaker_in_the_wording_and_colour_of_its_mode() -> TestResult {
     scenario(|| {
@@ -111,7 +115,7 @@ fn each_speech_frame_is_over_its_speaker_in_the_wording_and_colour_of_its_mode()
         // Speech is what arrives after the map opened.
         app.update();
 
-        let yellow = Color::srgb_u8(239, 239, 0);
+        let yellow = Color::srgb_u8(240, 240, 0);
         let orange = Color::srgb_u8(254, 101, 0);
         let cases = [
             (
@@ -180,10 +184,10 @@ fn each_speech_frame_is_over_its_speaker_in_the_wording_and_colour_of_its_mode()
                 app.world().get::<TextColor>(entity).map(|paint| paint.0),
                 Some(colour)
             );
-            let [foot, corner] = places(&mut app, entity, size, tile)?;
+            let [foot, name] = places(&mut app, entity, size, tile)?;
             assert!(
-                foot.distance(corner + Vec2::new(20., 5.)) < 0.01,
-                "{wording:?} ends at {foot} over the tile at {corner}"
+                foot.distance(name) < 0.01,
+                "{wording:?} ends at {foot} over the name at {name}"
             );
             // It has gone before the next one is said.
             app.world_mut()

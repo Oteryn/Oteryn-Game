@@ -1,5 +1,5 @@
 //! The status windows a key opens: what is asked, what the answer shows, and a refused Refresh.
-use super::{press, reads, window};
+use super::{press, reads, row_reads, window};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -81,7 +81,7 @@ fn event(reset_epoch: u64, announcement: &str) -> TestResult<Vec<u8>> {
 }
 
 #[test]
-fn ctrl_n_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
+fn the_key_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
     const KIND: u32 = COMMAND_TYPE_WORLD_EVENT_QUERY;
     // `announcement_for_epoch` of `crates/gameplay/world-change/src/scheduled.rs`.
     const GATHERING: &str = "World gathering is active until the next server save.";
@@ -90,16 +90,15 @@ fn ctrl_n_shows_the_world_event_its_end_and_a_refusal() -> TestResult {
             let replies = Replies::default();
             replies.set(KIND, event(20_451, GATHERING)?);
             let mut played = replies.join(size, &[CAPABILITY_WORLD_EVENT_V1])?;
-            played.client.press_chord("CTRL+N")?;
+            played.client.press_own_key("0053-world-event-open")?;
             asked(&mut played, KIND)?;
             reads(&mut played.client, GATHERING)?;
-            reads(&mut played.client, "Reset epoch: 20451")?;
 
             replies.set(KIND, event(20_452, "")?);
             press(&mut played.client, "Refresh")?;
             asked(&mut played, KIND)?;
             reads(&mut played.client, "No active world event")?;
-            reads(&mut played.client, "Reset epoch: 20452")?;
+            without(&mut played, "Reset epoch")?;
             without(&mut played, GATHERING)?;
 
             replies.refuse(KIND);
@@ -140,13 +139,12 @@ fn ctrl_b_shows_the_boosted_creature_the_boss_and_both_experience_boosts() -> Te
                 size,
                 &[CAPABILITY_DAILY_BOOST_V1, CAPABILITY_POTION_DURATIONS_V1],
             )?;
-            played.client.press_chord("CTRL+B")?;
+            played.client.press_chord("CTRL+ALT+SHIFT+D")?;
             asked(&mut played, KIND)?;
             asked(&mut played, BOOSTS)?;
             for line in [
                 "Boosted creature: Cave Rat",
                 "Boosted boss: Dragon Lord",
-                "Reset epoch: 20451",
                 "Daily Reward XP boost: +25% (0:30 h remaining)",
                 "Store XP boost: +50% (1:30 h remaining)",
             ] {
@@ -186,27 +184,27 @@ fn the_party_effects_key_shows_the_bonuses_and_a_party_spell_that_runs_out() -> 
         let mut played = replies.join(SIZES[0], &[CAPABILITY_PARTY_EFFECTS_V1])?;
         played.client.press_chord("CTRL+ALT+SHIFT+P")?;
         asked(&mut played, KIND)?;
-        reads(&mut played.client, "Protect Party: ")?;
-        for line in [
-            "Shared experience: Enabled, waiting for eligibility",
-            "Eligible: No",
-            "Damage reduction: 6%",
-            "Auto attack: 12%",
-            "Spell damage: 7%",
-            "Spell healing: 13%",
-            "Mantra: +50",
+        reads(&mut played.client, "Protect Party")?;
+        for (name, value) in [
+            ("Shared experience", "Enabled, waiting for eligibility"),
+            ("Eligible", "No"),
+            ("Damage reduction", "6%"),
+            ("Auto attack", "12%"),
+            ("Spell damage", "7%"),
+            ("Spell healing", "13%"),
+            ("Mantra", "+50"),
         ] {
-            reads(&mut played.client, line)?;
+            row_reads(&mut played.client, name, &[value])?;
         }
         without(&mut played, "Protect Party")?;
-        reads(&mut played.client, "Mantra: +50")?;
+        row_reads(&mut played.client, "Mantra", &["+50"])?;
 
         replies.set(KIND, party(true, 120_000)?);
         press(&mut played.client, "Refresh")?;
         asked(&mut played, KIND)?;
-        reads(&mut played.client, "Shared experience: Active")?;
-        reads(&mut played.client, "Eligible: Yes")?;
-        reads(&mut played.client, "Protect Party: 1")?;
+        row_reads(&mut played.client, "Shared experience", &["\nActive"])?;
+        row_reads(&mut played.client, "Eligible", &["Yes"])?;
+        row_reads(&mut played.client, "Protect Party", &["\n1"])?;
 
         replies.refuse(KIND);
         press(&mut played.client, "Refresh")?;
@@ -215,7 +213,7 @@ fn the_party_effects_key_shows_the_bonuses_and_a_party_spell_that_runs_out() -> 
             &mut played.client,
             "Party effects could not be refreshed. Try Refresh.",
         )?;
-        without(&mut played, "Shared experience: Active")
+        without(&mut played, "Shared experience")
     })
 }
 
@@ -243,9 +241,9 @@ fn the_potion_key_counts_the_effects_down_and_drops_the_one_that_ends() -> TestR
         let mut played = replies.join(SIZES[0], &[CAPABILITY_POTION_DURATIONS_V1])?;
         played.client.press_chord("CTRL+ALT+SHIFT+T")?;
         asked(&mut played, KIND)?;
-        reads(&mut played.client, "Wealth Duplex: 00:0")?;
+        row_reads(&mut played.client, "Wealth Duplex", &["00:0"])?;
         without(&mut played, "Wealth Duplex")?;
-        reads(&mut played.client, "Berserk potion: 09:5")?;
+        row_reads(&mut played.client, "Berserk potion", &["09:5"])?;
 
         // A refused refresh says so and keeps the running effect.
         replies.refuse(KIND);
@@ -254,7 +252,7 @@ fn the_potion_key_counts_the_effects_down_and_drops_the_one_that_ends() -> TestR
             &mut played.client,
             "Potion durations could not be refreshed. Try Refresh.",
         )?;
-        reads(&mut played.client, "Berserk potion: 09:")?;
+        row_reads(&mut played.client, "Berserk potion", &["09:"])?;
 
         replies.set(KIND, durations(Vec::new())?);
         press(&mut played.client, "Refresh")?;

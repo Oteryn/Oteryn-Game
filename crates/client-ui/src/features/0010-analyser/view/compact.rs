@@ -47,6 +47,13 @@ fn rows_at(p: &Panel, now: u64, polish: bool) -> Vec<(&'static str, String)> {
             per_hour(p.gained_xp, elapsed).to_string(),
         )
     };
+    let raw_xp = || (l("Raw XP Gain", "Bazowe PD"), p.raw_xp.to_string());
+    let raw_hourly = || {
+        (
+            l("Raw XP/h", "Bazowe PD/h"),
+            per_hour(p.raw_xp, elapsed).to_string(),
+        )
+    };
     let damage = || (l("Damage", "Obrażenia"), p.damage.to_string());
     let healing = || (l("Healing", "Leczenie"), p.healing.to_string());
     let impact = |index: usize, value| {
@@ -64,14 +71,11 @@ fn rows_at(p: &Panel, now: u64, polish: bool) -> Vec<(&'static str, String)> {
             let raw = p.display.visible(super::display::Section::RawXp);
             let mut rows = Vec::with_capacity(5);
             if raw {
-                rows.push((l("Raw XP Gain", "Bazowe PD"), p.raw_xp.to_string()));
+                rows.push(raw_xp());
             }
             rows.push(xp());
             if raw {
-                rows.push((
-                    l("Raw XP/h", "Bazowe PD/h"),
-                    per_hour(p.raw_xp, elapsed).to_string(),
-                ));
+                rows.push(raw_hourly());
             }
             rows.push(hourly());
             // The analyser knows the configured XP goal, not the next level threshold.
@@ -105,13 +109,16 @@ fn rows_at(p: &Panel, now: u64, polish: bool) -> Vec<(&'static str, String)> {
                     p.recent[2].rate(now, 3)
                 },
             ),
+            (l("Max-DPS", "Maks. DPS"), p.recent[2].peak()),
         ],
         Tool::Impact => vec![
             damage(),
             ("DPS", impact(0, p.damage)),
+            (l("Max-DPS", "Maks. DPS"), p.recent[0].peak()),
             (l("Highest hit", "Maks. cios"), p.impact_high[0].to_string()),
             healing(),
             ("HPS", impact(1, p.healing)),
+            (l("Max-HPS", "Maks. HPS"), p.recent[1].peak()),
             (
                 l("Highest heal", "Maks. leczenie"),
                 p.impact_high[1].to_string(),
@@ -134,6 +141,10 @@ fn rows_at(p: &Panel, now: u64, polish: bool) -> Vec<(&'static str, String)> {
                 ),
                 damage(),
             ];
+            if p.tool == Tool::Hunting && p.display.visible(super::display::Section::HuntingRawXp) {
+                rows.insert(2, raw_hourly());
+                rows.insert(1, raw_xp());
+            }
             if p.tool == Tool::Overview {
                 rows.push(healing());
                 return rows;
@@ -216,6 +227,45 @@ mod tests {
                 ("To goal", "-".into())
             ]
         );
+    }
+
+    #[test]
+    fn the_hunt_shows_raw_experience_only_when_the_player_asks_for_it() {
+        let mut p = Panel {
+            tool: Tool::Hunting,
+            raw_xp: 80,
+            gained_xp: 120,
+            ..Default::default()
+        };
+        let names = |p: &Panel| -> Vec<_> {
+            let rows = rows_at(p, 120, false);
+            rows.into_iter().take(5).map(|(name, _)| name).collect()
+        };
+        assert_eq!(names(&p)[..3], ["Session", "XP Gain", "XP/h"]);
+        p.display
+            .hidden
+            .insert(super::super::display::Section::HuntingRawXp);
+        assert_eq!(
+            names(&p),
+            ["Session", "Raw XP Gain", "XP Gain", "Raw XP/h", "XP/h"]
+        );
+        assert!(rows_at(&p, 120, false).contains(&("Raw XP/h", "2400".into())));
+    }
+
+    #[test]
+    fn the_highest_rates_stay_when_the_fight_ends() {
+        let mut p = Panel::default();
+        for (second, value) in [(1, 30), (2, 50), (3, 10)] {
+            p.recent[0].measure(second, value, 10);
+            p.recent[2].measure(second, value, 3);
+        }
+        p.tool = Tool::Impact;
+        let rows = rows_at(&p, 60, false);
+        assert_eq!(rows[1], ("DPS", "0.00".into()));
+        assert_eq!(rows[2], ("Max-DPS", "40.00".into()));
+        assert_eq!(rows[6], ("Max-HPS", "0.00".into()));
+        p.tool = Tool::Input;
+        assert_eq!(rows_at(&p, 60, false)[2], ("Max-DPS", "40.00".into()));
     }
 
     fn sample() -> Panel {

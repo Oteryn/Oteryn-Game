@@ -8,15 +8,11 @@ fn native_refusal_trade_and_quote_refresh_reach_the_shop_status()
     run(|| {
         oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
             for (disposition, refresh, expected) in [
-                (
-                    D::RateLimited,
-                    None,
-                    "NPC shop refused: rate limited\nTrade refused: Too many requests. Wait a moment and try again",
-                ),
+                (D::RateLimited, None, "You are exhausted."),
                 (
                     D::Stale,
                     Some(D::NotInRange),
-                    "NPC shop refused: stale catalogue or price\nThe shop quote changed. Check the new price before trading\nQuote refresh refused: Move closer to the NPC",
+                    "The shop quote changed. Check the new price before trading\nToo far away.",
                 ),
             ] {
                 let (host, commands, outbox) = fixture().map_err(|error| error.to_string())?;
@@ -110,7 +106,12 @@ fn native_refusal_trade_and_quote_refresh_reach_the_shop_status()
                 wait_for(|| {
                     let live = link.npc_shop_panel().live;
                     !live.pending
-                        && (refresh.is_none() || live.feedback.lines().last().is_some_and(|line| line.starts_with("Quote refresh refused")))
+                        && (refresh.is_none()
+                            || live
+                                .feedback
+                                .lines()
+                                .last()
+                                .is_some_and(|line| line == "Too far away."))
                 })
                 .await?;
                 app.update();

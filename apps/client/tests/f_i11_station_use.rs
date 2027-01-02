@@ -154,8 +154,21 @@ fn station_use_reply_clears_targeted_use_and_renders_bread() -> Result<(), BoxEr
             envelope(7, 1, 0, &request),
         );
 
-        assert!(view.use_with_click(tile, &link));
-        assert!(!link.inventory_use_with());
+        assert!(
+            !view.use_with_click(tile, &link),
+            "the sent use took the crosshair away"
+        );
+        assert!(
+            link.inventory_use_with(),
+            "the next use does not wait for the answer"
+        );
+        assert!(link.use_with_cancel_input(&[NormalizedInputEvent::Key {
+            code: KeyCode::ESCAPE,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::NONE,
+            repeat: false,
+        }]));
+        assert!(!link.use_with_armed());
         let reply = message(&[scalar(1, 7), scalar(2, 1), field(5, &result)]);
         write_frame(&mut peer, &envelope(8, 1, 43, &reply)).await?;
         write_frame(
@@ -185,10 +198,7 @@ fn station_use_reply_clears_targeted_use_and_renders_bread() -> Result<(), BoxEr
             link.world_context_feedback().as_deref(),
             Some("Use with: completed")
         );
-        assert!(
-            !view.use_with_click(tile, &link),
-            "the reply cleared pending targeting"
-        );
+        assert!(!view.use_with_click(tile, &link), "the reply arms nothing");
         assert!(link.inventory_panel().selected_item().is_none());
         assert!(!link.inventory_select(handle(2)));
         assert!(link.inventory_select(handle(3)));

@@ -2,7 +2,10 @@
 use super::*;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::Live,
+    game_ui::{
+        live_client_tests::{Live, texts},
+        parts::Cell,
+    },
 };
 use bevy::{
     input::{ButtonState, keyboard::Key},
@@ -10,6 +13,7 @@ use bevy::{
 };
 use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews};
 use oteryn_session::{
+    ActorPosition,
     item_inscription::{COMMAND_TYPE_ITEM_INSCRIPTION_READ, LegacyReply, Request},
     property_services::mail::{COMMAND_TYPE_MAIL, MailIntent, encode_intent},
     test_support::wire::{
@@ -17,6 +21,7 @@ use oteryn_session::{
         container_tree::{self, STATE_DOMAIN_CONTAINER_VIEWS},
         item_view,
     },
+    world_map::{MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot},
 };
 
 /// Item views, moves, worn items, container windows, mail and the reading of a text.
@@ -25,15 +30,22 @@ const FIRST_PARCEL: u64 = 101;
 const LABEL: u64 = 102;
 const SECOND_PARCEL: u64 = 103;
 const MAILBOX: u64 = 9001;
-const ITEM: &str = "Selected item";
-const MAILBOX_FIELD: &str = "Selected mailbox (for posting)";
 const TEXT: &str = "Text (include recipient address for mail)";
 
 fn fault(error: impl std::fmt::Debug) -> String {
     format!("{error:?}")
 }
 
-/// The client with an open container that holds two parcels and the label between them.
+/// An item whose definition has the number of its handle, so that every row reads differently.
+fn thing(handle: u64) -> TestResult<ItemEntry> {
+    Ok(ItemEntry {
+        item_definition_ref: u32::try_from(handle)?.try_into()?,
+        ..entry(handle, 1)?
+    })
+}
+
+/// The client with an open container that holds two parcels and the label between them, and a
+/// mailbox beside the character.
 fn join(size: [u32; 2]) -> TestResult<Live> {
     let inventory =
         item_view::encode_character_inventory(&item_view::CharacterInventory::default())
@@ -46,11 +58,7 @@ fn join(size: [u32; 2]) -> TestResult<Live> {
             container_handle: 100.try_into()?,
             parent_handle: None,
             capacity: 20,
-            entries: vec![
-                entry(FIRST_PARCEL, 1)?,
-                entry(LABEL, 1)?,
-                entry(SECOND_PARCEL, 1)?,
-            ],
+            entries: vec![thing(FIRST_PARCEL)?, thing(LABEL)?, thing(SECOND_PARCEL)?],
             browse: None,
         }],
     })
@@ -66,7 +74,62 @@ fn join(size: [u32; 2]) -> TestResult<Live> {
         snapshot_type: 1,
         payload,
     });
-    Live::new(size, &CAPABILITIES, &domains)
+    let mut live = Live::new(size, &CAPABILITIES, &domains)?;
+    // The place of the join is that of `Server::admit`.
+    let origin = ActorPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let map = WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [17; 32],
+            bundle_digest: [2; 32],
+            reset_epoch: 1,
+            origin,
+            first_visible_floor: 7,
+        },
+        tiles: vec![MapTile {
+            position: ActorPosition { x: 101, ..origin },
+            items: vec![MapItem {
+                definition: MapDefinition::Item(u32::try_from(MAILBOX)?.try_into()?),
+                count: 1,
+                sub_type: 0,
+                origin: MapOrigin::Handle(MAILBOX.try_into()?),
+                appearance_id: 0,
+            }],
+            more: false,
+            ground_speed: 0,
+        }],
+    };
+    let mut owner = live.client.app.world_mut().non_send_mut::<HostOwner>();
+    let play = owner.play.as_mut().ok_or("play")?;
+    play.view.set_live_map(&map).map_err(fault)?;
+    Ok(live)
+}
+
+/// The writing window's row of this item. The mailbox is also an object that can be written on;
+/// its row in the list of mailboxes is the one without the carried items around it.
+fn row(app: &mut App, handle: u64) -> Option<Entity> {
+    let world = app.world_mut();
+    let cells: Vec<(Entity, Entity)> = world
+        .query::<(Entity, &Cell)>()
+        .iter(world)
+        .map(|(entity, cell)| (entity, cell.list()))
+        .collect();
+    let reads = |cell: Entity, handle: u64| texts(world, cell).contains(&format!("Item {handle}"));
+    cells.iter().copied().find_map(|(entity, list)| {
+        let carried = cells
+            .iter()
+            .any(|(other, at)| *at == list && reads(*other, SECOND_PARCEL));
+        (reads(entity, handle) && carried != (handle == MAILBOX)).then_some(entity)
+    })
+}
+
+/// Picks the item in the writing window.
+fn pick(live: &mut Live, handle: u64) -> TestResult {
+    live.client
+        .option_press("the row of the item", |app| row(app, handle))
 }
 
 /// The cell that shows the item.
@@ -122,8 +185,10 @@ fn choose(live: &mut Live, handle: u64, reply: Option<&LegacyReply>) -> TestResu
         None => live.reply(id, CommandStatus::Rejected, &[])?,
     }
     live.client.wait("the item in the window", |app| {
-        Live::play(app).is_some_and(|play| !play.link.mail_panel().pending)
-            && written(app, ITEM) == Some(handle.to_string())
+        Live::play(app).is_some_and(|play| {
+            let panel = play.link.mail_panel();
+            !panel.pending && panel.fields[0] == handle.to_string()
+        })
     })
 }
 
@@ -175,11 +240,7 @@ fn the_second_parcel_goes_to_the_name_and_town_on_its_label() -> TestResult {
             })?;
 
             choose(&mut live, SECOND_PARCEL, None)?;
-            live.client.option_type(
-                "the mailbox",
-                |app| field(app, MAILBOX_FIELD),
-                &MAILBOX.to_string(),
-            )?;
+            pick(&mut live, MAILBOX)?;
             let post = MailIntent::Post {
                 item_handle: SECOND_PARCEL,
                 mailbox_handle: MAILBOX,
@@ -197,20 +258,21 @@ fn the_second_parcel_goes_to_the_name_and_town_on_its_label() -> TestResult {
     })
 }
 
-/// The text of a typed item is not read after the answer: the notice of that read would
+/// The text of an item picked in the window is not read after the answer: the notice of that read would
 /// replace "Mail posted".
 #[test]
-fn a_typed_item_keeps_the_answer_to_its_posting_on_the_window() -> TestResult {
+fn a_picked_item_keeps_the_answer_to_its_posting_on_the_window() -> TestResult {
     scenario(|| {
         let mut live = join(SIZES[0])?;
         live.client.wait("the mail of the session", |app| {
             Live::play(app).is_some_and(|play| play.link.mail_panel().selected)
         })?;
         live.client.press_chord("Ctrl+Alt+M")?;
-        for (caption, handle) in [(ITEM, SECOND_PARCEL), (MAILBOX_FIELD, MAILBOX)] {
-            live.client
-                .option_type(caption, |app| field(app, caption), &handle.to_string())?;
-        }
+        pick(&mut live, SECOND_PARCEL)?;
+        // The window reads the text of the picked item; a parcel has none.
+        let (id, _) = live.request(COMMAND_TYPE_ITEM_INSCRIPTION_READ)?;
+        live.reply(id, CommandStatus::Rejected, &[])?;
+        pick(&mut live, MAILBOX)?;
         let post = MailIntent::Post {
             item_handle: SECOND_PARCEL,
             mailbox_handle: MAILBOX,

@@ -21,8 +21,8 @@ fn close(app: &mut App) -> Result {
 #[test]
 fn npc_dismissal_suppresses_late_conversation_and_refusal_until_explicit_new_talk() -> Result {
     for refusal in [false, true] {
-        let (mut app, _, send, mut commands, outbox) = editor_app()?;
-        app.world_mut().trigger(Activate { entity: send });
+        let (mut app, editor, mut commands, outbox) = editor_app()?;
+        enter(&mut app, editor);
         app.update();
         assert!(matches!(commands.try_recv()?, PlayCommand::NpcTalk(_)));
         let before = app
@@ -99,7 +99,7 @@ fn npc_dismissal_suppresses_late_conversation_and_refusal_until_explicit_new_tal
 fn npc_dismissal_suppresses_late_shop_after_talk_or_purchase_and_resets_for_new_session() -> Result
 {
     for purchase in [false, true] {
-        let (mut app, _, _, mut commands, outbox) = editor_app()?;
+        let (mut app, _, mut commands, outbox) = editor_app()?;
         if purchase {
             publish(&outbox, 8, 12);
             app.update();
@@ -126,7 +126,7 @@ fn npc_dismissal_suppresses_late_shop_after_talk_or_purchase_and_resets_for_new_
                 .world_mut()
                 .query::<(Entity, &conversation::Control)>()
                 .iter(app.world())
-                .find(|(_, control)| matches!(control.kind, conversation::Kind::Trade))
+                .find(|(_, control)| matches!(&control.kind, conversation::Kind::Keyword(word) if word == "trade"))
                 .map(|(entity, _)| entity)
                 .ok_or("trade request")?;
             app.world_mut().trigger(Activate { entity: trade });
@@ -198,7 +198,7 @@ fn npc_dismissal_suppresses_late_shop_after_talk_or_purchase_and_resets_for_new_
 fn npc_service_reconnect_applies_one_debit_and_clears_old_focus() -> Result {
     // audit row L05-010
     for purchase in [false, true] {
-        let (mut app, _, _, mut commands, outbox) = editor_app()?;
+        let (mut app, _, mut commands, outbox) = editor_app()?;
         if purchase {
             publish(&outbox, 8, 12);
             app.update();
@@ -225,7 +225,7 @@ fn npc_service_reconnect_applies_one_debit_and_clears_old_focus() -> Result {
                 .world_mut()
                 .query::<(Entity, &conversation::Control)>()
                 .iter(app.world())
-                .find(|(_, control)| matches!(control.kind, conversation::Kind::Trade))
+                .find(|(_, control)| matches!(&control.kind, conversation::Kind::Keyword(word) if word == "trade"))
                 .map(|(entity, _)| entity)
                 .ok_or("trade request")?;
             app.world_mut().trigger(Activate { entity: trade });

@@ -56,11 +56,11 @@ fn a_guest_room_and_the_own_guild_keep_their_lines_apart() {
     assert!(entries.contains(&ChannelEntry::Local(ChannelTab::GuildGuest(HOST))));
     panel.console.open_channel(ChannelTab::Guild);
     let own = panel_text(&panel);
-    assert!(own.contains("[Guild] Ada (guest): at home"), "{own}");
+    assert!(own.contains("Ada (guest): at home"), "{own}");
     assert!(!own.contains("at the host") && !own.contains("stranger"));
     panel.console.open_channel(ChannelTab::GuildGuest(HOST));
     let host = panel_text(&panel);
-    assert!(host.contains("[Night Watch] Ada: at the host"), "{host}");
+    assert!(host.contains("Ada: at the host"), "{host}");
     assert!(!host.contains("at home") && !host.contains("stranger"));
 }
 
@@ -132,7 +132,7 @@ fn joining_the_host_guild_moves_its_lines_to_the_guild_channel() {
     assert!(panel.guild_open);
     assert_eq!((panel.text.as_str(), panel.console.drafts), ("thanks", 0));
     assert_eq!(panel.guild_motd_notice.as_deref(), Some("Raid at eight"));
-    assert!(panel_text(&panel).contains("[Guild] Ada: welcome"));
+    assert!(panel_text(&panel).contains("Ada: welcome"));
 }
 
 #[test]

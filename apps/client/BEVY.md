@@ -122,7 +122,8 @@ With no text field focused, the existing gameplay shortcuts open:
   Quest names and independent mission tracking are not supplied by the current
   protocol, so alphabetical quest sorting and mission-level tracking are unavailable.
 - **Ctrl+Alt+Q:** QuickLoot management, subject to the negotiated capability.
-- **Ctrl+W:** Wheel of Destiny allocation and saved point presets. Left click a
+- **Ctrl+W:** clears the texts on the screen.
+- **Ctrl+Shift+W:** Wheel of Destiny allocation and saved point presets. Left click a
   reachable node to add one point; right click removes one when permitted.
 - **Ctrl+Shift+T:** Task Board: Bounty Tasks, Weekly progress/results and Shop.
   Rerolls require confirmation and cost one token. Daily tokens are claimed at
@@ -208,7 +209,7 @@ With no text field focused, the existing gameplay shortcuts open:
   kills, achievements, item summary, outfits/mounts, store summary, inspection and
   badges. Selecting a tab requests its data; Escape or Close dismisses the window.
 - **Ctrl+Y:** Prey Creatures, with three server-confirmed slots and reroll confirmation.
-- **Ctrl+Shift+F:** Exaltation Forge: Fusion, Transfer, Conversion and History.
+- **Exaltation Forge** (toolbar button, or a key of the player): Exaltation Forge: Fusion, Transfer, Conversion and History.
   Opens locally and requests current forge candidates; this protocol has no server-open event.
 - **Shift+S:** Manual Sort Mode for this session (capability 510): container titles turn orange
   and an item dropped on a container slot is placed in that slot instead of the first one.
@@ -253,8 +254,8 @@ NPC Trade uses the selected NPC, exactly like Ctrl+Shift+X.
 Also on the toolbar: Bestiary, Bosstiary, Compendium, Cyclopedia Map, Depot, Social, Store Inbox and
 Unjustified Points.
 A second click on a button closes its window, as the reference `toggle()` does; behind a dimmed
-dialog only the dialog's own button answers (`src/bevy_shell/ui/toolbar/closing.rs`).
-The label/action registry is `TOOLBAR` in `src/bevy_shell/ui/toolbar.rs`.
+dialog only the dialog's own button answers (`../../crates/client-kit/src/bevy_shell/ui/toolbar/closing.rs`).
+The label/action registry is `TOOLBAR` in `../../crates/client-kit/src/bevy_shell/ui/toolbar.rs`.
 
 Achievement notices appear in arrival order, one banner at a time. Each fades in
 for 400 ms, holds for 3 seconds, then fades out for 300 ms, matching OTClient's
@@ -271,7 +272,7 @@ currently supports the desktop primary mouse pointer; touch qualification is lat
 `resources/ui-theme.json` holds the colours of the login and character selection screens
 and of the shared interface roles, once for each interface theme (`oteryn`, `soft`,
 `classic`). It is embedded in the client. Every theme needs every role listed in
-`src/bevy_shell/game_ui/options/theme/sheet.rs`; the client tests reject a missing one.
+`../../crates/client-options/src/bevy_shell/game_ui/options/theme/sheet.rs`; the client tests reject a missing one.
 
 A role has the parts that its element draws: `fill`, `gradient` (`to` is `top`, `right` or
 `bottom`; each stop has `at` in percent and `color`), `border`, `border_low` (the bottom and

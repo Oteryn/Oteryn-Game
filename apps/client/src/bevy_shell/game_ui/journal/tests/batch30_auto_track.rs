@@ -1,4 +1,5 @@
 //! The quest tracker's two automatic settings, followed over a real session.
+use super::{super::tracker, App, Entity};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
@@ -20,6 +21,10 @@ const OLD: u32 = 7;
 /// Two quests the player starts while the tracker is open.
 const REFUSED: u32 = 12;
 const NEW: u32 = 13;
+
+fn menu_button(app: &mut App) -> Option<Entity> {
+    super::tracker_control(app, tracker::Control::Menu)
+}
 
 fn name(quest: u32) -> &'static str {
     match quest {
@@ -163,8 +168,11 @@ fn a_new_quest_enters_the_tracker_by_itself_and_leaves_it_when_done() -> TestRes
             let shows = |texts: &[String], quest| texts.iter().any(|text| text == name(quest));
             played.open("tibia.quest_tracker")?;
             played.texts("the mission tracked by hand", |texts| shows(texts, OLD))?;
-            played.press("Auto-track new quests: Off")?;
-            played.press("Auto-untrack completed quests: Off")?;
+            for option in ["Auto-track new quests", "Auto-untrack completed quests"] {
+                played.client.click("the tracker menu", menu_button)?;
+                played.client.choose(&format!("{option}: Off"))?;
+            }
+            played.client.click("the tracker menu", menu_button)?;
             played.reads("Auto-track new quests: On")?;
             played.reads("Auto-untrack completed quests: On")?;
 

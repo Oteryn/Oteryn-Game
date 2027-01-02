@@ -334,7 +334,9 @@ fn cyclopedia_achievement_controls_and_incomplete_row_r60_german() -> TestResult
                 "Zurück",
                 "Weiter",
                 "Seite 1",
-                "Explorer | Stufe 1 | 7 Punkte | Nicht abgeschlossen\nDiscover a new place",
+                "Explorer",
+                "Stufe 1 | 7 Punkte | Nicht abgeschlossen",
+                "Discover a new place",
             ];
             let missing: Vec<_> = expected
                 .into_iter()
@@ -428,36 +430,44 @@ fn reopened_holdings_search_uses_current_opening_filters() -> TestResult {
             .encode()
             .map_err(|_| "encode empty holdings page")?;
             let all = next_exchange(received).await?;
-            assert_eq!(query(&all)?.location, None);
+            assert_eq!(query(&all)?.location, Some(Location::Inventory));
             all.reply(CommandStatus::Accepted, empty.clone())?;
             while pending(app)? {
                 tokio::task::yield_now().await;
             }
             app.update();
-            click(app, Kind::HoldingsLocation(Some(Location::Stash)))?;
+            click(app, Kind::HoldingsLocation(Location::Stash))?;
             let retired = next_exchange(received).await?;
-            assert_eq!(query(&retired)?.location, Some(Location::Stash));
+            assert_eq!(query(&retired)?.location, None);
             if queue_filter {
-                click(app, Kind::HoldingsLocation(Some(Location::Depot)))?;
+                click(app, Kind::HoldingsLocation(Location::Inventory))?;
             }
             click(app, Kind::Close)?;
             open_cyclopedia(app)?;
             click(app, Kind::Tab(Tab::Items))?;
             set_holdings_search(app, "shield")?;
-            click(app, Kind::HoldingsFilter)?;
+            app.update();
 
             retired.reply(CommandStatus::Accepted, empty.clone())?;
             let general = next_exchange(received).await?;
             assert_eq!(general.command.payload, [1, 0, 0, 20]);
             general.reply(CommandStatus::Rejected, vec![])?;
-            let all = next_exchange(received).await?;
-            assert_eq!(query(&all)?.location, None);
-            all.reply(CommandStatus::Accepted, empty.clone())?;
-            let search = next_exchange(received).await?;
+            let mut search = next_exchange(received).await?;
+            if query(&search)?.search.is_empty() {
+                // The summary was asked for before the text; the text follows its answer.
+                assert_eq!(query(&search)?.location, Some(Location::Inventory));
+                search.reply(CommandStatus::Accepted, empty.clone())?;
+                while pending(app)? {
+                    tokio::task::yield_now().await;
+                }
+                app.update();
+                search = next_exchange(received).await?;
+            }
             let input = query(&search)?;
             assert_eq!(input.search, "shield");
             assert_eq!(
-                input.location, None,
+                input.location,
+                Some(Location::Inventory),
                 "a search in the new opening borrowed a retired filter"
             );
             search.reply(CommandStatus::Accepted, empty)?;
@@ -478,7 +488,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             let link = &owner.play.as_ref().ok_or("play")?.link;
             link.blessings_set_open(true);
             link.appearance_open();
-            link.item_catalogue_set_open(true);
+            // The item catalogue is a tab of this window now; it would replace the open one.
             link.market_set_open(true);
             link.store_inbox_set_open(true);
         }
@@ -521,7 +531,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             assert!(character.blessings.open);
             assert!(character.inbox_items.open);
             assert!(link.appearance_panel().open);
-            assert!(link.inspection_panel().catalogue_open);
+            assert!(!link.inspection_panel().catalogue_open);
             assert!(link.market_panel().open);
         }
 
@@ -545,11 +555,7 @@ fn open_cyclopedia_offence_intent_survives_committed_activity_handoff() -> TestR
             tokio::task::yield_now().await;
         }
         app.update();
-        assert!(
-            texts(app)
-                .iter()
-                .any(|row| row.contains("Critical Chance: 12.3000%"))
-        );
+        assert!(texts(app).iter().any(|row| row.contains("Chance: + 12.3%")));
         Ok(())
     })
 }

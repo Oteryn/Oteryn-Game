@@ -50,13 +50,13 @@ fn row(rank: u32) -> HighscoreRow {
         },
         vocation: "knight".into(),
         level: 200 - rank,
-        value: (200 - rank).into(),
+        value: u64::from(200 - rank) * 1000,
     }
 }
 
 /// Page `asked.page` of a stored list, as `highscore_snapshot/reply.rs` of the durability crate
 /// answers a query with details. The asking character is the 57th.
-fn answer(asked: HighscoresQuery) -> Option<Vec<u8>> {
+pub(super) fn answer(asked: HighscoresQuery) -> Option<Vec<u8>> {
     let mut world = [4; 16];
     world[6] = 0x70;
     world[8] = 0x80;
@@ -114,7 +114,7 @@ fn line(app: &mut App, name: &str) -> Vec<Color> {
 }
 
 /// The window shows the settled answer to this filter and page.
-fn settled(app: &App, category: u32, vocation: u32, page: u32) -> bool {
+pub(super) fn settled(app: &App, category: u32, vocation: u32, page: u32) -> bool {
     Live::play(app).is_some_and(|play| {
         let panel = play.link.highscores_panel();
         !panel.pending
@@ -158,8 +158,8 @@ fn clicked_highscore_filters_and_pages_send_their_query_and_mark_the_own_row() -
             live.client.click_scrolled("Sword", |app| {
                 control(app, "Sword", |kind| matches!(kind, Kind::PickCategory(_)))
             })?;
-            live.until("the sword list", |app| {
-                settled(app, SWORD, 0, 1) && !line(app, "Hero ab").is_empty()
+            live.until("the picked category", |app| {
+                control(app, "Sword", |kind| kind == Kind::Menu(Filter::Category)).is_some()
             })?;
 
             live.client.click("the vocation", |app| {
@@ -167,6 +167,17 @@ fn clicked_highscore_filters_and_pages_send_their_query_and_mark_the_own_row() -
             })?;
             live.client.click_scrolled("Knight", |app| {
                 control(app, "Knight", |kind| matches!(kind, Kind::PickVocation(_)))
+            })?;
+            live.until("the picked filters", |app| {
+                control(app, "Sword", |kind| kind == Kind::Menu(Filter::Category)).is_some()
+                    && control(app, "Knight", |kind| kind == Kind::Menu(Filter::Vocation)).is_some()
+            })?;
+            // Until Submit the window keeps the old list and asks for nothing.
+            assert!(settled(&live.client.app, 1, 0, 1));
+            assert!(!line(&mut live.client.app, "Hero ab").is_empty());
+            assert_eq!(live.sent(COMMAND_TYPE_HIGHSCORES_QUERY_V1).len(), 1);
+            live.client.click("Submit", |app| {
+                control(app, "Submit", |kind| kind == Kind::Submit)
             })?;
             live.until("the knights", |app| {
                 settled(app, SWORD, KNIGHT, 1) && !line(app, "Hero ab").is_empty()
@@ -193,10 +204,15 @@ fn clicked_highscore_filters_and_pages_send_their_query_and_mark_the_own_row() -
                 "another character's row: {other:?}"
             );
             assert!(text_where(&mut live.client.app, |text| text == REFUSED).is_none());
+            for cell in ["57.", "143,000"] {
+                assert!(
+                    text_where(&mut live.client.app, |text| text == cell).is_some(),
+                    "the table has no {cell}"
+                );
+            }
 
             let queries = [
                 query(1, 0, 1, 0),
-                query(SWORD, 0, 1, 0),
                 query(SWORD, KNIGHT, 1, 0),
                 query(SWORD, KNIGHT, 2, snapshot(SWORD, KNIGHT)),
                 query(SWORD, KNIGHT, 2, snapshot(SWORD, KNIGHT)),
@@ -206,6 +222,13 @@ fn clicked_highscore_filters_and_pages_send_their_query_and_mark_the_own_row() -
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("{error:?}"))?;
             assert_eq!(live.sent(COMMAND_TYPE_HIGHSCORES_QUERY_V1), queries);
+
+            live.client.click("Close", |app| {
+                control(app, "Close", |kind| kind == Kind::Close)
+            })?;
+            live.until("the closed window", |app| {
+                control(app, "Submit", |kind| kind == Kind::Submit).is_none()
+            })?;
         }
         Ok(())
     })

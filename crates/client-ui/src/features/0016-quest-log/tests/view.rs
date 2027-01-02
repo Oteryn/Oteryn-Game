@@ -101,3 +101,29 @@ fn quest_tracking_toggle_preserves_order_and_obeys_the_wire_limit() -> Result<()
     assert_eq!(panel.state.log.tracked.len(), 10); // no optimistic tracking mutation
     Ok(())
 }
+
+#[test]
+fn a_quest_opened_from_the_tracker_is_the_one_whose_tracking_changes() -> Result<(), QuestRefusal> {
+    let line = |quest_index| QuestLine {
+        quest_index,
+        completed: false,
+        missions: vec![],
+    };
+    let mut panel = QuestPanel::default();
+    panel.state.selected = true;
+    panel.state.log.tracked = vec![line(3), line(4)];
+    // The journal still holds the quest the player read last.
+    panel.state.log.view = Some(QuestLogView::Line(line(7)));
+    panel.tracker_selection = Some(3);
+    let query = tracking_query(&panel).ok_or(QuestRefusal::Malformed)?;
+    assert_eq!(
+        query,
+        QuestLogQuery::Track {
+            quest_indexes: vec![4]
+        }
+    );
+    // Nor does it take a quest page: the list may be behind the tracker.
+    panel.state.log.view = None;
+    assert_eq!(tracking_query(&panel), Some(query));
+    Ok(())
+}

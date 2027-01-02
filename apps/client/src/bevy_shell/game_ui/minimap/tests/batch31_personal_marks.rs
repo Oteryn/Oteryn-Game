@@ -89,9 +89,9 @@ fn drawn(app: &App) -> String {
 }
 
 /// The cross of a mark this many tiles away from the player, whose tile is the cell in the
-/// middle of the 31 by 25 cells.
+/// middle of the 31 by 29 cells.
 fn cross(east: i32, south: i32) -> Vec<[i32; 2]> {
-    let mut cross = CROSS.map(|[x, y]| [(15 + east) * 4 + x, (12 + south) * 4 + y]);
+    let mut cross = CROSS.map(|[x, y]| [(15 + east) * 4 + x, (14 + south) * 4 + y]);
     cross.sort_unstable();
     cross.into()
 }
