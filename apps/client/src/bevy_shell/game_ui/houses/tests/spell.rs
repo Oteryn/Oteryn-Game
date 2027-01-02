@@ -164,10 +164,13 @@ fn listed_by_spell(live: &mut Live, id: u64, list: HouseEditorList, owned: bool)
     let id = sale(live, &HouseSaleRequest::catalogue(String::new()))?;
     own_houses(live, id, Vec::new(), false)?;
     // The house is not the first one of the town.
-    town(
-        live,
-        &[rented(VILLAGE_1, owned), auction(TOWER), auction(VILLAGE_3)],
-    )
+    let rows = [rented(VILLAGE_1, owned), auction(TOWER), auction(VILLAGE_3)];
+    let (id, payload) = live.request(COMMAND_TYPE_HOUSE_QUERY)?;
+    let wanted = oteryn_client_runtime::house::query(WORLD, THAIS, None)?;
+    assert_eq!(payload, wanted.payload);
+    // No wait as in `page`: the client asks for the list in the frame that reads the answer.
+    let page = encode_house_page(&rows, None, true).map_err(|error| format!("{error:?}"))?;
+    live.reply(id, CommandStatus::Accepted, &page)
 }
 
 /// The next command asks for this list of Fibula Village 1.

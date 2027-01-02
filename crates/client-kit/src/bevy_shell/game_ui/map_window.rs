@@ -73,7 +73,7 @@ fn setup(
     });
     commands
         .entity(regions.world)
-        .insert(BorderColor::all(Color::srgb_u8(70, 70, 70)));
+        .try_insert(BorderColor::all(Color::srgb_u8(70, 70, 70)));
     let frame = commands
         .spawn((
             Frame,
@@ -129,7 +129,7 @@ fn setup(
             ..default()
         },
     );
-    commands.entity(grip).insert((
+    commands.entity(grip).try_insert((
         BackgroundColor(Color::srgb_u8(82, 82, 82)),
         BorderColor::all(Color::srgb_u8(150, 150, 150)),
     ));

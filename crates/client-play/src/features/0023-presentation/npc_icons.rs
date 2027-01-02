@@ -397,21 +397,25 @@ mod tests {
     fn the_players_own_bubbles_take_the_places_of_the_built_in_ones() -> TestResult {
         let world = crate::map::World::builtin()?;
         let atlas = world.atlas();
-        let own = [0, 1, 2, 3].map(Some);
-        let services = Services(Services::TRADE.0 | Services::TRAVEL.0 | Services::HIRELING.0);
-        let mut batch = SpriteBatch::new();
-        draw(&mut batch, atlas, services, None, &own, BAR, 1.)?;
-        let drawn: Vec<_> = batch
-            .instances()
-            .iter()
-            .map(|quad| (quad.position, quad.uv))
-            .collect();
-        let mut expected = Vec::new();
-        for (index, cell) in [1, 2, 3].into_iter().enumerate() {
-            let left = BAR[0] + ROW_AT[0] + ROW_STEP * index as f32;
-            expected.push(([left, BAR[1] + ROW_AT[1]], atlas.uv_rect(cell)?));
+        // The built-in atlas has a cell 0 for sure.
+        for (index, service) in [
+            (1, Services::TRADE),
+            (2, Services::TRAVEL),
+            (3, Services::HIRELING),
+        ] {
+            let mut own = [None; 4];
+            own[index] = Some(0);
+            let mut batch = SpriteBatch::new();
+            draw(&mut batch, atlas, service, None, &own, BAR, 1.)?;
+            let drawn: Vec<_> = batch
+                .instances()
+                .iter()
+                .map(|quad| (quad.position, quad.uv))
+                .collect();
+            let place = [BAR[0] + ROW_AT[0], BAR[1] + ROW_AT[1]];
+            assert_eq!(drawn, [(place, atlas.uv_rect(0)?)]);
         }
-        assert_eq!(drawn, expected);
+        let own = [Some(0); 4];
         // The player's own pictures have no ship, bank or quest: the built-in ones stay.
         for (services, quest) in [
             (Services::SHIP, None),
