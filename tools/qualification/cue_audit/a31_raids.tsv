@@ -1,0 +1,846 @@
+raid	variant	at_ms	what	text	creature	min	max	areas	crystal
+oteryn:raid.bewitched	0	0	warning	The swamp witches need new reagents for their brew!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.bewitched	0	0	spawn	Bane Bringer	bane_bringer	3	5	32768,32025,32771,32029,8	content (no Crystal XML)
+oteryn:raid.kazordoon_raids.the_halloween_hare	0	0	advance	Beware, beware the halloween hare.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.kazordoon_raids.the_halloween_hare	0	0	spawn	The Halloween Hare	the_halloween_hare	1	1	32624,32018,32624,32018,7	content (no Crystal XML)
+oteryn:raid.northern_darama_raids.the_mutated_pumpkin	0	0	advance	Oh noes! It's a mutated pumpkin!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.northern_darama_raids.the_mutated_pumpkin	0	0	spawn	The Mutated Pumpkin	the_mutated_pumpkin	1	1	33115,32398,33115,32398,7	content (no Crystal XML)
+oteryn:raid.northern_darama_raids.the_mutated_pumpkin	1	0	advance	Oh noes! It's a mutated pumpkin!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.northern_darama_raids.the_mutated_pumpkin	1	0	spawn	The Mutated Pumpkin	the_mutated_pumpkin	1	1	33095,32381,33095,32381,7	content (no Crystal XML)
+oteryn:raid.northern_darama_raids.the_mutated_pumpkin	2	0	advance	Oh noes! It's a mutated pumpkin!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.northern_darama_raids.the_mutated_pumpkin	2	0	spawn	The Mutated Pumpkin	the_mutated_pumpkin	1	1	33092,32418,33092,32418,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32378,31782,32384,31788,7;32307,31786,32313,31792,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32321,32213,32327,32219,7;32387,32211,32393,32217,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33157,31821,33163,31827,7;33219,31877,33225,31883,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	33261,32443,33267,32449,7;33192,32460,33198,32466,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.piece_of_cake	0	0	spawn	Cake Golem	cake_golem	1	1	32314,32832,32320,32838,7;32285,32868,32291,32874,7	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	0	advance	Dryads have returned to protect the forest north of Edron.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	0	spawn	Dryad	dryad	25	25	33166,31694,33241,31736,7	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	900000	advance	Dryads have returned to protect the northern forests near Ab'Dendriel.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	900000	spawn	Dryad	dryad	25	25	32414,31691,32483,31736,7	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	1800000	advance	Dryads have returned to protect the jungle of Tiquanda.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	1800000	spawn	Dryad	dryad	25	25	32755,32739,32824,32780,7	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	2700000	advance	Dryads have returned to protect their tree gardens underneath Cormaya.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.dryad_invasion	0	2700000	spawn	Dryad	dryad	25	25	33154,31976,33283,32066,11	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	0	0	advance	Goblins of the infamous Grynch Clan are invading Svargrond to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	0	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32217,31142,32223,31148,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	0	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	0	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32217,31142,32223,31148,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	0	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	0	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32217,31142,32223,31148,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	1	0	advance	Goblins of the infamous Grynch Clan are invading Yalahar to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	1	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32848,31233,32854,31239,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	1	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	1	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32848,31233,32854,31239,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	1	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	1	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32848,31233,32854,31239,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	2	0	advance	Goblins of the infamous Grynch Clan are invading Carlin to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	2	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32338,31786,32344,31792,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	2	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	2	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32338,31786,32344,31792,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	2	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	2	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32338,31786,32344,31792,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	3	0	advance	Goblins of the infamous Grynch Clan are invading Ab'Dendriel to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	3	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32658,31660,32664,31666,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	3	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	3	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32658,31660,32664,31666,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	3	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	3	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32658,31660,32664,31666,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	4	0	advance	Goblins of the infamous Grynch Clan are invading Kazordoon to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	4	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32630,31917,32636,31923,8	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	4	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	4	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32630,31917,32636,31923,8	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	4	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	4	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32630,31917,32636,31923,8	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	5	0	advance	Goblins of the infamous Grynch Clan are invading Edron to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	5	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33232,31834,33238,31840,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	5	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	5	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33232,31834,33238,31840,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	5	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	5	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33232,31834,33238,31840,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	6	0	advance	Goblins of the infamous Grynch Clan are invading Rathleton to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	6	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33603,31889,33609,31895,6	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	6	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	6	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33603,31889,33609,31895,6	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	6	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	6	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33603,31889,33609,31895,6	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	7	0	advance	Goblins of the infamous Grynch Clan are invading Thais to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	7	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32366,32212,32372,32218,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	7	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	7	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32366,32212,32372,32218,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	7	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	7	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32366,32212,32372,32218,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	8	0	advance	Goblins of the infamous Grynch Clan are invading Venore to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	8	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32956,32074,32962,32080,6	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	8	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	8	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32956,32074,32962,32080,6	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	8	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	8	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32956,32074,32962,32080,6	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	9	0	advance	Goblins of the infamous Grynch Clan are invading Darashia to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	9	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33221,32420,33227,32426,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	9	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	9	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33221,32420,33227,32426,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	9	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	9	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33221,32420,33227,32426,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	10	0	advance	Goblins of the infamous Grynch Clan are invading Liberty Bay to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	10	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32302,32824,32308,32830,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	10	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	10	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32302,32824,32308,32830,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	10	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	10	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32302,32824,32308,32830,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	11	0	advance	Goblins of the infamous Grynch Clan are invading Port Hope to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	11	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32620,32756,32626,32762,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	11	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	11	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32620,32756,32626,32762,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	11	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	11	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	32620,32756,32626,32762,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	12	0	advance	Goblins of the infamous Grynch Clan are invading Ankrahmun to steal all presents, beware!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	12	1000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33140,32824,33146,32830,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	12	120000	advance	The Goblins sometimes have stolen presents with them! Confiscate them!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	12	120000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33140,32824,33146,32830,7	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	12	180000	advance	Return the stolen presents to Ruprecht on Vega at Santa's home for a reward.	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.grynch_clan_goblin_invasion	12	180000	spawn	Grynch Clan Goblin	grynch_clan_goblin	20	20	33140,32824,33146,32830,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	0	0	advance	Oh no! Svargrond beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	0	1000	spawn	Undead Jester	undead_jester	20	20	32215,31142,32221,31148,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	1	0	advance	Oh no! Yalahar beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	1	1000	spawn	Undead Jester	undead_jester	20	20	32848,31233,32854,31239,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	2	0	advance	Oh no! Carlin beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	2	1000	spawn	Undead Jester	undead_jester	20	20	32311,31769,32317,31775,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	3	0	advance	Oh no! Ab'Dendriel beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	3	1000	spawn	Undead Jester	undead_jester	20	20	32649,31692,32655,31698,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	4	0	advance	Oh no! Kazordoon beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	4	1000	spawn	Undead Jester	undead_jester	20	20	32629,31910,32635,31916,8	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	5	0	advance	Oh no! Edron beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	5	1000	spawn	Undead Jester	undead_jester	20	20	33188,31816,33194,31822,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	6	0	advance	Oh no! Thais beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	6	1000	spawn	Undead Jester	undead_jester	20	20	32366,32213,32372,32219,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	7	0	advance	Oh no! Darashia beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	7	1000	spawn	Undead Jester	undead_jester	20	20	33213,32413,33219,32419,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	8	0	advance	Oh no! Liberty Bay beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	8	1000	spawn	Undead Jester	undead_jester	20	20	32302,32861,32308,32867,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	9	0	advance	Oh no! Port Hope beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	9	1000	spawn	Undead Jester	undead_jester	20	20	32584,32749,32590,32755,7	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	10	0	advance	Oh no! Ankrahmun beware! All bad entertainers are returning from their graves to haunt their audience once again!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.raid.undead_jester_invasion	10	1000	spawn	Undead Jester	undead_jester	20	20	33117,32828,33123,32834,7	content (no Crystal XML)
+oteryn:raid.salgadora_moonspawn_invasion	0	0	warning	Moonspawn are approaching Salgadora from the east!	-	1	1	-	content (no Crystal XML)
+oteryn:raid.salgadora_moonspawn_invasion	0	0	spawn	Moonspawn Blightspitter	moonspawn_blightspitter	2	2	34093,32519,34097,32523,7	content (no Crystal XML)
+oteryn:raid.salgadora_moonspawn_invasion	0	0	spawn	Moonspawn Oozecrown	moonspawn_oozecrown	2	2	34098,32521,34102,32525,7	content (no Crystal XML)
+oteryn:raid.salgadora_moonspawn_invasion	0	25000	spawn	Moonspawn Juggernaut	moonspawn_juggernaut	1	1	34096,32521,34098,32523,7	content (no Crystal XML)
+oteryn:raid.timed_hatch.spring_nest_1	0	0	spawn	Dragon Hatchling	dragon_hatchling	1	1	32342,31602,32346,31606,6	content (no Crystal XML)
+oteryn:raid.timed_hatch.spring_nest_2	0	0	spawn	Dragon Hatchling	dragon_hatchling	1	1	33975,32644,33979,32648,6	content (no Crystal XML)
+raid:abdendriel.bearsandwasps	0	1000	advance	Forrest animals spread out close to Ab'Dendriel!	-	1	1	-	raids/abdendriel/bears_and_wasps.xml:3
+raid:abdendriel.bearsandwasps	0	60000	spawn	Wasp	wasp	30	30	32600,31712,32634,31739,7	raids/abdendriel/bears_and_wasps.xml:5
+raid:abdendriel.bearsandwasps	0	61000	spawn	Bear	bear	30	30	32600,31712,32634,31739,7	raids/abdendriel/bears_and_wasps.xml:8
+raid:abdendriel.dragons	0	1000	advance	There are dragons rising in Draconia!	-	1	1	-	raids/abdendriel/dragons.xml:3
+raid:abdendriel.dragons	0	2000	spawn	Dragon	dragon	2	2	32780,31581,32783,31587,7	raids/abdendriel/dragons.xml:5
+raid:abdendriel.dragons	0	2000	spawn	Dragon Hatchling	dragon_hatchling	3	3	32780,31581,32783,31587,7	raids/abdendriel/dragons.xml:6
+raid:abdendriel.dragons	0	3000	spawn	Dragon	dragon	2	2	32819,31591,32823,31596,7	raids/abdendriel/dragons.xml:9
+raid:abdendriel.dragons	0	3000	spawn	Dragon Hatchling	dragon_hatchling	3	3	32819,31591,32823,31596,7	raids/abdendriel/dragons.xml:10
+raid:abdendriel.dragons	0	4000	spawn	Dragon	dragon	2	2	32801,31601,32809,31608,7	raids/abdendriel/dragons.xml:13
+raid:abdendriel.dragons	0	4000	spawn	Dragon Hatchling	dragon_hatchling	3	3	32801,31601,32809,31608,7	raids/abdendriel/dragons.xml:14
+raid:abdendriel.dragons	0	5000	spawn	Dragon	dragon	2	2	32776,31598,32788,31610,7	raids/abdendriel/dragons.xml:17
+raid:abdendriel.dragons	0	5000	spawn	Dragon Hatchling	dragon_hatchling	3	3	32776,31598,32788,31610,7	raids/abdendriel/dragons.xml:18
+raid:abdendriel.dragons	0	6000	spawn	Dragon Lord	dragon_lord	1	1	32798,31558,32798,31558,6	raids/abdendriel/dragons.xml:20
+raid:abdendriel.dragons	0	7000	spawn	Dragon Lord	dragon_lord	1	1	32798,31558,32798,31558,5	raids/abdendriel/dragons.xml:21
+raid:abdendriel.dragons	0	8000	spawn	Dragon Lord	dragon_lord	1	1	32798,31558,32798,31558,4	raids/abdendriel/dragons.xml:22
+raid:abdendriel.dragons	0	9000	spawn	Dragon Lord	dragon_lord	1	1	32798,31558,32798,31558,3	raids/abdendriel/dragons.xml:23
+raid:abdendriel.rotwormqueen	0	1000	spawn	Rotworm Queen	rotworm_queen	1	1	32774,31594,32774,31594,12	raids/abdendriel/rotworm_queen.xml:4
+raid:abdendriel.theevileye	0	1000	spawn	The Evil Eye	the_evil_eye	1	1	32803,31590,32803,31590,14	raids/abdendriel/the_evil_eye.xml:4
+raid:abdendriel.warwolves	0	1000	advance	Many aggressive beasts are roaming south of Ab'Dendriel! Take care!	-	1	1	-	raids/abdendriel/warwolves.xml:3
+raid:abdendriel.warwolves	0	2000	spawn	Wolf	wolf	55	55	32600,31712,32634,31739,7	raids/abdendriel/warwolves.xml:5
+raid:abdendriel.warwolves	0	2000	spawn	War Wolf	war_wolf	70	70	32600,31712,32634,31739,7	raids/abdendriel/warwolves.xml:6
+raid:abdendriel.whitedeers	0	1000	advance	There are white deer roaming the region near Ab'Dendriel. Don't slay too many of them, or they will leave the region.	-	1	1	-	raids/abdendriel/white_deers.xml:4
+raid:abdendriel.whitedeers	0	2000	spawn	White Deer	white_deer	1	1	32421,31657,32421,31657,7	raids/abdendriel/white_deers.xml:5
+raid:abdendriel.whitedeers	0	3000	spawn	White Deer	white_deer	1	1	32447,31671,32447,31671,7	raids/abdendriel/white_deers.xml:6
+raid:abdendriel.whitedeers	0	4000	spawn	White Deer	white_deer	1	1	32343,31674,32343,31674,7	raids/abdendriel/white_deers.xml:7
+raid:abdendriel.whitedeers	0	5000	spawn	White Deer	white_deer	1	1	32348,31678,32348,31678,7	raids/abdendriel/white_deers.xml:8
+raid:abdendriel.whitedeers	0	6000	spawn	White Deer	white_deer	1	1	32374,31687,32374,31687,7	raids/abdendriel/white_deers.xml:9
+raid:abdendriel.whitedeers	0	7000	spawn	White Deer	white_deer	1	1	32412,31690,32412,31690,7	raids/abdendriel/white_deers.xml:10
+raid:abdendriel.whitedeers	0	8000	spawn	White Deer	white_deer	1	1	32260,31687,32260,31687,7	raids/abdendriel/white_deers.xml:11
+raid:abdendriel.whitedeers	0	9000	spawn	White Deer	white_deer	1	1	32312,31687,32312,31687,7	raids/abdendriel/white_deers.xml:12
+raid:abdendriel.whitedeers	0	10000	spawn	White Deer	white_deer	1	1	32389,31702,32389,31702,7	raids/abdendriel/white_deers.xml:13
+raid:abdendriel.whitedeers	0	11000	spawn	White Deer	white_deer	1	1	32346,31704,32346,31704,7	raids/abdendriel/white_deers.xml:14
+raid:abdendriel.whitedeers	0	12000	spawn	White Deer	white_deer	1	1	32363,31707,32363,31707,7	raids/abdendriel/white_deers.xml:15
+raid:abdendriel.whitedeers	0	13000	spawn	White Deer	white_deer	1	1	32252,31708,32252,31708,7	raids/abdendriel/white_deers.xml:16
+raid:abdendriel.whitedeers	0	14000	spawn	White Deer	white_deer	1	1	32255,31711,32255,31711,7	raids/abdendriel/white_deers.xml:17
+raid:abdendriel.whitedeers	0	15000	spawn	White Deer	white_deer	1	1	32513,31709,32513,31709,7	raids/abdendriel/white_deers.xml:18
+raid:abdendriel.whitedeers	0	16000	spawn	White Deer	white_deer	1	1	32276,31714,32276,31714,7	raids/abdendriel/white_deers.xml:19
+raid:abdendriel.whitedeers	0	17000	spawn	White Deer	white_deer	1	1	32573,31717,32573,31717,7	raids/abdendriel/white_deers.xml:20
+raid:abdendriel.whitedeers	0	18000	spawn	White Deer	white_deer	1	1	32370,31718,32370,31718,7	raids/abdendriel/white_deers.xml:21
+raid:abdendriel.whitedeers	0	19000	spawn	White Deer	white_deer	1	1	32336,31718,32336,31718,7	raids/abdendriel/white_deers.xml:22
+raid:abdendriel.whitedeers	0	20000	spawn	White Deer	white_deer	1	1	32538,31720,32538,31720,7	raids/abdendriel/white_deers.xml:23
+raid:abdendriel.whitedeers	0	21000	spawn	White Deer	white_deer	1	1	32653,31722,32653,31722,7	raids/abdendriel/white_deers.xml:24
+raid:abdendriel.whitedeers	0	22000	spawn	White Deer	white_deer	1	1	32260,31724,32260,31724,7	raids/abdendriel/white_deers.xml:25
+raid:abdendriel.whitedeers	0	23000	spawn	White Deer	white_deer	1	1	32291,31726,32291,31726,7	raids/abdendriel/white_deers.xml:26
+raid:abdendriel.whitedeers	0	24000	spawn	White Deer	white_deer	1	1	32589,31724,32589,31724,7	raids/abdendriel/white_deers.xml:27
+raid:abdendriel.whitedeers	0	25000	spawn	White Deer	white_deer	1	1	32399,31725,32399,31725,7	raids/abdendriel/white_deers.xml:28
+raid:abdendriel.whitedeers	0	26000	spawn	White Deer	white_deer	1	1	32671,31726,32671,31726,7	raids/abdendriel/white_deers.xml:29
+raid:abdendriel.whitedeers	0	27000	spawn	White Deer	white_deer	1	1	32597,31730,32597,31730,7	raids/abdendriel/white_deers.xml:30
+raid:abdendriel.whitedeers	0	28000	spawn	White Deer	white_deer	1	1	32522,31730,32522,31730,7	raids/abdendriel/white_deers.xml:31
+raid:abdendriel.whitedeers	0	29000	spawn	White Deer	white_deer	1	1	32561,31731,32561,31731,7	raids/abdendriel/white_deers.xml:32
+raid:abdendriel.whitedeers	0	30000	spawn	White Deer	white_deer	1	1	32579,31733,32579,31733,7	raids/abdendriel/white_deers.xml:33
+raid:abdendriel.whitedeers	0	31000	spawn	White Deer	white_deer	1	1	32401,31736,32401,31736,7	raids/abdendriel/white_deers.xml:34
+raid:abdendriel.whitedeers	0	32000	spawn	White Deer	white_deer	1	1	32665,31732,32665,31732,7	raids/abdendriel/white_deers.xml:35
+raid:abdendriel.whitedeers	0	33000	spawn	White Deer	white_deer	1	1	32669,31735,32669,31735,7	raids/abdendriel/white_deers.xml:36
+raid:abdendriel.whitedeers	0	34000	spawn	White Deer	white_deer	1	1	32541,31738,32541,31738,7	raids/abdendriel/white_deers.xml:37
+raid:abdendriel.whitedeers	0	35000	spawn	White Deer	white_deer	1	1	32249,31742,32249,31742,7	raids/abdendriel/white_deers.xml:38
+raid:abdendriel.whitedeers	0	36000	spawn	White Deer	white_deer	1	1	32688,31745,32688,31745,7	raids/abdendriel/white_deers.xml:39
+raid:abdendriel.whitedeers	0	37000	spawn	White Deer	white_deer	1	1	32267,31746,32267,31746,7	raids/abdendriel/white_deers.xml:40
+raid:abdendriel.whitedeers	0	38000	spawn	White Deer	white_deer	1	1	32229,31749,32229,31749,7	raids/abdendriel/white_deers.xml:41
+raid:abdendriel.whitedeers	0	39000	spawn	White Deer	white_deer	1	1	32665,31755,32665,31755,7	raids/abdendriel/white_deers.xml:42
+raid:abdendriel.whitedeers	0	40000	spawn	White Deer	white_deer	1	1	32250,31758,32250,31758,7	raids/abdendriel/white_deers.xml:43
+raid:abdendriel.whitedeers	0	41000	spawn	White Deer	white_deer	1	1	32672,31764,32672,31764,7	raids/abdendriel/white_deers.xml:44
+raid:abdendriel.whitedeers	0	42000	spawn	White Deer	white_deer	1	1	32232,31764,32232,31764,7	raids/abdendriel/white_deers.xml:45
+raid:abdendriel.whitedeers	0	43000	spawn	White Deer	white_deer	1	1	32760,31913,32760,31913,7	raids/abdendriel/white_deers.xml:46
+raid:abdendriel.zevelonduskbringer	0	1000	spawn	Zevelon Duskbringer	zevelon_duskbringer	1	1	32767,31578,32767,31578,11	raids/abdendriel/zevelon_duskbringer.xml:4
+raid:ankrahmun.bonebeasts	0	1000	advance	Bonebeasts are rattling down in the Ankrahmun Dipthrah tombs.	-	1	1	-	raids/ankrahmun/bone_beasts.xml:3
+raid:ankrahmun.bonebeasts	0	20000	advance	Bonebeasts roaming around in the Ankrahmun Dipthrah tombs.	-	1	1	-	raids/ankrahmun/bone_beasts.xml:4
+raid:ankrahmun.bonebeasts	0	21000	spawn	Bonebeast	bonebeast	15	15	33129,32569,33156,32598,7	raids/ankrahmun/bone_beasts.xml:6
+raid:ankrahmun.cobras	0	1000	advance	There's something sizzling in the Ankrahmun Dipthrah tombs.	-	1	1	-	raids/ankrahmun/cobras.xml:3
+raid:ankrahmun.cobras	0	20000	advance	Even more sizzling in the Ankrahmun Dipthrah tombs.	-	1	1	-	raids/ankrahmun/cobras.xml:4
+raid:ankrahmun.cobras	0	30000	advance	Poison overflow in the Ankrahmun Dipthrah tombs!	-	1	1	-	raids/ankrahmun/cobras.xml:5
+raid:ankrahmun.cobras	0	40000	spawn	Cobra	cobra	25	25	33129,32569,33156,32598,7	raids/ankrahmun/cobras.xml:7
+raid:ankrahmun.gargoyles	0	1000	advance	There is something stony moving down in the Ankrahmun Rahemos tombs.	-	1	1	-	raids/ankrahmun/gargoyles.xml:3
+raid:ankrahmun.gargoyles	0	20000	advance	Gargoyle attack in the Ankrahmun Rahemos tombs!	-	1	1	-	raids/ankrahmun/gargoyles.xml:4
+raid:ankrahmun.gargoyles	0	21000	spawn	Gargoyle	gargoyle	15	15	33141,32680,33173,32699,12	raids/ankrahmun/gargoyles.xml:6
+raid:ankrahmun.nomads	0	1000	advance	Nomad scouts have been sighted close to the gates to Ankrahmun.	-	1	1	-	raids/ankrahmun/nomads.xml:3
+raid:ankrahmun.nomads	0	35000	advance	The desert nomads are launching a full scale attack on Ankrahmun. Some might even have slipped through the defences!	-	1	1	-	raids/ankrahmun/nomads.xml:4
+raid:ankrahmun.nomads	0	36000	spawn	Nomad	nomad	160	160	33073,32752,33254,32765,7	raids/ankrahmun/nomads.xml:7
+raid:ankrahmun.nomads	0	66000	spawn	Nomad	nomad	160	160	33073,32752,33254,32765,7	raids/ankrahmun/nomads.xml:10
+raid:ankrahmun.scarabs	0	1000	advance	Unusual frequent scarab sightings at the gates of Ankrahmun	-	1	1	-	raids/ankrahmun/scarabs.xml:3
+raid:ankrahmun.scarabs	0	60000	advance	Ancient scarabs are leading an attack on Ankrahmun.	-	1	1	-	raids/ankrahmun/scarabs.xml:4
+raid:ankrahmun.scarabs	0	61000	spawn	Larva	larva	50	50	33073,32752,33254,32765,7	raids/ankrahmun/scarabs.xml:6
+raid:ankrahmun.scarabs	0	61000	spawn	Scarab	scarab	30	30	33073,32752,33254,32765,7	raids/ankrahmun/scarabs.xml:7
+raid:ankrahmun.scarabs	0	61000	spawn	Ancient Scarab	ancient_scarab	16	16	33073,32752,33254,32765,7	raids/ankrahmun/scarabs.xml:8
+raid:ankrahmun.terramites	0	1000	advance	Something is moving under the surface in the sand north of Ankrahmun!	-	1	1	-	raids/ankrahmun/terramites.xml:3
+raid:ankrahmun.terramites	0	120000	advance	Terramites north of Ankrahmun!	-	1	1	-	raids/ankrahmun/terramites.xml:4
+raid:ankrahmun.terramites	0	121000	spawn	Terramite	terramite	30	30	33134,32697,33189,32742,7	raids/ankrahmun/terramites.xml:6
+raid:badger	0	1000	spawn	Badger	badger	100	100	32633,31645,32715,31708,7	raids/abdendriel/badgers.xml:4
+raid:candia.sugarmommy	0	0	spawn	Sugar Mommy	sugar_mommy	1	1	33450,32131,33460,32140,9	content (no Crystal XML)
+raid:carlin.amazons	0	1000	advance	Amazons are converging north of Carlin.	-	1	1	-	raids/carlin/amazons.xml:3
+raid:carlin.amazons	0	4000	spawn	Amazon	amazon	8	8	32415,31587,32434,31604,7	raids/carlin/amazons.xml:6
+raid:carlin.amazons	0	8000	spawn	Amazon	amazon	16	16	32415,31587,32434,31604,7	raids/carlin/amazons.xml:9
+raid:carlin.amazons	0	12000	advance	Amazon attack north of Carlin!	-	1	1	-	raids/carlin/amazons.xml:4
+raid:carlin.amazons	0	13000	spawn	Amazon	amazon	32	32	32415,31587,32434,31604,7	raids/carlin/amazons.xml:12
+raid:carlin.femorhillsorcs	0	1000	spawn	Orc	orc	20	20	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:4
+raid:carlin.femorhillsorcs	0	1000	spawn	Orc Warrior	orc_warrior	8	8	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:5
+raid:carlin.femorhillsorcs	0	1000	spawn	War Wolf	war_wolf	8	8	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:6
+raid:carlin.femorhillsorcs	0	1000	spawn	Orc Rider	orc_rider	8	8	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:7
+raid:carlin.femorhillsorcs	0	1000	spawn	Orc Berserker	orc_berserker	8	8	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:8
+raid:carlin.femorhillsorcs	0	1000	spawn	Orc Shaman	orc_shaman	8	8	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:9
+raid:carlin.femorhillsorcs	0	1000	spawn	Orc Warlord	orc_warlord	3	3	32522,31766,32551,31776,6	raids/carlin/femor_hills_orcs.xml:10
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc	orc	6	6	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:13
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Warrior	orc_warrior	6	6	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:14
+raid:carlin.femorhillsorcs	0	2000	spawn	War Wolf	war_wolf	6	6	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:15
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Rider	orc_rider	6	6	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:16
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Berserker	orc_berserker	6	6	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:17
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Shaman	orc_shaman	6	6	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:18
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Helmet	orc_helmet	1	1	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:19
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Shield	orc_shield	1	1	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:20
+raid:carlin.femorhillsorcs	0	2000	spawn	Orc Armor	orc_armor	1	1	32531,31769,32543,31775,5	raids/carlin/femor_hills_orcs.xml:21
+raid:carlin.hunterandwildwarrior	0	1000	spawn	Hunter	hunter	4	4	32618,31821,32629,31831,7	raids/carlin/hunter_and_wild_warrior.xml:4
+raid:carlin.hunterandwildwarrior	0	1000	spawn	Wild Warrior	wild_warrior	6	6	32618,31821,32629,31831,7	raids/carlin/hunter_and_wild_warrior.xml:5
+raid:carlin.lesserundeads	0	1000	advance	There is a slight uneven energy in the ghostlands west of Carlin. Something is going to happen soon.	-	1	1	-	raids/carlin/lesser_undeads.xml:3
+raid:carlin.lesserundeads	0	180000	advance	Skeletons appeared in the ghostlands. Something is wrong there!	-	1	1	-	raids/carlin/lesser_undeads.xml:4
+raid:carlin.lesserundeads	0	181000	spawn	Skeleton	skeleton	12	12	32177,31790,32219,31857,7	raids/carlin/lesser_undeads.xml:7
+raid:carlin.lesserundeads	0	301000	advance	Now the ghostlands are full of ghouls! Seems like there is a massive outburst of negative energy there!	-	1	1	-	raids/carlin/lesser_undeads.xml:5
+raid:carlin.lesserundeads	0	302000	spawn	Ghoul	ghoul	24	24	32177,31790,32219,31857,7	raids/carlin/lesser_undeads.xml:10
+raid:carlin.lesserundeads	0	602000	spawn	Ghost	ghost	24	24	32177,31790,32219,31857,7	raids/carlin/lesser_undeads.xml:13
+raid:carlin.lesserundeads	0	722000	spawn	Demon Skeleton	demon_skeleton	32	32	32177,31790,32219,31857,7	raids/carlin/lesser_undeads.xml:16
+raid:carlin.orcs	0	1000	advance	Some Orcs are assembling in the woods between Carlin and Northport.	-	1	1	-	raids/carlin/orcs.xml:3
+raid:carlin.orcs	0	20000	spawn	Orc	orc	50	50	32404,31604,32436,31642,7	raids/carlin/orcs.xml:5
+raid:carlin.orcs	0	40000	advance	Orcs attacking Carlin from the north-east!	-	1	1	-	raids/carlin/orcs.xml:7
+raid:carlin.orcs	0	41000	spawn	Orc Berserker	orc_berserker	20	20	32404,31604,32436,31642,7	raids/carlin/orcs.xml:9
+raid:carlin.orcs	0	41000	spawn	Orc Leader	orc_leader	15	15	32404,31604,32436,31642,7	raids/carlin/orcs.xml:10
+raid:carlin.orcs	0	41000	spawn	Orc Shaman	orc_shaman	15	15	32404,31604,32436,31642,7	raids/carlin/orcs.xml:11
+raid:carlin.trolls	0	1000	advance	Trolls trolling north-west of Carlin!	-	1	1	-	raids/carlin/trolls.xml:3
+raid:carlin.trolls	0	2000	spawn	Troll	troll	25	25	32261,31658,32315,31684,7	raids/carlin/trolls.xml:7
+raid:carlin.trolls	0	2000	spawn	Troll Guard	troll_guard	1	1	32261,31658,32315,31684,7	raids/carlin/trolls.xml:8
+raid:carlin.trolls	0	121000	advance	Even more Trolls north-west of Carlin!	-	1	1	-	raids/carlin/trolls.xml:4
+raid:carlin.trolls	0	122000	spawn	Troll	troll	25	25	32261,31658,32315,31684,7	raids/carlin/trolls.xml:11
+raid:carlin.trolls	0	122000	spawn	Troll Guard	troll_guard	1	1	32261,31658,32315,31684,7	raids/carlin/trolls.xml:12
+raid:carlin.trolls	0	123000	spawn	Troll	troll	25	25	32261,31658,32315,31684,7	raids/carlin/trolls.xml:15
+raid:carlin.trolls	0	123000	spawn	Troll Guard	troll_guard	1	1	32261,31658,32315,31684,7	raids/carlin/trolls.xml:16
+raid:carlin.trolls	0	123000	spawn	Troll Champion	troll_champion	25	25	32261,31658,32315,31684,7	raids/carlin/trolls.xml:17
+raid:carlin.trolls	0	183000	advance	Beware! Troll Champions north-west of Carlin!	-	1	1	-	raids/carlin/trolls.xml:5
+raid:carlin.undeads	0	1000	advance	A disturbance in the ether stirs up the undead of the Ghostlands.	-	1	1	-	raids/carlin/undeads.xml:3
+raid:carlin.undeads	0	7000	advance	The undead are reclaiming the Ghostlands once more!	-	1	1	-	raids/carlin/undeads.xml:4
+raid:carlin.undeads	0	15000	advance	The dreaded Banshees and their undead retinue are unleashed in the Ghostland.	-	1	1	-	raids/carlin/undeads.xml:5
+raid:carlin.undeads	0	20000	advance	Banshees wish to feast on the souls of the living! Fight them in the Ghostlands or abandon all hope!	-	1	1	-	raids/carlin/undeads.xml:6
+raid:carlin.undeads	0	21000	spawn	Ghoul	ghoul	8	8	32177,31790,32219,31857,7	raids/carlin/undeads.xml:8
+raid:carlin.undeads	0	21000	spawn	Stalker	stalker	8	8	32177,31790,32219,31857,7	raids/carlin/undeads.xml:9
+raid:carlin.undeads	0	21000	spawn	Ghost	ghost	8	8	32177,31790,32219,31857,7	raids/carlin/undeads.xml:10
+raid:carlin.undeads	0	21000	spawn	Mummy	mummy	8	8	32177,31790,32219,31857,7	raids/carlin/undeads.xml:11
+raid:carlin.undeads	0	21000	spawn	Demon Skeleton	demon_skeleton	16	16	32177,31790,32219,31857,7	raids/carlin/undeads.xml:12
+raid:carlin.undeads	0	21000	spawn	Lich	lich	32	32	32177,31790,32219,31857,7	raids/carlin/undeads.xml:13
+raid:carlin.undeads	0	21000	spawn	Banshee	banshee	32	32	32177,31790,32219,31857,7	raids/carlin/undeads.xml:14
+raid:carlin.williwasp	0	1000	advance	Some wasps have been found north of Carlin. There is some loud buzzing in the air.	-	1	1	-	raids/carlin/willi_wasp.xml:4
+raid:carlin.williwasp	0	240000	advance	Buzzing madness north of Carlin! Be careful if you're allergic!	-	1	1	-	raids/carlin/willi_wasp.xml:5
+raid:carlin.williwasp	0	241000	spawn	Wasp	wasp	25	25	32290,31683,32401,31739,7	raids/carlin/willi_wasp.xml:8
+raid:carlin.williwasp	0	242000	spawn	Wasp	wasp	25	25	32290,31683,32401,31739,7	raids/carlin/willi_wasp.xml:11
+raid:carlin.williwasp	0	302000	advance	Willi Wasp the Wicked has arrived!	-	1	1	-	raids/carlin/willi_wasp.xml:6
+raid:carlin.williwasp	0	303000	spawn	Willi Wasp	willi_wasp	1	1	32350,31727,32350,31727,7	raids/carlin/willi_wasp.xml:13
+raid:carlin.yeti	0	1000	advance	Something is moving to the icy grounds of Folda.	-	1	1	-	raids/carlin/yeti.xml:4
+raid:carlin.yeti	0	20000	advance	Many Yetis are emerging from the icy mountains of Folda.	-	1	1	-	raids/carlin/yeti.xml:5
+raid:carlin.yeti	0	60000	advance	Numerous Yetis are dominating Folda, beware!	-	1	1	-	raids/carlin/yeti.xml:6
+raid:carlin.yeti	0	61000	spawn	Yeti	yeti	60	60	31991,31580,32044,31616,7	raids/carlin/yeti.xml:9
+raid:carlin.zarabustor	0	1000	spawn	Zarabustor	zarabustor	1	1	32509,31581,32509,31581,14	raids/carlin/zarabustor.xml:4
+raid:darashia.arachirtheancientone	0	1000	advance	Beware of Arachir the Ancient One!	-	1	1	-	raids/darashia/arachir_the_ancient_one.xml:3
+raid:darashia.arachirtheancientone	0	2000	spawn	Arachir the Ancient One	arachir_the_ancient_one	1	1	32965,32400,32965,32400,12	raids/darashia/arachir_the_ancient_one.xml:4
+raid:darashia.captainjones	0	1000	spawn	Captain Jones	captain_jones	1	1	33321,32183,33321,32183,7	raids/darashia/captain_jones.xml:4
+raid:darashia.gravelordoshuran	0	1000	spawn	Gravelord Oshuran	gravelord_oshuran	1	1	32980,32393,32980,32393,12	raids/darashia/gravelord_oshuran.xml:4
+raid:darashia.minotaurs	0	1000	advance	Minotaurs are preparing an attack in the Darashia Minotaur pyramid!	-	1	1	-	raids/darashia/minotaurs.xml:4
+raid:darashia.minotaurs	0	20000	advance	Minotaurs are attacking Darashia from the north!	-	1	1	-	raids/darashia/minotaurs.xml:5
+raid:darashia.minotaurs	0	21000	spawn	Minotaur	minotaur	10	10	33253,32295,33294,32329,7	raids/darashia/minotaurs.xml:9
+raid:darashia.minotaurs	0	21000	spawn	Minotaur Guard	minotaur_guard	10	10	33253,32295,33294,32329,7	raids/darashia/minotaurs.xml:10
+raid:darashia.minotaurs	0	21000	spawn	Minotaur Mage	minotaur_mage	10	10	33253,32295,33294,32329,7	raids/darashia/minotaurs.xml:11
+raid:darashia.minotaurs	0	121000	advance	Minotaurs are advancing to Darashia grom the north!	-	1	1	-	raids/darashia/minotaurs.xml:6
+raid:darashia.minotaurs	0	122000	spawn	Minotaur	minotaur	20	20	33253,32295,33294,32329,7	raids/darashia/minotaurs.xml:14
+raid:darashia.minotaurs	0	122000	spawn	Minotaur Guard	minotaur_guard	15	15	33253,32295,33294,32329,7	raids/darashia/minotaurs.xml:15
+raid:darashia.minotaurs	0	122000	spawn	Minotaur Mage	minotaur_mage	20	20	33253,32295,33294,32329,7	raids/darashia/minotaurs.xml:16
+raid:darashia.necropharus	0	1000	advance	Beware of Necropharus!	-	1	1	-	raids/darashia/necropharus.xml:3
+raid:darashia.necropharus	0	2000	spawn	Necropharus	necropharus	1	1	33044,32401,33044,32401,10	raids/darashia/necropharus.xml:4
+raid:darashia.pirates	0	1000	advance	Pillage and plunder! Pirates have been sighted north of Darashia!.	-	1	1	-	raids/darashia/pirates.xml:4
+raid:darashia.pirates	0	2000	spawn	Pirate Buccaneer	pirate_buccaneer	20	20	33275,32324,33316,32360,7	raids/darashia/pirates.xml:7
+raid:darashia.pirates	0	2000	spawn	Pirate Cutthroat	pirate_cutthroat	15	15	33275,32324,33316,32360,7	raids/darashia/pirates.xml:8
+raid:darashia.pirates	0	2000	spawn	Pirate Marauder	pirate_marauder	15	15	33275,32324,33316,32360,7	raids/darashia/pirates.xml:9
+raid:darashia.priestesses	0	1000	advance	The priestesses in Drefia are preparing a black celebration.	-	1	1	-	raids/darashia/priestesses.xml:4
+raid:darashia.priestesses	0	2000	spawn	Priestess	priestess	25	25	32984,32404,33009,32430,7	raids/darashia/priestesses.xml:7
+raid:darashia.rotwormqueen	0	1000	spawn	Rotworm Queen	rotworm_queen	1	1	33062,32371,33062,32371,9	raids/darashia/rotworm_queen.xml:4
+raid:darashia.thepalecount	0	1000	advance	The Pale Count has risen from his crypt deep under Drefia. Blood will flow.	-	1	1	-	raids/darashia/the_pale_count.xml:3
+raid:darashia.thepalecount	0	2000	spawn	The Pale Count	the_pale_count	1	1	32969,32420,32969,32420,15	raids/darashia/the_pale_count.xml:4
+raid:darashia.tyrn	0	1000	spawn	Tyrn	tyrn	1	1	33050,32381,33050,32381,14	raids/darashia/tyrn.xml:4
+raid:darashia.undeads	0	1000	advance	Sightings of undead, west of Darashia! Imminent invasion is suspected!	-	1	1	-	raids/darashia/undeads.xml:3
+raid:darashia.undeads	0	10000	advance	The undead are attacking Darashia!	-	1	1	-	raids/darashia/undeads.xml:4
+raid:darashia.undeads	0	11000	spawn	Vampire	vampire	25	25	33156,32414,33182,32458,7	raids/darashia/undeads.xml:6
+raid:darashia.undeads	0	11000	spawn	Stalker	stalker	30	30	33156,32414,33182,32458,7	raids/darashia/undeads.xml:7
+raid:darashia.undeads	0	11000	spawn	Skeleton	skeleton	35	35	33156,32414,33182,32458,7	raids/darashia/undeads.xml:8
+raid:darashia.undeads	0	11000	spawn	Demon Skeleton	demon_skeleton	35	35	33156,32414,33182,32458,7	raids/darashia/undeads.xml:9
+raid:darashia.undeads	0	11000	spawn	Bonelord	bonelord	25	25	33156,32414,33182,32458,7	raids/darashia/undeads.xml:10
+raid:darashia.undeads	0	11000	spawn	Necromancer	necromancer	25	25	33156,32414,33182,32458,7	raids/darashia/undeads.xml:11
+raid:darashia.undeads	0	11000	spawn	Bonebeast	bonebeast	25	25	33156,32414,33182,32458,7	raids/darashia/undeads.xml:12
+raid:darashia.whitepale	0	1000	spawn	White Pale	white_pale	1	1	33264,31875,33264,31875,11	raids/darashia/white_pale.xml:4
+raid:darashia.zomba	0	1000	advance	Hungry lions scout the western Darashian desert. Travellers beware!	-	1	1	-	raids/darashia/zomba.xml:4
+raid:darashia.zomba	0	240000	advance	Packs of hungry lions stalk Darashia's western desert. Be on your guard!	-	1	1	-	raids/darashia/zomba.xml:5
+raid:darashia.zomba	0	241000	spawn	Lion	lion	25	25	33126,32391,33168,32449,7	raids/darashia/zomba.xml:8
+raid:darashia.zomba	0	242000	spawn	Lion	lion	25	25	33126,32391,33168,32449,7	raids/darashia/zomba.xml:11
+raid:darashia.zomba	0	302000	advance	Hear the roar of Zomba, king of the lions, roaming the Darashia desert!	-	1	1	-	raids/darashia/zomba.xml:6
+raid:darashia.zomba	0	303000	spawn	Zomba	zomba	1	1	33137,32397,33137,32397,7	raids/darashia/zomba.xml:13
+raid:edron.bigbosstrolliver	0	1000	spawn	Big Boss Trolliver	big_boss_trolliver	1	1	33133,31714,33133,31714,10	raids/edron/big_boss_trolliver.xml:4
+raid:edron.feroxa	0	1000	advance	An ancient evil is awakening in the grimvale mines.	-	1	1	-	raids/edron/feroxa.xml:4
+raid:edron.feroxa	0	30000	advance	Werewolfs entities are entering the mortal realm in the grimvale mines.	-	1	1	-	raids/edron/feroxa.xml:5
+raid:edron.feroxa	0	60000	advance	The Feroxa master has revealed itself in the mines of grimvale.	-	1	1	-	raids/edron/feroxa.xml:7
+raid:edron.feroxa	0	61000	spawn	Feroxa	feroxa	1	1	33389,31539,33389,31539,11	raids/edron/feroxa.xml:9
+raid:edron.goblins	0	1000	advance	Goblins are converging west of Edron.	-	1	1	-	raids/edron/goblins.xml:4
+raid:edron.goblins	0	2000	spawn	Goblin	goblin	40	40	33101,31795,33136,31836,7	raids/edron/goblins.xml:7
+raid:edron.goblins	0	2000	spawn	Goblin Scavenger	goblin_scavenger	10	10	33101,31795,33136,31836,7	raids/edron/goblins.xml:8
+raid:edron.goblins	0	2000	spawn	Goblin Assassin	goblin_assassin	15	15	33101,31795,33136,31836,7	raids/edron/goblins.xml:9
+raid:edron.orcs	0	1000	advance	Deep under Edron, the Orc population seems to grow rapidly. Be careful and take a rope with you!	-	1	1	-	raids/edron/orcs.xml:4
+raid:edron.orcs	0	20000	advance	Orc berserkers deep under Edron!	-	1	1	-	raids/edron/orcs.xml:6
+raid:edron.orcs	0	21000	spawn	Orc	orc	20	20	33153,31875,33183,31906,7	raids/edron/orcs.xml:9
+raid:edron.orcs	0	21000	spawn	Orc Rider	orc_rider	5	5	33153,31875,33183,31906,7	raids/edron/orcs.xml:10
+raid:edron.orcs	0	21000	spawn	Orc Spearman	orc_spearman	15	15	33153,31875,33183,31906,7	raids/edron/orcs.xml:11
+raid:edron.orcs	0	21000	spawn	Orc Warrior	orc_warrior	10	10	33153,31875,33183,31906,7	raids/edron/orcs.xml:12
+raid:edron.orshabaal	0	1000	advance	Orshabaal's minions are working on his return to the World. LEAVE Edron at once, mortals.	-	1	1	-	raids/edron/orshabaal.xml:4
+raid:edron.orshabaal	0	20000	advance	Orshabaal is about to make his way into the mortal realm. Run for your lives!	-	1	1	-	raids/edron/orshabaal.xml:5
+raid:edron.orshabaal	0	60000	advance	Orshabaal has been summoned from hell to plague the lands of mortals once again.	-	1	1	-	raids/edron/orshabaal.xml:6
+raid:edron.orshabaal	0	61000	spawn	Orshabaal	orshabaal	1	1	33118,31699,33118,31699,7	raids/edron/orshabaal.xml:8
+raid:edron.rotwormqueen	0	1000	spawn	Rotworm Queen	rotworm_queen	1	1	33232,31847,33232,31847,9	raids/edron/rotworm_queen.xml:4
+raid:edron.shlorg	0	2000	spawn	Weakened Shlorg	weakened_shlorg	1	1	33164,31716,33164,31716,9	raids/edron/weakened_shlorg.xml:3
+raid:edron.sirvalorcrest	0	1000	advance	Beware of Sir Valorcrest!	-	1	1	-	raids/edron/sir_valorcrest.xml:4
+raid:edron.sirvalorcrest	0	2000	spawn	Sir Valorcrest	sir_valorcrest	1	1	33264,31768,33264,31768,10	raids/edron/sir_valorcrest.xml:6
+raid:edron.thebigbadone	0	1000	spawn	The Big Bad One	the_big_bad_one	1	1	33166,31680,33166,31680,7	raids/edron/the_big_bad_one.xml:4
+raid:edron.warlock	0	1000	advance	Some monks have gathered at a stone circle west of Edron. They seem to be up to something.	-	1	1	-	raids/edron/warlock.xml:4
+raid:edron.warlock	0	20000	advance	More monks have gathered at a stone circle west of Edron. Something terrible is going to happen!	-	1	1	-	raids/edron/warlock.xml:5
+raid:edron.warlock	0	21000	spawn	Monk	monk	6	6	33112,31694,33123,31705,7	raids/edron/warlock.xml:9
+raid:edron.warlock	0	121000	advance	Run! Warlocks east of Edron! There seems to be a very unholy gathering!	-	1	1	-	raids/edron/warlock.xml:6
+raid:edron.warlock	0	122000	spawn	Warlock	warlock	3	3	33112,31694,33123,31705,7	raids/edron/warlock.xml:12
+raid:farmine.battlemasterzunzu	0	1000	spawn	Battlemaster Zunzu	battlemaster_zunzu	1	1	33201,31238,33272,31240,7	raids/farmine/battlemaster_zunzu.xml:4
+raid:farmine.beetles	0	1000	advance	Lancer beetles troop up in Farmine. Beware!	-	1	1	-	raids/farmine/beetles.xml:4
+raid:farmine.beetles	0	20000	advance	A pack of lancer beetles heads towards the coast!	-	1	1	-	raids/farmine/beetles.xml:5
+raid:farmine.beetles	0	21000	spawn	Lancer Beetle	lancer_beetle	10	10	33204,31184,33235,31212,7	raids/farmine/beetles.xml:8
+raid:farmine.blightfather	0	1000	spawn	The Blightfather	the_blightfather	1	1	33302,31154,33302,31154,7	raids/farmine/the_blightfather.xml:4
+raid:farmine.draptor	0	1000	advance	The dragons of the Dragonblaze Mountains have descended to Zao to protect the lizardkin!	-	1	1	-	raids/farmine/draptor.xml:3
+raid:farmine.draptor	0	10000	spawn	Dragon	dragon	40	40	33195,31185,33286,31247,7	raids/farmine/draptor.xml:18
+raid:farmine.draptor	0	11000	spawn	Dragon	dragon	40	40	33284,31169,33350,31196,7	raids/farmine/draptor.xml:21
+raid:farmine.draptor	0	21000	spawn	Grand Mother Foulscale	grand_mother_foulscale	1	1	33311,31177,33311,31177,7	raids/farmine/draptor.xml:13
+raid:farmine.draptor	0	22000	spawn	Dragon	dragon	70	70	33213,31160,33352,31237,7	raids/farmine/draptor.xml:15
+raid:farmine.draptor	0	122000	spawn	Draptor	draptor	1	1	33206,31247,33206,31247,7	raids/farmine/draptor.xml:5
+raid:farmine.draptor	0	123000	spawn	Draptor	draptor	1	1	33256,31235,33256,31235,7	raids/farmine/draptor.xml:6
+raid:farmine.draptor	0	124000	spawn	Draptor	draptor	1	1	33214,31187,33214,31187,7	raids/farmine/draptor.xml:7
+raid:farmine.draptor	0	125000	spawn	Draptor	draptor	1	1	33236,31168,33236,31168,7	raids/farmine/draptor.xml:8
+raid:farmine.draptor	0	126000	spawn	Draptor	draptor	1	1	33307,31185,33307,31185,7	raids/farmine/draptor.xml:9
+raid:farmine.draptor	0	127000	spawn	Draptor	draptor	1	1	33338,31197,33338,31197,7	raids/farmine/draptor.xml:10
+raid:farmine.draptor	0	128000	spawn	Draptor	draptor	1	1	33256,31158,33256,31158,7	raids/farmine/draptor.xml:11
+raid:farmine.draptor	0	129000	spawn	Draptor	draptor	1	1	33234,31185,33234,31185,7	raids/farmine/draptor.xml:12
+raid:farmine.dreadmaw	0	1000	spawn	Dreadmaw	dreadmaw	1	1	33281,31156,33281,31156,7	raids/farmine/dreadmaw.xml:4
+raid:farmine.fleabringer1	0	1000	spawn	Insect Swarm	insect_swarm	1	1	33092,31384,33092,31384,8	raids/farmine/fleabringer1.xml:4
+raid:farmine.fleabringer1	0	2000	spawn	Insect Swarm	insect_swarm	1	1	33094,31384,33094,31384,8	raids/farmine/fleabringer1.xml:5
+raid:farmine.fleabringer1	0	3000	spawn	Fleabringer	fleabringer	1	1	33093,31384,33093,31384,8	raids/farmine/fleabringer1.xml:6
+raid:farmine.fleabringer2	0	1000	spawn	Insect Swarm	insect_swarm	1	1	33110,31463,33110,31463,8	raids/farmine/fleabringer2.xml:4
+raid:farmine.fleabringer2	0	2000	spawn	Insect Swarm	insect_swarm	1	1	33112,31463,33112,31463,8	raids/farmine/fleabringer2.xml:5
+raid:farmine.fleabringer2	0	3000	spawn	Fleabringer	fleabringer	1	1	33111,31463,33111,31463,8	raids/farmine/fleabringer2.xml:6
+raid:farmine.fleabringer3	0	1000	spawn	Insect Swarm	insect_swarm	1	1	33250,31421,33250,31421,8	raids/farmine/fleabringer3.xml:4
+raid:farmine.fleabringer3	0	2000	spawn	Insect Swarm	insect_swarm	1	1	33252,31421,33252,31421,8	raids/farmine/fleabringer3.xml:5
+raid:farmine.fleabringer3	0	3000	spawn	Fleabringer	fleabringer	1	1	33251,31421,33251,31421,7	raids/farmine/fleabringer3.xml:6
+raid:farmine.gnarlhounds	0	1000	advance	There seems to be a big gnarlhoud gang in Zao Steppe.	-	1	1	-	raids/farmine/gnarlhounds.xml:4
+raid:farmine.gnarlhounds	0	20000	advance	The gnarlhounds seem to multiply by the minute.	-	1	1	-	raids/farmine/gnarlhounds.xml:5
+raid:farmine.gnarlhounds	0	120000	advance	The gnarlhounds roam free in the Zao Steppe. Watch out!	-	1	1	-	raids/farmine/gnarlhounds.xml:6
+raid:farmine.gnarlhounds	0	121000	spawn	Gnarlhound	gnarlhound	20	20	33065,31411,33149,31474,7	raids/farmine/gnarlhounds.xml:9
+raid:farmine.jailer	0	1000	spawn	Jailer	jailer	1	1	33355,31350,33355,31350,7	raids/farmine/jailer.xml:4
+raid:farmine.zevelonduskbringer	0	1000	advance	Beware of Zevelon Duskbringer!	-	1	1	-	raids/farmine/zevelon_duskbringer.xml:4
+raid:farmine.zevelonduskbringer	0	2000	spawn	Zevelon Duskbringer	zevelon_duskbringer	1	1	32754,31578,32754,31578,11	raids/farmine/zevelon_duskbringer.xml:6
+raid:feyrist.raxias	0	1000	spawn	Raxias	raxias	1	1	33462,32158,33462,32158,7	raids/feyrist/raxias.xml:4
+raid:furyfate.furyosa	0	2000	spawn	Demon	demon	30	30	33257,31784,33342,31867,14	raids/fury_gate/furyosa.xml:4
+raid:furyfate.furyosa	0	3000	spawn	Demon	demon	30	30	33257,31784,33342,31867,15	raids/fury_gate/furyosa.xml:7
+raid:furyfate.furyosa	0	4000	spawn	Furyosa	furyosa	1	1	33281,31804,33281,31804,15	raids/fury_gate/furyosa.xml:9
+raid:kazordoon.foremankneebiter	0	1000	spawn	Foreman Kneebiter	foreman_kneebiter	1	1	32557,31881,32557,31881,15	raids/kazordoon/foreman_kneebiter.xml:4
+raid:kazordoon.goblins	0	1000	advance	Goblins are preparing to attack Kazordoon from Femor Hills!	-	1	1	-	raids/kazordoon/goblins.xml:4
+raid:kazordoon.goblins	0	20000	advance	Goblins attack from Femor Hills!	-	1	1	-	raids/kazordoon/goblins.xml:5
+raid:kazordoon.goblins	0	21000	spawn	Goblin	goblin	50	50	32485,31835,32621,31911,7	raids/kazordoon/goblins.xml:9
+raid:kazordoon.goblins	0	21000	spawn	Goblin Scavenger	goblin_scavenger	15	15	32485,31835,32621,31911,7	raids/kazordoon/goblins.xml:10
+raid:kazordoon.goblins	0	21000	spawn	Goblin Assassin	goblin_assassin	10	10	32485,31835,32621,31911,7	raids/kazordoon/goblins.xml:11
+raid:kazordoon.goblins	0	121000	advance	Danger! Now the goblin leaders attack Kazordoon from Femor Hills!	-	1	1	-	raids/kazordoon/goblins.xml:6
+raid:kazordoon.goblins	0	122000	spawn	Goblin Leader	goblin_leader	1	1	32607,31859,32607,31859,7	raids/kazordoon/goblins.xml:13
+raid:kazordoon.thehornedfox	0	1000	advance	Beware of The horned Fox!	-	1	1	-	raids/kazordoon/the_horned_fox.xml:3
+raid:kazordoon.thehornedfox	0	2000	spawn	Minotaur Mage	minotaur_mage	1	1	32466,31955,32466,31955,4	raids/kazordoon/the_horned_fox.xml:4
+raid:kazordoon.thehornedfox	0	20000	spawn	The Horned Fox	the_horned_fox	1	1	32463,31954,32463,31954,4	raids/kazordoon/the_horned_fox.xml:5
+raid:libertybay.crustaceagigantica1	0	10000	spawn	Crustacea Gigantica	crustacea_gigantica	1	1	32182,32937,32182,32937,9	raids/liberty_bay/crustacea_gigantica1.xml:4
+raid:libertybay.crustaceagigantica2	0	10000	spawn	Crustacea Gigantica	crustacea_gigantica	1	1	32107,32787,32107,32787,12	raids/liberty_bay/crustacea_gigantica2.xml:4
+raid:libertybay.crustaceagigantica3	0	10000	spawn	Crustacea Gigantica	crustacea_gigantica	1	1	32096,32738,32096,32738,12	raids/liberty_bay/crustacea_gigantica3.xml:4
+raid:libertybay.diblisthefair	0	1000	advance	Beware of Diblis The Fair!	-	1	1	-	raids/liberty_bay/diblis_the_fair.xml:4
+raid:libertybay.diblisthefair	0	2000	spawn	Diblis the Fair	diblis_the_fair	1	1	32009,32795,32009,32795,10	raids/liberty_bay/diblis_the_fair.xml:6
+raid:libertybay.diblisthefair	0	3000	spawn	Banshee	banshee	1	1	32009,32796,32009,32796,10	raids/liberty_bay/diblis_the_fair.xml:7
+raid:libertybay.diblisthefair	0	4000	spawn	Banshee	banshee	1	1	32009,32795,32009,32795,10	raids/liberty_bay/diblis_the_fair.xml:8
+raid:libertybay.diblisthefair	0	5000	spawn	Banshee	banshee	1	1	32010,32795,32010,32795,10	raids/liberty_bay/diblis_the_fair.xml:9
+raid:libertybay.ferumbras	0	1000	advance	The seals on Ferumbras old cidatel are glowing. Prepare for HIS return mortals.	-	1	1	-	raids/liberty_bay/ferumbras.xml:4
+raid:libertybay.ferumbras	0	80000	advance	Ferumbras return is at hand. The Edron Academy calls for Heroes to fight that evil.	-	1	1	-	raids/liberty_bay/ferumbras.xml:5
+raid:libertybay.ferumbras	0	100000	advance	Ferumbras has returned to his citadel once more. Stop him before its too late.	-	1	1	-	raids/liberty_bay/ferumbras.xml:6
+raid:libertybay.ferumbras	0	101000	spawn	Ferumbras	ferumbras	1	1	32124,32687,32124,32687,4	raids/liberty_bay/ferumbras.xml:8
+raid:libertybay.grandfathertridian	0	1000	spawn	Grandfather Tridian	grandfather_tridian	1	1	32416,32779,32416,32779,11	raids/liberty_bay/grandfather_tridian.xml:4
+raid:libertybay.morgaroth	0	1000	advance	The ancient volcano on Goroma slowly becomes active once again.	-	1	1	-	raids/liberty_bay/morgaroth.xml:4
+raid:libertybay.morgaroth	0	30000	advance	There is an evil presence at the volcano of Goroma.	-	1	1	-	raids/liberty_bay/morgaroth.xml:5
+raid:libertybay.morgaroth	0	60000	advance	Evil Cultists have called an ancient evil into the volcano on Goroma. Beware of its power mortals.	-	1	1	-	raids/liberty_bay/morgaroth.xml:6
+raid:libertybay.morgaroth	0	61000	spawn	Morgaroth	morgaroth	1	1	32063,32612,32063,32612,14	raids/liberty_bay/morgaroth.xml:8
+raid:libertybay.pirates	0	1000	advance	Pirates are launching a surprise attack on Liberty Bay! Take care, they seem to be everywhere.	-	1	1	-	raids/liberty_bay/pirates.xml:3
+raid:libertybay.pirates	0	300000	spawn	Pirate Corsair	pirate_corsair	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:6
+raid:libertybay.pirates	0	300000	spawn	Pirate Buccaneer	pirate_buccaneer	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:7
+raid:libertybay.pirates	0	300000	spawn	Pirate Cutthroat	pirate_cutthroat	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:8
+raid:libertybay.pirates	0	300000	spawn	Pirate Marauder	pirate_marauder	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:9
+raid:libertybay.pirates	0	300000	spawn	Smuggler	smuggler	10	10	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:10
+raid:libertybay.pirates	0	540000	spawn	Pirate Corsair	pirate_corsair	12	12	32250,32779,32364,32883,7	raids/liberty_bay/pirates.xml:13
+raid:libertybay.pirates	0	540000	spawn	Pirate Buccaneer	pirate_buccaneer	12	12	32250,32779,32364,32883,7	raids/liberty_bay/pirates.xml:14
+raid:libertybay.pirates	0	540000	spawn	Pirate Cutthroat	pirate_cutthroat	12	12	32250,32779,32364,32883,7	raids/liberty_bay/pirates.xml:15
+raid:libertybay.pirates	0	540000	spawn	Pirate Marauder	pirate_marauder	12	12	32250,32779,32364,32883,7	raids/liberty_bay/pirates.xml:16
+raid:libertybay.pirates	0	540000	spawn	Smuggler	smuggler	10	10	32250,32779,32364,32883,7	raids/liberty_bay/pirates.xml:17
+raid:libertybay.pirates	0	600000	advance	Pirates have invaded the fortress.	-	1	1	-	raids/liberty_bay/pirates.xml:4
+raid:libertybay.pirates	0	601000	spawn	Pirate Corsair	pirate_corsair	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:20
+raid:libertybay.pirates	0	601000	spawn	Pirate Buccaneer	pirate_buccaneer	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:21
+raid:libertybay.pirates	0	601000	spawn	Pirate Cutthroat	pirate_cutthroat	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:22
+raid:libertybay.pirates	0	601000	spawn	Pirate Marauder	pirate_marauder	12	12	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:23
+raid:libertybay.pirates	0	601000	spawn	Smuggler	smuggler	10	10	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:24
+raid:libertybay.pirates	0	601000	spawn	Ron the Ripper	ron_the_ripper	1	1	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:25
+raid:libertybay.pirates	0	601000	spawn	Lethal Lissy	lethal_lissy	1	1	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:26
+raid:libertybay.pirates	0	601000	spawn	Brutus Bloodbeard	brutus_bloodbeard	1	1	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:27
+raid:libertybay.pirates	0	601000	spawn	Deadeye Devious	deadeye_devious	1	1	32194,32778,32249,32871,7	raids/liberty_bay/pirates.xml:28
+raid:libertybay.quaras	0	1000	advance	Something is moving in the depths of the sea around Liberty Bay	-	1	1	-	raids/liberty_bay/quaras.xml:3
+raid:libertybay.quaras	0	20000	advance	Numerous Quara fins have been sighted in the seas around Liberty Bay.	-	1	1	-	raids/liberty_bay/quaras.xml:4
+raid:libertybay.quaras	0	60000	advance	Quara emerged from the sea to attack Liberty Bay.	-	1	1	-	raids/liberty_bay/quaras.xml:5
+raid:libertybay.quaras	0	61000	spawn	Quara Mantassin Scout	quara_mantassin_scout	12	12	32306,32705,32319,32731,7	raids/liberty_bay/quaras.xml:7
+raid:libertybay.quaras	0	61000	spawn	Quara Constrictor Scout	quara_constrictor_scout	12	12	32306,32705,32319,32731,7	raids/liberty_bay/quaras.xml:8
+raid:libertybay.quaras	0	61000	spawn	Quara Hydromancer Scout	quara_hydromancer_scout	12	12	32306,32705,32319,32731,7	raids/liberty_bay/quaras.xml:9
+raid:libertybay.quaras	0	61000	spawn	Quara Pincher Scout	quara_pincher_scout	12	12	32306,32705,32319,32731,7	raids/liberty_bay/quaras.xml:10
+raid:libertybay.quaras	0	61000	spawn	Quara Predator Scout	quara_predator_scout	10	10	32306,32705,32319,32731,7	raids/liberty_bay/quaras.xml:11
+raid:libertybay.rotwormqueen	0	1000	spawn	Rotworm Queen	rotworm_queen	1	1	32261,32687,32261,32687,10	raids/liberty_bay/rotworm_queen.xml:4
+raid:libertybay.tigers	0	1000	advance	Majestic creatures with stripes roam the small desert at Meriana.	-	1	1	-	raids/liberty_bay/tigers.xml:4
+raid:libertybay.tigers	0	120000	spawn	Tiger	tiger	30	30	32287,32541,32386,32618,7	raids/liberty_bay/tigers.xml:7
+raid:libertybay.tortoises	0	1000	advance	Slowly but steady, the population of tortoises grows on liberty island.	-	1	1	-	raids/liberty_bay/tortoises.xml:4
+raid:libertybay.tortoises	0	120000	spawn	Tortoise	tortoise	30	30	32208,32724,32248,32750,7	raids/liberty_bay/tortoises.xml:7
+raid:libertybay.tyrn	0	1000	spawn	Tyrn	tyrn	1	1	32440,32850,32440,32850,9	raids/liberty_bay/tyrn.xml:4
+raid:libertybay.undeadcavebear	0	2000	spawn	Undead Cavebear	undead_cavebear	3	3	31909,32554,31983,32579,10	raids/liberty_bay/undead_cavebear.xml:4
+raid:oramond.crustaceagigantica1	0	10000	spawn	Crustacea Gigantica	crustacea_gigantica	1	1	33556,31788,33556,31788,14	raids/oramond/crustacea_gigantica1.xml:4
+raid:oramond.crustaceagigantica2	0	10000	spawn	Crustacea Gigantica	crustacea_gigantica	1	1	33502,31629,33502,31629,15	raids/oramond/crustacea_gigantica2.xml:4
+raid:oramond.gloothbomb	0	1000	spawn	Glooth Bomb	glooth_bomb	1	1	33554,32103,33554,32103,15	raids/oramond/glooth_bomb.xml:4
+raid:oramond.walkers	0	1000	spawn	Walker	walker	1	1	33543,31924,33543,31924,8	raids/oramond/walkers.xml:4
+raid:oramond.walkers	0	2000	spawn	Walker	walker	1	1	33564,31942,33564,31942,8	raids/oramond/walkers.xml:5
+raid:oramond.walkers	0	3000	spawn	Walker	walker	1	1	33544,31984,33544,31984,9	raids/oramond/walkers.xml:6
+raid:oramond.walkers	0	4000	spawn	Walker	walker	1	1	33585,32011,33585,32011,9	raids/oramond/walkers.xml:7
+raid:oramond.walkers	0	5000	spawn	Walker	walker	1	1	33572,31898,33572,31898,10	raids/oramond/walkers.xml:8
+raid:oramond.walkers	0	6000	spawn	Walker	walker	1	1	33565,31944,33565,31944,10	raids/oramond/walkers.xml:9
+raid:oramond.walkers	0	7000	spawn	Walker	walker	1	1	33596,32006,33596,32006,10	raids/oramond/walkers.xml:10
+raid:oramond.walkers	0	8000	spawn	Walker	walker	1	1	33520,31980,33520,31980,12	raids/oramond/walkers.xml:11
+raid:oramond.walkers	0	9000	spawn	Walker	walker	1	1	33467,31982,33467,31982,12	raids/oramond/walkers.xml:12
+raid:oramond.walkers	0	10000	spawn	Walker	walker	1	1	33582,32005,33582,32005,12	raids/oramond/walkers.xml:13
+raid:oramond.walkers	0	11000	spawn	Walker	walker	1	1	33542,31983,33542,31983,13	raids/oramond/walkers.xml:14
+raid:oramond.walkers	0	12000	spawn	Walker	walker	1	1	33557,32012,33557,32012,13	raids/oramond/walkers.xml:15
+raid:oramond.walkers	0	13000	spawn	Walker	walker	1	1	33699,31936,33699,31936,14	raids/oramond/walkers.xml:16
+raid:oramond.walkers	0	14000	spawn	Walker	walker	1	1	33703,31940,33703,31940,14	raids/oramond/walkers.xml:17
+raid:oramond.walkers	0	15000	spawn	Walker	walker	1	1	33720,31955,33720,31955,14	raids/oramond/walkers.xml:18
+raid:oramond.walkers	0	16000	spawn	Walker	walker	1	1	33717,31962,33717,31962,14	raids/oramond/walkers.xml:19
+raid:oramond.walkers	0	17000	spawn	Walker	walker	1	1	33601,31934,33601,31934,14	raids/oramond/walkers.xml:20
+raid:oramond.walkers	0	18000	spawn	Walker	walker	1	1	33608,31923,33608,31923,14	raids/oramond/walkers.xml:21
+raid:oramond.walkers	0	19000	spawn	Walker	walker	1	1	33580,31955,33580,31955,14	raids/oramond/walkers.xml:22
+raid:oramond.walkers	0	20000	spawn	Walker	walker	1	1	33583,31977,33583,31977,14	raids/oramond/walkers.xml:23
+raid:oramond.walkers	0	21000	spawn	Walker	walker	1	1	33616,31981,33616,31981,14	raids/oramond/walkers.xml:24
+raid:oramond.walkers	0	22000	spawn	Walker	walker	1	1	33604,31987,33604,31987,14	raids/oramond/walkers.xml:25
+raid:oramond.walkers	0	23000	spawn	Walker	walker	1	1	33680,31941,33680,31941,14	raids/oramond/walkers.xml:26
+raid:oramond.walkers	0	24000	spawn	Walker	walker	1	1	33644,31942,33644,31942,14	raids/oramond/walkers.xml:27
+raid:oramond.walkers	0	25000	spawn	Walker	walker	1	1	33675,31954,33675,31954,14	raids/oramond/walkers.xml:28
+raid:oramond.walkers	0	26000	spawn	Walker	walker	1	1	33652,31966,33652,31966,14	raids/oramond/walkers.xml:29
+raid:oramond.walkers	0	27000	spawn	Walker	walker	1	1	33653,31961,33653,31961,14	raids/oramond/walkers.xml:30
+raid:oramond.walkers	0	28000	spawn	Walker	walker	1	1	33639,31973,33639,31973,14	raids/oramond/walkers.xml:31
+raid:oramond.walkers	0	29000	spawn	Walker	walker	1	1	33693,31969,33693,31969,14	raids/oramond/walkers.xml:32
+raid:oramond.walkers	0	30000	spawn	Walker	walker	1	1	33693,31961,33693,31961,15	raids/oramond/walkers.xml:33
+raid:oramond.walkers	0	31000	spawn	Walker	walker	1	1	33721,31945,33721,31945,15	raids/oramond/walkers.xml:34
+raid:oramond.walkers	0	32000	spawn	Walker	walker	1	1	33707,31947,33707,31947,15	raids/oramond/walkers.xml:35
+raid:oramond.walkers	0	33000	spawn	Walker	walker	1	1	33641,31941,33641,31941,15	raids/oramond/walkers.xml:36
+raid:oramond.walkers	0	34000	spawn	Walker	walker	1	1	33660,31943,33660,31943,15	raids/oramond/walkers.xml:37
+raid:oramond.walkers	0	35000	spawn	Walker	walker	1	1	33684,31946,33684,31946,15	raids/oramond/walkers.xml:38
+raid:oramond.walkers	0	36000	spawn	Walker	walker	1	1	33679,31953,33679,31953,15	raids/oramond/walkers.xml:39
+raid:oramond.walkers	0	37000	spawn	Walker	walker	1	1	33650,31937,33650,31937,15	raids/oramond/walkers.xml:40
+raid:oramond.walkers	0	38000	spawn	Walker	walker	1	1	33653,31956,33653,31956,15	raids/oramond/walkers.xml:41
+raid:oramond.walkers	0	39000	spawn	Walker	walker	1	1	33674,32041,33674,32041,15	raids/oramond/walkers.xml:42
+raid:oramond.walkers	0	40000	spawn	Walker	walker	1	1	33638,32034,33638,32034,15	raids/oramond/walkers.xml:43
+raid:oramond.walkers	0	41000	spawn	Walker	walker	1	1	33638,32053,33638,32053,15	raids/oramond/walkers.xml:44
+raid:oramond.walkers	0	42000	spawn	Walker	walker	1	1	33628,32059,33628,32059,15	raids/oramond/walkers.xml:45
+raid:oramond.walkers	0	43000	spawn	Walker	walker	1	1	33653,32041,33653,32041,15	raids/oramond/walkers.xml:46
+raid:oramond.walkers	0	44000	spawn	Walker	walker	1	1	33653,32061,33653,32061,15	raids/oramond/walkers.xml:47
+raid:oramond.walkers	0	45000	spawn	Walker	walker	1	1	33639,32078,33639,32078,15	raids/oramond/walkers.xml:48
+raid:oramond.walkers	0	46000	spawn	Walker	walker	1	1	33615,32078,33615,32078,15	raids/oramond/walkers.xml:49
+raid:oramond.walkers	0	47000	spawn	Walker	walker	1	1	33624,32085,33624,32085,15	raids/oramond/walkers.xml:50
+raid:oramond.walkers	0	48000	spawn	Walker	walker	1	1	33673,32079,33673,32079,15	raids/oramond/walkers.xml:51
+raid:oramond.walkers	0	49000	spawn	Walker	walker	1	1	33657,32086,33657,32086,15	raids/oramond/walkers.xml:52
+raid:oramond.walkers	0	50000	spawn	Walker	walker	1	1	33616,32096,33616,32096,15	raids/oramond/walkers.xml:53
+raid:porthope.chakoya_iceberg	0	1000	advance	A Chakoya iceberg has washed ashore north of Port Hope.	-	1	1	-	content (no Crystal XML)
+raid:porthope.chakoya_iceberg	0	2000	spawn	Chakoya Windcaller	chakoya_windcaller	3	3	32609,32547,32619,32557,6	content (no Crystal XML)
+raid:porthope.chakoya_iceberg	0	92000	spawn	Chakoya Tribewarden	chakoya_tribewarden	3	3	32609,32547,32619,32557,6	content (no Crystal XML)
+raid:porthope.chakoya_iceberg	0	182000	spawn	Chakoya Toolshaper	chakoya_toolshaper	3	3	32609,32547,32619,32557,6	content (no Crystal XML)
+raid:porthope.hairmanthehuge	0	1000	spawn	Hairman the Huge	hairman_the_huge	1	1	32847,32510,32847,32510,8	raids/port_hope/hairman_the_huge.xml:4
+raid:porthope.hairmanthehuge	0	2000	spawn	Kongra	kongra	1	1	32846,32510,32846,32510,8	raids/port_hope/hairman_the_huge.xml:5
+raid:porthope.hightemplarcobrass	0	1000	spawn	High Templar Cobrass	high_templar_cobrass	1	1	32957,32837,32957,32837,8	raids/port_hope/high_templar_cobrass.xml:4
+raid:porthope.kongras	0	1000	advance	There are some kongras congregating south of Banuta.	-	1	1	-	raids/port_hope/kongras.xml:4
+raid:porthope.kongras	0	2000	spawn	Kongra	kongra	12	12	32789,32593,32841,32611,7	raids/port_hope/kongras.xml:8
+raid:porthope.kongras	0	301000	advance	More furry primates in Banuta.	-	1	1	-	raids/port_hope/kongras.xml:5
+raid:porthope.kongras	0	302000	spawn	Kongra	kongra	24	24	32789,32593,32841,32611,7	raids/port_hope/kongras.xml:11
+raid:porthope.kongras	0	842000	advance	More ape and fur flurry south of Banuta!	-	1	1	-	raids/port_hope/kongras.xml:6
+raid:porthope.kongras	0	843000	spawn	Kongra	kongra	32	32	32789,32593,32841,32611,7	raids/port_hope/kongras.xml:14
+raid:porthope.lizards	0	1000	advance	Lizards Sentinels seem to attack Port Hope from Chor.	-	1	1	-	raids/port_hope/lizards.xml:4
+raid:porthope.lizards	0	2000	spawn	Lizard Snakecharmer	lizard_snakecharmer	5	5	32818,32764,32882,32804,7	raids/port_hope/lizards.xml:8
+raid:porthope.lizards	0	2000	spawn	Lizard Templar	lizard_templar	10	10	32818,32764,32882,32804,7	raids/port_hope/lizards.xml:9
+raid:porthope.lizards	0	2000	spawn	Lizard Sentinel	lizard_sentinel	5	5	32818,32764,32882,32804,7	raids/port_hope/lizards.xml:10
+raid:porthope.lizards	0	121000	advance	Lizards are advancing to Port Hope from Chor.	-	1	1	-	raids/port_hope/lizards.xml:5
+raid:porthope.lizards	0	122000	spawn	Lizard Snakecharmer	lizard_snakecharmer	10	10	32818,32764,32882,32804,7	raids/port_hope/lizards.xml:13
+raid:porthope.lizards	0	122000	spawn	Lizard Templar	lizard_templar	5	5	32818,32764,32882,32804,7	raids/port_hope/lizards.xml:14
+raid:porthope.lizards	0	122000	spawn	Lizard Sentinel	lizard_sentinel	5	5	32818,32764,32882,32804,7	raids/port_hope/lizards.xml:15
+raid:porthope.midnightpanther1	0	2000	spawn	Midnight Panther	midnight_panther	1	1	32841,32706,32841,32706,7	raids/port_hope/midnight_panther1.xml:4
+raid:porthope.midnightpanther2	0	2000	spawn	Midnight Panther	midnight_panther	1	1	32883,32731,32883,32731,7	raids/port_hope/midnight_panther2.xml:4
+raid:porthope.midnightpanther3	0	2000	spawn	Midnight Panther	midnight_panther	1	1	32883,32731,32883,32731,7	raids/port_hope/midnight_panther3.xml:4
+raid:porthope.serpentspawns	0	1000	advance	Something bad is happening deep, deep down under Banuta.	-	1	1	-	raids/port_hope/serpent_spawns.xml:4
+raid:porthope.serpentspawns	0	20000	advance	Something is sizzling deep under many sheets of soil in Banuta.	-	1	1	-	raids/port_hope/serpent_spawns.xml:5
+raid:porthope.serpentspawns	0	21000	spawn	Serpent Spawn	serpent_spawn	15	15	32748,32599,32757,32609,15	raids/port_hope/serpent_spawns.xml:9
+raid:porthope.serpentspawns	0	121000	advance	Hordes of slippery spawns slither in Deeper Banuta!	-	1	1	-	raids/port_hope/serpent_spawns.xml:6
+raid:porthope.serpentspawns	0	122000	spawn	Serpent Spawn	serpent_spawn	15	15	32759,32602,32769,32607,15	raids/port_hope/serpent_spawns.xml:12
+raid:porthope.smugglerbaronsilvertoe	0	1000	spawn	Smuggler Baron Silvertoe	smuggler_baron_silvertoe	1	1	32540,32647,32540,32647,10	raids/port_hope/smuggler_baron_silvertoe.xml:4
+raid:porthope.stampede	0	1000	advance	Stampede! The Ape God has stirred up Tiquanda's elephants again!	-	1	1	-	raids/port_hope/stampede.xml:4
+raid:porthope.stampede	0	2000	spawn	Terrified Elephant	terrified_elephant	16	16	32825,32667,32888,32675,7	raids/port_hope/stampede.xml:6
+raid:porthope.terrorbirds	0	1000	advance	Terrorbirds have been sighted in Trapwood south-east of Port Hope!	-	1	1	-	raids/port_hope/terror_birds.xml:4
+raid:porthope.terrorbirds	0	120000	spawn	Terror Bird	terror_bird	30	30	32700,32771,32746,32810,7	raids/port_hope/terror_birds.xml:7
+raid:porthope.thewelter	0	1000	spawn	The Welter	the_welter	1	1	33026,32660,33026,32660,5	raids/port_hope/the_welter.xml:4
+raid:porthope.tiquandasrevenge1	0	1000	spawn	Tiquandas Revenge	tiquandas_revenge	1	1	32918,32555,32918,32555,7	raids/port_hope/tiquandas_revenge1.xml:4
+raid:porthope.tiquandasrevenge2	0	1000	spawn	Tiquandas Revenge	tiquandas_revenge	1	1	32924,32702,32924,32702,7	raids/port_hope/tiquandas_revenge2.xml:4
+raid:porthope.tiquandasrevenge3	0	1000	spawn	Tiquandas Revenge	tiquandas_revenge	1	1	32844,32785,32844,32785,7	raids/port_hope/tiquandas_revenge3.xml:4
+raid:rookgaard.apprenticesheng	0	1000	spawn	Apprentice Sheng	apprentice_sheng	1	1	32127,32060,32127,32060,12	raids/rookgaard/apprentice_sheng.xml:4
+raid:rookgaard.munster	0	1000	spawn	Munster	munster	1	1	32101,32217,32101,32217,9	raids/rookgaard/munster.xml:4
+raid:rookgaard.rats	0	1000	spawn	Rat	rat	20	20	32066,32187,32110,32219,7	raids/rookgaard/rats.xml:4
+raid:rookgaard.rottietherotworm1	0	1000	spawn	Rottie the Rotworm	rottie_the_rotworm	1	1	32174,32146,32174,32146,11	raids/rookgaard/rottie_the_rotworm1.xml:4
+raid:rookgaard.rottietherotworm2	0	1000	spawn	Rottie the Rotworm	rottie_the_rotworm	1	1	31977,32063,31977,32063,13	raids/rookgaard/rottie_the_rotworm2.xml:4
+raid:rookgaard.teleskor	0	1000	spawn	Teleskor	teleskor	1	1	31983,32245,31986,32249,10	raids/rookgaard/teleskor.xml:4
+raid:roshamuul.gaz_haragoth	0	1000	advance	Something out of the ordinary, it's better we hide now!	-	1	1	-	raids/roshamuul/gaz_haragoth.xml:4
+raid:roshamuul.gaz_haragoth	0	20000	advance	His strength is unlimited, the demons kneeling before him .!	-	1	1	-	raids/roshamuul/gaz_haragoth.xml:5
+raid:roshamuul.gaz_haragoth	0	50000	advance	The dreaded Gaz'Haragoth is invading the land from prison.	-	1	1	-	raids/roshamuul/gaz_haragoth.xml:6
+raid:roshamuul.gaz_haragoth	0	80000	advance	Leave now mortals, beware Gaz'Haragoth.	-	1	1	-	raids/roshamuul/gaz_haragoth.xml:7
+raid:roshamuul.gaz_haragoth	0	81000	spawn	Gaz'Haragoth	gaz_haragoth	1	1	33538,32381,33538,32381,12	raids/roshamuul/gaz_haragoth.xml:10
+raid:roshamuul.gaz_haragoth_opening	0	0	spawn	Gaz'Haragoth	gaz_haragoth	1	1	33630,32371,33630,32371,5	content (no Crystal XML)
+raid:roshamuul.mawhawk	0	1000	spawn	Mawhawk	mawhawk	1	1	33696,32461,33696,32461,7	raids/roshamuul/mawhawk.xml:4
+raid:roshamuul.omrafir	0	20000	advance	Omrafir is about to make his way into the roshamuul prison. Run for your lives!	-	1	1	-	raids/roshamuul/omrafir.xml:3
+raid:roshamuul.omrafir	0	60000	advance	Bewarehas Omrafir.	-	1	1	-	raids/roshamuul/omrafir.xml:4
+raid:roshamuul.omrafir	0	61000	spawn	Omrafir	omrafir	1	1	33587,32378,33587,32378,12	raids/roshamuul/omrafir.xml:6
+raid:svargrond.barbaria	0	1000	spawn	Barbaria	barbaria	1	1	32006,31417,32006,31417,7	raids/svargrond/barbaria.xml:4
+raid:svargrond.barbariansbittermor	0	1000	advance	Barbarians are gathering at Bittermor. They seem to be up to something.	-	1	1	-	raids/svargrond/barbarians_bittermor.xml:4
+raid:svargrond.barbariansbittermor	0	20000	advance	The barbarian pack is roaming around in Bittermor.	-	1	1	-	raids/svargrond/barbarians_bittermor.xml:5
+raid:svargrond.barbariansbittermor	0	21000	spawn	Barbarian Bloodwalker	barbarian_bloodwalker	5	5	31971,31259,31989,31276,7	raids/svargrond/barbarians_bittermor.xml:8
+raid:svargrond.barbariansbittermor	0	21000	spawn	Barbarian Brutetamer	barbarian_brutetamer	3	3	31971,31259,31989,31276,7	raids/svargrond/barbarians_bittermor.xml:9
+raid:svargrond.barbariansbittermor	0	21000	spawn	Barbarian Headsplitter	barbarian_headsplitter	5	5	31971,31259,31989,31276,7	raids/svargrond/barbarians_bittermor.xml:10
+raid:svargrond.barbariansbittermor	0	21000	spawn	Barbarian Skullhunter	barbarian_skullhunter	10	10	31971,31259,31989,31276,7	raids/svargrond/barbarians_bittermor.xml:11
+raid:svargrond.barbarianssvargrond1	0	1000	advance	Scouts report a barbarian army gathering near Svargrond.	-	1	1	-	raids/svargrond/barbarians_svargrond1.xml:4
+raid:svargrond.barbarianssvargrond1	0	10000	advance	Some invaders might try to access Svargrond via the ice to the south west.	-	1	1	-	raids/svargrond/barbarians_svargrond1.xml:5
+raid:svargrond.barbarianssvargrond1	0	30000	advance	Raiders are attacking Svargrond!	-	1	1	-	raids/svargrond/barbarians_svargrond1.xml:6
+raid:svargrond.barbarianssvargrond1	0	31000	spawn	Barbarian Bloodwalker	barbarian_bloodwalker	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:11
+raid:svargrond.barbarianssvargrond1	0	31000	spawn	Barbarian Brutetamer	barbarian_brutetamer	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:12
+raid:svargrond.barbarianssvargrond1	0	31000	spawn	Barbarian Headsplitter	barbarian_headsplitter	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:13
+raid:svargrond.barbarianssvargrond1	0	31000	spawn	Barbarian Skullhunter	barbarian_skullhunter	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:14
+raid:svargrond.barbarianssvargrond1	0	121000	advance	The barbarians attacks on Svargrond are becoming more and more fierce!	-	1	1	-	raids/svargrond/barbarians_svargrond1.xml:7
+raid:svargrond.barbarianssvargrond1	0	122000	spawn	Barbarian Bloodwalker	barbarian_bloodwalker	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:17
+raid:svargrond.barbarianssvargrond1	0	122000	spawn	Barbarian Brutetamer	barbarian_brutetamer	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:18
+raid:svargrond.barbarianssvargrond1	0	122000	spawn	Barbarian Headsplitter	barbarian_headsplitter	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:19
+raid:svargrond.barbarianssvargrond1	0	122000	spawn	Barbarian Skullhunter	barbarian_skullhunter	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:20
+raid:svargrond.barbarianssvargrond1	0	182000	advance	The barbarians are preparing for a final assault on Svargrond. Hide or fight!	-	1	1	-	raids/svargrond/barbarians_svargrond1.xml:8
+raid:svargrond.barbarianssvargrond1	0	183000	spawn	Barbarian Bloodwalker	barbarian_bloodwalker	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:23
+raid:svargrond.barbarianssvargrond1	0	183000	spawn	Barbarian Brutetamer	barbarian_brutetamer	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:24
+raid:svargrond.barbarianssvargrond1	0	183000	spawn	Barbarian Headsplitter	barbarian_headsplitter	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:25
+raid:svargrond.barbarianssvargrond1	0	183000	spawn	Barbarian Skullhunter	barbarian_skullhunter	5	5	32175,31178,32207,31208,7	raids/svargrond/barbarians_svargrond1.xml:26
+raid:svargrond.barbarianssvargrond2	0	1000	advance	Scouts report a barbarian army gathering near Svargrond	-	1	1	-	raids/svargrond/barbarians_svargrond2.xml:3
+raid:svargrond.barbarianssvargrond2	0	4000	advance	Some invaders might try to access Svargrond via the ice to the North.	-	1	1	-	raids/svargrond/barbarians_svargrond2.xml:4
+raid:svargrond.barbarianssvargrond2	0	8000	advance	Raiders are attacking Svargrond!	-	1	1	-	raids/svargrond/barbarians_svargrond2.xml:5
+raid:svargrond.barbarianssvargrond2	0	10000	spawn	Barbarian Bloodwalker	barbarian_bloodwalker	35	35	32199,31063,32251,31084,5	raids/svargrond/barbarians_svargrond2.xml:7
+raid:svargrond.barbarianssvargrond2	0	10000	spawn	Barbarian Brutetamer	barbarian_brutetamer	22	22	32199,31063,32251,31084,5	raids/svargrond/barbarians_svargrond2.xml:8
+raid:svargrond.barbarianssvargrond2	0	10000	spawn	Barbarian Headsplitter	barbarian_headsplitter	22	22	32199,31063,32251,31084,5	raids/svargrond/barbarians_svargrond2.xml:9
+raid:svargrond.barbarianssvargrond2	0	10000	spawn	Barbarian Skullhunter	barbarian_skullhunter	28	28	32199,31063,32251,31084,5	raids/svargrond/barbarians_svargrond2.xml:10
+raid:svargrond.barbarianssvargrond2	0	10000	spawn	Ice Witch	ice_witch	15	15	32199,31063,32251,31084,5	raids/svargrond/barbarians_svargrond2.xml:11
+raid:svargrond.direpenguin1	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32136,31104,32136,31104,2	raids/svargrond/dire_penguin1.xml:4
+raid:svargrond.direpenguin10	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32476,31162,32476,31162,7	raids/svargrond/dire_penguin10.xml:4
+raid:svargrond.direpenguin2	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32147,31140,32147,31140,2	raids/svargrond/dire_penguin2.xml:4
+raid:svargrond.direpenguin3	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32142,31172,32142,31172,2	raids/svargrond/dire_penguin3.xml:4
+raid:svargrond.direpenguin4	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32178,31161,32178,31161,7	raids/svargrond/dire_penguin4.xml:4
+raid:svargrond.direpenguin5	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32195,31209,32195,31209,7	raids/svargrond/dire_penguin5.xml:4
+raid:svargrond.direpenguin6	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32189,31245,32189,31245,7	raids/svargrond/dire_penguin6.xml:4
+raid:svargrond.direpenguin7	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32073,31083,32073,31083,7	raids/svargrond/dire_penguin7.xml:4
+raid:svargrond.direpenguin8	0	1000	spawn	Dire Penguin	dire_penguin	1	1	31983,31183,31983,31183,7	raids/svargrond/dire_penguin8.xml:4
+raid:svargrond.direpenguin9	0	1000	spawn	Dire Penguin	dire_penguin	1	1	32344,31208,32344,31208,7	raids/svargrond/dire_penguin9.xml:4
+raid:svargrond.ghazbaran	0	1000	advance	An ancient evil is awakening in the mines beneath Hrodmir.	-	1	1	-	raids/svargrond/ghazbaran.xml:4
+raid:svargrond.ghazbaran	0	30000	advance	Demonic entities are entering the mortal realm in the Hrodmir mines.	-	1	1	-	raids/svargrond/ghazbaran.xml:5
+raid:svargrond.ghazbaran	0	53000	spawn	Deathslicer	deathslicer	12	12	32194,30986,32213,31012,14	raids/svargrond/ghazbaran.xml:11
+raid:svargrond.ghazbaran	0	55000	spawn	Juggernaut	juggernaut	5	5	32194,30986,32213,31012,14	raids/svargrond/ghazbaran.xml:14
+raid:svargrond.ghazbaran	0	56000	spawn	Fury	fury	8	8	32194,30986,32213,31012,14	raids/svargrond/ghazbaran.xml:17
+raid:svargrond.ghazbaran	0	58000	spawn	Demon	demon	6	6	32194,30986,32213,31012,14	raids/svargrond/ghazbaran.xml:20
+raid:svargrond.ghazbaran	0	60000	advance	The demonic master has revealed itself in the mines of Hrodmir.	-	1	1	-	raids/svargrond/ghazbaran.xml:6
+raid:svargrond.ghazbaran	0	61000	spawn	Ghazbaran	ghazbaran	1	1	32228,31163,32228,31163,15	raids/svargrond/ghazbaran.xml:8
+raid:svargrond.hirintror	0	1000	spawn	Hirintror	hirintror	1	1	32101,31167,32101,31167,9	raids/svargrond/hirintror.xml:4
+raid:svargrond.icegolems	0	1000	advance	There is a sudden rise in ice golem population in Formogar mines.	-	1	1	-	raids/svargrond/ice_golems.xml:4
+raid:svargrond.icegolems	0	20000	advance	More ice golems in Svargrond!	-	1	1	-	raids/svargrond/ice_golems.xml:5
+raid:svargrond.icegolems	0	21000	spawn	Ice Golem	ice_golem	15	15	32093,31094,32155,31190,5	raids/svargrond/ice_golems.xml:8
+raid:svargrond.maninthecave	0	1000	spawn	Man in the Cave	man_in_the_cave	1	1	32137,31147,32137,31147,2	raids/svargrond/man_in_the_cave.xml:4
+raid:svargrond.ocyakao	0	2000	advance	Beware of Ocyakao!	-	1	1	-	raids/svargrond/ocyakao.xml:4
+raid:svargrond.ocyakao	0	60000	spawn	Ocyakao	ocyakao	1	1	32353,31052,32353,31052,7	raids/svargrond/ocyakao.xml:3
+raid:svargrond.yakchal	0	1000	spawn	Yakchal	yakchal	1	1	32205,31004,32205,31004,14	raids/svargrond/yakchal.xml:4
+raid:svargrond.zushuka	0	1000	spawn	Zushuka	zushuka	1	1	31941,31388,31941,31388,9	raids/svargrond/zushuka.xml:4
+raid:thais.cyclops	0	1000	advance	Let da mashing begin! Cyclops riot east of Thais.	-	1	1	-	raids/thais/cyclops.xml:4
+raid:thais.cyclops	0	2000	spawn	Cyclops	cyclops	5	5	32503,32058,32520,32070,9	raids/thais/cyclops.xml:7
+raid:thais.cyclops	0	2000	spawn	Cyclops Drone	cyclops_drone	5	5	32503,32058,32520,32070,9	raids/thais/cyclops.xml:8
+raid:thais.cyclops	0	2000	spawn	Cyclops Smith	cyclops_smith	3	3	32503,32058,32520,32070,9	raids/thais/cyclops.xml:9
+raid:thais.demodras	0	1000	spawn	Dragon Lord	dragon_lord	1	1	32358,32093,32358,32093,10	raids/thais/demodras.xml:4
+raid:thais.demodras	0	2000	spawn	Dragon Lord	dragon_lord	1	1	32360,32093,32360,32093,10	raids/thais/demodras.xml:5
+raid:thais.demodras	0	3000	spawn	Demodras	demodras	1	1	32359,32093,32359,32093,10	raids/thais/demodras.xml:6
+raid:thais.grorlam	0	1000	spawn	Grorlam	grorlam	1	1	32380,32065,32380,32065,12	raids/thais/grorlam.xml:4
+raid:thais.murius	0	1000	spawn	General Murius	general_murius	1	1	32427,31131,32427,31131,15	raids/thais/general_murius.xml:4
+raid:thais.orcs	0	1000	advance	Orc activity near Thais reported! Beware!	-	1	1	-	raids/thais/orcs.xml:3
+raid:thais.orcs	0	60000	advance	Thais is under attack!	-	1	1	-	raids/thais/orcs.xml:4
+raid:thais.orcs	0	61000	spawn	Orc Shaman	orc_shaman	3	3	32358,32161,32374,32173,7	raids/thais/orcs.xml:9
+raid:thais.orcs	0	62000	spawn	Orc Berserker	orc_berserker	3	3	32360,32161,32374,32173,7	raids/thais/orcs.xml:12
+raid:thais.orcs	0	63000	spawn	Orc Warlord	orc_warlord	1	1	32360,32161,32374,32173,7	raids/thais/orcs.xml:15
+raid:thais.orcs	0	64000	spawn	Orc Rider	orc_rider	5	5	32359,32161,32374,32173,7	raids/thais/orcs.xml:18
+raid:thais.orcs	0	65000	spawn	Orc	orc	3	3	32360,32161,32374,32173,7	raids/thais/orcs.xml:21
+raid:thais.orcs	0	66000	spawn	Orc Shaman	orc_shaman	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:24
+raid:thais.orcs	0	66000	spawn	Orc	orc	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:25
+raid:thais.orcs	0	66000	spawn	Orc Rider	orc_rider	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:26
+raid:thais.orcs	0	66000	spawn	Orc Berserker	orc_berserker	2	2	32437,32220,32452,32235,7	raids/thais/orcs.xml:27
+raid:thais.orcs	0	66000	spawn	Orc Warlord	orc_warlord	1	1	32437,32220,32452,32235,7	raids/thais/orcs.xml:28
+raid:thais.orcs	0	67000	spawn	Orc Shaman	orc_shaman	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:31
+raid:thais.orcs	0	67000	spawn	Orc	orc	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:32
+raid:thais.orcs	0	67000	spawn	Orc Rider	orc_rider	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:33
+raid:thais.orcs	0	67000	spawn	Orc Berserker	orc_berserker	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:34
+raid:thais.orcs	0	67000	spawn	Orc Warlord	orc_warlord	1	1	32335,32286,32348,32297,7	raids/thais/orcs.xml:35
+raid:thais.orcs	0	68000	spawn	Orc Shaman	orc_shaman	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:38
+raid:thais.orcs	0	68000	spawn	Orc	orc	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:39
+raid:thais.orcs	0	68000	spawn	Orc Rider	orc_rider	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:40
+raid:thais.orcs	0	68000	spawn	Orc Berserker	orc_berserker	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:41
+raid:thais.orcs	0	68000	spawn	Orc Warlord	orc_warlord	1	1	32261,32271,32287,32297,7	raids/thais/orcs.xml:42
+raid:thais.orcs	0	128000	spawn	Orc Helmet	orc_helmet	1	1	32368,32162,32368,32162,7	raids/thais/orcs.xml:5
+raid:thais.orcs	0	129000	spawn	Orc Shield	orc_shield	1	1	32344,32287,32344,32287,7	raids/thais/orcs.xml:6
+raid:thais.orcs	0	130000	spawn	Orc Armor	orc_armor	1	1	32271,32282,32271,32282,7	raids/thais/orcs.xml:7
+raid:thais.orcs	0	131000	spawn	Orc Shaman	orc_shaman	4	4	32358,32161,32374,32173,7	raids/thais/orcs.xml:45
+raid:thais.orcs	0	132000	spawn	Orc Berserker	orc_berserker	3	3	32360,32161,32374,32173,7	raids/thais/orcs.xml:48
+raid:thais.orcs	0	133000	spawn	Orc Warlord	orc_warlord	3	3	32360,32161,32374,32173,7	raids/thais/orcs.xml:51
+raid:thais.orcs	0	134000	spawn	Orc Rider	orc_rider	3	3	32359,32161,32374,32173,7	raids/thais/orcs.xml:54
+raid:thais.orcs	0	135000	spawn	Orc	orc	3	3	32360,32161,32374,32173,7	raids/thais/orcs.xml:57
+raid:thais.orcs	0	136000	spawn	Orc Shaman	orc_shaman	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:60
+raid:thais.orcs	0	136000	spawn	Orc	orc	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:61
+raid:thais.orcs	0	136000	spawn	Orc Rider	orc_rider	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:62
+raid:thais.orcs	0	136000	spawn	Orc Berserker	orc_berserker	3	3	32437,32220,32452,32235,7	raids/thais/orcs.xml:63
+raid:thais.orcs	0	136000	spawn	Orc Warlord	orc_warlord	1	1	32437,32220,32452,32235,7	raids/thais/orcs.xml:64
+raid:thais.orcs	0	137000	spawn	Orc Shaman	orc_shaman	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:67
+raid:thais.orcs	0	137000	spawn	Orc	orc	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:68
+raid:thais.orcs	0	137000	spawn	Orc Rider	orc_rider	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:69
+raid:thais.orcs	0	137000	spawn	Orc Berserker	orc_berserker	3	3	32335,32286,32348,32297,7	raids/thais/orcs.xml:70
+raid:thais.orcs	0	137000	spawn	Orc Warlord	orc_warlord	1	1	32335,32286,32348,32297,7	raids/thais/orcs.xml:71
+raid:thais.orcs	0	138000	spawn	Orc Shaman	orc_shaman	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:74
+raid:thais.orcs	0	138000	spawn	Orc	orc	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:75
+raid:thais.orcs	0	138000	spawn	Orc Rider	orc_rider	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:76
+raid:thais.orcs	0	138000	spawn	Orc Berserker	orc_berserker	3	3	32261,32271,32287,32297,7	raids/thais/orcs.xml:77
+raid:thais.orcs	0	138000	spawn	Orc Warlord	orc_warlord	1	1	32261,32271,32287,32297,7	raids/thais/orcs.xml:78
+raid:thais.rats	0	1000	advance	Rat Plague in Thais!	-	1	1	-	raids/thais/rats.xml:3
+raid:thais.rats	0	2000	spawn	Rat	rat	20	20	32331,32182,32426,32261,7	raids/thais/rats.xml:5
+raid:thais.rats	0	2000	spawn	Cave Rat	cave_rat	20	20	32331,32182,32426,32261,7	raids/thais/rats.xml:6
+raid:thais.thefrogprince	0	1000	spawn	The Frog Prince	the_frog_prince	1	1	32283,32129,32283,32129,7	raids/thais/the_frog_prince.xml:4
+raid:venore.countesssorrow	0	1000	spawn	Countess Sorrow	countess_sorrow	1	1	32794,32363,32794,32363,15	raids/venore/countess_sorrow.xml:4
+raid:venore.demodras1	0	1000	spawn	Dragon Lord	dragon_lord	1	1	32776,32288,32776,32288,10	raids/venore/demodras1.xml:4
+raid:venore.demodras1	0	2000	spawn	Dragon Lord	dragon_lord	1	1	32778,32288,32778,32288,10	raids/venore/demodras1.xml:5
+raid:venore.demodras1	0	3000	spawn	Demodras	demodras	1	1	32777,32288,32777,32288,10	raids/venore/demodras1.xml:6
+raid:venore.demodras2	0	1000	spawn	Dragon Lord	dragon_lord	1	1	32784,32335,32784,32335,12	raids/venore/demodras2.xml:4
+raid:venore.demodras2	0	2000	spawn	Dragon Lord	dragon_lord	1	1	32786,32335,32786,32335,12	raids/venore/demodras2.xml:5
+raid:venore.demodras2	0	3000	spawn	Demodras	demodras	1	1	32785,32335,32785,32335,12	raids/venore/demodras2.xml:6
+raid:venore.dharalion	0	1000	advance	Beware! Beware of the Dharalion!	-	1	1	-	raids/venore/dharalion.xml:3
+raid:venore.dharalion	0	2000	spawn	Dharalion	dharalion	1	1	33038,32176,33038,32176,9	raids/venore/dharalion.xml:5
+raid:venore.dracola	0	1000	spawn	Dracola	dracola	1	1	32832,32276,32832,32276,15	raids/venore/dracola.xml:4
+raid:venore.dracola	0	2000	spawn	Lich	lich	18	18	32826,32261,32837,32288,15	raids/venore/dracola.xml:6
+raid:venore.elves	0	1000	advance	Elf Scouts have been sighted near Venore!	-	1	1	-	raids/venore/elves.xml:3
+raid:venore.elves	0	20000	advance	The elves attack from shadowthorn!	-	1	1	-	raids/venore/elves.xml:4
+raid:venore.elves	0	60000	advance	Venore is under attack!	-	1	1	-	raids/venore/elves.xml:5
+raid:venore.elves	0	61000	spawn	Elf	elf	4	4	32853,32123,32861,32130,7	raids/venore/elves.xml:7
+raid:venore.elves	0	61000	spawn	Elf Scout	elf_scout	4	4	32853,32123,32861,32130,7	raids/venore/elves.xml:8
+raid:venore.elves	0	61000	spawn	Elf Arcanist	elf_arcanist	3	3	32853,32123,32861,32130,7	raids/venore/elves.xml:9
+raid:venore.elves	0	62000	spawn	Elf	elf	4	4	32932,32158,32944,32168,7	raids/venore/elves.xml:12
+raid:venore.elves	0	62000	spawn	Elf Scout	elf_scout	4	4	32932,32158,32944,32168,7	raids/venore/elves.xml:13
+raid:venore.elves	0	62000	spawn	Elf Arcanist	elf_arcanist	3	3	32932,32158,32944,32168,7	raids/venore/elves.xml:14
+raid:venore.elves	0	63000	spawn	Elf	elf	4	4	32853,32025,32868,32034,7	raids/venore/elves.xml:17
+raid:venore.elves	0	63000	spawn	Elf Scout	elf_scout	4	4	32853,32025,32868,32034,7	raids/venore/elves.xml:18
+raid:venore.elves	0	63000	spawn	Elf Arcanist	elf_arcanist	3	3	32853,32025,32868,32034,7	raids/venore/elves.xml:19
+raid:venore.fernfang	0	1000	advance	Beware Fernfang.	-	1	1	-	raids/venore/fernfang.xml:4
+raid:venore.fernfang	0	2000	spawn	Fernfang	fernfang	1	1	32851,32337,32851,32337,6	raids/venore/fernfang.xml:6
+raid:venore.fernfang	0	3000	spawn	War Wolf	war_wolf	1	1	32852,32335,32852,32335,6	raids/venore/fernfang.xml:7
+raid:venore.fernfang	0	5000	spawn	War Wolf	war_wolf	1	1	32858,32334,32858,32334,6	raids/venore/fernfang.xml:8
+raid:venore.feverishcitizens	0	1000	advance	Feverish Citizens are invading the streets of Venore!	-	1	1	-	raids/venore/feverish_citizens.xml:3
+raid:venore.feverishcitizens	0	2000	spawn	Feverish Citizen	feverish_citizen	120	120	32861,32052,33012,32126,6	raids/venore/feverish_citizens.xml:5
+raid:venore.hunters	0	1000	advance	Hunters on the hunt north of the Green Claw Swamp.	-	1	1	-	raids/venore/hunters.xml:4
+raid:venore.hunters	0	2000	spawn	Hunter	hunter	15	15	32692,31947,32808,32032,7	raids/venore/hunters.xml:7
+raid:venore.massacre	0	1000	spawn	Massacre	massacre	1	1	32875,32279,32875,32279,15	raids/venore/massacre.xml:4
+raid:venore.mrpunish	0	1000	spawn	Mr. Punish	mr_punish	1	1	32758,32243,32758,32243,15	raids/venore/mr_punish.xml:4
+raid:venore.orcsambackpack	0	1000	spawn	Orc Sam Backpack	orc_sambackpack	1	1	32964,31735,32981,31756,7	raids/venore/orc_sam_backpack.xml:4
+raid:venore.rukorzad	0	1000	spawn	Rukor Zad	rukor_zad	1	1	32605,32381,32605,32381,10	raids/venore/rukor_zad.xml:4
+raid:venore.the_old_widow	0	1000	advance	The mating season of the giant spiders is at hand. Leave the plains of havoc as fast as you can.	-	1	1	-	raids/venore/the_old_widow.xml:4
+raid:venore.the_old_widow	0	170000	spawn	Giant Spider	giant_spider	10	10	32760,32292,32796,32306,7	raids/venore/the_old_widow.xml:10
+raid:venore.the_old_widow	0	180000	advance	Giant spiders have gathered on the plains of havoc for their mating season. Beware!	-	1	1	-	raids/venore/the_old_widow.xml:5
+raid:venore.the_old_widow	0	181000	spawn	The Old Widow	the_old_widow	1	1	32776,32296,32776,32296,7	raids/venore/the_old_widow.xml:7
+raid:venore.thehandmaiden	0	1000	spawn	The Handmaiden	the_handmaiden	1	1	32785,32278,32785,32278,15	raids/venore/the_handmaiden.xml:4
+raid:venore.theimperor	0	1000	spawn	The Imperor	the_imperor	1	1	32909,32213,32909,32213,15	raids/venore/the_imperor.xml:4
+raid:venore.theplasmother	0	1000	spawn	The Plasmother	the_plasmother	1	1	32836,32329,32836,32329,15	raids/venore/the_plasmother.xml:4
+raid:venore.undeadarmy	0	1000	advance	The dead of the plains of havoc are becoming restless!	-	1	1	-	raids/venore/undead_army.xml:3
+raid:venore.undeadarmy	0	20000	advance	A veritable army of undead is amassing in the plains of havoc, beware!	-	1	1	-	raids/venore/undead_army.xml:4
+raid:venore.undeadarmy	0	60000	advance	The dreaded banshee lead their undead minions to claim the plains of havoc!	-	1	1	-	raids/venore/undead_army.xml:5
+raid:venore.undeadarmy	0	61000	spawn	Skeleton	skeleton	35	35	32789,32277,32836,32299,7	raids/venore/undead_army.xml:7
+raid:venore.undeadarmy	0	61000	spawn	Banshee	banshee	12	12	32789,32277,32836,32299,7	raids/venore/undead_army.xml:8
+raid:venore.undeadarmy	0	61000	spawn	Ghoul	ghoul	22	22	32789,32277,32836,32299,7	raids/venore/undead_army.xml:9
+raid:venore.undeadarmy	0	61000	spawn	Demon Skeleton	demon_skeleton	18	18	32789,32277,32836,32299,7	raids/venore/undead_army.xml:10
+raid:venore.undeadarmy	0	61000	spawn	Vampire	vampire	15	15	32789,32277,32836,32299,7	raids/venore/undead_army.xml:11
+raid:venore.waterbuffaloes	0	1000	spawn	Water Buffalo	water_buffalo	4	4	32857,32135,32865,32142,7	raids/venore/water_buffaloes.xml:4
+raid:venore.waterbuffaloes	0	2000	spawn	Water Buffalo	water_buffalo	4	4	32874,32201,32882,32207,7	raids/venore/water_buffaloes.xml:7
+raid:venore.waterbuffaloes	0	3000	spawn	Water Buffalo	water_buffalo	4	4	32881,32229,32885,32233,7	raids/venore/water_buffaloes.xml:10
+raid:venore.waterbuffaloes	0	4000	spawn	Water Buffalo	water_buffalo	4	4	32942,32260,32951,32266,7	raids/venore/water_buffaloes.xml:13
+raid:venore.waterbuffaloes	0	5000	spawn	Water Buffalo	water_buffalo	4	4	32957,32226,32965,32236,7	raids/venore/water_buffaloes.xml:16
+raid:venore.waterbuffaloes	0	6000	spawn	Water Buffalo	water_buffalo	4	4	32818,32168,32825,32173,7	raids/venore/water_buffaloes.xml:19
+raid:venore.waterbuffaloes	0	7000	spawn	Water Buffalo	water_buffalo	4	4	33091,32069,33095,32073,7	raids/venore/water_buffaloes.xml:22
+raid:venore.waterbuffaloes	0	8000	spawn	Water Buffalo	water_buffalo	4	4	33057,32141,33062,32148,7	raids/venore/water_buffaloes.xml:25
+raid:venore.waterbuffaloes	0	9000	spawn	Water Buffalo	water_buffalo	4	4	32819,32158,32829,32169,7	raids/venore/water_buffaloes.xml:28
+raid:venore.xenia	0	1000	spawn	Xenia	xenia	1	1	32891,31886,32891,31886,8	raids/venore/xenia.xml:4
+raid:venore.yagathecrone	0	1000	spawn	Yaga the Crone	yaga_the_crone	1	1	32712,32008,32712,32008,11	raids/venore/yaga_the_crone.xml:4
+raid:yalahar.vampires	0	1000	advance	Citizens of Yalahar, beware! Harbingers of vampiric blood thirst are appearing in the city. Fight them or take your chance to flee while you still can.	-	1	1	-	raids/yalahar/vampires.xml:3
+raid:yalahar.vampires	0	120000	advance	The sky over Yalahar is darkened by many little wings. Whoever isn't ready to fight the greater evil approaching, seek refuge inside the houses.	-	1	1	-	raids/yalahar/vampires.xml:4
+raid:yalahar.vampires	0	121000	spawn	Bat	bat	200	200	32752,31170,32848,31249,7	raids/yalahar/vampires.xml:7
+raid:yalahar.vampires	0	301000	advance	Vampires have arrived in Yalahar - looking for humans to feed on and quench their blood thirst.	-	1	1	-	raids/yalahar/vampires.xml:5
+raid:yalahar.vampires	0	302000	spawn	Bat	bat	200	200	32752,31170,32848,31249,7	raids/yalahar/vampires.xml:10
+raid:yalahar.vampires	0	302000	spawn	Vampire	vampire	100	100	32752,31170,32848,31249,7	raids/yalahar/vampires.xml:11

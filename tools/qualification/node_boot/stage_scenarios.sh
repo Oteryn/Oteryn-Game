@@ -118,6 +118,16 @@ retire_seasonal_raid() { # database world
   evidence "world=$2 source=qualification_fixture retired_raid=grynch_clan_goblin_invasion"
 }
 
+# Row A30 part 0 lets the node spawn one boss at a time, so every boss starts held back.
+hold_bosses() { # database world channel
+  {
+    echo 'PREPARE node_boot_hold_bosses(UUID, UUID) AS'
+    cat "$GAME_SOURCE/tools/qualification/cue_audit/a30_hold.sql"
+    printf "EXECUTE node_boot_hold_bosses('%s', '%s');\n" "$2" "$3"
+  } | psql_admin "$1" >/dev/null || { fail "boss hold fixture"; return 1; }
+  evidence "world=$2 source=qualification_fixture held_bosses=a30"
+}
+
 # Shared continuation: the lane keeps this node alive during ungranted proofs.
 node_complete_assignment() {
   local boot_started=$1
@@ -148,6 +158,9 @@ node_complete_assignment() {
     evidence "world_epoch=1 source=qualification_fixture seasonal_event=christmas"
   fi
   retire_seasonal_raid oteryn_node_boot "$WORLD_ID" || return 1
+  if [[ -n "$(node_boot_row_selection a30)" && "${OTERYN_E2E_ROW_PART:-0}" != 1 ]]; then
+    hold_bosses oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" || return 1
+  fi
   local -a report_args=()
   assignment_report_args
   if soulpit_instance_enabled; then assign_soulpit_instance "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi

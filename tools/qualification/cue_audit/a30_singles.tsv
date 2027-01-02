@@ -1,0 +1,102 @@
+case	creature	name	look	crystal_tile	respawn_s	crystal
+adept_of_the_cult:32246:31138:10	adept_of_the_cult	Adept of the Cult	an adept of the cult	32246,31138,10	27741	monster/humans/adept_of_the_cult.lua:1 world-monster.xml:110662
+blood_priest:33339:31564:10	blood_priest	Blood Priest	a blood priest	33339,31564,10	14402	monster/humans/blood_priest.lua:1 world-monster.xml:112539
+bog_raider:33458:31964:9	bog_raider	Bog Raider	a bog raider	33458,31964,9	27055	monster/magicals/bog_raider.lua:1 world-monster.xml:92147
+broken_shaper:32879:32726:14	broken_shaper	Broken Shaper	a broken shaper	32879,32726,14	28815	monster/humanoids/broken_shaper.lua:1 world-monster.xml:187069
+broken_shaper:32879:32726:15	broken_shaper	Broken Shaper	a broken shaper	32879,32726,15	28815	monster/humanoids/broken_shaper.lua:1 world-monster.xml:198393
+chakoya_windcaller:32507:31073:10	chakoya_windcaller	Chakoya Windcaller	a chakoya windcaller	32507,31073,10	27741	monster/humanoids/chakoya_windcaller.lua:1 world-monster.xml:109541
+choking_fear:33471:32575:8	choking_fear	Choking Fear	a choking fear	33471,32575,8	28815	monster/magicals/choking_fear.lua:1 world-monster.xml:72598
+cloak_of_terror:33833:31885:4	cloak_of_terror	Cloak of Terror	a cloak of terror	33833,31885,4	6656	monster/quests/soul_war/normal_monsters/furious_crater/cloak_of_terror.lua:1 world-monster.xml:7187
+cloak_of_terror:33842:31899:3	cloak_of_terror	Cloak of Terror	a cloak of terror	33842,31899,3	6656	monster/quests/soul_war/normal_monsters/furious_crater/cloak_of_terror.lua:1 world-monster.xml:4194
+cloak_of_terror:33881:31880:4	cloak_of_terror	Cloak of Terror	a cloak of terror	33881,31880,4	6656	monster/quests/soul_war/normal_monsters/furious_crater/cloak_of_terror.lua:1 world-monster.xml:7184
+clomp:33587:31639:7	clomp	Clomp	a clomp	33587,31639,7	14402	monster/mammals/clomp.lua:1 world-monster.xml:33298
+clomp:33592:31633:7	clomp	Clomp	a clomp	33592,31633,7	14402	monster/mammals/clomp.lua:1 world-monster.xml:33214
+courage_leech:33825:31881:3	courage_leech	Courage Leech	a courage leech	33825,31881,3	12544	monster/quests/soul_war/normal_monsters/furious_crater/courage_leech.lua:1 world-monster.xml:4143
+courage_leech:33860:31897:4	courage_leech	Courage Leech	a courage leech	33860,31897,4	12544	monster/quests/soul_war/normal_monsters/furious_crater/courage_leech.lua:1 world-monster.xml:7248
+courage_leech:33881:31878:4	courage_leech	Courage Leech	a courage leech	33881,31878,4	12544	monster/quests/soul_war/normal_monsters/furious_crater/courage_leech.lua:1 world-monster.xml:7175
+courage_leech:33882:31867:4	courage_leech	Courage Leech	a courage leech	33882,31867,4	12544	monster/quests/soul_war/normal_monsters/furious_crater/courage_leech.lua:1 world-monster.xml:7147
+courage_leech:33892:31874:3	courage_leech	Courage Leech	a courage leech	33892,31874,3	12544	monster/quests/soul_war/normal_monsters/furious_crater/courage_leech.lua:1 world-monster.xml:4128
+dark_torturer:33404:31766:8	dark_torturer	Dark Torturer	a dark torturer	33404,31766,8	27055	monster/demons/dark_torturer.lua:1 world-monster.xml:61518
+draken_warmaster:33033:31141:5	draken_warmaster	Draken Warmaster	a draken warmaster	33033,31141,5	27741	monster/dragons/draken_warmaster.lua:1 world-monster.xml:9412
+earworm:33914:31649:9	earworm	Earworm	an earworm	33914,31649,9	58624	monster/quests/kilmaresh/earworm.lua:1 world-monster.xml:87515
+earworm:33923:31656:9	earworm	Earworm	an earworm	33923,31656,9	58624	monster/quests/kilmaresh/earworm.lua:1 world-monster.xml:87709
+enfeebled_silencer:33602:32310:9	enfeebled_silencer	Enfeebled Silencer	an enfeebled silencer	33602,32310,9	15919	monster/magicals/enfeebled_silencer.lua:1 world-monster.xml:96338
+execowtioner:31252:32666:8	execowtioner	Execowtioner	an execowtioner	31252,32666,8	28815	monster/humanoids/execowtioner.lua:1 world-monster.xml:74750
+execowtioner:31300:32683:8	execowtioner	Execowtioner	an execowtioner	31300,32683,8	28815	monster/humanoids/execowtioner.lua:1 world-monster.xml:75227
+glooth_anemone:33584:31951:14	glooth_anemone	Glooth Anemone	a glooth anemone	33584,31951,14	14402	monster/plants/glooth_anemone.lua:1 world-monster.xml:181685
+glooth_bandit:33597:31937:14	glooth_bandit	Glooth Bandit	a glooth bandit	33597,31937,14	14402	monster/humans/glooth_bandit.lua:1 world-monster.xml:181669
+glooth_bandit:33652:31985:12	glooth_bandit	Glooth Bandit	a glooth bandit	33652,31985,12	27055	monster/humans/glooth_bandit.lua:1 world-monster.xml:154054
+glooth_bandit:33652:31986:12	glooth_bandit	Glooth Bandit	a glooth bandit	33652,31986,12	27055	monster/humans/glooth_bandit.lua:1 world-monster.xml:154055
+glooth_bandit:33699:32059:12	glooth_bandit	Glooth Bandit	a glooth bandit	33699,32059,12	27615	monster/humans/glooth_bandit.lua:1 world-monster.xml:154492
+glooth_brigand:33688:32042:12	glooth_brigand	Glooth Brigand	a glooth brigand	33688,32042,12	27615	monster/humans/glooth_brigand.lua:1 world-monster.xml:154437
+grim_reaper:33459:32022:10	grim_reaper	Grim Reaper	a grim reaper	33459,32022,10	27615	monster/undeads/grim_reaper.lua:1 world-monster.xml:119104
+grimeleech:33227:31458:13	grimeleech	Grimeleech	a grimeleech	33227,31458,13	13185	monster/demons/grimeleech.lua:1 world-monster.xml:165204
+hellhound:33334:31405:12	hellhound	Hellhound	a hellhound	33334,31405,12	13185	monster/demons/hellhound.lua:1 world-monster.xml:150924
+herd_weevil:33808:31984:6	herd_weevil	Herd Weevil	a herd weevil	33808,31984,6	60416	monster/vermins/herd_weevil.lua:1 world-monster.xml:19079
+hydra:33586:31940:14	hydra	Hydra	a hydra	33586,31940,14	14402	monster/dragons/hydra.lua:1 world-monster.xml:181675
+hydra:33638:31988:14	hydra	Hydra	a hydra	33638,31988,14	14402	monster/dragons/hydra.lua:1 world-monster.xml:181759
+hydra:33676:31983:14	hydra	Hydra	a hydra	33676,31983,14	14402	monster/dragons/hydra.lua:1 world-monster.xml:181752
+hydra:33689:31935:14	hydra	Hydra	a hydra	33689,31935,14	14402	monster/dragons/hydra.lua:1 world-monster.xml:181623
+hydra:33695:31969:14	hydra	Hydra	a hydra	33695,31969,14	14402	monster/dragons/hydra.lua:1 world-monster.xml:181647
+iron_servant:32806:32914:13	iron_servant	Iron Servant	an iron servant	32806,32914,13	27995	monster/constructs/iron_servant.lua:1 world-monster.xml:175215
+larva:33330:32558:9	larva	Larva	a larva	33330,32558,9	28815	monster/vermins/larva.lua:1 world-monster.xml:101042
+lizard_high_guard:33082:31084:7	lizard_high_guard	Lizard High Guard	a lizard high guard	33082,31084,7	27741	monster/reptiles/lizard_high_guard.lua:1 world-monster.xml:23011
+lizard_high_guard:33106:31076:7	lizard_high_guard	Lizard High Guard	a lizard high guard	33106,31076,7	27741	monster/reptiles/lizard_high_guard.lua:1 world-monster.xml:22823
+minotaur_amazon:31278:32616:8	minotaur_amazon	Minotaur Amazon	a minotaur amazon	31278,32616,8	28815	monster/humanoids/minotaur_amazon.lua:1 world-monster.xml:73463
+minotaur_amazon:31341:32614:8	minotaur_amazon	Minotaur Amazon	a minotaur amazon	31341,32614,8	28815	monster/humanoids/minotaur_amazon.lua:1 world-monster.xml:73331
+moohtant:31269:32693:8	moohtant	Moohtant	a moohtant	31269,32693,8	28815	monster/humanoids/moohtant.lua:1 world-monster.xml:75591
+moohtant:31328:32713:8	moohtant	Moohtant	a moohtant	31328,32713,8	28815	monster/humanoids/moohtant.lua:1 world-monster.xml:76160
+mountain_troll:32037:31907:6	mountain_troll	Mountain Troll	a mountain troll	32037,31907,6	27055	monster/dawnport/mountain_troll.lua:1 world-monster.xml:18943
+mountain_troll:32062:31915:7	mountain_troll	Mountain Troll	a mountain troll	32062,31915,7	27055	monster/dawnport/mountain_troll.lua:1 world-monster.xml:37456
+muglex_clan_assassin:32551:32459:7	muglex_clan_assassin	Muglex Clan Assassin	a muglex clan assassin	32551,32459,7	51968	monster/dawnport/muglex_clan_assassin.lua:1 world-monster.xml:45023
+ogre_brute:33688:31638:7	ogre_brute	Ogre Brute	an ogre brute	33688,31638,7	14402	monster/giants/ogre_brute.lua:1 world-monster.xml:33301
+omnivora:32872:32838:6	omnivora	Omnivora	an omnivora	32872,32838,6	27995	monster/plants/omnivora.lua:1 world-monster.xml:21390
+orclops_ravager:32733:32203:10	orclops_ravager	Orclops Ravager	an orclops ravager	32733,32203,10	27615	monster/giants/orclops_ravager.lua:1 world-monster.xml:121432
+orclops_ravager:32734:32203:10	orclops_ravager	Orclops Ravager	an orclops ravager	32734,32203,10	27615	monster/giants/orclops_ravager.lua:1 world-monster.xml:121433
+pirate_marauder:32638:31282:6	pirate_marauder	Pirate Marauder	a pirate marauder	32638,31282,6	13185	monster/humans/pirate_marauder.lua:1 world-monster.xml:16526
+quara_pincher:32235:32912:10	quara_pincher	Quara Pincher	a quara pincher	32235,32912,10	27995	monster/aquatics/quara_pincher.lua:1 world-monster.xml:131704
+quara_predator:12983:13021:10	quara_predator	Quara Predator	a quara predator	12983,13021,10	27995	monster/aquatics/quara_predator.lua:1 world-monster.xml:108614
+quara_predator:32282:32898:10	quara_predator	Quara Predator	a quara predator	32282,32898,10	27995	monster/aquatics/quara_predator.lua:1 world-monster.xml:131547
+quara_predator:32284:32900:10	quara_predator	Quara Predator	a quara predator	32284,32900,10	27995	monster/aquatics/quara_predator.lua:1 world-monster.xml:131584
+radiant_acolyte:34012:32628:4	radiant_acolyte	Radiant Acolyte	a radiant acolyte	34012,32628,4	16128	monster/summer_update_2026/radiant_acolyte.lua:1 world-monster.xml:7877
+raubritter_marksman:33873:32126:3	raubritter_marksman	Raubritter Marksman	a raubritter marksman	33873,32126,3	15360	monster/winter_update_2025/raubritter_marksman.lua:1 world-monster.xml:4339
+raubritter_marksman:33879:32104:5	raubritter_marksman	Raubritter Marksman	a raubritter marksman	33879,32104,5	15360	monster/winter_update_2025/raubritter_marksman.lua:1 world-monster.xml:12328
+renegade_knight:32837:31687:9	renegade_knight	Renegade Knight	a renegade knight	32837,31687,9	14402	monster/humans/renegade_knight.lua:1 world-monster.xml:88257
+renegade_knight:33318:31625:10	renegade_knight	Renegade Knight	a renegade knight	33318,31625,10	14402	monster/humans/renegade_knight.lua:1 world-monster.xml:113619
+retching_horror:33618:32383:7	retching_horror	Retching Horror	a retching horror	33618,32383,7	14219	monster/magicals/retching_horror.lua:1 world-monster.xml:43978
+retching_horror:33704:32317:7	retching_horror	Retching Horror	a retching horror	33704,32317,7	14219	monster/magicals/retching_horror.lua:1 world-monster.xml:42855
+silverfrost_sentinel:33851:32688:9	silverfrost_sentinel	Silverfrost Sentinel	a silverfrost sentinel	33851,32688,9	47104	monster/summer_update_2026/silverfrost_sentinel.lua:1 world-monster.xml:103786
+souleater:32793:32415:12	souleater	Souleater	a souleater	32793,32415,12	14219	monster/undeads/souleater.lua:1 world-monster.xml:155960
+souleater:32797:32433:12	souleater	Souleater	a souleater	32797,32433,12	14219	monster/undeads/souleater.lua:1 world-monster.xml:156167
+souleater:32798:32454:12	souleater	Souleater	a souleater	32798,32454,12	14219	monster/undeads/souleater.lua:1 world-monster.xml:156378
+souleater:32800:32398:12	souleater	Souleater	a souleater	32800,32398,12	14219	monster/undeads/souleater.lua:1 world-monster.xml:155827
+souleater:32829:32480:12	souleater	Souleater	a souleater	32829,32480,12	14219	monster/undeads/souleater.lua:1 world-monster.xml:156737
+souleater:32839:32418:12	souleater	Souleater	a souleater	32839,32418,12	14219	monster/undeads/souleater.lua:1 world-monster.xml:156064
+spectral_scum:32225:32295:7	spectral_scum	Spectral Scum	a spectral scum	-	7200	monster/event_creatures/spectral_scum.lua:1 no-point
+spectral_scum:32225:32297:7	spectral_scum	Spectral Scum	a spectral scum	-	7200	monster/event_creatures/spectral_scum.lua:1 no-point
+spectral_scum:32226:32298:7	spectral_scum	Spectral Scum	a spectral scum	-	7200	monster/event_creatures/spectral_scum.lua:1 no-point
+spectral_scum:32227:32295:7	spectral_scum	Spectral Scum	a spectral scum	-	7200	monster/event_creatures/spectral_scum.lua:1 no-point
+spectral_scum:32229:32299:7	spectral_scum	Spectral Scum	a spectral scum	-	7200	monster/event_creatures/spectral_scum.lua:1 no-point
+swamp_troll:32063:32293:9	swamp_troll	Swamp Troll	a swamp troll	32063,32293,9	14219	monster/humanoids/swamp_troll.lua:1 world-monster.xml:95950
+swamp_troll:32085:32282:9	swamp_troll	Swamp Troll	a swamp troll	32085,32282,9	14219	monster/humanoids/swamp_troll.lua:1 world-monster.xml:95832
+tarantula:32857:32875:9	tarantula	Tarantula	a tarantula	32857,32875,9	27995	monster/vermins/tarantula.lua:1 world-monster.xml:107007
+tarantula:32872:32903:10	tarantula	Tarantula	a tarantula	32872,32903,10	27995	monster/vermins/tarantula.lua:1 world-monster.xml:131603
+tarantula:32877:32883:9	tarantula	Tarantula	a tarantula	32877,32883,9	27995	monster/vermins/tarantula.lua:1 world-monster.xml:107109
+terramite:11956:12099:8	terramite	Terramite	a terramite	11956,12099,8	14219	monster/vermins/terramite.lua:1 world-monster.xml:52966
+terramite:33109:32490:8	terramite	Terramite	a terramite	33109,32490,8	14219	monster/vermins/terramite.lua:1 world-monster.xml:71580
+terramite:33121:32486:8	terramite	Terramite	a terramite	33121,32486,8	14219	monster/vermins/terramite.lua:1 world-monster.xml:71534
+troll_trained_salamander:32096:31887:7	troll_trained_salamander	Troll-Trained Salamander	a troll-trained salamander	32096,31887,7	27055	monster/dawnport/troll-trained_salamander.lua:1 world-monster.xml:37076
+troll_trained_salamander:32098:31891:7	troll_trained_salamander	Troll-Trained Salamander	a troll-trained salamander	32098,31891,7	27055	monster/dawnport/troll-trained_salamander.lua:1 world-monster.xml:37078
+true_frost_flower_asura:33866:32698:9	true_frost_flower_asura	True Frost Flower Asura	a true frost flower asura	33866,32698,9	47104	monster/demons/true_frost_flower_asura.lua:1 world-monster.xml:103976
+vexclaw:33420:32425:13	vexclaw	Vexclaw	a vexclaw	33420,32425,13	14219	monster/demons/vexclaw.lua:1 world-monster.xml:170308
+vexclaw:33423:32435:15	vexclaw	Vexclaw	a vexclaw	33423,32435,15	14219	monster/demons/vexclaw.lua:1 world-monster.xml:196037
+vile_grandmaster:33302:31599:10	vile_grandmaster	Vile Grandmaster	a vile grandmaster	33302,31599,10	14402	monster/humans/vile_grandmaster.lua:1 world-monster.xml:113072
+war_golem:31008:32684:8	war_golem	War Golem	a war golem	31008,32684,8	28815	monster/constructs/war_golem.lua:1 world-monster.xml:75362
+werebadger:33361:31635:9	werebadger	Werebadger	a werebadger	33361,31635,9	14402	monster/lycanthropes/werebadger.lua:1 world-monster.xml:87246
+werebear:33486:31589:11	werebear	Werebear	a werebear	33486,31589,11	14402	monster/lycanthropes/werebear.lua:1 world-monster.xml:136296
+werewolf:32988:31439:6	werewolf	Werewolf	a werewolf	32988,31439,6	13185	monster/lycanthropes/werewolf.lua:1 world-monster.xml:17638
+werewolf:32990:31439:6	werewolf	Werewolf	a werewolf	32990,31439,6	13185	monster/lycanthropes/werewolf.lua:1 world-monster.xml:17642
+werewolf:33426:31601:11	werewolf	Werewolf	a werewolf	33426,31601,11	14402	monster/lycanthropes/werewolf.lua:1 world-monster.xml:136488
+worker_golem:31015:32730:8	worker_golem	Worker Golem	a worker golem	31015,32730,8	28815	monster/constructs/worker_golem.lua:1 world-monster.xml:76676
+worker_golem:31033:32712:8	worker_golem	Worker Golem	a worker golem	31033,32712,8	28815	monster/constructs/worker_golem.lua:1 world-monster.xml:76089
+worker_golem:31034:32641:8	worker_golem	Worker Golem	a worker golem	31034,32641,8	28815	monster/constructs/worker_golem.lua:1 world-monster.xml:73991

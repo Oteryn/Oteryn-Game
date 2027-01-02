@@ -1,0 +1,750 @@
+family	name	tool	before	after	product	ground	effect	text	back	note	source
+switch	switch-2062	0	2062	2063	2062						data/scripts/actions/items/decay_to.lua:7
+switch	switch-2063	0	2063	2062	2063						data/scripts/actions/items/decay_to.lua:8
+switch	switch-2064	0	2064	2065	2064						data/scripts/actions/items/decay_to.lua:9
+switch	switch-2065	0	2065	2064	2065						data/scripts/actions/items/decay_to.lua:10
+switch	switch-2109	0	2109	2108	2109						data/scripts/actions/items/decay_to.lua:12
+switch	switch-2334	0	2334	2335	2334						data/scripts/actions/items/decay_to.lua:13
+switch	switch-2335	0	2335	2334	2335						data/scripts/actions/items/decay_to.lua:14
+switch	switch-2336	0	2336	2337	2336						data/scripts/actions/items/decay_to.lua:15
+switch	switch-2337	0	2337	2336	2337						data/scripts/actions/items/decay_to.lua:16
+switch	switch-2338	0	2338	2339	2338						data/scripts/actions/items/decay_to.lua:17
+switch	switch-2340	0	2340	2341	2340						data/scripts/actions/items/decay_to.lua:19
+switch	switch-2535	0	2535	2536	2535						data/scripts/actions/items/decay_to.lua:21
+switch	switch-2536	0	2536	2535	2536						data/scripts/actions/items/decay_to.lua:22
+switch	switch-2537	0	2537	2538	2537						data/scripts/actions/items/decay_to.lua:23
+switch	switch-2538	0	2538	2537	2538						data/scripts/actions/items/decay_to.lua:24
+switch	switch-2539	0	2539	2540	2539						data/scripts/actions/items/decay_to.lua:25
+switch	switch-2540	0	2540	2539	2540						data/scripts/actions/items/decay_to.lua:26
+switch	switch-2541	0	2541	2542	2541						data/scripts/actions/items/decay_to.lua:27
+switch	switch-2542	0	2542	2541	2542						data/scripts/actions/items/decay_to.lua:28
+switch	switch-2660	0	2660	2661	2660				6		data/scripts/actions/items/decay_to.lua:29
+switch	switch-2662	0	2662	2663	2662				6		data/scripts/actions/items/decay_to.lua:31
+switch	switch-2772	0	2772	2773	2772						data/scripts/actions/items/decay_to.lua:33
+switch	switch-2773	0	2773	2772	2773						data/scripts/actions/items/decay_to.lua:34
+switch	switch-2907	0	2907	2908	2907						data/scripts/actions/items/decay_to.lua:35
+switch	switch-2908	0	2908	2907	2908						data/scripts/actions/items/decay_to.lua:36
+switch	switch-2909	0	2909	2910	2909						data/items/items.xml id 2909 transformOnUse
+switch	switch-2910	0	2910	2909	2910						data/items/items.xml id 2910 transformOnUse
+switch	switch-2911	0	2911	2912	2911						data/scripts/actions/items/decay_to.lua:37
+switch	switch-2912	0	2912	2911	2912						data/scripts/actions/items/decay_to.lua:38
+switch	switch-2914	0	2914	2915	2914						data/scripts/actions/items/decay_to.lua:39
+switch	switch-2915	0	2915	2914	2915						data/scripts/actions/items/decay_to.lua:40
+switch	switch-2917	0	2917	2918	2917						data/scripts/actions/items/decay_to.lua:41
+switch	switch-2920	0	2920	2921	2920						data/scripts/actions/items/decay_to.lua:43
+switch	switch-2922	0	2922	2923	2922						data/scripts/actions/items/decay_to.lua:45
+switch	switch-2924	0	2924	2925	2924						data/scripts/actions/items/decay_to.lua:47
+switch	switch-2928	0	2928	2929	2928						data/scripts/actions/items/decay_to.lua:49
+switch	switch-2929	0	2929	2928	2929						data/scripts/actions/items/decay_to.lua:50
+switch	switch-2930	0	2930	2931	2930						data/scripts/actions/items/decay_to.lua:51
+switch	switch-2931	0	2931	2930	2931						data/scripts/actions/items/decay_to.lua:52
+switch	switch-2934	0	2934	2935	2934						data/scripts/actions/items/decay_to.lua:53
+switch	switch-2935	0	2935	2934	2935						data/scripts/actions/items/decay_to.lua:54
+switch	switch-2936	0	2936	2937	2936						data/scripts/actions/items/decay_to.lua:55
+switch	switch-2937	0	2937	2936	2937						data/scripts/actions/items/decay_to.lua:56
+switch	switch-2938	0	2938	2939	2938						data/scripts/actions/items/decay_to.lua:57
+switch	switch-2939	0	2939	2938	2939						data/scripts/actions/items/decay_to.lua:58
+switch	switch-2944	0	2944	2945	2944						data/scripts/actions/items/decay_to.lua:59
+switch	switch-2945	0	2945	2944	2945						data/scripts/actions/items/decay_to.lua:60
+switch	switch-2946	0	2946	2947	2946						data/items/items.xml id 2946 transformOnUse
+switch	switch-2947	0	2947	2946	2947						data/items/items.xml id 2947 transformOnUse
+switch	switch-3046	0	3046	3047	3046						data/scripts/actions/items/decay_to.lua:63
+switch	switch-3481	0	3481	3482	3481						data/scripts/actions/items/decay_to.lua:65
+switch	switch-3482	0	3482	3481	3482		at:3				data-global/scripts/actions/other/trap.lua:4
+switch	switch-5302	0	5302	6447	5302						data/libs/tables/windows.lua:2
+switch	switch-5303	0	5303	6448	5303						data/libs/tables/windows.lua:3
+switch	switch-5812	0	5812	5813	5812						data/scripts/actions/items/decay_to.lua:66
+switch	switch-5813	0	5813	5812	5813						data/scripts/actions/items/decay_to.lua:67
+switch	switch-6435	0	6435	6437	6435						data/libs/tables/windows.lua:4
+switch	switch-6436	0	6436	6438	6436						data/libs/tables/windows.lua:6
+switch	switch-6437	0	6437	6435	6437						data/libs/tables/windows.lua:4
+switch	switch-6438	0	6438	6436	6438						data/libs/tables/windows.lua:6
+switch	switch-6439	0	6439	6441	6439						data/libs/tables/windows.lua:8
+switch	switch-6440	0	6440	6442	6440						data/libs/tables/windows.lua:10
+switch	switch-6441	0	6441	6439	6441						data/libs/tables/windows.lua:8
+switch	switch-6442	0	6442	6440	6442						data/libs/tables/windows.lua:10
+switch	switch-6443	0	6443	6445	6443						data/libs/tables/windows.lua:12
+switch	switch-6444	0	6444	6446	6444						data/libs/tables/windows.lua:14
+switch	switch-6445	0	6445	6443	6445						data/libs/tables/windows.lua:12
+switch	switch-6446	0	6446	6444	6446						data/libs/tables/windows.lua:14
+switch	switch-6447	0	6447	5302	6447						data/libs/tables/windows.lua:2
+switch	switch-6448	0	6448	5303	6448						data/libs/tables/windows.lua:3
+switch	switch-6449	0	6449	6451	6449						data/libs/tables/windows.lua:18
+switch	switch-6450	0	6450	6452	6450						data/libs/tables/windows.lua:20
+switch	switch-6451	0	6451	6449	6451						data/libs/tables/windows.lua:18
+switch	switch-6452	0	6452	6450	6452						data/libs/tables/windows.lua:20
+switch	switch-6455	0	6455	6453	6455						data/libs/tables/windows.lua:22
+switch	switch-6457	0	6457	6459	6457						data/libs/tables/windows.lua:26
+switch	switch-6458	0	6458	6460	6458						data/libs/tables/windows.lua:28
+switch	switch-6459	0	6459	6457	6459						data/libs/tables/windows.lua:26
+switch	switch-6460	0	6460	6458	6460						data/libs/tables/windows.lua:28
+switch	switch-6463	0	6463	6461	6463						data/libs/tables/windows.lua:30
+switch	switch-6464	0	6464	6462	6464						data/libs/tables/windows.lua:32
+switch	switch-6465	0	6465	6467	6465						data/libs/tables/windows.lua:34
+switch	switch-6466	0	6466	6468	6466						data/libs/tables/windows.lua:36
+switch	switch-6467	0	6467	6465	6467						data/libs/tables/windows.lua:34
+switch	switch-6468	0	6468	6466	6468						data/libs/tables/windows.lua:36
+switch	switch-6469	0	6469	6471	6469						data/libs/tables/windows.lua:38
+switch	switch-6470	0	6470	6472	6470						data/libs/tables/windows.lua:40
+switch	switch-6471	0	6471	6469	6471						data/libs/tables/windows.lua:38
+switch	switch-6472	0	6472	6470	6472						data/libs/tables/windows.lua:40
+switch	switch-6788	0	6788	6790	6788						data/libs/tables/windows.lua:42
+switch	switch-6789	0	6789	6791	6789						data/libs/tables/windows.lua:44
+switch	switch-6790	0	6790	6788	6790						data/libs/tables/windows.lua:42
+switch	switch-6791	0	6791	6789	6791						data/libs/tables/windows.lua:44
+switch	switch-7025	0	7025	7027	7025						data/libs/tables/windows.lua:46
+switch	switch-7026	0	7026	7028	7026						data/libs/tables/windows.lua:48
+switch	switch-7027	0	7027	7025	7027						data/libs/tables/windows.lua:46
+switch	switch-7028	0	7028	7026	7028						data/libs/tables/windows.lua:48
+switch	switch-7029	0	7029	7051	7029						data/libs/tables/windows.lua:50
+switch	switch-7030	0	7030	7052	7030						data/libs/tables/windows.lua:52
+switch	switch-7051	0	7051	7029	7051						data/libs/tables/windows.lua:50
+switch	switch-7052	0	7052	7030	7052						data/libs/tables/windows.lua:52
+switch	switch-7058	0	7058	7059	7058						data/scripts/actions/items/decay_to.lua:70
+switch	switch-7059	0	7059	7058	7059						data/scripts/actions/items/decay_to.lua:71
+switch	switch-7856	0	7856	7857	7856						data/scripts/actions/items/decay_to.lua:72
+switch	switch-7857	0	7857	7856	7857						data/scripts/actions/items/decay_to.lua:73
+switch	switch-7858	0	7858	7859	7858						data/scripts/actions/items/decay_to.lua:74
+switch	switch-7859	0	7859	7858	7859						data/scripts/actions/items/decay_to.lua:75
+switch	switch-7860	0	7860	7861	7860						data/scripts/actions/items/decay_to.lua:76
+switch	switch-7861	0	7861	7860	7861						data/scripts/actions/items/decay_to.lua:77
+switch	switch-8659	0	8659	8660	8659						data/scripts/actions/items/decay_to.lua:80
+switch	switch-8660	0	8660	8659	8660						data/scripts/actions/items/decay_to.lua:81
+switch	switch-8661	0	8661	8662	8661						data/scripts/actions/items/decay_to.lua:82
+switch	switch-8662	0	8662	8661	8662						data/scripts/actions/items/decay_to.lua:83
+switch	switch-8663	0	8663	8664	8663						data/scripts/actions/items/decay_to.lua:84
+switch	switch-8664	0	8664	8663	8664						data/scripts/actions/items/decay_to.lua:85
+switch	switch-8665	0	8665	8666	8665						data/scripts/actions/items/decay_to.lua:86
+switch	switch-8666	0	8666	8665	8666						data/scripts/actions/items/decay_to.lua:87
+switch	switch-8708	0	8708	8709					5		data/items/items.xml id 8708 transformOnUse
+switch	switch-8832	0	8832	8833	8832						data/scripts/actions/items/decay_to.lua:88
+switch	switch-8833	0	8833	8832	8833						data/scripts/actions/items/decay_to.lua:89
+switch	switch-8834	0	8834	8835	8834						data/scripts/actions/items/decay_to.lua:90
+switch	switch-8835	0	8835	8834	8835						data/scripts/actions/items/decay_to.lua:91
+switch	switch-9347	0	9347	9349	9347						data/libs/tables/windows.lua:54
+switch	switch-9348	0	9348	9350	9348						data/libs/tables/windows.lua:56
+switch	switch-9349	0	9349	9347	9349						data/libs/tables/windows.lua:54
+switch	switch-9350	0	9350	9348	9350						data/libs/tables/windows.lua:56
+switch	switch-9571	0	9571	9573	9571						data/libs/tables/windows.lua:58
+switch	switch-9572	0	9572	9574	9572						data/libs/tables/windows.lua:60
+switch	switch-17147	0	17147	17167	17147						data/libs/tables/windows.lua:62
+switch	switch-17148	0	17148	17168	17148						data/libs/tables/windows.lua:63
+switch	switch-17160	0	17160	17169	17160						data/libs/tables/windows.lua:65
+switch	switch-17161	0	17161	17170	17161						data/libs/tables/windows.lua:64
+switch	switch-17163	0	17163	17900	17163						data/libs/tables/windows.lua:66
+switch	switch-17164	0	17164	17901	17164						data/libs/tables/windows.lua:67
+switch	switch-17165	0	17165	17903	17165						data/libs/tables/windows.lua:68
+switch	switch-17166	0	17166	17904	17166						data/libs/tables/windows.lua:69
+switch	switch-17411	0	17411	17412	17411						data/scripts/actions/items/decay_to.lua:92
+switch	switch-17412	0	17412	17411	17412						data/scripts/actions/items/decay_to.lua:93
+switch	switch-17694	0	17694	17902	17694						data/libs/tables/windows.lua:74
+switch	switch-17695	0	17695	17905	17695						data/libs/tables/windows.lua:75
+switch	switch-17900	0	17900	17163	17900						data/libs/tables/windows.lua:66
+switch	switch-17901	0	17901	17164	17901						data/libs/tables/windows.lua:67
+switch	switch-17902	0	17902	17694	17902						data/libs/tables/windows.lua:74
+switch	switch-17903	0	17903	17165	17903						data/libs/tables/windows.lua:68
+switch	switch-17904	0	17904	17166	17904						data/libs/tables/windows.lua:69
+switch	switch-17905	0	17905	17695	17905						data/libs/tables/windows.lua:75
+switch	switch-20441	0	20441	20467	20441						data/libs/tables/windows.lua:82
+switch	switch-20442	0	20442	20468	20442						data/libs/tables/windows.lua:83
+switch	switch-20467	0	20467	20441	20467						data/libs/tables/windows.lua:82
+switch	switch-20468	0	20468	20442	20468						data/libs/tables/windows.lua:83
+switch	switch-20497	0	20497	20498	20497						data/scripts/actions/items/decay_to.lua:97
+switch	switch-20498	0	20498	20497	20498						data/scripts/actions/items/decay_to.lua:96
+switch	switch-20499	0	20499	20500	20499						data/scripts/actions/items/decay_to.lua:99
+switch	switch-20500	0	20500	20499	20500						data/scripts/actions/items/decay_to.lua:98
+switch	switch-20501	0	20501	20502	20501						data/scripts/actions/items/decay_to.lua:100
+switch	switch-20502	0	20502	20501	20502						data/scripts/actions/items/decay_to.lua:101
+switch	switch-20503	0	20503	20504	20503						data/scripts/actions/items/decay_to.lua:102
+switch	switch-20504	0	20504	20503	20504						data/scripts/actions/items/decay_to.lua:103
+switch	switch-27986	0	27986	27988	27986						data/scripts/actions/items/decay_to.lua:153
+switch	switch-27987	0	27987	27989	27987						data/scripts/actions/items/decay_to.lua:155
+switch	switch-27988	0	27988	27986	27988						data/scripts/actions/items/decay_to.lua:154
+switch	switch-27989	0	27989	27987	27989						data/scripts/actions/items/decay_to.lua:156
+switch	switch-27996	0	27996	27998	27996						data/scripts/actions/items/decay_to.lua:157
+switch	switch-27998	0	27998	27996	27998						data/scripts/actions/items/decay_to.lua:158
+switch	switch-27999	0	27999	27997	27999						data/scripts/actions/items/decay_to.lua:160
+switch	switch-28000	0	28000	28002	28000						data/scripts/actions/items/decay_to.lua:161
+switch	switch-28001	0	28001	28003	28001						data/scripts/actions/items/decay_to.lua:163
+switch	switch-28002	0	28002	28000	28002						data/scripts/actions/items/decay_to.lua:162
+switch	switch-28003	0	28003	28001	28003						data/scripts/actions/items/decay_to.lua:164
+switch	switch-30817	0	30817	30873	30817						data/libs/tables/windows.lua:84
+switch	switch-30818	0	30818	30876	30818						data/libs/tables/windows.lua:85
+switch	switch-30873	0	30873	30817	30873						data/libs/tables/windows.lua:84
+switch	switch-30874	0	30874	30875	30874						data/libs/tables/windows.lua:86
+switch	switch-30875	0	30875	30874	30875						data/libs/tables/windows.lua:86
+switch	switch-30876	0	30876	30818	30876						data/libs/tables/windows.lua:85
+switch	switch-30877	0	30877	30878	30877						data/libs/tables/windows.lua:87
+switch	switch-30878	0	30878	30877	30878						data/libs/tables/windows.lua:87
+switch	switch-33628	0	33628	33630	33628						data/libs/tables/windows.lua:88
+switch	switch-33629	0	33629	33631	33629						data/libs/tables/windows.lua:89
+switch	switch-33630	0	33630	33628	33630						data/libs/tables/windows.lua:88
+switch	switch-33631	0	33631	33629	33631						data/libs/tables/windows.lua:89
+switch	switch-33638	0	33638	33640	33638						data/libs/tables/windows.lua:90
+switch	switch-33639	0	33639	33641	33639						data/libs/tables/windows.lua:91
+switch	switch-33640	0	33640	33638	33640						data/libs/tables/windows.lua:90
+switch	switch-33641	0	33641	33639	33641						data/libs/tables/windows.lua:91
+switch	switch-33642	0	33642	33644	33642						data/libs/tables/windows.lua:92
+switch	switch-33643	0	33643	33645	33643						data/libs/tables/windows.lua:93
+switch	switch-33644	0	33644	33642	33644						data/libs/tables/windows.lua:92
+switch	switch-33645	0	33645	33643	33645						data/libs/tables/windows.lua:93
+switch	switch-34300	0	34300	34301	34300						data/scripts/actions/items/decay_to.lua:277
+switch	switch-34301	0	34301	34300	34301						data/scripts/actions/items/decay_to.lua:278
+switch	switch-35159	0	35159	35155	35157						data/scripts/actions/items/decay_to.lua:285
+switch	switch-35185	0	35185	35186	35185						data/scripts/actions/items/decay_to.lua:303
+switch	switch-35187	0	35187	35188	35187						data/scripts/actions/items/decay_to.lua:305
+switch	switch-35188	0	35188	35187	35188						data/scripts/actions/items/decay_to.lua:306
+switch	switch-38522	0	38522	38524	38522						data/scripts/actions/items/decay_to.lua:394
+switch	switch-38523	0	38523	38525	38523						data/scripts/actions/items/decay_to.lua:396
+switch	switch-38524	0	38524	38522	38524						data/scripts/actions/items/decay_to.lua:395
+switch	switch-38526	0	38526	38528	38526						data/scripts/actions/items/decay_to.lua:398
+switch	switch-38528	0	38528	38526	38528						data/scripts/actions/items/decay_to.lua:399
+switch	switch-38529	0	38529	38530	38529						data/scripts/actions/items/decay_to.lua:400
+switch	switch-38530	0	38530	38529	38530						data/scripts/actions/items/decay_to.lua:401
+switch	switch-38531	0	38531	38532	38531						data/scripts/actions/items/decay_to.lua:402
+switch	switch-38532	0	38532	38531	38532						data/scripts/actions/items/decay_to.lua:403
+switch	switch-38533	0	38533	38534	38533						data/scripts/actions/items/decay_to.lua:404
+switch	switch-38534	0	38534	38533	38534						data/scripts/actions/items/decay_to.lua:405
+switch	switch-38535	0	38535	38536	38535						data/scripts/actions/items/decay_to.lua:406
+switch	switch-38536	0	38536	38535	38536						data/scripts/actions/items/decay_to.lua:407
+switch	switch-38623	0	38623	38624	38623						data/scripts/actions/items/decay_to.lua:408
+switch	switch-38624	0	38624	38623	38624						data/scripts/actions/items/decay_to.lua:409
+switch	switch-38625	0	38625	38626	38625						data/scripts/actions/items/decay_to.lua:410
+switch	switch-38626	0	38626	38625	38626						data/scripts/actions/items/decay_to.lua:411
+switch	switch-38827	0	38827	38828	38827						data/scripts/actions/items/decay_to.lua:414
+switch	switch-38828	0	38828	38827	38828						data/scripts/actions/items/decay_to.lua:415
+switch	switch-42629	0	42629	42627	42629						data/items/items.xml id 42629 transformOnUse
+switch	switch-43952	0	43952	43954	43952						data/items/items.xml id 43952 transformOnUse
+switch	switch-43953	0	43953	43955	43953						data/items/items.xml id 43953 transformOnUse
+switch	switch-49912	0	49912	49913	49912						data/items/items.xml id 49912 transformOnUse
+switch	switch-49913	0	49913	49912	49913						data/items/items.xml id 49913 transformOnUse
+switch	switch-49914	0	49914	49915	49914						data/items/items.xml id 49914 transformOnUse
+switch	switch-49915	0	49915	49914	49915						data/items/items.xml id 49915 transformOnUse
+switch	switch-50321	0	50321	50322	50321						data/items/items.xml id 50321 transformOnUse
+rotate	rotate-2025	0	2025	2059/2060/2061/2025							src/game/game.cpp:4564 items.xml id 2025 rotateTo
+rotate	rotate-2029	0	2029	2045/2043/2044/2029							src/game/game.cpp:4564 items.xml id 2029 rotateTo
+rotate	rotate-2030	0	2030	2048/2046/2047/2030							src/game/game.cpp:4564 items.xml id 2030 rotateTo
+rotate	rotate-2044	0	2044	2029/2045/2043/2044							src/game/game.cpp:4564 items.xml id 2044 rotateTo
+rotate	rotate-2047	0	2047	2030/2048/2046/2047							src/game/game.cpp:4564 items.xml id 2047 rotateTo
+rotate	rotate-2061	0	2061	2025/2059/2060/2061							src/game/game.cpp:4564 items.xml id 2061 rotateTo
+rotate	rotate-2346	0	2346	2347/2346							src/game/game.cpp:4564 items.xml id 2346 rotateTo
+rotate	rotate-2347	0	2347	2346/2347							src/game/game.cpp:4564 items.xml id 2347 rotateTo
+rotate	rotate-2348	0	2348	2349/2348							src/game/game.cpp:4564 items.xml id 2348 rotateTo
+rotate	rotate-2349	0	2349	2348/2349							src/game/game.cpp:4564 items.xml id 2349 rotateTo
+rotate	rotate-2350	0	2350	2351/2350							src/game/game.cpp:4564 items.xml id 2350 rotateTo
+rotate	rotate-2351	0	2351	2350/2351							src/game/game.cpp:4564 items.xml id 2351 rotateTo
+rotate	rotate-2358	0	2358	2359/2360/2361/2358							src/game/game.cpp:4564 items.xml id 2358 rotateTo
+rotate	rotate-2359	0	2359	2360/2361/2358/2359							src/game/game.cpp:4564 items.xml id 2359 rotateTo
+rotate	rotate-2360	0	2360	2361/2358/2359/2360							src/game/game.cpp:4564 items.xml id 2360 rotateTo
+rotate	rotate-2361	0	2361	2358/2359/2360/2361							src/game/game.cpp:4564 items.xml id 2361 rotateTo
+rotate	rotate-2366	0	2366	2369/2367/2368/2366							src/game/game.cpp:4564 items.xml id 2366 rotateTo
+rotate	rotate-2367	0	2367	2368/2366/2369/2367							src/game/game.cpp:4564 items.xml id 2367 rotateTo
+rotate	rotate-2368	0	2368	2366/2369/2367/2368							src/game/game.cpp:4564 items.xml id 2368 rotateTo
+rotate	rotate-2369	0	2369	2367/2368/2366/2369							src/game/game.cpp:4564 items.xml id 2369 rotateTo
+rotate	rotate-2374	0	2374	2377/2375/2376/2374							src/game/game.cpp:4564 items.xml id 2374 rotateTo
+rotate	rotate-2375	0	2375	2376/2374/2377/2375							src/game/game.cpp:4564 items.xml id 2375 rotateTo
+rotate	rotate-2376	0	2376	2374/2377/2375/2376							src/game/game.cpp:4564 items.xml id 2376 rotateTo
+rotate	rotate-2377	0	2377	2375/2376/2374/2377							src/game/game.cpp:4564 items.xml id 2377 rotateTo
+rotate	rotate-2378	0	2378	2381/2379/2380/2378							src/game/game.cpp:4564 items.xml id 2378 rotateTo
+rotate	rotate-2379	0	2379	2380/2378/2381/2379							src/game/game.cpp:4564 items.xml id 2379 rotateTo
+rotate	rotate-2380	0	2380	2378/2381/2379/2380							src/game/game.cpp:4564 items.xml id 2380 rotateTo
+rotate	rotate-2381	0	2381	2379/2380/2378/2381							src/game/game.cpp:4564 items.xml id 2381 rotateTo
+rotate	rotate-2382	0	2382	2385/2383/2384/2382							src/game/game.cpp:4564 items.xml id 2382 rotateTo
+rotate	rotate-2383	0	2383	2384/2382/2385/2383							src/game/game.cpp:4564 items.xml id 2383 rotateTo
+rotate	rotate-2384	0	2384	2382/2385/2383/2384							src/game/game.cpp:4564 items.xml id 2384 rotateTo
+rotate	rotate-2385	0	2385	2383/2384/2382/2385							src/game/game.cpp:4564 items.xml id 2385 rotateTo
+rotate	rotate-2418	0	2418	2421/2419/2420/2418							src/game/game.cpp:4564 items.xml id 2418 rotateTo
+rotate	rotate-2419	0	2419	2420/2418/2421/2419							src/game/game.cpp:4564 items.xml id 2419 rotateTo
+rotate	rotate-2420	0	2420	2418/2421/2419/2420							src/game/game.cpp:4564 items.xml id 2420 rotateTo
+rotate	rotate-2421	0	2421	2419/2420/2418/2421							src/game/game.cpp:4564 items.xml id 2421 rotateTo
+rotate	rotate-2422	0	2422	2425/2423/2424/2422							src/game/game.cpp:4564 items.xml id 2422 rotateTo
+rotate	rotate-2423	0	2423	2424/2422/2425/2423							src/game/game.cpp:4564 items.xml id 2423 rotateTo
+rotate	rotate-2424	0	2424	2422/2425/2423/2424							src/game/game.cpp:4564 items.xml id 2424 rotateTo
+rotate	rotate-2425	0	2425	2423/2424/2422/2425							src/game/game.cpp:4564 items.xml id 2425 rotateTo
+rotate	rotate-2431	0	2431	2434/2433/2432/2431							src/game/game.cpp:4564 items.xml id 2431 rotateTo
+rotate	rotate-2432	0	2432	2431/2434/2433/2432							src/game/game.cpp:4564 items.xml id 2432 rotateTo
+rotate	rotate-2433	0	2433	2432/2431/2434/2433							src/game/game.cpp:4564 items.xml id 2433 rotateTo
+rotate	rotate-2434	0	2434	2433/2432/2431/2434							src/game/game.cpp:4564 items.xml id 2434 rotateTo
+rotate	rotate-2441	0	2441	2444/2443/2442/2441							src/game/game.cpp:4564 items.xml id 2441 rotateTo
+rotate	rotate-2442	0	2442	2441/2444/2443/2442							src/game/game.cpp:4564 items.xml id 2442 rotateTo
+rotate	rotate-2444	0	2444	2443/2442/2441/2444							src/game/game.cpp:4564 items.xml id 2444 rotateTo
+rotate	rotate-2445	0	2445	2448/2447/2446/2445							src/game/game.cpp:4564 items.xml id 2445 rotateTo
+rotate	rotate-2446	0	2446	2445/2448/2447/2446							src/game/game.cpp:4564 items.xml id 2446 rotateTo
+rotate	rotate-2448	0	2448	2447/2446/2445/2448							src/game/game.cpp:4564 items.xml id 2448 rotateTo
+rotate	rotate-2449	0	2449	2452/2450/2451/2449							src/game/game.cpp:4564 items.xml id 2449 rotateTo
+rotate	rotate-2451	0	2451	2449/2452/2450/2451							src/game/game.cpp:4564 items.xml id 2451 rotateTo
+rotate	rotate-2452	0	2452	2450/2451/2449/2452							src/game/game.cpp:4564 items.xml id 2452 rotateTo
+rotate	rotate-2453	0	2453	2454/2453							src/game/game.cpp:4564 items.xml id 2453 rotateTo
+rotate	rotate-2454	0	2454	2453/2454							src/game/game.cpp:4564 items.xml id 2454 rotateTo
+rotate	rotate-2465	0	2465	2468/2467/2466/2465							src/game/game.cpp:4564 items.xml id 2465 rotateTo
+rotate	rotate-2466	0	2466	2465/2468/2467/2466							src/game/game.cpp:4564 items.xml id 2466 rotateTo
+rotate	rotate-2472	0	2472	2481/2480/2482/2472							src/game/game.cpp:4564 items.xml id 2472 rotateTo
+rotate	rotate-2480	0	2480	2482/2472/2481/2480							src/game/game.cpp:4564 items.xml id 2480 rotateTo
+rotate	rotate-2481	0	2481	2480/2482/2472/2481							src/game/game.cpp:4564 items.xml id 2481 rotateTo
+rotate	rotate-2482	0	2482	2472/2481/2480/2482							src/game/game.cpp:4564 items.xml id 2482 rotateTo
+rotate	rotate-2483	0	2483	2486/2484/2485/2483							src/game/game.cpp:4564 items.xml id 2483 rotateTo
+rotate	rotate-2484	0	2484	2485/2483/2486/2484							src/game/game.cpp:4564 items.xml id 2484 rotateTo
+rotate	rotate-2485	0	2485	2483/2486/2484/2485							src/game/game.cpp:4564 items.xml id 2485 rotateTo
+rotate	rotate-2486	0	2486	2484/2485/2483/2486							src/game/game.cpp:4564 items.xml id 2486 rotateTo
+rotate	rotate-2959	0	2959	2962/2960/2961/2959							src/game/game.cpp:4564 items.xml id 2959 rotateTo
+rotate	rotate-2961	0	2961	2959/2962/2960/2961							src/game/game.cpp:4564 items.xml id 2961 rotateTo
+rotate	rotate-2963	0	2963	2964/2963							src/game/game.cpp:4564 items.xml id 2963 rotateTo
+rotate	rotate-2964	0	2964	2963/2964							src/game/game.cpp:4564 items.xml id 2964 rotateTo
+rotate	rotate-2997	0	2997	2998/2999/3000/2997							src/game/game.cpp:4564 items.xml id 2997 rotateTo
+rotate	rotate-2998	0	2998	2999/3000/2997/2998							src/game/game.cpp:4564 items.xml id 2998 rotateTo
+rotate	rotate-2999	0	2999	3000/2997/2998/2999							src/game/game.cpp:4564 items.xml id 2999 rotateTo
+rotate	rotate-3484	0	3484	3487/3485/3486/3484							src/game/game.cpp:4564 items.xml id 3484 rotateTo
+rotate	rotate-3485	0	3485	3486/3484/3487/3485							src/game/game.cpp:4564 items.xml id 3485 rotateTo
+rotate	rotate-3486	0	3486	3484/3487/3485/3486							src/game/game.cpp:4564 items.xml id 3486 rotateTo
+rotate	rotate-3487	0	3487	3485/3486/3484/3487							src/game/game.cpp:4564 items.xml id 3487 rotateTo
+rotate	rotate-3488	0	3488	3491/3489/3490/3488							src/game/game.cpp:4564 items.xml id 3488 rotateTo
+rotate	rotate-3489	0	3489	3490/3488/3491/3489							src/game/game.cpp:4564 items.xml id 3489 rotateTo
+rotate	rotate-3490	0	3490	3488/3491/3489/3490							src/game/game.cpp:4564 items.xml id 3490 rotateTo
+rotate	rotate-6109	0	6109	6110/6109							src/game/game.cpp:4564 items.xml id 6109 rotateTo
+rotate	rotate-6110	0	6110	6109/6110							src/game/game.cpp:4564 items.xml id 6110 rotateTo
+rotate	rotate-6111	0	6111	6112/6111							src/game/game.cpp:4564 items.xml id 6111 rotateTo
+rotate	rotate-6112	0	6112	6111/6112							src/game/game.cpp:4564 items.xml id 6112 rotateTo
+rotate	rotate-6355	0	6355	6357/6359/6361/6355							src/game/game.cpp:4564 items.xml id 6355 rotateTo
+rotate	rotate-6356	0	6356	6358/6360/6362/6356							src/game/game.cpp:4564 items.xml id 6356 rotateTo
+rotate	rotate-6357	0	6357	6359/6361/6355/6357							src/game/game.cpp:4564 items.xml id 6357 rotateTo
+rotate	rotate-6358	0	6358	6360/6362/6356/6358							src/game/game.cpp:4564 items.xml id 6358 rotateTo
+rotate	rotate-6361	0	6361	6355/6357/6359/6361							src/game/game.cpp:4564 items.xml id 6361 rotateTo
+rotate	rotate-6362	0	6362	6356/6358/6360/6362							src/game/game.cpp:4564 items.xml id 6362 rotateTo
+rotate	rotate-6367	0	6367	6370/6369/6368/6367							src/game/game.cpp:4564 items.xml id 6367 rotateTo
+rotate	rotate-6368	0	6368	6367/6370/6369/6368							src/game/game.cpp:4564 items.xml id 6368 rotateTo
+rotate	rotate-6369	0	6369	6368/6367/6370/6369							src/game/game.cpp:4564 items.xml id 6369 rotateTo
+rotate	rotate-6370	0	6370	6369/6368/6367/6370							src/game/game.cpp:4564 items.xml id 6370 rotateTo
+rotate	rotate-7860	0	7860	7862/7860							src/game/game.cpp:4564 items.xml id 7860 rotateTo
+rotate	rotate-7861	0	7861	7863/7861							src/game/game.cpp:4564 items.xml id 7861 rotateTo
+rotate	rotate-9035	0	9035	9040/9034/9039/9035							src/game/game.cpp:4564 items.xml id 9035 rotateTo
+rotate	rotate-10194	0	10194	2466/2465/2468/2467/2466							src/game/game.cpp:4564 items.xml id 10194 rotateTo
+rotate	rotate-10211	0	10211	10210/10211							src/game/game.cpp:4564 items.xml id 10211 rotateTo
+rotate	rotate-10213	0	10213	10212/10214/10215/10213							src/game/game.cpp:4564 items.xml id 10213 rotateTo
+rotate	rotate-10286	0	10286	10287/10286							src/game/game.cpp:4564 items.xml id 10286 rotateTo
+rotate	rotate-11800	0	11800	11801/11802/11803/11800							src/game/game.cpp:4564 items.xml id 11800 rotateTo
+rotate	rotate-11801	0	11801	11802/11803/11800/11801							src/game/game.cpp:4564 items.xml id 11801 rotateTo
+rotate	rotate-11802	0	11802	11803/11800/11801/11802							src/game/game.cpp:4564 items.xml id 11802 rotateTo
+rotate	rotate-11803	0	11803	11800/11801/11802/11803							src/game/game.cpp:4564 items.xml id 11803 rotateTo
+rotate	rotate-11804	0	11804	11805/11806/11807/11804							src/game/game.cpp:4564 items.xml id 11804 rotateTo
+rotate	rotate-11805	0	11805	11806/11807/11804/11805							src/game/game.cpp:4564 items.xml id 11805 rotateTo
+rotate	rotate-11806	0	11806	11807/11804/11805/11806							src/game/game.cpp:4564 items.xml id 11806 rotateTo
+rotate	rotate-11807	0	11807	11804/11805/11806/11807							src/game/game.cpp:4564 items.xml id 11807 rotateTo
+rotate	rotate-15151	0	15151	15152/15153/15154/15151							src/game/game.cpp:4564 items.xml id 15151 rotateTo
+rotate	rotate-15152	0	15152	15153/15154/15151/15152							src/game/game.cpp:4564 items.xml id 15152 rotateTo
+rotate	rotate-15153	0	15153	15154/15151/15152/15153							src/game/game.cpp:4564 items.xml id 15153 rotateTo
+rotate	rotate-15154	0	15154	15151/15152/15153/15154							src/game/game.cpp:4564 items.xml id 15154 rotateTo
+rotate	rotate-17353	0	17353	17354/17353							src/game/game.cpp:4564 items.xml id 17353 rotateTo
+rotate	rotate-17354	0	17354	17353/17354							src/game/game.cpp:4564 items.xml id 17354 rotateTo
+rotate	rotate-17355	0	17355	17356/17355							src/game/game.cpp:4564 items.xml id 17355 rotateTo
+rotate	rotate-17356	0	17356	17355/17356							src/game/game.cpp:4564 items.xml id 17356 rotateTo
+rotate	rotate-17357	0	17357	17358/17356/17355/17356							src/game/game.cpp:4564 items.xml id 17357 rotateTo
+rotate	rotate-17358	0	17358	17356/17355/17356							src/game/game.cpp:4564 items.xml id 17358 rotateTo
+rotate	rotate-17359	0	17359	17360/17361/17362/17359							src/game/game.cpp:4564 items.xml id 17359 rotateTo
+rotate	rotate-17360	0	17360	17361/17362/17359/17360							src/game/game.cpp:4564 items.xml id 17360 rotateTo
+rotate	rotate-17361	0	17361	17362/17359/17360/17361							src/game/game.cpp:4564 items.xml id 17361 rotateTo
+rotate	rotate-17362	0	17362	17359/17360/17361/17362							src/game/game.cpp:4564 items.xml id 17362 rotateTo
+rotate	rotate-17363	0	17363	17364/17365/17366/17363							src/game/game.cpp:4564 items.xml id 17363 rotateTo
+rotate	rotate-17364	0	17364	17365/17366/17363/17364							src/game/game.cpp:4564 items.xml id 17364 rotateTo
+rotate	rotate-17365	0	17365	17366/17363/17364/17365							src/game/game.cpp:4564 items.xml id 17365 rotateTo
+rotate	rotate-17366	0	17366	17363/17364/17365/17366							src/game/game.cpp:4564 items.xml id 17366 rotateTo
+rotate	rotate-18016	0	18016	18015/18016							src/game/game.cpp:4564 items.xml id 18016 rotateTo
+rotate	rotate-18020	0	18020	18019/18020							src/game/game.cpp:4564 items.xml id 18020 rotateTo
+rotate	rotate-26112	0	26112	26113/26112							src/game/game.cpp:4564 items.xml id 26112 rotateTo
+rotate	rotate-31211	0	31211	31225/31211							src/game/game.cpp:4564 items.xml id 31211 rotateTo
+rotate	rotate-31931	0	31931	31932/31933/31934/31931							src/game/game.cpp:4564 items.xml id 31931 rotateTo
+rotate	rotate-31935	0	31935	31936/31935							src/game/game.cpp:4564 items.xml id 31935 rotateTo
+rotate	rotate-31936	0	31936	31935/31936							src/game/game.cpp:4564 items.xml id 31936 rotateTo
+rotate	rotate-32123	0	32123	32128/32129/32130/32123							src/game/game.cpp:4564 items.xml id 32123 rotateTo
+rotate	rotate-32128	0	32128	32129/32130/32123/32128							src/game/game.cpp:4564 items.xml id 32128 rotateTo
+rotate	rotate-32129	0	32129	32130/32123/32128/32129							src/game/game.cpp:4564 items.xml id 32129 rotateTo
+rotate	rotate-32133	0	32133	32134/32131/32132/32133							src/game/game.cpp:4564 items.xml id 32133 rotateTo
+rotate	rotate-32136	0	32136	32137/32138/32135/32136							src/game/game.cpp:4564 items.xml id 32136 rotateTo
+rotate	rotate-32137	0	32137	32138/32135/32136/32137							src/game/game.cpp:4564 items.xml id 32137 rotateTo
+rotate	rotate-32145	0	32145	32144/32145							src/game/game.cpp:4564 items.xml id 32145 rotateTo
+rotate	rotate-32149	0	32149	32150/32151/32148/32149							src/game/game.cpp:4564 items.xml id 32149 rotateTo
+rotate	rotate-32150	0	32150	32151/32148/32149/32150							src/game/game.cpp:4564 items.xml id 32150 rotateTo
+rotate	rotate-32151	0	32151	32148/32149/32150/32151							src/game/game.cpp:4564 items.xml id 32151 rotateTo
+rotate	rotate-34300	0	34300	35156/35155/35156							src/game/game.cpp:4564 items.xml id 34300 rotateTo
+rotate	rotate-34301	0	34301	35156/35155/35156							src/game/game.cpp:4564 items.xml id 34301 rotateTo
+rotate	rotate-35159	0	35159	35160/35159							src/game/game.cpp:4564 items.xml id 35159 rotateTo
+rotate	rotate-39437	0	39437	39439/39437							src/game/game.cpp:4564 items.xml id 39437 rotateTo
+rotate	rotate-39438	0	39438	39440/39438							src/game/game.cpp:4564 items.xml id 39438 rotateTo
+rotate	rotate-48457	0	48457	48467/48457							src/game/game.cpp:4564 items.xml id 48457 rotateTo
+rotate_refused	rotate-unique	0	0	0				Sorry, not possible.			src/game/game.cpp:4521
+tool	pick-blueberries	0	3699	3700		3588*3			300		data/scripts/actions/items/blueberry_bush.lua:4
+tool	machete-grass-3702	3308	3702	3701					300		data-global/scripts/lib/register_actions.lua:866
+tool	machete-spice-17153	3308	17153	17151							data-global/scripts/lib/register_actions.lua:866
+tool	machete-wood-3635	3308	3635	0			at:3				data-global/scripts/lib/register_actions.lua:873
+tool	machete-reed-30623	3308	30623	30624		30975*1					data-global/scripts/lib/register_actions.lua:876
+tool	scythe-reed-30623	3453	30623	30624		30975*1					data-global/scripts/lib/register_actions.lua:876
+tool	scythe-wheat-3653	3453	3653	3651		3605*1			480		data-global/scripts/lib/register_actions.lua:1046
+tool	pick-stone-593	3456	593	594			at:10		60		data-global/scripts/lib/register_actions.lua:446
+tool	pick-stone-606	3456	606	615			at:10		300		data-global/scripts/lib/register_actions.lua:428
+tool	pick-stone-608	3456	608	609			at:10		300		data-global/scripts/lib/register_actions.lua:646
+tool	pick-stone-867	3456	867	868			at:10		600		data-global/scripts/lib/register_actions.lua:650
+tool	pick-stone-21341	3456	21341	21342			at:10				data-global/scripts/lib/register_actions.lua:638
+tool	knife-fruit-3584	3469	3584	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3585	3469	3585	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3586	3469	3586	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3587	3469	3587	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3588	3469	3588	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3589	3469	3589	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3590	3469	3590	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3591	3469	3591	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3592	3469	3592	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3593	3469	3593	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3595	3469	3595	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-3596	3469	3596	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-5096	3469	5096	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-8011	3469	8011	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+tool	knife-fruit-8012	3469	8012	0	6278*1		me:15			carry=6277*1	data-global/scripts/lib/register_actions.lua:1177
+swamp	swamp-16306	3457	16306	16306	3998*1|3028*1|17858*1		at:9	You dug up a dead snake.|You dug up a small diamond.|You dug up a leech.		later=3	data-global/scripts/lib/register_actions.lua:479
+swamp	swamp-8716	3457	8716	8716	3998*1|3028*1|17858*1		at:9	You dug up a dead snake.|You dug up a small diamond.|You dug up a leech.		later=3	data-global/scripts/lib/register_actions.lua:479
+swamp	swamp-15047	3457	15047	15047	3998*1|3028*1|17858*1		at:9	You dug up a dead snake.|You dug up a small diamond.|You dug up a leech.		later=3	data-global/scripts/lib/register_actions.lua:479
+swamp	swamp-16300	3457	16300	16300	3998*1|3028*1|17858*1		at:9	You dug up a dead snake.|You dug up a small diamond.|You dug up a leech.		later=3	data-global/scripts/lib/register_actions.lua:479
+vein	vein-22075	3456	22075	4464	22058*1			Even after a thorough and frustrating search you could not find enough liquified silver in this vein to fill a flask.|Carefully you gather some of the liquified silver from this vein in a small flask. You now feel strangely affected to the moon.|You are still exhausted from earlier attempts. Getting liquid silver out of the mountain needs concentration and a steady hand.	600		data-global/scripts/lib/register_actions.lua:670
+squelcher	squelcher-19068	7452	19068	19068	16251*1			Success! Within the chest, you discover the fabled golem grench.|The spiked squelcher vanishes into the chest's abyss.		at=33276/31797/6	data-global/scripts/lib/register_actions.lua:1017
+break	break-116	28723	116	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:226
+break	break-119	28723	119	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:229
+break	break-182	28723	182	188			at:3			attack=56	data-global/scripts/lib/register_actions.lua:236
+break	break-183	28723	183	189			at:3			attack=56	data-global/scripts/lib/register_actions.lua:237
+break	break-233	28723	233	234			at:3			attack=56	data-global/scripts/lib/register_actions.lua:238
+break	break-2291	28723	2291	3146			at:3			attack=56	data-global/scripts/lib/register_actions.lua:111
+break	break-2292	28723	2292	3146			at:3			attack=56	data-global/scripts/lib/register_actions.lua:112
+break	break-2293	28723	2293	3145			at:3			attack=56	data-global/scripts/lib/register_actions.lua:113
+break	break-2294	28723	2294	3145			at:3			attack=56	data-global/scripts/lib/register_actions.lua:114
+break	break-2295	28723	2295	3145			at:3			attack=56	data-global/scripts/lib/register_actions.lua:115
+break	break-2296	28723	2296	3145			at:3			attack=56	data-global/scripts/lib/register_actions.lua:116
+break	break-2314	28723	2314	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:117
+break	break-2315	28723	2315	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:118
+break	break-2316	28723	2316	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:119
+break	break-2319	28723	2319	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:120
+break	break-2346	28723	2346	6266			at:3			attack=56	data-global/scripts/lib/register_actions.lua:180
+break	break-2347	28723	2347	6266			at:3			attack=56	data-global/scripts/lib/register_actions.lua:181
+break	break-2348	28723	2348	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:182
+break	break-2349	28723	2349	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:183
+break	break-2350	28723	2350	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:184
+break	break-2351	28723	2351	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:185
+break	break-2352	28723	2352	3140			at:3			attack=56	data-global/scripts/lib/register_actions.lua:186
+break	break-2353	28723	2353	6266			at:3			attack=56	data-global/scripts/lib/register_actions.lua:187
+break	break-2358	28723	2358	3138			at:3			attack=56	data-global/scripts/lib/register_actions.lua:121
+break	break-2359	28723	2359	3138			at:3			attack=56	data-global/scripts/lib/register_actions.lua:122
+break	break-2360	28723	2360	3138			at:3			attack=56	data-global/scripts/lib/register_actions.lua:123
+break	break-2361	28723	2361	3138			at:3			attack=56	data-global/scripts/lib/register_actions.lua:124
+break	break-2366	28723	2366	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:125
+break	break-2367	28723	2367	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:126
+break	break-2368	28723	2368	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:127
+break	break-2369	28723	2369	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:128
+break	break-2374	28723	2374	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:129
+break	break-2375	28723	2375	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:130
+break	break-2376	28723	2376	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:131
+break	break-2377	28723	2377	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:132
+break	break-2378	28723	2378	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:133
+break	break-2379	28723	2379	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:134
+break	break-2380	28723	2380	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:135
+break	break-2381	28723	2381	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:136
+break	break-2382	28723	2382	3138			at:3			attack=56	data-global/scripts/lib/register_actions.lua:137
+break	break-2384	28723	2384	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:138
+break	break-2385	28723	2385	3138			at:3			attack=56	data-global/scripts/lib/register_actions.lua:139
+break	break-2418	28723	2418	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:188
+break	break-2419	28723	2419	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:189
+break	break-2420	28723	2420	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:190
+break	break-2421	28723	2421	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:191
+break	break-2422	28723	2422	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:192
+break	break-2423	28723	2423	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:193
+break	break-2424	28723	2424	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:194
+break	break-2425	28723	2425	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:195
+break	break-2426	28723	2426	3140			at:3			attack=56	data-global/scripts/lib/register_actions.lua:196
+break	break-2431	28723	2431	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:140
+break	break-2432	28723	2432	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:141
+break	break-2433	28723	2433	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:142
+break	break-2441	28723	2441	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:143
+break	break-2442	28723	2442	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:144
+break	break-2444	28723	2444	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:146
+break	break-2445	28723	2445	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:147
+break	break-2446	28723	2446	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:148
+break	break-2448	28723	2448	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:150
+break	break-2449	28723	2449	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:151
+break	break-2452	28723	2452	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:153
+break	break-2465	28723	2465	3140			at:3			attack=56	data-global/scripts/lib/register_actions.lua:197
+break	break-2466	28723	2466	3140			at:3			attack=56	data-global/scripts/lib/register_actions.lua:198
+break	break-2469	28723	2469	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:212
+break	break-2471	28723	2471	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:213
+break	break-2472	28723	2472	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:214
+break	break-2473	28723	2473	3140			at:3			attack=56	data-global/scripts/lib/register_actions.lua:215
+break	break-2480	28723	2480	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:216
+break	break-2481	28723	2481	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:217
+break	break-2482	28723	2482	2483			at:3			attack=56	data-global/scripts/lib/register_actions.lua:218
+break	break-2483	28723	2483	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:219
+break	break-2484	28723	2484	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:220
+break	break-2485	28723	2485	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:221
+break	break-2486	28723	2486	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:222
+break	break-2519	28723	2519	3136			at:3			attack=56	data-global/scripts/lib/register_actions.lua:223
+break	break-2523	28723	2523	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:224
+break	break-2524	28723	2524	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:154
+break	break-2904	28723	2904	3137			at:3			attack=56	data-global/scripts/lib/register_actions.lua:155
+break	break-2959	28723	2959	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:162
+break	break-2961	28723	2961	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:164
+break	break-2963	28723	2963	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:166
+break	break-2964	28723	2964	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:167
+break	break-2974	28723	2974	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:168
+break	break-2975	28723	2975	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:169
+break	break-2976	28723	2976	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:170
+break	break-2979	28723	2979	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:171
+break	break-2980	28723	2980	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:172
+break	break-2982	28723	2982	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:173
+break	break-2987	28723	2987	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:174
+break	break-2997	28723	2997	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:157
+break	break-2998	28723	2998	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:158
+break	break-2999	28723	2999	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:159
+break	break-3465	28723	3465	3142			at:3			attack=56	data-global/scripts/lib/register_actions.lua:176
+break	break-3484	28723	3484	3143			at:3			attack=56	data-global/scripts/lib/register_actions.lua:177
+break	break-3485	28723	3485	3143			at:3			attack=56	data-global/scripts/lib/register_actions.lua:178
+break	break-3486	28723	3486	3143			at:3			attack=56	data-global/scripts/lib/register_actions.lua:179
+break	break-4995	28723	4995	4996			at:3			attack=56	data-global/scripts/lib/register_actions.lua:156
+break	break-6085	28723	6085	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:225
+break	break-6109	28723	6109	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:232
+break	break-6110	28723	6110	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:233
+break	break-6111	28723	6111	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:234
+break	break-6112	28723	6112	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:235
+break	break-6123	28723	6123	3139			at:3			attack=56	data-global/scripts/lib/register_actions.lua:161
+break	break-6355	28723	6355	3142			at:3			attack=56	data-global/scripts/lib/register_actions.lua:201
+break	break-6356	28723	6356	3142			at:3			attack=56	data-global/scripts/lib/register_actions.lua:202
+break	break-6357	28723	6357	3142			at:3			attack=56	data-global/scripts/lib/register_actions.lua:203
+break	break-6358	28723	6358	3142			at:3			attack=56	data-global/scripts/lib/register_actions.lua:204
+break	break-6362	28723	6362	3142			at:3			attack=56	data-global/scripts/lib/register_actions.lua:207
+break	break-6367	28723	6367	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:208
+break	break-6368	28723	6368	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:209
+break	break-6369	28723	6369	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:210
+break	break-6370	28723	6370	3135			at:3			attack=56	data-global/scripts/lib/register_actions.lua:211
+break	break-25798	28723	25798	0			at:3			attack=56	data-global/scripts/lib/register_actions.lua:239
+break	break-25800	28723	25800	0			at:3			attack=56	data-global/scripts/lib/register_actions.lua:240
+food	food-3606	0	3606	0				Gulp.		sound=2803,seconds=72	data/scripts/actions/items/foods.lua:2
+food	food-3250	0	3250	0				Crunch.		sound=2803,seconds=60	data/scripts/actions/items/foods.lua:3
+food	food-3577	0	3577	0				Munch.		sound=2803,seconds=180	data/scripts/actions/items/foods.lua:4
+food	food-3578	0	3578	0				Munch.		sound=2803,seconds=144	data/scripts/actions/items/foods.lua:8
+food	food-3579	0	3579	0				Mmmm.		sound=2803,seconds=120	data/scripts/actions/items/foods.lua:9
+food	food-23545	0	23545	0				Mmmm.		sound=2803,seconds=360	data/scripts/actions/items/foods.lua:11
+food	food-3581	0	3581	0				Gulp.		sound=2803,seconds=48	data/scripts/actions/items/foods.lua:13
+food	food-3582	0	3582	0				Chomp.		sound=2803,seconds=360	data/scripts/actions/items/foods.lua:14
+food	food-3583	0	3583	0				Chomp.		sound=2803,seconds=720	data/scripts/actions/items/foods.lua:15
+food	food-3584	0	3584	0				Yum.		sound=2803,seconds=60	data/scripts/actions/items/foods.lua:16
+food	food-3585	0	3585	0				Yum.		sound=2803,seconds=72	data/scripts/actions/items/foods.lua:17
+food	food-3586	0	3586	0				Yum.		sound=2803,seconds=156	data/scripts/actions/items/foods.lua:18
+food	food-3587	0	3587	0				Yum.		sound=2803,seconds=96	data/scripts/actions/items/foods.lua:19
+food	food-3588	0	3588	0				Yum.		sound=2803,seconds=12	data/scripts/actions/items/foods.lua:20
+food	food-3589	0	3589	0				Slurp.		sound=2803,seconds=216	data/scripts/actions/items/foods.lua:21
+food	food-3590	0	3590	0				Yum.		sound=2803,seconds=12	data/scripts/actions/items/foods.lua:22
+food	food-3591	0	3591	0				Yum.		sound=2803,seconds=24	data/scripts/actions/items/foods.lua:23
+food	food-3592	0	3592	0				Yum.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:24
+food	food-3593	0	3593	0				Yum.		sound=2803,seconds=240	data/scripts/actions/items/foods.lua:26
+food	food-3594	0	3594	0				Munch.		sound=2803,seconds=204	data/scripts/actions/items/foods.lua:27
+food	food-3595	0	3595	0				Crunch.		sound=2803,seconds=60	data/scripts/actions/items/foods.lua:28
+food	food-3596	0	3596	0				Munch.		sound=2803,seconds=72	data/scripts/actions/items/foods.lua:29
+food	food-3597	0	3597	0				Crunch.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:30
+food	food-3598	0	3598	0				Crunch.		sound=2803,seconds=24	data/scripts/actions/items/foods.lua:31
+food	food-3600	0	3600	0				Crunch.		sound=2803,seconds=120	data/scripts/actions/items/foods.lua:33
+food	food-3601	0	3601	0				Crunch.		sound=2803,seconds=36	data/scripts/actions/items/foods.lua:34
+food	food-3602	0	3602	0				Crunch.		sound=2803,seconds=96	data/scripts/actions/items/foods.lua:35
+food	food-3607	0	3607	0				Smack.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:36
+food	food-3723	0	3723	0				Munch.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:37
+food	food-3724	0	3724	0				Munch.		sound=2803,seconds=48	data/scripts/actions/items/foods.lua:38
+food	food-3725	0	3725	0				Munch.		sound=2803,seconds=264	data/scripts/actions/items/foods.lua:39
+food	food-3726	0	3726	0				Munch.		sound=2803,seconds=360	data/scripts/actions/items/foods.lua:40
+food	food-3727	0	3727	0				Munch.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:41
+food	food-3728	0	3728	0				Munch.		sound=2803,seconds=72	data/scripts/actions/items/foods.lua:42
+food	food-3729	0	3729	0				Munch.		sound=2803,seconds=144	data/scripts/actions/items/foods.lua:43
+food	food-3730	0	3730	0				Munch.		sound=2803,seconds=36	data/scripts/actions/items/foods.lua:44
+food	food-3731	0	3731	0				Munch.		sound=2803,seconds=432	data/scripts/actions/items/foods.lua:45
+food	food-3732	0	3732	0				Munch.		sound=2803,seconds=60	data/scripts/actions/items/foods.lua:46
+food	food-5096	0	5096	0				Yum.		sound=2803,seconds=48	data/scripts/actions/items/foods.lua:47
+food	food-5678	0	5678	0				Gulp.		sound=2803,seconds=96	data/scripts/actions/items/foods.lua:49
+food	food-6393	0	6393	0				Mmmm.		sound=2803,seconds=180	data/scripts/actions/items/foods.lua:54
+food	food-6500	0	6500	0				Mmmm.		sound=2803,seconds=240	data/scripts/actions/items/foods.lua:55
+food	food-6569	0	6569	0				Mmmm.		sound=2803,seconds=12	data/scripts/actions/items/foods.lua:61
+food	food-7159	0	7159	0				Munch.		sound=2803,seconds=156	data/scripts/actions/items/foods.lua:64
+food	food-169	0	169	0				Urgh.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:74
+food	food-8010	0	8010	0				Gulp.		sound=2803,seconds=120	data/scripts/actions/items/foods.lua:75
+food	food-8011	0	8011	0				Yum.		sound=2803,seconds=60	data/scripts/actions/items/foods.lua:76
+food	food-8012	0	8012	0				Yum.		sound=2803,seconds=12	data/scripts/actions/items/foods.lua:77
+food	food-8014	0	8014	0				Munch.		sound=2803,seconds=84	data/scripts/actions/items/foods.lua:79
+food	food-8197	0	8197	0				Crunch.		sound=2803,seconds=60	data/scripts/actions/items/foods.lua:85
+food	food-10329	0	10329	0				Yum.		sound=2803,seconds=180	data/scripts/actions/items/foods.lua:86
+food	food-10453	0	10453	0				Urgh.		sound=2803,seconds=36	data/scripts/actions/items/foods.lua:87
+food	food-11459	0	11459	0				Yum.		sound=2803,seconds=240	data/scripts/actions/items/foods.lua:89
+food	food-11461	0	11461	0				Crunch.		sound=2803,seconds=96	data/scripts/actions/items/foods.lua:91
+food	food-11462	0	11462	0				Crunch.		sound=2803,seconds=108	data/scripts/actions/items/foods.lua:92
+food	food-11682	0	11682	0				Yum.		sound=2803,seconds=216	data/scripts/actions/items/foods.lua:94
+food	food-12310	0	12310	0				Crunch.		sound=2803,seconds=240	data/scripts/actions/items/foods.lua:96
+food	food-14084	0	14084	0				Urgh.		sound=2803,seconds=168	data/scripts/actions/items/foods.lua:98
+food	food-14681	0	14681	0				Mmmm.		sound=2803,seconds=720	data/scripts/actions/items/foods.lua:100
+food	food-17457	0	17457	0				Urgh.		sound=2803,seconds=120	data/scripts/actions/items/foods.lua:103
+food	food-17820	0	17820	0				Smack.		sound=2803,seconds=180	data/scripts/actions/items/foods.lua:104
+food	food-17821	0	17821	0				Smack.		sound=2803,seconds=144	data/scripts/actions/items/foods.lua:105
+food	food-22187	0	22187	0				Chomp.		sound=2803,seconds=300	data/scripts/actions/items/foods.lua:107
+food	food-22185	0	22185	0				Yum.		sound=2803,seconds=96	data/scripts/actions/items/foods.lua:108
+food	food-24396	0	24396	0				Mmmm.		sound=2803,seconds=720	data/scripts/actions/items/foods.lua:111
+food	food-25692	0	25692	0				Mmmmm!		sound=2803,seconds=180	data/scripts/actions/items/foods.lua:113
+mirror	mirror-2603	0	2603	2603				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2604	0	2604	2604				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2630	0	2630	2630				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2631	0	2631	2631				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2633	0	2633	2633				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2634	0	2634	2634				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2636	0	2636	2636				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+mirror	mirror-2637	0	2637	2637				You could win a beauty contest today!|You rarely looked better.|Well, you can't look good every day.|You should think about a makeover.|Is that the indication of a potbelly looming under your clothes?|You look irresistible.|You look tired.|You look awesome!|You nearly don't recognize yourself.|You look fabulous.|Surprise, surprise, you don't see yourself.		Don't be so vain about your appearance.	data/scripts/actions/objects/wall_mirror.lua:23
+music	music-2948	0	2948	2948			at:19				data-global/scripts/actions/other/music.lua:2
+music	music-2949	0	2949	2949			at:19				data-global/scripts/actions/other/music.lua:3
+music	music-2950	0	2950	2950			at:19				data-global/scripts/actions/other/music.lua:4
+music	music-14253	0	14253	14253			at:19				data-global/scripts/actions/other/music.lua:5
+music	music-2953	0	2953	2953			at:24				data-global/scripts/actions/other/music.lua:6
+music	music-2955	0	2955	2955			at:19				data-global/scripts/actions/other/music.lua:8
+music	music-2959	0	2959	2959			at:24				data-global/scripts/actions/other/music.lua:11
+music	music-2961	0	2961	2961			at:24				data-global/scripts/actions/other/music.lua:13
+music	music-6123	0	6123	6123			at:24				data-global/scripts/actions/other/music.lua:15
+music	music-8142	0	8142	8142			at:24				data-global/scripts/actions/other/music.lua:16
+music	music-8645	0	8645	8645			at:24				data-global/scripts/actions/other/music.lua:17
+music	music-21372	0	21372	21372			at:24				data-global/scripts/actions/other/music.lua:18
+music	music-2963	0	2963	2963			at:24				data-global/scripts/actions/other/music.lua:19
+music	music-2964	0	2964	2964			at:24				data-global/scripts/actions/other/music.lua:20
+music	music-3255	0	3255	3255			at:19				data-global/scripts/actions/other/music.lua:24
+music	music-3256	0	3256	3256			at:19				data-global/scripts/actions/other/music.lua:25
+music	music-3258	0	3258	3258			at:19				data-global/scripts/actions/other/music.lua:27
+music	music-3259	0	3259	3259			at:24				data-global/scripts/actions/other/music.lua:28
+music	music-3260	0	3260	3260			at:19				data-global/scripts/actions/other/music.lua:29
+music	music-3261	0	3261	3261			at:24				data-global/scripts/actions/other/music.lua:30
+music	music-2965	0	2965	2965			at:19				data-global/scripts/actions/other/music.lua:33
+music	music-2966	0	2966	2966			at:20				data-global/scripts/actions/other/music.lua:34
+trap	trap-2145	0	2145	2146	2145					damage=50-100	data/scripts/movements/trap.lua:2
+trap	trap-2147	0	2147	2148	2147					damage=50-100	data/scripts/movements/trap.lua:3
+trap	trap-3482	0	3482	3481						damage=15-30	data/scripts/movements/trap.lua:4
+trap	trap-3944	0	3944	3945	3944					damage=15-30	data/scripts/movements/trap.lua:5
+trap	trap-12368	0	12368	12368						damage=0-0	data/scripts/movements/trap.lua:6
+trap	trap-44529	0	44529	44530	44529					damage=50-100	data/scripts/movements/trap.lua:7
+trash	trash-622	0	622	622			at:2				src/items/trashholder.cpp:94 items.xml id 622 effect bluebubble
+trash	trash-629	0	629	629			at:2				src/items/trashholder.cpp:94 items.xml id 629 effect bluebubble
+trash	trash-630	0	630	630			at:2				src/items/trashholder.cpp:94 items.xml id 630 effect bluebubble
+trash	trash-631	0	631	631			at:2				src/items/trashholder.cpp:94 items.xml id 631 effect bluebubble
+trash	trash-632	0	632	632			at:2				src/items/trashholder.cpp:94 items.xml id 632 effect bluebubble
+trash	trash-633	0	633	633			at:2				src/items/trashholder.cpp:94 items.xml id 633 effect bluebubble
+trash	trash-634	0	634	634			at:2				src/items/trashholder.cpp:94 items.xml id 634 effect bluebubble
+trash	trash-727	0	727	727			at:16				src/items/trashholder.cpp:94 items.xml id 727 effect fire
+trash	trash-728	0	728	728			at:16				src/items/trashholder.cpp:94 items.xml id 728 effect fire
+trash	trash-729	0	729	729			at:16				src/items/trashholder.cpp:94 items.xml id 729 effect fire
+trash	trash-730	0	730	730			at:16				src/items/trashholder.cpp:94 items.xml id 730 effect fire
+trash	trash-837	0	837	837			at:3				src/items/trashholder.cpp:94 items.xml id 837 effect poff
+trash	trash-838	0	838	838			at:3				src/items/trashholder.cpp:94 items.xml id 838 effect poff
+trash	trash-839	0	839	839			at:3				src/items/trashholder.cpp:94 items.xml id 839 effect poff
+trash	trash-840	0	840	840			at:3				src/items/trashholder.cpp:94 items.xml id 840 effect poff
+trash	trash-2144	0	2144	2144			at:16				src/items/trashholder.cpp:94 items.xml id 2144 effect fire
+trash	trash-2526	0	2526	2526							src/items/trashholder.cpp:94 items.xml id 2526 effect None
+trash	trash-4597	0	4597	4597			at:2				src/items/trashholder.cpp:94 items.xml id 4597 effect bluebubble
+trash	trash-4598	0	4598	4598			at:2				src/items/trashholder.cpp:94 items.xml id 4598 effect bluebubble
+trash	trash-4599	0	4599	4599			at:2				src/items/trashholder.cpp:94 items.xml id 4599 effect bluebubble
+trash	trash-4600	0	4600	4600			at:2				src/items/trashholder.cpp:94 items.xml id 4600 effect bluebubble
+trash	trash-4601	0	4601	4601			at:2				src/items/trashholder.cpp:94 items.xml id 4601 effect bluebubble
+trash	trash-4602	0	4602	4602			at:2				src/items/trashholder.cpp:94 items.xml id 4602 effect bluebubble
+trash	trash-4609	0	4609	4609			at:2				src/items/trashholder.cpp:94 items.xml id 4609 effect bluebubble
+trash	trash-4610	0	4610	4610			at:2				src/items/trashholder.cpp:94 items.xml id 4610 effect bluebubble
+trash	trash-4611	0	4611	4611			at:2				src/items/trashholder.cpp:94 items.xml id 4611 effect bluebubble
+trash	trash-4612	0	4612	4612			at:2				src/items/trashholder.cpp:94 items.xml id 4612 effect bluebubble
+trash	trash-4613	0	4613	4613			at:2				src/items/trashholder.cpp:94 items.xml id 4613 effect bluebubble
+trash	trash-4614	0	4614	4614			at:2				src/items/trashholder.cpp:94 items.xml id 4614 effect bluebubble
+trash	trash-4680	0	4680	4680			at:9				src/items/trashholder.cpp:94 items.xml id 4680 effect greenbubble
+trash	trash-4681	0	4681	4681			at:9				src/items/trashholder.cpp:94 items.xml id 4681 effect greenbubble
+trash	trash-4682	0	4682	4682			at:9				src/items/trashholder.cpp:94 items.xml id 4682 effect greenbubble
+trash	trash-4683	0	4683	4683			at:9				src/items/trashholder.cpp:94 items.xml id 4683 effect greenbubble
+trash	trash-4684	0	4684	4684			at:9				src/items/trashholder.cpp:94 items.xml id 4684 effect greenbubble
+trash	trash-4685	0	4685	4685			at:9				src/items/trashholder.cpp:94 items.xml id 4685 effect greenbubble
+trash	trash-4686	0	4686	4686			at:9				src/items/trashholder.cpp:94 items.xml id 4686 effect greenbubble
+trash	trash-4687	0	4687	4687			at:9				src/items/trashholder.cpp:94 items.xml id 4687 effect greenbubble
+trash	trash-4688	0	4688	4688			at:9				src/items/trashholder.cpp:94 items.xml id 4688 effect greenbubble
+trash	trash-4689	0	4689	4689			at:9				src/items/trashholder.cpp:94 items.xml id 4689 effect greenbubble
+trash	trash-4690	0	4690	4690			at:9				src/items/trashholder.cpp:94 items.xml id 4690 effect greenbubble
+trash	trash-4691	0	4691	4691			at:9				src/items/trashholder.cpp:94 items.xml id 4691 effect greenbubble
+trash	trash-4692	0	4692	4692			at:9				src/items/trashholder.cpp:94 items.xml id 4692 effect greenbubble
+trash	trash-4693	0	4693	4693			at:9				src/items/trashholder.cpp:94 items.xml id 4693 effect greenbubble
+trash	trash-4694	0	4694	4694			at:9				src/items/trashholder.cpp:94 items.xml id 4694 effect greenbubble
+trash	trash-4695	0	4695	4695			at:9				src/items/trashholder.cpp:94 items.xml id 4695 effect greenbubble
+trash	trash-4696	0	4696	4696			at:9				src/items/trashholder.cpp:94 items.xml id 4696 effect greenbubble
+trash	trash-4697	0	4697	4697			at:9				src/items/trashholder.cpp:94 items.xml id 4697 effect greenbubble
+trash	trash-4698	0	4698	4698			at:9				src/items/trashholder.cpp:94 items.xml id 4698 effect greenbubble
+trash	trash-4699	0	4699	4699			at:9				src/items/trashholder.cpp:94 items.xml id 4699 effect greenbubble
+trash	trash-4700	0	4700	4700			at:9				src/items/trashholder.cpp:94 items.xml id 4700 effect greenbubble
+trash	trash-4701	0	4701	4701			at:9				src/items/trashholder.cpp:94 items.xml id 4701 effect greenbubble
+trash	trash-4738	0	4738	4738			at:9				src/items/trashholder.cpp:94 items.xml id 4738 effect greenbubble
+trash	trash-4739	0	4739	4739			at:9				src/items/trashholder.cpp:94 items.xml id 4739 effect greenbubble
+trash	trash-4740	0	4740	4740			at:9				src/items/trashholder.cpp:94 items.xml id 4740 effect greenbubble
+trash	trash-4741	0	4741	4741			at:9				src/items/trashholder.cpp:94 items.xml id 4741 effect greenbubble
+trash	trash-4742	0	4742	4742			at:9				src/items/trashholder.cpp:94 items.xml id 4742 effect greenbubble
+trash	trash-4743	0	4743	4743			at:9				src/items/trashholder.cpp:94 items.xml id 4743 effect greenbubble
+trash	trash-4744	0	4744	4744			at:9				src/items/trashholder.cpp:94 items.xml id 4744 effect greenbubble
+trash	trash-4809	0	4809	4809			at:2				src/items/trashholder.cpp:94 items.xml id 4809 effect bluebubble
+trash	trash-4810	0	4810	4810			at:2				src/items/trashholder.cpp:94 items.xml id 4810 effect bluebubble
+trash	trash-4811	0	4811	4811			at:2				src/items/trashholder.cpp:94 items.xml id 4811 effect bluebubble
+trash	trash-4812	0	4812	4812			at:2				src/items/trashholder.cpp:94 items.xml id 4812 effect bluebubble
+trash	trash-4813	0	4813	4813			at:2				src/items/trashholder.cpp:94 items.xml id 4813 effect bluebubble
+trash	trash-4814	0	4814	4814			at:2				src/items/trashholder.cpp:94 items.xml id 4814 effect bluebubble
+trash	trash-6352	0	6352	6352			at:9				src/items/trashholder.cpp:94 items.xml id 6352 effect greenbubble
+trash	trash-8716	0	8716	8716			at:9				src/items/trashholder.cpp:94 items.xml id 8716 effect greenbubble
+trash	trash-8969	0	8969	8969			at:16				src/items/trashholder.cpp:94 items.xml id 8969 effect fire
+trash	trash-12558	0	12558	12558			at:2				src/items/trashholder.cpp:94 items.xml id 12558 effect bluebubble
+trash	trash-12559	0	12559	12559			at:2				src/items/trashholder.cpp:94 items.xml id 12559 effect bluebubble
+trash	trash-12560	0	12560	12560			at:2				src/items/trashholder.cpp:94 items.xml id 12560 effect bluebubble
+trash	trash-12561	0	12561	12561			at:2				src/items/trashholder.cpp:94 items.xml id 12561 effect bluebubble
+trash	trash-12562	0	12562	12562			at:2				src/items/trashholder.cpp:94 items.xml id 12562 effect bluebubble
+trash	trash-12563	0	12563	12563			at:2				src/items/trashholder.cpp:94 items.xml id 12563 effect bluebubble
+trash	trash-16300	0	16300	16300			at:9				src/items/trashholder.cpp:94 items.xml id 16300 effect greenbubble
+trash	trash-16301	0	16301	16301			at:9				src/items/trashholder.cpp:94 items.xml id 16301 effect greenbubble
+trash	trash-16302	0	16302	16302			at:9				src/items/trashholder.cpp:94 items.xml id 16302 effect greenbubble
+trash	trash-16303	0	16303	16303			at:9				src/items/trashholder.cpp:94 items.xml id 16303 effect greenbubble
+trash	trash-16304	0	16304	16304			at:9				src/items/trashholder.cpp:94 items.xml id 16304 effect greenbubble
+trash	trash-16305	0	16305	16305			at:9				src/items/trashholder.cpp:94 items.xml id 16305 effect greenbubble
+trash	trash-16306	0	16306	16306			at:9				src/items/trashholder.cpp:94 items.xml id 16306 effect greenbubble
+trash	trash-16307	0	16307	16307			at:9				src/items/trashholder.cpp:94 items.xml id 16307 effect greenbubble
+trash	trash-16308	0	16308	16308			at:9				src/items/trashholder.cpp:94 items.xml id 16308 effect greenbubble
+trash	trash-16309	0	16309	16309			at:9				src/items/trashholder.cpp:94 items.xml id 16309 effect greenbubble
+trash	trash-16310	0	16310	16310			at:9				src/items/trashholder.cpp:94 items.xml id 16310 effect greenbubble
+trash	trash-17950	0	17950	17950			at:9				src/items/trashholder.cpp:94 items.xml id 17950 effect greenbubble
+trash	trash-18615	0	18615	18615			at:1				src/items/trashholder.cpp:94 items.xml id 18615 effect redspark
+trash	trash-18616	0	18616	18616			at:1				src/items/trashholder.cpp:94 items.xml id 18616 effect redspark
+trash	trash-18617	0	18617	18617			at:1				src/items/trashholder.cpp:94 items.xml id 18617 effect redspark
+trash	trash-18618	0	18618	18618			at:1				src/items/trashholder.cpp:94 items.xml id 18618 effect redspark
+trash	trash-18619	0	18619	18619			at:1				src/items/trashholder.cpp:94 items.xml id 18619 effect redspark
+trash	trash-21302	0	21302	21302			at:2				src/items/trashholder.cpp:94 items.xml id 21302 effect bluebubble
+trash	trash-21303	0	21303	21303			at:2				src/items/trashholder.cpp:94 items.xml id 21303 effect bluebubble
+trash	trash-21304	0	21304	21304			at:2				src/items/trashholder.cpp:94 items.xml id 21304 effect bluebubble
+trash	trash-21305	0	21305	21305			at:2				src/items/trashholder.cpp:94 items.xml id 21305 effect bluebubble
+trash	trash-21306	0	21306	21306			at:2				src/items/trashholder.cpp:94 items.xml id 21306 effect bluebubble
+trash	trash-21307	0	21307	21307			at:2				src/items/trashholder.cpp:94 items.xml id 21307 effect bluebubble
+trash	trash-21312	0	21312	21312			at:2				src/items/trashholder.cpp:94 items.xml id 21312 effect bluebubble
+trash	trash-21313	0	21313	21313			at:2				src/items/trashholder.cpp:94 items.xml id 21313 effect bluebubble
+trash	trash-21316	0	21316	21316			at:2				src/items/trashholder.cpp:94 items.xml id 21316 effect bluebubble
+trash	trash-21317	0	21317	21317			at:2				src/items/trashholder.cpp:94 items.xml id 21317 effect bluebubble
+trash	trash-21318	0	21318	21318			at:2				src/items/trashholder.cpp:94 items.xml id 21318 effect bluebubble
+trash	trash-21319	0	21319	21319			at:2				src/items/trashholder.cpp:94 items.xml id 21319 effect bluebubble
+trash	trash-21322	0	21322	21322			at:2				src/items/trashholder.cpp:94 items.xml id 21322 effect bluebubble
+trash	trash-21477	0	21477	21477			at:16				src/items/trashholder.cpp:94 items.xml id 21477 effect fire
+fall	fall-down-469	0	469	469						shift=0/0/1	src/items/tile.cpp:916
+fall	fall-down-385	0	385	385						shift=0/0/1	src/items/tile.cpp:916
+fall	fall-down-432	0	432	432						shift=0/0/1	src/items/tile.cpp:916
+fall	fall-north-1966	0	1966	1966						shift=0/-1/-1	src/items/tile.cpp:916
+fall	fall-north-1947	0	1947	1947						shift=0/-1/-1	src/items/tile.cpp:916
+fall	fall-north-1977	0	1977	1977						shift=0/-1/-1	src/items/tile.cpp:916
+fall	fall-south-1964	0	1964	1964						shift=0/1/-1	src/items/tile.cpp:916
+fall	fall-south-5039	0	5039	5039						shift=0/1/-1	src/items/tile.cpp:916
+fall	fall-south-1954	0	1954	1954						shift=0/1/-1	src/items/tile.cpp:916
+fall	fall-east-1960	0	1960	1960						shift=1/0/-1	src/items/tile.cpp:916
+fall	fall-east-5033	0	5033	5033						shift=1/0/-1	src/items/tile.cpp:916
+fall	fall-east-1950	0	1950	1950						shift=1/0/-1	src/items/tile.cpp:916
+fall	fall-west-1962	0	1962	1962						shift=-1/0/-1	src/items/tile.cpp:916
+fall	fall-west-5035	0	5035	5035						shift=-1/0/-1	src/items/tile.cpp:916
+fall	fall-west-1952	0	1952	1952						shift=-1/0/-1	src/items/tile.cpp:916
+fall	fall-southalt-855	0	855	855						shift=0/2/-1	src/items/tile.cpp:916
+fall	fall-southalt-20256	0	20256	20256						shift=0/2/-1	src/items/tile.cpp:916
+fall	fall-southalt-49776	0	49776	49776						shift=0/2/-1	src/items/tile.cpp:916
+fall	fall-eastalt-856	0	856	856						shift=2/0/-1	src/items/tile.cpp:916
+fall	fall-eastalt-20255	0	20255	20255						shift=2/0/-1	src/items/tile.cpp:916
+wall	wall-26995	0	26995	26995				There is not enough room.			src/items/tile.cpp:855
+wall	wall-27487	0	27487	27487				There is not enough room.			src/items/tile.cpp:855
+wall	wall-374	0	374	374				There is not enough room.			src/items/tile.cpp:855

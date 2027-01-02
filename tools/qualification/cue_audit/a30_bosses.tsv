@@ -1,0 +1,57 @@
+case	creature	name	look	crystal_tile	corpse	fight	loot	crystal
+adlerauge	adlerauge	Adlerauge	Adlerauge	33857,32167,2	52853	hurt	reward	monster/winter_update_2025/bosses/adlerauge.lua:1 world-monster.xml:12710
+ancient_lion_knight-1	ancient_lion_knight	Ancient Lion Knight	an ancient lion knight	32439,32471,6	28621	hurt	reward	monster/quests/the_order_of_lion/bosses/ancient_lion_knight.lua:1 world-monster.xml:20259
+annihilon	annihilon	Annihilon	Annihilon	33197,31690,11	6068	hurt	corpse	monster/quests/the_inquisition/annihilon.lua:1 world-monster.xml:137514
+arachir_the_ancient_one	arachir_the_ancient_one	Arachir the Ancient One	Arachir the Ancient One	-	8109	kill	reward	monster/raids/arachir_the_ancient_one.lua:1 no-point
+ashmunrah	ashmunrah	Ashmunrah	Ashmunrah	33179,32888,11	6031	kill	corpse	monster/quests/ancient_tombs/ashmunrah.lua:1 world-monster.xml:148222
+black_knight	black_knight	Black Knight	Black Knight	32874,31946,11	18074	kill	reward	monster/bosses/black_knight.lua:1 world-monster.xml:139459
+boogey	boogey	Boogey	Boogey	32749,31457,3	9407	kill	reward	monster/quests/isle_of_evil/boogey.lua:1 world-monster.xml:3883
+bragrumol	bragrumol	Bragrumol	Bragrumol	33808,31597,8	12838	hurt	reward	monster/quests/kilmaresh/bragrumol.lua:1 world-monster.xml:58840
+clavius	clavius	Clavius	Clavius	33862,32106,4	52857	hurt	reward	monster/winter_update_2025/bosses/clavius.lua:1 world-monster.xml:12707
+custodian	custodian	Custodian	Custodian	33377,32825,8	31923	hurt	reward	monster/bosses/custodian.lua:1 world-monster.xml:78332
+diblis_the_fair	diblis_the_fair	Diblis the Fair	Diblis The Fair	-	8109	kill	reward	monster/bosses/diblis_the_fair.lua:1 no-point
+dipthrah	dipthrah	Dipthrah	Dipthrah	33097,32589,15	6031	kill	corpse	monster/quests/ancient_tombs/dipthrah.lua:1 world-monster.xml:197209
+dirtbeard	dirtbeard	Dirtbeard	Dirtbeard	32747,31460,5	9403	kill	reward	monster/quests/isle_of_evil/dirtbeard.lua:1 world-monster.xml:11407
+diseased_bill	diseased_bill	Diseased Bill	Diseased Bill	32668,31122,7	8123	kill	reward	monster/bosses/diseased_bill.lua:1 world-monster.xml:23725
+diseased_dan	diseased_dan	Diseased Dan	Diseased Dan	32707,31190,8	8123	kill	reward	monster/bosses/diseased_dan.lua:1 world-monster.xml:55402
+diseased_fred	diseased_fred	Diseased Fred	Diseased Fred	32703,31122,7	8123	kill	reward	monster/bosses/diseased_fred.lua:1 world-monster.xml:23704
+doctor_perhaps	doctor_perhaps	Doctor Perhaps	Doctor Perhaps	32749,31452,6	9402	kill	reward	monster/quests/isle_of_evil/doctor_perhaps.lua:1 world-monster.xml:17706
+enusat_the_onyx_wing	enusat_the_onyx_wing	Enusat the Onyx Wing	Enusat the Onyx Wing	33801,31548,8	31390	hurt	corpse	monster/quests/kilmaresh/enusat_the_onyx_wing.lua:1 world-monster.xml:58501
+evil_mastermind	evil_mastermind	Evil Mastermind	Evil Mastermind	32752,31458,1	9404	kill	reward	monster/quests/isle_of_evil/evil_mastermind.lua:1 world-monster.xml:751
+furyosa	furyosa	Furyosa	Furyosa	-	18118	hurt	reward	monster/raids/furyosa.lua:1 no-point
+glitterscale	glitterscale	Glitterscale	Glitterscale	32230,32125,9	11589	kill	reward	monster/bosses/glitterscale.lua:1 world-monster.xml:94000
+golgordan	golgordan	Golgordan	Golgordan	33236,31728,11	7893	hurt	corpse	monster/quests/the_inquisition/golgordan.lua:1 world-monster.xml:137716
+gorga	gorga	Gorga	Gorga	32867,32831,1	9607	hurt	reward	monster/bosses/gorga.lua:1 world-monster.xml:956
+grand_canon_dominus	grand_canon_dominus	Grand Canon Dominus	Grand Canon Dominus	33384,31282,6	28737	hurt	reward	monster/quests/the_secret_library/bosses/grand_canon_dominus.lua:1 world-monster.xml:16530
+grand_chaplain_gaunder	grand_chaplain_gaunder	Grand Chaplain Gaunder	Grand Chaplain Gaunder	33366,31326,5	28733	hurt	reward	monster/quests/the_secret_library/bosses/grand_chaplain_gaunder.lua:1 world-monster.xml:10905
+grand_commander_soeren	grand_commander_soeren	Grand Commander Soeren	Grand Commander Soeren	33377,31320,2	28726	hurt	reward	monster/quests/the_secret_library/bosses/grand_commander_soeren.lua:1 world-monster.xml:1838
+hellgorak	hellgorak	Hellgorak	Hellgorak	33104,31722,11	6068	hurt	corpse	monster/quests/the_inquisition/hellgorak.lua:1 world-monster.xml:137648
+heoni	heoni	Heoni	Heoni	33232,31750,4	11590	kill	reward	monster/bosses/heoni.lua:1 world-monster.xml:6959
+hirintror	hirintror	Hirintror	Hirintror	-	7282	kill	reward	monster/raids/hirintror.lua:1 no-point
+latrivan	latrivan	Latrivan	Latrivan	33228,31728,11	7893	hurt	corpse	monster/quests/the_inquisition/latrivan.lua:1 world-monster.xml:137715
+madareth	madareth	Madareth	Madareth	33197,31757,11	7893	hurt	corpse	monster/quests/the_inquisition/madareth.lua:1 world-monster.xml:137876
+mahrdis	mahrdis	Mahrdis	Mahrdis	33191,32957,15	6025	kill	corpse	monster/quests/ancient_tombs/mahrdis.lua:1 world-monster.xml:199168
+mephiles	mephiles	Mephiles	Mephiles	32760,31458,4	9406	kill	reward	monster/quests/isle_of_evil/mephiles.lua:1 world-monster.xml:6693
+michael_the_stalwart	michael_the_stalwart	Michael the Stalwart	Michael the Stalwart	33863,32115,0	44832	hurt	reward	monster/winter_update_2025/bosses/michael_the_stalwart.lua:1 world-monster.xml:12713
+monstor	monstor	Monstor	Monstor	32754,31459,2	9405	kill	reward	monster/quests/isle_of_evil/monstor.lua:1 world-monster.xml:1984
+morguthis	morguthis	Morguthis	Morguthis	33172,32694,14	6025	kill	corpse	monster/quests/ancient_tombs/morguthis.lua:1 world-monster.xml:186588
+mozradek	mozradek	Mozradek	Mozradek	33932,31450,9	12838	hurt	reward	monster/quests/kilmaresh/mozradek.lua:1 world-monster.xml:85611
+omruc	omruc	Omruc	Omruc	33201,33001,14	6025	kill	corpse	monster/quests/ancient_tombs/omruc.lua:1 world-monster.xml:189741
+preceptor_lazare	preceptor_lazare	Preceptor Lazare	Preceptor Lazare	33376,31337,3	28643	hurt	reward	monster/quests/the_secret_library/bosses/preceptor_lazare.lua:1 world-monster.xml:3744
+rahemos	rahemos	Rahemos	Rahemos	33076,32780,14	6031	kill	corpse	monster/quests/ancient_tombs/rahemos.lua:1 world-monster.xml:187636
+renegade_orc	renegade_orc	Renegade Orc	a renegade orc	33059,31299,7	6001	kill	reward	monster/bosses/renegade_orc.lua:1 world-monster.xml:28314
+shard_of_corruption	shard_of_corruption	Shard of Corruption	Shard of Corruption	33072,31434,15	6005	kill	reward	monster/quests/the_new_frontier/shard_of_corruption.lua:1 world-monster.xml:190615
+sir_valorcrest	sir_valorcrest	Sir Valorcrest	Sir Valorcrest	-	8109	kill	reward	monster/raids/sir_valorcrest.lua:1 no-point
+splasher	splasher	Splasher	Splasher	32902,31205,14	6066	kill	reward	monster/bosses/splasher.lua:1 world-monster.xml:176339
+thalas	thalas	Thalas	Thalas	33396,32839,14	6025	kill	corpse	monster/quests/ancient_tombs/thalas.lua:1 world-monster.xml:188061
+the_collector	the_collector	The Collector	The Collector	32028,31817,8	9695	kill	reward	monster/bosses/the_collector.lua:1 world-monster.xml:62318
+the_old_widow	the_old_widow	The Old Widow	The Old Widow	-	5977	kill	reward	monster/quests/killing_in_the_name_of/the_old_widow.lua:1 no-point
+the_pale_count	the_pale_count	The Pale Count	The Pale Count	-	18953	hurt	reward	monster/raids/the_pale_count.lua:1 no-point
+ushuriel	ushuriel	Ushuriel	Ushuriel	33166,31728,11	6068	hurt	corpse	monster/quests/the_inquisition/ushuriel.lua:1 world-monster.xml:137691
+vashresamun	vashresamun	Vashresamun	Vashresamun	33121,32655,15	6025	kill	corpse	monster/quests/ancient_tombs/vashresamun.lua:1 world-monster.xml:197974
+weakened_shlorg	weakened_shlorg	Weakened Shlorg	Weakened Shlorg	-	18982	hurt	reward	monster/bosses/weakened_shlorg.lua:1 no-point
+white_pale	white_pale	White Pale	White Pale	-	18978	kill	reward	monster/raids/white_pale.lua:1 no-point
+xogixath	xogixath	Xogixath	xogixath	33800,31475,8	12838	hurt	reward	monster/quests/kilmaresh/xogixath.lua:1 world-monster.xml:58180
+zevelon_duskbringer	zevelon_duskbringer	Zevelon Duskbringer	Zevelon Duskbringer	-	8109	kill	reward	monster/bosses/zevelon_duskbringer.lua:1 no-point
+zugurosh	zugurosh	Zugurosh	Zugurosh	33139,31692,11	7893	hurt	corpse	monster/quests/the_inquisition/zugurosh.lua:1 world-monster.xml:137502
+ancient_lion_knight-2	ancient_lion_knight	Ancient Lion Knight	an ancient lion knight	32463,32490,7	28621	hurt	reward	monster/quests/the_order_of_lion/bosses/ancient_lion_knight.lua:1 world-monster.xml:45418
