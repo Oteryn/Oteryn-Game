@@ -154,17 +154,7 @@ fn on_page(panel: &WheelPanel, filter: &ShopFilter, index: usize) -> Option<Modi
 
 pub fn build(commands: &mut Commands, draw: &Draw, parent: Entity) -> View {
     let skins = draw.skins;
-    let left = group(
-        commands,
-        parent,
-        sheet::styled(
-            "wheel.column",
-            Node {
-                width: px(352.),
-                ..default()
-            },
-        ),
-    );
+    let left = group(commands, parent, sheet::named("wheel.column.shop"));
     let help = words(
         "Each mod that you raise to grade IV gives one promotion point.",
         "Każda modyfikacja podniesiona do poziomu IV daje jeden punkt awansu.",

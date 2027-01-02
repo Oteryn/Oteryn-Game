@@ -81,6 +81,8 @@ pub(super) struct Shortcuts {
     planned: bool,
     /// How often Escape closed a form before a key.
     forms: usize,
+    /// How the chat was before a key that it would take as a letter.
+    chat: Option<ComposerMode>,
     findings: Vec<Finding>,
 }
 
@@ -92,6 +94,7 @@ impl Default for Shortcuts {
             stage: Stage::Next,
             planned: false,
             forms: 0,
+            chat: None,
             findings: Vec::new(),
         }
     }
@@ -137,6 +140,14 @@ fn turns(chord: &str, preferences: &ReferencePreferences) -> bool {
             && modifiers == Modifiers::one(Modifier::Control)
             && matches!(code.get(), 4 | 7 | 22 | 26)
             && !preferences.chosen_chord(code, modifiers, false)
+    })
+}
+
+/// Whether the chat writes this key as a letter while it is on, and the key acts without it.
+fn written(chord: &str, preferences: &ReferencePreferences) -> bool {
+    parse_action_chord(chord).is_some_and(|(code, modifiers)| {
+        !preferences.chosen_chord(code, modifiers, true)
+            && preferences.chosen_chord(code, modifiers, false)
     })
 }
 
@@ -267,6 +278,11 @@ impl Shortcuts {
                 }
             }
             Stage::Next => {
+                if let Some(mode) = self.chat.take()
+                    && let Some(play) = owner.play.as_ref()
+                {
+                    play.link.chat_set_mode(mode);
+                }
                 if !self.left.is_empty()
                     && self.forms < FORMS
                     && controls.screen.shown().windows.contains(&FORM)
@@ -397,6 +413,10 @@ impl Shortcuts {
                 "with the chat off this key turns the character",
             );
             return;
+        }
+        if chat.console.can_send() && written(&self.current.1, &owner.settings.preferences) {
+            self.chat = Some(chat.console.mode);
+            play.link.chat_set_mode(ComposerMode::Off);
         }
         let Some(before) = read(now, owner, controls, probes) else {
             return;

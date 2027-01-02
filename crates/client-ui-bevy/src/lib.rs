@@ -169,6 +169,18 @@ pub fn button_caption(value: impl Into<String>, bold_face: Handle<Font>) -> impl
     )
 }
 
+/// The caption of a large tab, in the size of the other text.
+pub fn tab_caption(value: impl Into<String>, bold_face: Handle<Font>) -> impl Bundle {
+    (
+        text(value, font(bold_face, false)),
+        ButtonCaption,
+        Node {
+            flex_shrink: 0.,
+            ..default()
+        },
+    )
+}
+
 /// A framed option has a 1px border plus 4px padding: 5px to the 12px indicator.
 pub fn checkbox_row(framed: bool) -> Node {
     Node {

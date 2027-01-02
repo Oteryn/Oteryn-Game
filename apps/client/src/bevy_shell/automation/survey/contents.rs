@@ -12,6 +12,10 @@ use crate::{
 use bevy::{ecs::entity::EntityHashSet, prelude::*, ui_widgets::Activate};
 use std::{
     collections::VecDeque,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -42,7 +46,7 @@ enum Stage {
         label: String,
         again: bool,
         /// It sent a request. The answer may be what the window shows already.
-        asked: bool,
+        asked: Arc<AtomicBool>,
         before: Look,
     },
     /// Closes what the button opened over the window.
@@ -151,8 +155,8 @@ impl Contents {
                 let after = look(&controls.screen, &controls.sights, self);
                 let waited = now.duration_since(since);
                 let waiting = waits_for_server(owner);
-                let asked = asked || waiting;
-                let silent = after == before && !asked;
+                asked.fetch_or(waiting, Ordering::Relaxed);
+                let silent = after == before && !asked.load(Ordering::Relaxed);
                 if waited < READ || (silent || waiting) && waited < ANSWER {
                     self.stage = Stage::Pressed {
                         since,
@@ -298,11 +302,19 @@ impl Contents {
             return;
         };
         commands.trigger(Activate { entity });
+        // A fast server answers before the next frame.
+        let asked = Arc::new(AtomicBool::new(false));
+        let sent = Arc::clone(&asked);
+        commands.queue(move |world: &mut World| {
+            let owner = world.get_non_send::<HostOwner>();
+            let waiting = owner.is_some_and(waits_for_server);
+            sent.fetch_or(waiting, Ordering::Relaxed);
+        });
         self.stage = Stage::Pressed {
             since: now,
             label,
             again,
-            asked: false,
+            asked,
             before,
         };
     }

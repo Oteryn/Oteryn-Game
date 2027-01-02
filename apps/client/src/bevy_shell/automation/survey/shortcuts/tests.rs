@@ -58,6 +58,10 @@ fn pressed_in(mut client: Client, keys: &[(&str, &str)]) -> TestResult<Vec<Findi
             .collect(),
         ..Shortcuts::default()
     };
+    // The windows of the start get their places first.
+    for _ in 0..8 {
+        client.app.update();
+    }
     client.app.insert_non_send(Driven {
         shortcuts,
         probes: Probes::default(),

@@ -571,7 +571,8 @@ pub(super) fn explained_box(
             ChildOf(frame),
         ))
         .id();
-    label(commands, skins, head, title, None);
+    let ink = sheet::text_color("wheel.box.title").0;
+    label(commands, skins, head, title, Some(ink));
     explained(commands, head, help);
     if signed {
         let place = group(commands, head, sheet::named("wheel.box.sign"));
@@ -590,6 +591,6 @@ pub(super) fn scrolling(commands: &mut Commands, parent: Entity) -> Entity {
             ChildOf(row),
         ))
         .id();
-    super::parts::scrollbar(commands, row, area);
+    super::parts::scrollbar_when_needed(commands, row, area);
     area
 }

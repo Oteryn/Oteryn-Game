@@ -218,10 +218,11 @@ fn reward_calendar_hatches_only_missed_days() -> TestResult {
     assert_eq!(all_named(&mut app, "reward_calendar.hatch").len(), 2);
     for day in ["12.7", "12.8"] {
         let card = named(&mut app, &format!("reward_calendar.day.{day}"))?;
-        let hatched = tree(&app, card)
+        let dotted = all_named(&mut app, "reward_calendar.hatch.dots")
             .into_iter()
-            .any(|entity| app.world().get::<BackgroundGradient>(entity).is_some());
-        assert!(hatched, "{day}");
+            .filter(|dots| tree(&app, card).contains(dots))
+            .any(|dots| app.world().get::<ImageNode>(dots).is_some());
+        assert!(dotted, "{day}");
     }
     Ok(())
 }
@@ -263,9 +264,9 @@ fn reward_calendar_has_three_columns_for_38_days() -> TestResult {
     cards.sort_unstable();
     assert_eq!(cards, [vec![2], vec![3; 12]].concat());
     for (day, date, reward) in [
-        ("12.1", "December 1", ["5x", "Cosmetic Tokens"]),
-        ("12.31", "December 31", ["3x", "Prey Wildcards"]),
-        ("1.6", "January 6", ["5x", "Cosmetic Tokens"]),
+        ("12.1", "December 01", ["+5 x", "Cosmetic Tokens"]),
+        ("12.31", "December 31", ["+3 x", "Prey Wildcards"]),
+        ("1.6", "January 06", ["+5 x", "Cosmetic Tokens"]),
     ] {
         let card = named(&mut app, &format!("reward_calendar.day.{day}"))?;
         let shown = texts(&app, card);
@@ -288,15 +289,15 @@ fn reward_calendar_shortens_a_long_list_and_tells_it_all_in_the_hint() -> TestRe
     let more = named(&mut app, "reward_calendar.more")?;
     assert!(tree(&app, card).contains(&more));
     let hint = hovers(&app, more).concat();
-    assert_eq!(hint.lines().next(), Some("January 7"));
+    assert_eq!(hint.lines().next(), Some("January 07"));
     assert_eq!(hint.lines().count(), 10);
-    assert!(hint.contains("+50% Loot (2 h)"));
-    assert!(hint.contains("+0.4% Transcendence (2 h)"));
-    assert!(hint.contains("+9% Amplification (2 h)"));
+    assert!(hint.contains("+50% Loot for 2h"));
+    assert!(hint.contains("+0.4% Transcendence for 2h"));
+    assert!(hint.contains("+9% Amplification for 2h"));
     // Five short rewards fit without one.
     let bundle = named(&mut app, "reward_calendar.day.12.14")?;
     let shown = texts(&app, bundle);
-    assert!(shown.iter().any(|text| text == "Amplification (2 h)"));
+    assert!(shown.iter().any(|text| text == "Amplification for 2h"));
     assert!(!shown.iter().any(|text| text == "..."));
     Ok(())
 }

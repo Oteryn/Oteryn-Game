@@ -57,7 +57,7 @@ pub fn tabs(
         }
         if !label.is_empty() {
             commands.spawn((
-                source::button_caption(*label, skins.font.clone()),
+                source::tab_caption(*label, skins.font.clone()),
                 ChildOf(tab),
             ));
         }

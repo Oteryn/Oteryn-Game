@@ -629,10 +629,16 @@ fn switch(commands: &mut Commands, skins: &Skins, column: Entity, presets: bool)
             skins,
             row,
             Kind::Information(information),
-            caption,
+            "",
             width,
             true,
         );
+        if information {
+            commands.spawn((
+                source::tab_caption(caption, skins.font.clone()),
+                ChildOf(entity),
+            ));
+        }
         commands
             .entity(entity)
             .entry::<Node>()

@@ -95,15 +95,15 @@ pub(super) fn date(day: &CalendarDay) -> String {
         return day.day.to_string();
     };
     if polish() {
-        format!("{} {polish_name}", day.day)
+        format!("{:02} {polish_name}", day.day)
     } else {
-        format!("{english} {}", day.day)
+        format!("{english} {:02}", day.day)
     }
 }
 
 pub(super) fn amount(amount: RewardAmount) -> String {
     match amount {
-        RewardAmount::Count(count) => format!("{count}x"),
+        RewardAmount::Count(count) => format!("+{count} x"),
         RewardAmount::Tenths(tenths) if tenths % 10 == 0 => format!("+{}%", tenths / 10),
         RewardAmount::Tenths(tenths) => format!("+{}.{}%", tenths / 10, tenths % 10),
     }
@@ -139,9 +139,14 @@ pub(super) fn name(reward: Reward) -> String {
     };
     match reward.minutes {
         0 => name.into(),
-        minutes if minutes % 60 == 0 => format!("{name} ({} h)", minutes / 60),
-        minutes => format!("{name} ({minutes} min)"),
+        minutes if minutes % 60 == 0 => lasting(name, &format!("{}h", minutes / 60)),
+        minutes => lasting(name, &format!("{minutes}min")),
     }
+}
+
+fn lasting(name: &str, time: &str) -> String {
+    let link = context_caption("for", "na");
+    format!("{name} {link} {time}")
 }
 
 /// The date and every reward of a day, one in a line.

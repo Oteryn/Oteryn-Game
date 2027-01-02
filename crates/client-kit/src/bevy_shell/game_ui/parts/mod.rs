@@ -26,9 +26,12 @@ pub mod tabs;
 pub mod tile;
 
 pub use amount::{Amount, AmountSpec, amount};
-pub use bars::{POINTERS, Progress, arrow, drawing, mark, progress, progress_art, scrollbar};
+pub use bars::{
+    POINTERS, Progress, arrow, drawing, mark, progress, progress_art, scrollbar,
+    scrollbar_when_needed,
+};
 pub use combo::{Combo, combo};
-pub use fields::{SearchSpec, check_box, clear_button, search};
+pub use fields::{Hinted, SearchSpec, check_box, clear_button, search};
 pub use hover::HoverText;
 pub use list::{Cell, Cells, FillCell, List, ListSpec, Opened, grid, list};
 #[cfg(any(test, feature = "test-support"))]
@@ -71,7 +74,7 @@ pub fn install(app: &mut App) {
             Update,
             (
                 amount::project,
-                bars::project,
+                (bars::project, bars::needed),
                 (combo::keys, combo::paint, combo::project).chain(),
                 fields::changes.in_set(FieldChanges),
                 (fields::marks, fields::hints),

@@ -89,9 +89,12 @@ pub fn progress_art(commands: &mut Commands, bar: Entity, art: Art) {
     });
 }
 
-/// A vertical scroll bar for the scroll area `target`.
-pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
-    let id = commands
+/// A vertical scroll bar with its two arrows for the scroll area `target`.
+pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) -> Entity {
+    let rail = commands
+        .spawn((sheet::named("part.scrollbar.rail"), ChildOf(parent)))
+        .id();
+    commands
         .spawn((
             Scrollbar {
                 target,
@@ -101,6 +104,7 @@ pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
             sheet::named("part.scrollbar"),
             sheet::background("part.scrollbar"),
             sheet::border_color("part.scrollbar"),
+            ChildOf(rail),
         ))
         .with_child((
             ScrollbarThumb {
@@ -110,9 +114,42 @@ pub fn scrollbar(commands: &mut Commands, parent: Entity, target: Entity) {
             Name::new("part.scrollbar.thumb"),
             sheet::background("part.scrollbar.thumb"),
             sheet::border_color("part.scrollbar.thumb"),
-        ))
-        .id();
-    commands.entity(parent).add_child(id);
+        ));
+    for up in [true, false] {
+        // The keyboard scrolls the list itself, so Tab passes the arrows.
+        let arrow = super::super::hud_panes::scroll::arrow(commands, rail, target, up, [0.; 3]);
+        commands.entity(arrow).try_insert(Name::new(if up {
+            "part.scrollbar.up"
+        } else {
+            "part.scrollbar.down"
+        }));
+    }
+    rail
+}
+
+/// The same bar that takes no room while the whole content fits.
+pub fn scrollbar_when_needed(commands: &mut Commands, parent: Entity, target: Entity) {
+    let rail = scrollbar(commands, parent, target);
+    commands
+        .entity(rail)
+        .try_insert(WhenNeeded(target))
+        .entry::<Node>()
+        .and_modify(|mut node| node.display = Display::None);
+}
+
+#[derive(Component)]
+pub(super) struct WhenNeeded(Entity);
+
+pub(super) fn needed(mut rails: Query<(&WhenNeeded, &mut Node)>, areas: Query<&ComputedNode>) {
+    for (rail, mut node) in &mut rails {
+        let long = areas
+            .get(rail.0)
+            .is_ok_and(|area| area.content_size().y > area.size().y + 0.5);
+        let wanted = if long { Display::Flex } else { Display::None };
+        if node.display != wanted {
+            node.display = wanted;
+        }
+    }
 }
 
 pub fn mark(commands: &mut Commands, parent: Entity, node: impl Bundle, color: Color) {
@@ -176,5 +213,51 @@ pub fn arrow(commands: &mut Commands, parent: Entity, right: bool) {
             ),
             Color::srgb_u8(210, 205, 193),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::hud_panes::scroll::Step;
+    use super::*;
+
+    #[test]
+    fn a_scroll_bar_has_two_arrows_and_shows_only_for_a_long_text() {
+        let mut app = App::new();
+        app.add_systems(Update, needed);
+        let world = app.world_mut();
+        let parent = world.spawn(Node::default()).id();
+        let size = Vec2::new(50., 100.);
+        let area = world
+            .spawn(ComputedNode {
+                size,
+                content_size: size,
+                ..default()
+            })
+            .id();
+        scrollbar_when_needed(&mut world.commands(), parent, area);
+        world.flush();
+        let ends: Vec<_> = world
+            .query::<&Step>()
+            .iter(world)
+            .map(|step| (step.target, step.direction))
+            .collect();
+        assert_eq!(ends, [(area, -1), (area, 1)]);
+        let shown = |app: &mut App| {
+            app.update();
+            let world = app.world_mut();
+            let mut rails = world.query_filtered::<&Node, With<WhenNeeded>>();
+            rails
+                .iter(world)
+                .map(|node| node.display)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&mut app), [Display::None]);
+        for (height, wanted) in [(140., Display::Flex), (100., Display::None)] {
+            if let Some(mut node) = app.world_mut().get_mut::<ComputedNode>(area) {
+                node.content_size.y = height;
+            }
+            assert_eq!(shown(&mut app), [wanted]);
+        }
     }
 }

@@ -6,7 +6,7 @@ use super::{
     },
     *,
 };
-use crate::bevy_shell::local_art::Art;
+use crate::bevy_shell::local_art::{Art, skin::Dress};
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -22,6 +22,12 @@ const STEPS: u32 = 6;
 
 const YES: LocalPicture = LocalPicture::whole("images/icon-yes.png", 12, 9);
 const NO: LocalPicture = LocalPicture::whole("images/icon-no.png", 12, 9);
+const BAR: Art = Art::new("images/progressbar-grey-18px.png", 1, 18);
+/// The round end of the bar, before and after the goal is reached.
+const TIPS: [Art; 2] = [
+    Art::new("images/skin/classic/progressbar-tip-grey.png", 43, 34),
+    Art::new("images/skin/classic/progressbar-tip-green.png", 43, 34),
+];
 const XP: LocalPicture = LocalPicture::whole("images/rewardmonth/icon-reward-xp.png", 21, 17);
 
 /// The overlay and the window with its caption, which stay while the content is drawn again.
@@ -129,9 +135,11 @@ fn head(commands: &mut Commands, skin: &Skins, window: Entity, calendar: &Calend
     let green = sheet::background("reward_calendar.bar.fill").0;
     let share = (u64::from(claimed.min(goal)), u64::from(goal));
     let bar = parts::progress(commands, skin, place, share, "", green);
-    commands
-        .entity(bar)
-        .try_insert(sheet::named("reward_calendar.bar"));
+    commands.entity(bar).try_insert((
+        sheet::named("reward_calendar.bar"),
+        sheet::background("reward_calendar.bar"),
+        Dress::Back(BAR),
+    ));
     for step in 0..=STEPS {
         let left = percent(step as f32 / STEPS as f32 * 100.);
         if (1..STEPS).contains(&step) {
@@ -166,6 +174,7 @@ fn head(commands: &mut Commands, skin: &Skins, window: Entity, calendar: &Calend
             ),
             sheet::background("reward_calendar.badge"),
             sheet::border_color("reward_calendar.badge"),
+            Dress::Back(TIPS[usize::from(claimed >= goal)]),
             HoverText(words::claimed_of(claimed, goal)),
             ChildOf(head),
         ))
@@ -357,10 +366,10 @@ fn content(commands: &mut Commands, skin: &Skins, frame: Entity, day: &CalendarD
         commands.spawn((
             sheet::named("reward_calendar.hatch"),
             sheet::background("reward_calendar.hatch"),
-            hatch(),
             Pickable::IGNORE,
             ChildOf(content),
         ));
+        dots(commands, content);
     }
     shortened
 }
@@ -385,22 +394,47 @@ fn fitting(names: &[String]) -> usize {
     }
 }
 
-/// Slanting lines over the content of a missed day.
-fn hatch() -> BackgroundGradient {
-    const GAP: f32 = 7.;
-    let line = sheet::background("reward_calendar.hatch.line").0;
-    let stops = (0..40)
-        .flat_map(|index| {
-            let start = index as f32 * (GAP + 1.);
-            [
-                ColorStop::px(Color::NONE, start),
-                ColorStop::px(Color::NONE, start + GAP),
-                ColorStop::px(line, start + GAP),
-                ColorStop::px(line, start + GAP + 1.),
-            ]
-        })
-        .collect();
-    BackgroundGradient::from(LinearGradient::degrees(45., stops))
+/// Every second pixel over the content of a missed day.
+fn dots(commands: &mut Commands, content: Entity) {
+    let layer = commands
+        .spawn((
+            sheet::named("reward_calendar.hatch.dots"),
+            Pickable::IGNORE,
+            ChildOf(content),
+        ))
+        .id();
+    let color = sheet::background("reward_calendar.hatch.dots").0;
+    let dot = color.to_srgba().to_u8_array();
+    commands.queue(move |world: &mut World| {
+        let Some(mut images) = world.get_resource_mut::<Assets<Image>>() else {
+            return;
+        };
+        let clear = [0; 4];
+        let mut tile = Image::new(
+            bevy::render::render_resource::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            bevy::render::render_resource::TextureDimension::D2,
+            [dot, clear, clear, dot].concat(),
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+            bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        );
+        tile.sampler = bevy::image::ImageSampler::nearest();
+        let image = images.add(tile);
+        if let Ok(mut layer) = world.get_entity_mut(layer) {
+            layer.insert(ImageNode {
+                image,
+                image_mode: bevy::ui::widget::NodeImageMode::Tiled {
+                    tile_x: true,
+                    tile_y: true,
+                    stretch_value: 1.,
+                },
+                ..default()
+            });
+        }
+    });
 }
 
 /// The round sign in the header that tells the whole list under the pointer.

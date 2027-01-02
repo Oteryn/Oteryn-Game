@@ -77,65 +77,77 @@ pub fn spawn(commands: &mut Commands, outer: Entity, widget: Option<Widget>, tar
         commands.entity(track).try_insert(Handle(id));
     }
 
-    for direction in [-1, 1] {
-        let up = direction < 0;
-        let button = commands
-            .spawn((
-                Step {
-                    target,
-                    direction,
-                    next: None,
-                },
-                if up {
-                    Dress::ScrollUp
-                } else {
-                    Dress::ScrollDown
-                },
-                Name::new(if up { "Scroll up" } else { "Scroll down" }),
-                Button,
-                bevy::input_focus::tab_navigation::TabIndex(0),
-                sheet::styled_as(
-                    "scroll.button",
-                    Node {
-                        width: px(otui::SCROLL_W),
-                        height: px(otui::SCROLL_W),
-                        right: px(right),
-                        top: if up { px(top) } else { Val::Auto },
-                        bottom: if up { Val::Auto } else { px(bottom) },
-                        flex_direction: if up {
-                            FlexDirection::Column
-                        } else {
-                            FlexDirection::ColumnReverse
-                        },
-                        ..default()
-                    },
-                ),
-                BackgroundColor::default(),
-                BorderColor::default(),
-            ))
-            .with_children(|parts| {
-                for w in [2., 4., 6., 8.] {
-                    parts.spawn((
-                        sheet::styled(
-                            "scroll.button.mark",
-                            Node {
-                                width: px(w),
-                                ..default()
-                            },
-                        ),
-                        sheet::background("scroll.button.mark"),
-                        Pickable::IGNORE,
-                    ));
-                }
-            })
-            .observe(activate)
-            .observe(press)
-            .id();
+    for up in [true, false] {
+        let button = arrow(commands, outer, target, up, [top, right, bottom]);
+        commands.entity(button).try_insert((
+            Name::new(if up { "Scroll up" } else { "Scroll down" }),
+            bevy::input_focus::tab_navigation::TabIndex(0),
+        ));
         if let Some(id) = widget {
             commands.entity(button).try_insert(Handle(id));
         }
-        commands.entity(outer).add_child(button);
     }
+}
+
+/// The arrow at one end of a scroll bar, this far from the edges of `outer`.
+pub fn arrow(
+    commands: &mut Commands,
+    outer: Entity,
+    target: Entity,
+    up: bool,
+    [top, right, bottom]: [f32; 3],
+) -> Entity {
+    commands
+        .spawn((
+            Step {
+                target,
+                direction: if up { -1 } else { 1 },
+                next: None,
+            },
+            if up {
+                Dress::ScrollUp
+            } else {
+                Dress::ScrollDown
+            },
+            Button,
+            sheet::styled_as(
+                "scroll.button",
+                Node {
+                    width: px(otui::SCROLL_W),
+                    height: px(otui::SCROLL_W),
+                    right: px(right),
+                    top: if up { px(top) } else { Val::Auto },
+                    bottom: if up { Val::Auto } else { px(bottom) },
+                    flex_direction: if up {
+                        FlexDirection::Column
+                    } else {
+                        FlexDirection::ColumnReverse
+                    },
+                    ..default()
+                },
+            ),
+            BackgroundColor::default(),
+            BorderColor::default(),
+            ChildOf(outer),
+        ))
+        .with_children(|parts| {
+            for w in [2., 4., 6., 8.] {
+                parts.spawn((
+                    sheet::styled(
+                        "scroll.button.mark",
+                        Node {
+                            width: px(w),
+                            ..default()
+                        },
+                    ),
+                    sheet::background("scroll.button.mark"),
+                    Pickable::IGNORE,
+                ));
+            }
+        })
+        .observe(activate)
+        .observe(press)
+        .id()
 }
 
 pub(super) fn shade(

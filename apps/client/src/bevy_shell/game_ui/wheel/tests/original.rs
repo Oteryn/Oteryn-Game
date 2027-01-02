@@ -191,9 +191,10 @@ fn an_empty_search_field_says_what_it_is_for() -> TestResult {
         let seen = |app: &mut App| {
             let world = app.world_mut();
             world
-                .query::<(&Text, &Visibility)>()
+                .query_filtered::<&Visibility, With<parts::Hinted>>()
                 .iter(world)
-                .find_map(|(text, seen)| (text.0 == "Type to search").then_some(*seen))
+                .next()
+                .copied()
         };
         assert_eq!(seen(&mut app), Some(Visibility::Inherited));
         let world = app.world_mut();

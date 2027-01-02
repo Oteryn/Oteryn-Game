@@ -7,7 +7,12 @@ use crate::{
         survey::{Finding, Verdict},
     },
     bevy_shell::{
-        game_ui::{actions::ActionControl, chat, hud, hud_panes::Widget, inventory},
+        game_ui::{
+            actions::ActionControl,
+            chat, hud,
+            hud_panes::{Widget, scroll::Step},
+            inventory,
+        },
         gameplay_dialogs::popup::PopupEntry,
         hints::Hint,
         owner::ActivePlay,
@@ -60,6 +65,8 @@ pub(in crate::bevy_shell::automation) struct Sights<'w, 's> {
     places: Query<'w, 's, &'static UiGlobalTransform>,
     children: Query<'w, 's, &'static Children>,
     buttons: Query<'w, 's, Face, Pressable>,
+    /// An arrow does nothing at the end of its list, so it is no button to judge.
+    arrows: Query<'w, 's, (), With<Step>>,
     entries: Query<'w, 's, Entity, With<PopupEntry>>,
     /// An action button is no Bevy button; the flag says that it is disabled.
     pub(super) slots: Query<'w, 's, (Entity, &'static ActionControl, Has<InteractionDisabled>)>,
@@ -177,6 +184,7 @@ impl Sights<'_, '_> {
             .iter()
             .filter(|(entity, .., disabled, _)| {
                 !disabled
+                    && !self.arrows.contains(*entity)
                     && !base.contains(entity)
                     && screen.drawn(*entity)
                     && !screen.battle_row(*entity)
