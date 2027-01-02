@@ -4878,6 +4878,9 @@ async fn companion_behavior(
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<u64> {
     select_monster(client, None).await?;
+    // The wild rats of the passage kill a companion of 20 hitpoints on the way; its enemy is
+    // placed beside the owner later.
+    creature_sweep::clear_other_creatures(client, excluded).await?;
     // The owner's own wand kills a rat in one hit, before the companion reaches it.
     full_row_p01::prepare_unarmed(client).await?;
     let start = creature(client, owned)?.position;
@@ -4920,6 +4923,7 @@ async fn companion_behavior(
         client.service_liveness(Duration::from_millis(25)).await?;
     }
     // In a corridor the owner stands between the two, and its own fists kill the rat first.
+    creature_sweep::clear_other_creatures(client, excluded).await?;
     open_ground(client, world, &[owned]).await?;
     // The creature can also lose its enemy to another fighter; the next one is attacked then.
     let mut lost = Vec::new();
@@ -6040,6 +6044,7 @@ async fn animate_corpse(
     // Global's initial death appearance cannot be used to summon a Skeleton.
     let index = provisioning::item_index()?;
     let movable = provisioning::item_reference(&index, 3994)?;
+    let shown = tokio::time::Instant::now();
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     let corpse = loop {
         let current = creature(client, corpse.entity)?;
@@ -6057,6 +6062,19 @@ async fn animate_corpse(
         .copied()
         .ok_or("animate vitals absent")?;
     client.take_events();
+    let pile: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entity| entity.position == corpse.position)
+        .map(|entity| (entity.entity.generation, entity.kind, entity.detail))
+        .collect();
+    evidence(&format!(
+        "E2EF5_OBSERVATION C16c animate at={:?} waited={:?} corpse={:?} pile={pile:?}",
+        corpse.position,
+        shown.elapsed(),
+        corpse.detail,
+    ));
     let (_, remaining) = cast_rune(client, spell, reference, None, Some(corpse.position)).await?;
     // A zero-mana rune need not emit an unchanged vitals delta. The charge
     // delta and exact corpse removal/creature spawn are still mandatory.

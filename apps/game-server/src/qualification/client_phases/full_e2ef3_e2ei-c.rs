@@ -1223,7 +1223,9 @@ async fn loot_policy(
     // next rat has loot for the filters.
     filter(live, Action::FilterClear, Filter::Skip, None).await?;
     let (status, taken) = quick(live, request(Action::LootAll)).await?;
-    evidence(&format!("I07 clear-corpses status={status:?} result={taken:?}"));
+    evidence(&format!(
+        "I07 clear-corpses status={status:?} result={taken:?}"
+    ));
     corpse = hunt
         .lootable(live, step, "loot-all", "loot-all", deadline)
         .await?;

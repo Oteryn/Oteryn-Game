@@ -122,6 +122,10 @@ fn shown(intent: &UseIntent, visibility: Option<&SessionVisibility>) -> bool {
         .is_none_or(|entity| visibility.is_some_and(|v| v.shows(entity)))
 }
 
+/// How long Animate Dead waits for a busy owner before it refuses the rune.
+const ANIMATE_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+const ANIMATE_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     fn with_runtime_floor(&self, intent: UseIntent) -> UseIntent {
         self.combat().with_runtime_floor(intent)
@@ -384,12 +388,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             };
         }
+        let animates = self.spells.indexed(rune.intent.spell).is_some_and(
+            oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::applicable,
+        );
         // Animate Dead finds the corpse in the store. A fresh one may lie in memory alone.
-        if let SpellTarget::Position(at) = &rune.intent.target
-            && self.spells.indexed(rune.intent.spell).is_some_and(
-                oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::applicable,
-            )
-        {
+        if animates && let SpellTarget::Position(at) = &rune.intent.target {
             let (x, y) = (at.x.to_be_bytes(), at.y.to_be_bytes());
             let cell = [&x[..], &y[..], &at.floor.to_be_bytes()].concat();
             self.states.corpses_on_are_stored(&cell).await;
@@ -408,17 +411,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         drop(access_budget);
-        match self
-            .cast_rune_item(
-                actor,
-                command.game_session_id,
-                command.command_id,
-                &rune,
-                legacy,
-                &access,
-            )
-            .await
-        {
+        // Animate Dead answers `StaleState` when another owner is busy or the facts moved while
+        // it read them. It has written nothing then, and the client does not send it again.
+        let retry_until = tokio::time::Instant::now() + ANIMATE_RETRY_WINDOW;
+        let cast = loop {
+            let cast = self
+                .cast_rune_item(
+                    actor,
+                    command.game_session_id,
+                    command.command_id,
+                    &rune,
+                    legacy.clone(),
+                    &access,
+                )
+                .await;
+            if !animates
+                || !matches!(
+                    cast,
+                    NativeCastDispatch::RuneRefused(UseDisposition::StaleState)
+                )
+                || tokio::time::Instant::now() >= retry_until
+            {
+                break cast;
+            }
+            tokio::time::sleep(ANIMATE_RETRY_PAUSE).await;
+        };
+        match cast {
             NativeCastDispatch::Pending => None,
             NativeCastDispatch::RuneRefused(disposition) => Some(outcome(disposition)),
             NativeCastDispatch::NotApplicable => Some(outcome(UseDisposition::NothingToUse)),

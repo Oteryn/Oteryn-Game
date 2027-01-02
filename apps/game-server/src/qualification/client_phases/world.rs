@@ -19,18 +19,18 @@ use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
-#[path = "look_sweep.rs"]
-mod look_sweep;
 #[path = "interaction_sweep.rs"]
 mod interaction_sweep;
-#[path = "seen.rs"]
-mod seen;
 #[path = "item_sweep.rs"]
 mod item_sweep;
+#[path = "look_sweep.rs"]
+mod look_sweep;
 #[path = "mp/mount.rs"]
 mod mp;
 #[path = "quest_sweep.rs"]
 mod quest_sweep;
+#[path = "seen.rs"]
+mod seen;
 pub(in crate::qualification) use mp::legacy_d150;
 #[path = "npc_lookup.rs"]
 mod npc_lookup;
