@@ -485,14 +485,16 @@ fn swing_cost(debits: &[u32], swings: u64) -> TestResult<u32> {
     }
     Ok(cost)
 }
+fn attack_interval() -> TestResult<Duration> {
+    let constants = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+        .ok_or("attack-constants-absent")?;
+    Ok(Duration::from_micros(constants.attack_interval_micros()))
+}
 /// The most shots an attack that was open for `open` can have fired: one at once and one more per
 /// full attack interval of the server (`swing` in `gameplay_transport/attack/drain.rs`).
 fn most_shots(open: Duration) -> TestResult<u64> {
-    let interval = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
-        .ok_or("attack-constants-absent")?
-        .attack_interval_micros();
     let intervals = u64::try_from(open.as_micros())?
-        .checked_div(interval)
+        .checked_div(u64::try_from(attack_interval()?.as_micros())?)
         .ok_or("attack-interval-is-zero")?;
     Ok(intervals.saturating_add(1))
 }
@@ -681,10 +683,7 @@ async fn consume_arrows(
         // cannot fully block it. One settled arrow, unchanged target HP and no attributed
         // damage therefore identify a miss. Watch one cadence after the accepted stop
         // so an inventory frame ahead of its impact cannot falsely qualify.
-        let cadence = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
-            .ok_or("attack-constants-absent")?
-            .attack_interval_micros();
-        let until = tokio::time::Instant::now() + Duration::from_micros(cadence);
+        let until = tokio::time::Instant::now() + attack_interval()?;
         loop {
             dealt_damage = client
                 .take_events()
@@ -773,6 +772,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (damage, mut unseen) = bow_shot(&mut client, arrow).await?;
     while count(&client, arrow)? > 0 {
         travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+        if !row.bow_miss {
+            // The next shot waits for the interval of the last one, and two shots in one attack
+            // cannot prove a miss. After a full interval the next shot is due at once.
+            client.service_liveness(attack_interval()? + Duration::from_millis(250)).await?;
+            unseen = 0;
+        }
         let (late, missed) = consume_arrows(&mut client, arrow, unseen, !row.bow_miss).await?;
         unseen = late;
         if missed {

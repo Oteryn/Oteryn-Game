@@ -1,0 +1,43 @@
+11	0	-1	0	<name> is to the north.
+11	1	-1	0	<name> is to the north-east.
+11	1	0	0	<name> is to the east.
+11	1	1	0	<name> is to the south-east.
+11	0	1	0	<name> is to the south.
+11	-1	1	0	<name> is to the south-west.
+11	-1	0	0	<name> is to the west.
+11	-1	-1	0	<name> is to the north-west.
+12	0	-1	1	<name> is on a higher level to the north.
+12	1	-1	1	<name> is on a higher level to the north-east.
+12	1	0	1	<name> is on a higher level to the east.
+12	1	1	1	<name> is on a higher level to the south-east.
+12	0	1	1	<name> is on a higher level to the south.
+12	-1	1	1	<name> is on a higher level to the south-west.
+12	-1	0	1	<name> is on a higher level to the west.
+12	-1	-1	1	<name> is on a higher level to the north-west.
+13	0	-1	-1	<name> is on a lower level to the north.
+13	1	-1	-1	<name> is on a lower level to the north-east.
+13	1	0	-1	<name> is on a lower level to the east.
+13	1	1	-1	<name> is on a lower level to the south-east.
+13	0	1	-1	<name> is on a lower level to the south.
+13	-1	1	-1	<name> is on a lower level to the south-west.
+13	-1	0	-1	<name> is on a lower level to the west.
+13	-1	-1	-1	<name> is on a lower level to the north-west.
+14	0	-1	0	<name> is far to the north.
+14	1	-1	0	<name> is far to the north-east.
+14	1	0	0	<name> is far to the east.
+14	1	1	0	<name> is far to the south-east.
+14	0	1	0	<name> is far to the south.
+14	-1	1	0	<name> is far to the south-west.
+14	-1	0	0	<name> is far to the west.
+14	-1	-1	0	<name> is far to the north-west.
+15	0	-1	0	<name> is very far to the north.
+15	1	-1	0	<name> is very far to the north-east.
+15	1	0	0	<name> is very far to the east.
+15	1	1	0	<name> is very far to the south-east.
+15	0	1	0	<name> is very far to the south.
+15	-1	1	0	<name> is very far to the south-west.
+15	-1	0	0	<name> is very far to the west.
+15	-1	-1	0	<name> is very far to the north-west.
+10	0	0	1	<name> is above you.
+10	0	0	0	<name> is standing next to you.
+10	0	0	-1	<name> is below you.

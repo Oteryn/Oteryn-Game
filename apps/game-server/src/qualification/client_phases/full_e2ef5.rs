@@ -2146,7 +2146,7 @@ pub(super) async fn cast_rune(
     client.take_events();
     let (reply, sequence) = rune_use(client, reference, creature, position).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("rune {} player USE refused: {reply:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch-core/src/gameplay_transport/rune_use_bridge.rs:48", spell.key, spell.level, vitals.mana, spell.vocations, spell.premium).into());
+        return Err(format!("rune {} player USE refused: {reply:?}; from={:?} target={position:?}; observed_level={player_level} required_level={} observed_mana={} required_mana={mana} required_vocations={:?} premium_required={}; current player eligibility/PvP legality was not bypassed; source:crates/gameplay/dispatch-core/src/gameplay_transport/rune_use_bridge.rs:48", spell.key, client.world_spatial().actor_position, spell.level, vitals.mana, spell.vocations, spell.premium).into());
     }
     let remaining = before
         .checked_sub(1)
@@ -3641,8 +3641,10 @@ async fn leave_sight(
     client: &mut DevClientSession,
     world: &BundleWorld,
     monster: TilePos,
+    challenged: &[oteryn_dev_client::EntityRef],
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
+    let mut cleared = false;
     loop {
         let from = tile(client.world_spatial().actor_position)?;
         let occupied: Vec<_> = visible_blocking_tiles(client).into_iter().collect();
@@ -3650,6 +3652,11 @@ async fn leave_sight(
         let way = stand_off(world, from, monster, OUT_OF_SIGHT..=u16::MAX, &occupied);
         match way.as_deref() {
             Some([]) => return Ok(()),
+            // Bystanders shut the caster in; only the challenged monsters belong to the check.
+            None if !cleared => {
+                cleared = true;
+                creature_sweep::clear_other_creatures(client, challenged).await?;
+            }
             _ if late => {
                 return Err(format!(
                     "C17d did not leave the monster's sight on its floor after expiry: from={from:?} occupied={occupied:?}"
@@ -4288,7 +4295,7 @@ async fn challenge(
         // Challenge count, and its time has passed for all of them.
         with_idle_observer(&mut peer, unequip_hands(client)).await?;
         let monster_tile = tile(creature(&peer, monster)?.position)?;
-        with_idle_observer(&mut peer, leave_sight(client, world, monster_tile)).await?;
+        with_idle_observer(&mut peer, leave_sight(client, world, monster_tile, &challenged)).await?;
         monster = monster_hit_by(&mut peer, client, Attacker::OneOf(&challenged), 30)
             .await?
             .0;
@@ -4814,6 +4821,8 @@ async fn walk_away_from_companion(
 ) -> TestResult {
     let here = tile(client.world_spatial().actor_position)?;
     let mut last = None;
+    // The server can refuse a tile on which this client sees nothing: another way comes first.
+    let mut refused = BTreeSet::new();
     for _ in 0..6 {
         let from = tile(client.world_spatial().actor_position)?;
         let companion = tile(creature(client, owned)?.position)?;
@@ -4827,14 +4836,29 @@ async fn walk_away_from_companion(
                         .tile(at.x, at.y, at.floor)
                         .is_some_and(|tile| !tile.protection_zone())
             };
-            route_avoiding(world, from, away, |at| !standing.contains(&at))
-                .or_else(|| route_avoiding(world, from, away, |at| at != companion))
+            route_avoiding(world, from, away, |at| {
+                !standing.contains(&at) && !refused.contains(&at)
+            })
+            .or_else(|| route_avoiding(world, from, away, |at| !standing.contains(&at)))
+            .or_else(|| route_avoiding(world, from, away, |at| at != companion))
         });
         if let Some(path) = path {
             if walk_rat_site(client, world, &path, &[]).await? {
                 return Ok(());
             }
-            last = Some("companion follow route blocked".into());
+            let stopped = tile(client.world_spatial().actor_position)?;
+            let mut at = from;
+            for direction in path {
+                let next = destination(world, at, direction).ok_or("companion route left the map")?;
+                if at == stopped {
+                    refused.insert(next);
+                    break;
+                }
+                at = next;
+            }
+            last = Some(
+                format!("companion follow route blocked at={stopped:?} refused={refused:?}").into(),
+            );
         } else {
             last = Some("no ordinary companion follow route".into());
         }
@@ -5254,12 +5278,14 @@ async fn rat_hunt(
                 steps.clear();
                 walk_town_actions(client, world, &[action]).await?;
             }
-            if blocked || !walk_rat_site(client, world, &steps, companions).await? {
+            // Whoever blocks the way may be the prey, so a cut walk still looks around once.
+            let blocked = blocked || !walk_rat_site(client, world, &steps, companions).await?;
+            if blocked {
                 client.service_liveness(Duration::from_millis(50)).await?;
                 client.take_events();
-                continue;
             }
-            let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
+            let visit = Duration::from_secs(if blocked { 0 } else { 2 });
+            let visit_deadline = deadline.min(tokio::time::Instant::now() + visit);
             loop {
                 let here = client.world_spatial().actor_position;
                 let target = client.world_entities()
@@ -5520,6 +5546,9 @@ async fn summons(
         "invalid-name-no-cost",
         companion_speech_refusal(client, "utevo res \"E2EF5 nonexistent creature\"").await?,
     );
+    // The cap is about the owner's two companions: the wild rats of the passage would kill the
+    // first one on the way.
+    creature_sweep::clear_other_creatures(client, &[rat]).await?;
     open_ground(client, world, &[rat]).await?;
     let (second, _) = summon_rat(client, world, book, mana, false).await?;
     spell_ready(client, spell).await?;
@@ -6011,6 +6040,7 @@ async fn animate_corpse(
     // Global's initial death appearance cannot be used to summon a Skeleton.
     let index = provisioning::item_index()?;
     let movable = provisioning::item_reference(&index, 3994)?;
+    let shown = tokio::time::Instant::now();
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     let corpse = loop {
         let current = creature(client, corpse.entity)?;
@@ -6028,6 +6058,19 @@ async fn animate_corpse(
         .copied()
         .ok_or("animate vitals absent")?;
     client.take_events();
+    let pile: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entity| entity.position == corpse.position)
+        .map(|entity| (entity.entity.generation, entity.kind, entity.detail))
+        .collect();
+    evidence(&format!(
+        "E2EF5_OBSERVATION C16c animate at={:?} waited={:?} corpse={:?} pile={pile:?}",
+        corpse.position,
+        shown.elapsed(),
+        corpse.detail,
+    ));
     let (_, remaining) = cast_rune(client, spell, reference, None, Some(corpse.position)).await?;
     // A zero-mana rune need not emit an unchanged vitals delta. The charge
     // delta and exact corpse removal/creature spawn are still mandatory.

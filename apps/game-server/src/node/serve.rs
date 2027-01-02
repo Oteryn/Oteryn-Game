@@ -3831,6 +3831,13 @@ async fn control_loop(
                     "qualification_damage",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
+                (_, Some(request)) if request.starts_with(b"dismiss ") => (
+                    qualification_fixture::dismiss(config, spawn, &request)
+                        .await
+                        .unwrap_or_else(|| "rejected reason=creature_unavailable".to_owned()),
+                    "qualification_dismiss",
+                ),
+                #[cfg(any(test, feature = "qualification-spawn"))]
                 (_, Some(request)) if request.starts_with(b"inspect-forge ") => (
                     qualification_fixture::inspect_forge(config, spawn, &request)
                         .await
