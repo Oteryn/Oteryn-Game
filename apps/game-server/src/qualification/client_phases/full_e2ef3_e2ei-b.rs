@@ -1,10 +1,8 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin};
-use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
-};
-use oteryn_protocol_oteryn::{item_inscription as inscription, mail};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseTarget, WorldObjectTarget};
+use oteryn_protocol_oteryn::{item_inscription as inscription, item_rotate as rotate, mail};
 use std::num::{NonZeroU32, NonZeroU64};
 
 const I04: &str = "I04";
@@ -229,23 +227,27 @@ async fn furniture(
             .ok_or("invalid chair placement")?
             .to_be_bytes(),
     );
-    let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::WorldObject(WorldObjectTarget {
-            placement,
-            expected_revision: 0,
-        }),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|error| format!("chair USE encoding {error:?}"))?;
+    // Crystal turns a chair on Rotate; an ordinary USE has nothing to do there.
+    let target = UseTarget::WorldObject(WorldObjectTarget {
+        placement,
+        expected_revision: 0,
+    });
+    let payload =
+        rotate::encode(&target).map_err(|error| format!("chair Rotate encoding {error:?}"))?;
     client.take_events();
     // A door used on the way still holds the world action interval; only that answer is awaited.
     let settle = tokio::time::Instant::now() + Duration::from_secs(3);
     let (reply, sequence_before_use) = loop {
         // The session applies pushed map frames while reading the command result.
         let sequence = client.last_server_sequence();
-        let reply = client.session_mut().world_context_use(&payload).await?;
+        let reply = client
+            .session_mut()
+            .gated_command(
+                rotate::CAPABILITY_ITEM_ROTATE_V1,
+                rotate::COMMAND_TYPE_ITEM_ROTATE,
+                &payload,
+            )
+            .await?;
         let exhausted = reply.status == CommandStatus::Accepted
             && crate::qualification::decode_use_reply(&reply.payload)
                 == Ok(UseDisposition::Exhausted);
@@ -257,7 +259,7 @@ async fn furniture(
     if reply.status != CommandStatus::Accepted
         || crate::qualification::decode_use_reply(&reply.payload) != Ok(UseDisposition::Committed)
     {
-        return Err(format!("chair USE observed {reply:?}").into());
+        return Err(format!("chair Rotate observed {reply:?}").into());
     }
 
     *action = "assert-definition-and-collision";
