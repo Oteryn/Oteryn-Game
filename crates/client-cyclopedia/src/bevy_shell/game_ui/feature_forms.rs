@@ -67,6 +67,8 @@ pub struct Shown {
     pub panel: Entity,
     pub text: String,
     pub pending: bool,
+    /// The buttons of the form that are disabled without a pending request.
+    idle: Vec<usize>,
     cooldown_cursor: Option<String>,
 }
 #[derive(Resource, Default)]
@@ -217,11 +219,6 @@ fn project(
             shown.text = view.text;
         }
         if shown.pending != view.pending {
-            let buttons = shown_widgets
-                .controls
-                .iter()
-                .filter(|(_, control)| control.root == shown.root && control.action.is_some())
-                .map(|(entity, _)| entity);
             for letter in &shown_widgets.letters {
                 commands.entity(letter).try_insert(if view.pending {
                     TextReadWriteMode::ReadOnly
@@ -229,14 +226,26 @@ fn project(
                     TextReadWriteMode::Editable
                 });
             }
-            for entity in buttons.chain(&shown_widgets.letters) {
-                if view.pending {
+        }
+        if shown.pending != view.pending || shown.idle != view.idle {
+            let buttons = shown_widgets
+                .controls
+                .iter()
+                .filter(|(_, control)| control.root == shown.root)
+                .filter_map(|(entity, control)| {
+                    let idle = view.idle.contains(&control.action?);
+                    Some((entity, view.pending || idle))
+                });
+            let letters = shown_widgets.letters.iter();
+            for (entity, disabled) in buttons.chain(letters.map(|letter| (letter, view.pending))) {
+                if disabled {
                     commands.entity(entity).try_insert(InteractionDisabled);
                 } else {
                     commands.entity(entity).try_remove::<InteractionDisabled>();
                 }
             }
             shown.pending = view.pending;
+            shown.idle = view.idle;
         }
         return;
     }
@@ -262,6 +271,8 @@ fn project(
         panel,
         text: view.text,
         pending: view.pending,
+        // The next projection disables them: the buttons exist from then on.
+        idle: Vec::new(),
         cooldown_cursor: view.cooldown_cursor,
     });
 }

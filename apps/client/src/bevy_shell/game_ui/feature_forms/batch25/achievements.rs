@@ -1,5 +1,5 @@
 //! The Account achievements window: its key, its pages, the whole list and the completion filter.
-use super::{fits, pick, press, reads, shows, window};
+use super::{fits, pick, press, reads, shows, turns, window};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
@@ -88,6 +88,8 @@ fn the_pages_come_one_by_one_and_the_whole_list_holds_no_row_twice() -> TestResu
             )?;
             assert_eq!(listed(&mut played), named("Award", 0..64));
             fits(&mut played.client, 480.)?;
+            turns(&mut played.client, "Previous", false)?;
+            turns(&mut played.client, "Next", true)?;
             pick(&mut played.client, "Award 001")?;
             reads(&mut played.client, "Found in play")?;
             press(&mut played.client, "Next")?;
@@ -103,6 +105,8 @@ fn the_pages_come_one_by_one_and_the_whole_list_holds_no_row_twice() -> TestResu
                 assert_eq!(played.sent(kind)?, [8, number]);
                 reads(&mut played.client, &format!("· Page {}", number + 1))?;
                 assert_eq!(listed(&mut played), named("Award", shown));
+                turns(&mut played.client, "Previous", true)?;
+                turns(&mut played.client, "Next", number < 2)?;
             }
             let queries: [&[u8]; 3] = [&[], &[8, 1], &[8, 2]];
             // A second collection replaces the first one.
@@ -120,11 +124,14 @@ fn the_pages_come_one_by_one_and_the_whole_list_holds_no_row_twice() -> TestResu
                 assert_eq!(listed(&mut played), named("Award", 0..64));
             }
             // The whole list is here, so its pages need no server.
+            turns(&mut played.client, "Previous", false)?;
             press(&mut played.client, "Next")?;
             reads(&mut played.client, "129 matching · Page 2")?;
             press(&mut played.client, "Next")?;
             reads(&mut played.client, "129 matching · Page 3")?;
             assert_eq!(listed(&mut played), named("Award", 128..129));
+            turns(&mut played.client, "Next", false)?;
+            turns(&mut played.client, "Previous", true)?;
             assert!(played.unread(kind).is_empty());
         }
         Ok(())

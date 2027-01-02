@@ -4,7 +4,7 @@ use crate::bevy_shell::{
     click_harness::{Client, TestResult},
     game_ui::{live_client_tests::texts, parts::Cell},
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::InteractionDisabled};
 
 mod account_friends;
 mod achievements;
@@ -128,6 +128,15 @@ fn press_own(client: &mut Client, caption: &str) -> TestResult {
 /// Clicks the button of the shown form that reads this.
 fn press(client: &mut Client, caption: &str) -> TestResult {
     client.option_press(caption, |app| captioned(app, caption))
+}
+
+/// Waits until the page button that reads this is enabled, or disabled at the end of the list.
+fn turns(client: &mut Client, caption: &str, enabled: bool) -> TestResult {
+    client.wait(&format!("{caption} enabled: {enabled}"), |app| {
+        captioned(app, caption).is_some_and(|button| {
+            app.world().get::<InteractionDisabled>(button).is_none() == enabled
+        })
+    })
 }
 
 /// Waits until the shown window tells these lines, in this order; the cells of a row have bars

@@ -1,5 +1,5 @@
 //! The Animus Mastery window: its pages, a refused page and the way back.
-use super::{press, reads};
+use super::{press, reads, turns};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -71,6 +71,8 @@ fn the_pages_of_completed_species_turn_and_a_refused_page_keeps_the_list() -> Te
                 let line = "+2.50% XP for each mastered species";
                 reads(&mut played.client, line)?;
             }
+            turns(&mut played.client, "Previous", false)?;
+            turns(&mut played.client, "Next", true)?;
 
             press(&mut played.client, "Next")?;
             assert_eq!(played.sent(query)?, [0, 50, 0, 50]);
@@ -88,6 +90,8 @@ fn the_pages_of_completed_species_turn_and_a_refused_page_keeps_the_list() -> Te
                 assert_eq!(played.sent(query)?, [0, offset, 0, 50], "{button}");
                 reads(&mut played.client, shown)?;
                 reads(&mut played.client, last)?;
+                turns(&mut played.client, "Previous", offset > 0)?;
+                turns(&mut played.client, "Next", offset == 0)?;
             }
             assert!(played.unread(query).is_empty());
         }

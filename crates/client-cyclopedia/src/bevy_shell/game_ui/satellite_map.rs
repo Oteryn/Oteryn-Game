@@ -7,8 +7,12 @@ use crate::bevy_shell::gameplay_dialogs::popup::context_caption as caption;
 use crate::bevy_shell::local_art::controls;
 use crate::bevy_shell::ui::sheet;
 use crate::play::feature_local_minimap::state::Marker;
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
+use oteryn_client_ui::minimap::{HIGHEST_FLOOR, LOWEST_FLOOR};
 use oteryn_client_ui_bevy as source;
+
+/// The pixels of one tile at the largest scale.
+const LARGEST_TILE: i32 = 16;
 
 #[derive(Resource, Default)]
 pub struct State {
@@ -34,7 +38,7 @@ impl State {
     }
     pub fn zoom(&mut self, inward: bool) {
         self.scale = if inward {
-            self.scale.saturating_mul(2).min(16)
+            self.scale.saturating_mul(2).min(LARGEST_TILE)
         } else {
             (self.scale / 2).max(1)
         };
@@ -45,6 +49,16 @@ impl State {
         } else {
             oteryn_client_ui::minimap::floor_down(self.floor)
         };
+    }
+    /// Whether the map is at the end of what this button changes.
+    fn at_end(&self, action: Action) -> bool {
+        match action {
+            Action::Close => false,
+            Action::In => self.scale >= LARGEST_TILE,
+            Action::Out => self.scale <= 1,
+            Action::Up => self.floor <= HIGHEST_FLOOR,
+            Action::Down => self.floor >= LOWEST_FLOOR,
+        }
     }
     // Exploration is ordered by (floor, x, y). Seek the visible y interval
     // separately for each column so distant cells never enter the render cache.
@@ -89,13 +103,12 @@ pub fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(Update, project);
 }
 fn buttons(
-    event: On<PointerClick>,
+    event: On<Activate>,
     mut state: ResMut<State>,
     actions: Query<&Action>,
     guard: super::modal::ModalGuard,
 ) {
-    if event.button != bevy::picking::pointer::PointerButton::Primary || !guard.allows(event.entity)
-    {
+    if !guard.allows(event.entity) {
         return;
     }
     let Ok(action) = actions.get(event.entity) else {
@@ -225,7 +238,11 @@ fn project(
         )));
     for &(button, name) in &built.buttons {
         if let Some(action) = action(name) {
-            commands.entity(button).try_insert(action).observe(buttons);
+            let mut button = commands.entity(button);
+            button.try_insert(action).observe(buttons);
+            if state.at_end(action) {
+                button.try_insert(InteractionDisabled);
+            }
         }
     }
     // `State::point` places the cells in exactly this size.

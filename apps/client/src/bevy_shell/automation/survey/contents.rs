@@ -7,6 +7,7 @@ use crate::{
         survey::{Finding, Verdict},
     },
     bevy_shell::{automation::Controls, owner::HostOwner},
+    play::FeatureForm,
 };
 use bevy::{ecs::entity::EntityHashSet, prelude::*, ui_widgets::Activate};
 use std::{
@@ -40,6 +41,8 @@ enum Stage {
         since: Instant,
         label: String,
         again: bool,
+        /// It sent a request. The answer may be what the window shows already.
+        asked: bool,
         before: Look,
     },
     /// Closes what the button opened over the window.
@@ -83,6 +86,19 @@ fn look(screen: &Screen<'_, '_>, sights: &Sights<'_, '_>, contents: &Contents) -
         windows: shown.windows,
         dialogs: shown.dialogs,
     }
+}
+
+/// Whether an open form or the Team Finder waits for an answer.
+fn waits_for_server(owner: &HostOwner) -> bool {
+    let Some(play) = &owner.play else {
+        return false;
+    };
+    let discovery = play.link.discovery_panel();
+    discovery.teams.open && (discovery.teams.pending.is_some() || discovery.leader.pending)
+        || FeatureForm::all().iter().any(|form| {
+            let view = play.link.feature_form_view(*form);
+            view.open && view.pending
+        })
 }
 
 impl Contents {
@@ -129,20 +145,25 @@ impl Contents {
                 since,
                 label,
                 again,
+                asked,
                 before,
             } => {
                 let after = look(&controls.screen, &controls.sights, self);
                 let waited = now.duration_since(since);
-                if waited < READ || after == before && waited < ANSWER {
+                let waiting = waits_for_server(owner);
+                let asked = asked || waiting;
+                let silent = after == before && !asked;
+                if waited < READ || (silent || waiting) && waited < ANSWER {
                     self.stage = Stage::Pressed {
                         since,
                         label,
                         again,
+                        asked,
                         before,
                     };
                     return false;
                 }
-                self.judge(label, again, before == after);
+                self.judge(label, again, silent);
                 let over =
                     after.dialogs > self.opened.1 || after.windows.len() > self.opened.0.len();
                 self.stage = if over {
@@ -281,6 +302,7 @@ impl Contents {
             since: now,
             label,
             again,
+            asked: false,
             before,
         };
     }
@@ -352,3 +374,6 @@ impl Contents {
         self.findings
     }
 }
+
+#[cfg(test)]
+mod tests;

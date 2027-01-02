@@ -23,6 +23,9 @@ pub(in crate::play) struct Form {
 /// A feature's per-frame upkeep while its form is open, such as paging a catalogue.
 type Tick = fn(&mut Mailbox, &UnboundedSender<PlayCommand>);
 
+/// The buttons that would do nothing now, such as Previous on the first page.
+type Idle = fn(&Mailbox) -> Vec<usize>;
+
 /// One registered form window: how it is built and its optional per-frame upkeep.
 /// Each feature's own key or opener opens it; the window only presents what is open.
 #[derive(Clone, Copy)]
@@ -30,6 +33,7 @@ pub struct FeatureForm {
     build: fn(&PlayLink) -> Form,
     tick: Option<Tick>,
     suspend: Option<fn(&Mailbox) -> bool>,
+    idle: Option<Idle>,
     localized_captions: bool,
 }
 
@@ -44,6 +48,8 @@ pub struct FormView {
     pub suspended: bool,
     pub localized_captions: bool,
     pub pending: bool,
+    /// The buttons that are disabled, because a press would do nothing now.
+    pub idle: Vec<usize>,
     pub fields: Vec<String>,
     pub text: String,
     #[cfg(bevy_shell)]
@@ -55,11 +61,20 @@ pub(in crate::play) fn field(values: &[String], index: usize) -> &str {
     values.get(index).map_or("", |value| value.trim())
 }
 
+/// Which of the buttons Previous (1) and Next (2) have no page to turn to.
+pub(in crate::play) fn idle_pages(has_previous: bool, has_next: bool) -> Vec<usize> {
+    [(1, has_previous), (2, has_next)]
+        .into_iter()
+        .filter_map(|(button, turns)| (!turns).then_some(button))
+        .collect()
+}
+
 const fn entry(build: fn(&PlayLink) -> Form, tick: Option<Tick>) -> FeatureForm {
     FeatureForm {
         build,
         tick,
         suspend: None,
+        idle: None,
         localized_captions: false,
     }
 }
@@ -114,7 +129,8 @@ const FORMS: &[FeatureForm] = &[
     ),
     entry(crate::play::feature_0165_hireling::view::form, None)
         .suspend_while(|mailbox| mailbox.hireling_picking),
-    entry(crate::play::feature_0168_animus_mastery::view::form, None),
+    entry(crate::play::feature_0168_animus_mastery::view::form, None)
+        .idle_when(crate::play::feature_0168_animus_mastery::view::idle),
     entry(crate::play::feature_0170_arena::view::form, None),
     entry(crate::play::feature_0179_hotkey_equip::view::form, None),
     entry(
@@ -179,7 +195,8 @@ const FORMS: &[FeatureForm] = &[
         crate::play::feature_local_account_achievements::view::form,
         Some(crate::play::feature_local_account_achievements::view::tick),
     )
-    .with_localized_captions(),
+    .with_localized_captions()
+    .idle_when(crate::play::feature_local_account_achievements::view::idle),
 ];
 
 impl FeatureForm {
@@ -190,6 +207,11 @@ impl FeatureForm {
 
     const fn suspend_while(mut self, predicate: fn(&Mailbox) -> bool) -> Self {
         self.suspend = Some(predicate);
+        self
+    }
+
+    const fn idle_when(mut self, idle: Idle) -> Self {
+        self.idle = Some(idle);
         self
     }
 
@@ -265,6 +287,10 @@ impl PlayLink {
         let mailbox = lock(&self.mailbox);
         let (open, pending, fields, text) = (built.snapshot)(&mailbox);
         let suspended = open && form.is_suspended(&mailbox);
+        let idle = form
+            .idle
+            .filter(|_| open)
+            .map_or_else(Vec::new, |idle| idle(&mailbox));
         #[cfg(bevy_shell)]
         let cooldown_cursor = if open && built.title == FeatureForm::COOLDOWN_TRACKER_TITLE {
             crate::play::feature_0117_boss_encounter::input::cooldown_cursor(
@@ -284,6 +310,7 @@ impl PlayLink {
                 && (built.title != crate::play::feature_0149_raid_schedule::view::TITLE
                     || mailbox.properties.raid_schedule.announcements.is_some()),
             pending,
+            idle,
             fields,
             text,
             #[cfg(bevy_shell)]

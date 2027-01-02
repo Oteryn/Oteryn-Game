@@ -215,6 +215,26 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
     }
 }
 
+/// The page buttons without a page behind them, once a page tells where the list ends.
+pub(in crate::play) fn idle(mailbox: &crate::play::mailbox::Mailbox) -> Vec<usize> {
+    let panel = &mailbox.achievements;
+    let (previous, next) = if panel.catalog.ready {
+        let shown = panel
+            .catalog
+            .page
+            .saturating_add(1)
+            .saturating_mul(ACCOUNT_ACHIEVEMENTS_PAGE_ROWS);
+        (panel.catalog.page > 0, shown < shown_rows(panel).len())
+    } else if panel.page.is_none() {
+        return Vec::new();
+    } else {
+        // The buttons ask for nothing while the whole list is collected.
+        let single = !panel.catalog.enabled;
+        (single && panel.has_previous(), single && panel.has_next())
+    };
+    crate::play::feature_0115_mail::view::form::idle_pages(previous, next)
+}
+
 /// Resume collecting when the window opens with a partial list.
 pub(in crate::play) fn tick(
     mailbox: &mut crate::play::mailbox::Mailbox,

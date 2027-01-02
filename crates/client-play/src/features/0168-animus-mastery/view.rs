@@ -6,6 +6,15 @@ impl PlayLink {
     }
 }
 
+/// The page buttons without a page behind them, once a page tells where the list ends.
+pub(in crate::play) fn idle(mailbox: &crate::play::mailbox::Mailbox) -> Vec<usize> {
+    let panel = &mailbox.animus;
+    if !panel.loaded {
+        return Vec::new();
+    }
+    crate::play::feature_0115_mail::view::form::idle_pages(panel.has_previous(), panel.has_next())
+}
+
 /// Animus Mastery pages for the shared frontend.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use oteryn_client_ui::animus_mastery::{Intent, panel_text};

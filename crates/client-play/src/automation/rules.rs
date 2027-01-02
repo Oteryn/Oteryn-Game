@@ -266,6 +266,7 @@ const NO_PRESS: &[(&[&str], &str)] = &[
             "usuń",
             "wyczyść",
             "resetuj",
+            "wyzeruj",
             "zniszcz",
         ],
         "it takes something away",
@@ -537,8 +538,20 @@ mod tests {
     #[test]
     fn buttons_that_spend_confirm_or_delete_are_not_pressed() {
         for caption in [
-            "Buy", "Sell all", "Accept", "Ok", "Delete", "Log Out", "Claim", "Kup", "Usuń", "x",
-            "250", "",
+            "Buy",
+            "Sell all",
+            "Accept",
+            "Ok",
+            "Delete",
+            "Log Out",
+            "Claim",
+            "Kup",
+            "Usuń",
+            "x",
+            "250",
+            "",
+            "Reset session",
+            "Wyzeruj sesję",
         ] {
             assert!(leave_caption(caption).is_some(), "{caption}");
         }
