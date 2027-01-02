@@ -51,9 +51,12 @@ test(/monk_save::postgres_tests::quest_catalogue_chests(::quest_catalogue_chests
 test-group = "dispatch-world-postgres"
 threads-required = 2
 
+# Isolate deadline-sensitive loot and reward commits from concurrent World boots.
 # Cold pinned World boots need the full runner while the compiler and map loader run.
 [[profile.default.overrides]]
 filter = '''
+test(=gameplay_transport::monk_save::postgres_tests::shards_research_journey::nihakas_omens_open_kusumas_room_and_only_her_defeat_earns_the_wedding_reward) |
+test(=gameplay_transport::monk_save::postgres_tests::quest_full_royal_costume_outfits_quest::royal_costume_donations_through_crown) |
 test(/monk_save::postgres_tests::m09_treasure_rewards::/) |
 test(=gameplay_transport::monk_save::postgres_tests::qcx_rotten_blood::passive_rotten_charge_advances_after_twenty_seconds) |
 test(=gameplay_transport::monk_save::postgres_tests::qcx_rotten_blood::torkada_expedition_dialogue_grants_the_temple_blessing)
