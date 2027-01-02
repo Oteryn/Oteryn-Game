@@ -113,6 +113,39 @@ pub fn page(
     )
 }
 
+/// One button for every hazard level the server unlocked.
+pub(super) fn levels(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    generation: u64,
+    unlocked: u8,
+) {
+    if unlocked == 0 {
+        return;
+    }
+    label(
+        commands,
+        skins,
+        parent,
+        caption("Choose a hazard level:", "Wybierz poziom zagrożenia:"),
+        GREY,
+    );
+    let buttons = node(
+        commands,
+        parent,
+        sheet::styled("bosstiary.encounter.buttons", Node { ..row(0.) }),
+    );
+    for level in 1..=unlocked {
+        let action = Action {
+            generation,
+            kind: Kind::Hazard(level),
+        };
+        // Twelve of them fill one line.
+        button(commands, skins, buttons, (&level.to_string(), 30.), action);
+    }
+}
+
 fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands: Commands) {
     if let Some(row) = state.rows[SLOT_LISTS].0.get(event.index) {
         label(

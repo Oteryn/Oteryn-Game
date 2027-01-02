@@ -8,6 +8,10 @@ struct Weather {
     state: vec4<f32>,
     // The light of the world without lamps.
     ambient: vec4<f32>,
+    // The place of the first bit of `dry`, in the same tiles as `place`.
+    roofs: vec4<f32>,
+    // A set bit is a tile under a roof: a number holds a row of 32 tiles.
+    dry: array<vec4<u32>, 4>,
 }
 
 // 2 is the group that Bevy gives the material of a 2D mesh.
@@ -146,6 +150,16 @@ fn rain(pixel: vec2<f32>, time: f32, strength: f32) -> vec4<f32> {
     return over(back, vec4<f32>(0.60, 0.70, 0.85, drop));
 }
 
+// Whether the tile of this pixel lies under a roof.
+fn sheltered(pixel: vec2<f32>) -> bool {
+    let tile = vec2<i32>(floor(pixel / TILE)) - vec2<i32>(weather.roofs.xy);
+    if tile.x < 0 || tile.x > 31 || tile.y < 0 || tile.y > 15 {
+        return false;
+    }
+    let row = weather.dry[tile.y / 4][tile.y % 4];
+    return ((row >> u32(tile.x)) & 1u) == 1u;
+}
+
 // Location 2 is the texture coordinate of Bevy's own vertex shader of a 2D mesh.
 @fragment
 fn fragment(@location(2) uv: vec2<f32>) -> @location(0) vec4<f32> {
@@ -154,6 +168,9 @@ fn fragment(@location(2) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let time = weather.state.z;
     let at = weather.place.xy + uv * weather.place.zw;
     let pixel = floor(at * TILE);
+    if sheltered(pixel) {
+        return vec4<f32>(0.0);
+    }
     var seen = vec4<f32>(0.0);
     if sky == FOG {
         // Two sheets that pass each other tear open and close again.

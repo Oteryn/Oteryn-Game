@@ -22,6 +22,48 @@ impl Scene {
                     .is_some_and(|tile| !tile.under.is_empty() || !tile.over.is_empty())
         })
     }
+    /// The tiles of the view, and `margin` more on every side, whose floor on the screen has
+    /// terrain on a floor above it. The server also sends the floors that are cut away, so a room
+    /// counts while its roof is not drawn. A drawn roof itself lies open.
+    #[must_use]
+    pub fn sheltered_tiles(&self, margin: i32) -> Vec<TileCoord> {
+        let Some(anchor) = self.anchor else {
+            return Vec::new();
+        };
+        // The deepest floor first.
+        let floors = self.world.all_draw_floors();
+        let filled = |floor: i16, x: i32, y: i32| {
+            self.world
+                .floor_tile(floor, x, y)
+                .is_some_and(|tile| !tile.under.is_empty() || !tile.over.is_empty())
+        };
+        let sheltered = |tile: &TileCoord| {
+            let x = tile.x.saturating_add(anchor.x);
+            let y = tile.y.saturating_add(anchor.y);
+            let Some(shown) = floors
+                .iter()
+                .copied()
+                .filter(|floor| *floor >= self.world.first_visible_floor)
+                .rev()
+                .find(|floor| filled(*floor, x, y))
+            else {
+                return false;
+            };
+            // Every floor up is drawn one tile further north west.
+            floors.iter().any(|floor| {
+                let up = i32::from(shown) - i32::from(*floor);
+                up > 0 && filled(*floor, x.saturating_sub(up), y.saturating_sub(up))
+            })
+        };
+        let origin = self.view.origin();
+        let along = |start: i32, tiles: u32| {
+            start.saturating_sub(margin)..start.saturating_add(tiles as i32).saturating_add(margin)
+        };
+        along(origin.y, self.view.rows())
+            .flat_map(|y| along(origin.x, self.view.columns()).map(move |x| TileCoord::new(x, y)))
+            .filter(sheltered)
+            .collect()
+    }
     pub(crate) fn set_floor_separator(&mut self, value: u8) -> Result<(), BatchError> {
         if self.floor_separator != value {
             self.floor_separator = value;

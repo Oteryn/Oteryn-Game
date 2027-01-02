@@ -60,8 +60,12 @@ pub struct Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Request(Intent),
+    /// Chooses this hazard level.
+    Hazard(u8),
     Difficulty,
-    Page { forward: bool },
+    Page {
+        forward: bool,
+    },
     Select(usize),
     Remove(usize),
 }
@@ -284,8 +288,9 @@ fn project(
                 }
             }
             Model::NoSlots => slots::refused(&mut commands, &skins, page.main, generation),
-            Model::Encounter(encounter) => {
-                paragraph(&mut commands, &skins, page.main, encounter.as_str());
+            Model::Encounter { text, unlocked } => {
+                paragraph(&mut commands, &skins, page.main, text.as_str());
+                encounter::levels(&mut commands, &skins, page.main, generation, *unlocked);
             }
         }
         state.model = Some(model);

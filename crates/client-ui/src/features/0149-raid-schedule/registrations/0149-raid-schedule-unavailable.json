@@ -4,10 +4,9 @@
   "id": "0149-raid-schedule-unavailable",
   "status": "unsupported",
   "commands": [
-    172,
     173
   ],
-  "reason": "The server routes only query 171; subscription and acknowledgement have no client-usable server handlers or protocol codecs.",
+  "reason": "The server routes acknowledgement 173, but it only forgets the delivered revision: it repeats or withholds no notice, and the client has nothing to show for it.",
   "not_applicable": {
     "settings": "No persistent settings."
   }
