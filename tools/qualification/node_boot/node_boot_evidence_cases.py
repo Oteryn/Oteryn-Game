@@ -9,6 +9,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from node_boot_test_support import HERE, RUN_TEXT, bash, function, load
 
@@ -368,6 +369,17 @@ class CloudRunSummaryTests(unittest.TestCase):
                 for test, found in resolved:
                     self.assertEqual(len(found), 1, test)
                     self.assertTrue(found[0][0].startswith('oteryn-'))
+
+    def test_a_replay_in_a_window_crate_is_built_with_its_window_feature(self):
+        # Without the feature the crate is empty on Linux and the replay runs zero tests.
+        replay = load('client_replay')
+        with patch.dict(os.environ, clear=False):
+            os.environ.pop('NODE_BOOT_LIBTEST', None)
+            for row, features in (('S11.client', ['--features', 'bevy-shell']), ('N03.client', [])):
+                with self.subTest(row=row):
+                    [(test, [(package, _)])] = replay.replay_targets()[row]
+                    command, _ = replay.replay_command(package, test)
+                    self.assertEqual(command[4:], [package, *features, '--lib', test, '--', '--nocapture'])
 
     def test_every_selected_client_row_has_exactly_one_replay_definition(self):
         # The registry test covers the listed rows; this one starts from the rows a run selects.
