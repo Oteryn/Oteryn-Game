@@ -27,9 +27,9 @@ pub(super) struct PresentationCache {
     assets: Option<Arc<Mutex<Assets>>>,
     graphics: Option<Arc<TibiaGraphics>>,
     icon_cells: Option<HudIconCells>,
-    /// The mark of an NPC from the player's own pictures, and its atlas cell.
-    pub(super) npc_mark: Option<Vec<u8>>,
-    npc_cell: Option<u16>,
+    /// The marks of NPCs from the player's own pictures, and their atlas cells.
+    pub(super) npc_marks: crate::play::NpcMarks,
+    npc_cells: [Option<u16>; 6],
     attempted: bool,
     store: Option<CellStore>,
     /// The atlas the store began with, if it was not the builtin one.
@@ -86,7 +86,7 @@ impl PresentationCache {
             self.visuals.clear();
             self.item_looks.clear();
             self.icon_cells = None;
-            self.npc_cell = None;
+            self.npc_cells = [None; 6];
             #[cfg(bevy_shell)]
             {
                 self.items.clear();
@@ -174,11 +174,13 @@ impl PresentationCache {
         if self.icon_cells.is_none() {
             self.icon_cells = self.append_icons();
         }
-        if self.npc_cell.is_none()
-            && let Some(mark) = self.npc_mark.take()
-        {
-            self.npc_cell = self.append_kept(&mark);
-            self.npc_mark = Some(mark);
+        for index in 0..self.npc_cells.len() {
+            if self.npc_cells[index].is_none()
+                && let Some(mark) = self.npc_marks[index].take()
+            {
+                self.npc_cells[index] = self.append_kept(&mark);
+                self.npc_marks[index] = Some(mark);
+            }
         }
     }
 
@@ -187,8 +189,8 @@ impl PresentationCache {
         if !self.attempted {
             self.attempted = true;
             #[cfg(bevy_shell)]
-            if self.npc_mark.is_none() {
-                self.npc_mark = crate::play::npc_mark();
+            if self.npc_marks.iter().all(Option::is_none) {
+                self.npc_marks = crate::play::npc_marks();
             }
             #[cfg(not(any(test, feature = "test-support")))]
             let pins = oteryn_client_assets::tibia_graphics::GraphicsPins::default();

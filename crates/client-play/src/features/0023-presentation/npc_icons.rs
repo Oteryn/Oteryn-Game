@@ -1,6 +1,6 @@
 //! The small pictures over an NPC: one for each of its services, and the mark of its quest.
 use crate::scene::paint_picture;
-use oteryn_renderer::{AtlasImage, BatchError, SpriteBatch};
+use oteryn_renderer::{AtlasImage, BatchError, QuadInstance, SpriteBatch};
 use oteryn_session::NpcServiceIcon;
 
 /// A set of services, one bit for each.
@@ -55,7 +55,7 @@ type QuestPicture = [&'static [u8; QUEST_PX[0]]; QUEST_PX[1]];
 /// The row of services from the upper left corner of the bar, where the speech bubble is, and the
 /// way from one to the next, in interface pixels.
 const SERVICES_AT: [f32; 2] = [27., 5.];
-const SERVICE_STEP: f32 = 17.;
+const SERVICE_STEP: f32 = 19.;
 /// The quest mark is over the middle of the bar, above the line of the name.
 const QUEST_AT: [f32; 2] = [9., -36.];
 /// At the upper edge of the map the quest mark has no room there, and is left of the bar.
@@ -216,6 +216,44 @@ const fn service_picture(service: Services) -> &'static ServicePicture {
     }
 }
 
+/// Where the player's own pictures have a service: a speech bubble for it, and none for a bank.
+const fn own_service(service: Services) -> Option<usize> {
+    match service {
+        Services::TRADE => Some(1),
+        Services::TRAVEL => Some(2),
+        Services::HIRELING => Some(3),
+        _ => None,
+    }
+}
+
+const fn own_quest(quest: QuestMark) -> usize {
+    match quest {
+        QuestMark::Offer => 4,
+        QuestMark::HandIn => 5,
+    }
+}
+
+/// Draws the 32x32 cell of one of the player's own pictures; `false` without a usable one.
+pub(super) fn own_picture(
+    batch: &mut SpriteBatch,
+    atlas: &AtlasImage,
+    cell: Option<u16>,
+    position: [f32; 2],
+    side: f32,
+) -> Result<bool, BatchError> {
+    let Some(cell) = cell.filter(|cell| u32::from(*cell) < atlas.cell_count()) else {
+        return Ok(false);
+    };
+    if batch.len() < oteryn_renderer::MAX_BATCH_QUADS {
+        batch.push_quad(QuadInstance {
+            position,
+            size: [side; 2],
+            uv: atlas.uv_rect(cell)?,
+        })?;
+    }
+    Ok(true)
+}
+
 const fn quest_picture(quest: QuestMark) -> &'static QuestPicture {
     match quest {
         QuestMark::Offer => &OFFER,
@@ -223,12 +261,14 @@ const fn quest_picture(quest: QuestMark) -> &'static QuestPicture {
     }
 }
 
-/// Draws the services in one row right of the bar, and the quest mark above the name.
+/// Draws the services in one row right of the bar, and the quest mark above the name. `own` holds
+/// the cells of the player's own pictures, which are drawn in place of the built-in ones.
 pub(super) fn draw(
     batch: &mut SpriteBatch,
     atlas: &AtlasImage,
     services: Services,
     quest: Option<QuestMark>,
+    own: &[Option<u16>; 6],
     bar: [f32; 2],
     scale: f32,
 ) -> Result<(), BatchError> {
@@ -236,6 +276,10 @@ pub(super) fn draw(
     for (index, service) in services.each().enumerate() {
         let rows = service_picture(service);
         let place = at([SERVICES_AT[0] + SERVICE_STEP * index as f32, SERVICES_AT[1]]);
+        let cell = own_service(service).and_then(|index| own[index]);
+        if own_picture(batch, atlas, cell, place, 32. * scale)? {
+            continue;
+        }
         let texel = |x: usize, y: usize| levels(rows[y][x]);
         paint_picture(batch, atlas, [SERVICE_PX; 2], texel, place, scale)?;
     }
@@ -247,6 +291,10 @@ pub(super) fn draw(
         } else {
             above
         };
+        // The player's own quest marks are eleven pixels large, and are drawn twice as large.
+        if own_picture(batch, atlas, own[own_quest(quest)], place, 64. * scale)? {
+            return Ok(());
+        }
         let texel = |x: usize, y: usize| levels(rows[y][x]);
         paint_picture(batch, atlas, QUEST_PX, texel, place, scale)?;
     }
@@ -285,7 +333,7 @@ mod tests {
     ) -> Result<[f32; 4], Box<dyn std::error::Error>> {
         let world = crate::map::World::builtin()?;
         let mut batch = SpriteBatch::new();
-        draw(&mut batch, world.atlas(), services, quest, bar, scale)?;
+        draw(&mut batch, world.atlas(), services, quest, &[None; 6], bar, scale)?;
         let edges: Vec<[f32; 4]> = batch
             .instances()
             .iter()
@@ -373,6 +421,35 @@ mod tests {
             assert!(mark[1] >= bar[1] + 4. && mark[2] <= bar[0]);
             bounds(EVERY, Some(quest), bar, 1.)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_players_own_pictures_take_the_places_of_the_built_in_ones()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let world = crate::map::World::builtin()?;
+        let atlas = world.atlas();
+        let own = [0, 1, 2, 3, 4, 5].map(Some);
+        let services = Services(Services::TRADE.0 | Services::TRAVEL.0 | Services::HIRELING.0);
+        let mut batch = SpriteBatch::new();
+        draw(&mut batch, atlas, services, Some(QuestMark::HandIn), &own, BAR, 1.)?;
+        let drawn: Vec<_> = batch.instances().iter().map(|quad| (quad.position, quad.uv)).collect();
+        let left = BAR[0] + SERVICES_AT[0];
+        let top = BAR[1] + SERVICES_AT[1];
+        let expected = [
+            ([left, top], 1),
+            ([left + SERVICE_STEP, top], 2),
+            ([left + 2. * SERVICE_STEP, top], 3),
+            ([BAR[0] + QUEST_AT[0], BAR[1] + QUEST_AT[1]], 5),
+        ];
+        assert_eq!(drawn.len(), expected.len());
+        for (drawn, (place, cell)) in drawn.into_iter().zip(expected) {
+            assert_eq!(drawn, (place, atlas.uv_rect(cell)?));
+        }
+        // A bank has no picture of the player's own.
+        let mut bank = SpriteBatch::new();
+        draw(&mut bank, atlas, Services::BANK, None, &own, BAR, 1.)?;
+        assert!(bank.len() > 1);
         Ok(())
     }
 }

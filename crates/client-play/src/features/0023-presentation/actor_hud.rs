@@ -53,8 +53,8 @@ pub(super) struct Options {
     scale: u16,
     age: std::time::Duration,
     icon_cells: Option<HudIconCells>,
-    /// The player's own picture of the NPC mark.
-    pub(super) npc_cell: Option<u16>,
+    /// The player's own pictures of the NPC marks.
+    pub(super) npc_cells: [Option<u16>; 6],
     /// How far each actor still is from the tile it stepped on.
     pub(super) offsets: std::collections::BTreeMap<EntityRef, [f32; 2]>,
     /// The upper left corner of the bar of each actor, and of the last bar of the player.
@@ -75,7 +75,7 @@ impl Options {
             other_health: preferences.other_hud_enabled && preferences.hud_other_health,
             age,
             icon_cells,
-            npc_cell: None,
+            npc_cells: [None; 6],
             offsets: std::collections::BTreeMap::new(),
             bars: std::collections::BTreeMap::new(),
             own_bar: [0.; 2],
@@ -116,14 +116,7 @@ fn npc_mark(
     [x, y]: [f32; 2],
     scale: f32,
 ) -> Result<(), BatchError> {
-    if let Some(cell) = cell.filter(|cell| u32::from(*cell) < atlas.cell_count()) {
-        if batch.len() < oteryn_renderer::MAX_BATCH_QUADS {
-            batch.push_quad(QuadInstance {
-                position: [x, y],
-                size: [32.0 * scale; 2],
-                uv: atlas.uv_rect(cell)?,
-            })?;
-        }
+    if npc_icons::own_picture(batch, atlas, cell, [x, y], 32.0 * scale)? {
         return Ok(());
     }
     let dot = 2.0 * scale;
@@ -245,10 +238,10 @@ pub(super) fn draw(
         if options.npc && entity.kind == EntityKind::Npc {
             let services = Services::of(entity.display_name.and_then(|name| name.npc_service));
             if services.is_empty() {
-                npc_mark(batch, view, atlas, options.npc_cell, icon(SKULL_AT), scale)?;
+                npc_mark(batch, view, atlas, options.npc_cells[0], icon(SKULL_AT), scale)?;
             }
             // PARTIAL: the server does not name the quests of an NPC yet.
-            npc_icons::draw(batch, atlas, services, None, bar, scale)?;
+            npc_icons::draw(batch, atlas, services, None, &options.npc_cells, bar, scale)?;
         }
         if options.own.map_or(tile == own, |own| own == entity.entity) {
             fixed.push(start..batch.len());
@@ -336,7 +329,7 @@ mod health_tests {
         let absent = world.atlas().cell_count() as u16;
         for (cell, parts) in [(None, BUBBLE.len()), (Some(absent), BUBBLE.len()), (Some(0), 1)] {
             let mut options = Options::new(&preferences, 0, None, std::time::Duration::ZERO, false, None);
-            options.npc_cell = cell;
+            options.npc_cells[0] = cell;
             options.bars.insert(entity.entity, [100.0, 60.0]);
             let mut batch = SpriteBatch::new();
             draw(&mut batch, &view, world.atlas(), TileCoord::new(0, 0), &[entity], &[], &Default::default(), &[], options)?;
@@ -369,14 +362,14 @@ mod health_tests {
             let drawn = |preferences: &crate::play::ReferencePreferences| {
                 let mut options = Options::new(preferences, 0, None, std::time::Duration::ZERO, false, None);
                 // The player's own picture is only for an NPC that talks.
-                options.npc_cell = Some(0);
+                options.npc_cells[0] = Some(0);
                 options.bars.insert(entity.entity, [100.0, 60.0]);
                 let mut batch = SpriteBatch::new();
                 draw(&mut batch, &view, world.atlas(), TileCoord::new(0, 0), &[entity], &[], &Default::default(), &[], options)?;
                 Ok::<_, BatchError>(batch)
             };
             let mut expected = SpriteBatch::new();
-            npc_icons::draw(&mut expected, world.atlas(), Services::of(Some(service)), None, [100.0, 60.0], 1.)?;
+            npc_icons::draw(&mut expected, world.atlas(), Services::of(Some(service)), None, &[None; 6], [100.0, 60.0], 1.)?;
             assert!(!expected.is_empty());
             assert_eq!(drawn(&preferences)?.instances(), expected.instances(), "{service:?}");
             assert!(drawn(&hidden)?.is_empty());

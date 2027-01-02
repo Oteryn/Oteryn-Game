@@ -169,13 +169,34 @@ fn a_sheet_takes_every_part_or_none() -> TestResult {
 }
 
 #[test]
-fn the_mark_of_an_npc_is_the_first_cell_of_its_strip() -> TestResult {
+fn the_marks_of_an_npc_are_cells_of_their_strips() -> TestResult {
     let folder = tempfile::tempdir()?;
-    assert_eq!(super::talk_mark(&LocalArt::at(folder.path())), None);
+    assert_eq!(
+        super::marks_of(&LocalArt::at(folder.path())),
+        [const { None }; 6]
+    );
     write(folder.path(), super::NPC_MARKS)?;
-    let mark = super::talk_mark(&LocalArt::at(folder.path())).ok_or("no mark")?;
-    let at = |x: usize, y: usize| mark.get((y * 32 + x) * 4..(y * 32 + x) * 4 + 4);
-    assert_eq!(at(17, 17), Some(&[17, 17, 40, 255][..]));
-    assert_eq!(at(18, 0), Some(&[0; 4][..]));
+    let marks = super::marks_of(&LocalArt::at(folder.path()));
+    assert_eq!(
+        marks.each_ref().map(Option::is_some),
+        [true, true, true, true, false, false]
+    );
+    write(folder.path(), super::QUEST_MARKS)?;
+    let marks = super::marks_of(&LocalArt::at(folder.path()));
+    // Where each mark begins in its strip, and its side.
+    for (mark, (left, side)) in
+        marks
+            .iter()
+            .zip([(0, 18), (18, 18), (36, 18), (54, 18), (198, 11), (209, 11)])
+    {
+        let mark = mark.as_ref().ok_or("no mark")?;
+        let at = |x: usize, y: usize| mark.get((y * 32 + x) * 4..(y * 32 + x) * 4 + 4);
+        let last = side - 1;
+        assert_eq!(
+            at(last, last),
+            Some(&[(left + last) as u8, last as u8, 40, 255][..])
+        );
+        assert_eq!(at(side, 0), Some(&[0; 4][..]));
+    }
     Ok(())
 }

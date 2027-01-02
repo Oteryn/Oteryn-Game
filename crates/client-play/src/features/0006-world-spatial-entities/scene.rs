@@ -126,9 +126,9 @@ impl Scene {
         self.cache.hud_graphics()
     }
 
-    /// The atlas cell of an NPC's mark, when the player has the picture.
-    pub(crate) fn npc_cell(&self) -> Option<u16> {
-        self.cache.npc_cell()
+    /// The atlas cells of the marks of NPCs that the player has pictures of.
+    pub(crate) fn npc_cells(&self) -> [Option<u16>; 6] {
+        self.cache.npc_cells()
     }
 
     pub(crate) fn set_name_visibility(&mut self, visibility: [bool; 3]) {

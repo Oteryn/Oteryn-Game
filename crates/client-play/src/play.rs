@@ -168,17 +168,19 @@ mod audit_c10_tests;
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
 
-/// The player's own picture over NPCs that talk.
-static NPC_MARK: std::sync::OnceLock<fn() -> Option<Vec<u8>>> = std::sync::OnceLock::new();
+/// The player's own pictures over NPCs, 32x32 cells: an NPC that talks, trades, travels and serves in
+/// a house, a quest to take and a quest to hand in.
+pub type NpcMarks = [Option<Vec<u8>>; 6];
+static NPC_MARKS: std::sync::OnceLock<fn() -> NpcMarks> = std::sync::OnceLock::new();
 
 /// Called before the first map is drawn.
-pub fn set_npc_mark(mark: fn() -> Option<Vec<u8>>) {
-    let _ = NPC_MARK.set(mark);
+pub fn set_npc_marks(marks: fn() -> NpcMarks) {
+    let _ = NPC_MARKS.set(marks);
 }
 
 #[cfg(bevy_shell)]
-pub(crate) fn npc_mark() -> Option<Vec<u8>> {
-    NPC_MARK.get().and_then(|mark| mark())
+pub(crate) fn npc_marks() -> NpcMarks {
+    NPC_MARKS.get().map(|marks| marks()).unwrap_or_default()
 }
 
 #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
