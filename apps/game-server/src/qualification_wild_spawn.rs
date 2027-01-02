@@ -27,8 +27,11 @@ pub(crate) const DECLARATION: &str = "oteryn:qualification.spawn/thalom-rat-r1";
 #[cfg(test)]
 const RAT_KEY: &str = "canary:creature/rat";
 
-/// Spawn source ids of the `spawn` control command; the harness Rat keeps `u16::MAX`.
-const FIRST_COMMAND_SOURCE: u16 = 40_000;
+/// Spawn source ids of the `spawn` control command; the harness Rat keeps `u16::MAX`. The whole
+/// World fills the ids from zero to beyond 40,000, so the command counts down from the top.
+const FIRST_COMMAND_SOURCE: u16 = u16::MAX - 1;
+/// The command never takes more than this many ids.
+const LAST_COMMAND_SOURCE: u16 = 55_000;
 static NEXT_COMMAND_SOURCE: AtomicU16 = AtomicU16::new(FIRST_COMMAND_SOURCE);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,7 +90,7 @@ impl SpawnRefusal {
 pub(crate) fn next_command_source() -> Result<u16, SpawnRefusal> {
     NEXT_COMMAND_SOURCE
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
-            (next < u16::MAX - 1).then_some(next + 1)
+            (next > LAST_COMMAND_SOURCE).then_some(next - 1)
         })
         .map_err(|_| SpawnRefusal::Fence("qualification spawn sources exhausted".into()))
 }
@@ -314,9 +317,23 @@ pub(crate) async fn read_spawn_tiles(
     .map_err(|error| fence(format!("qualification spawn scope fence: {error:?}")))?;
     let mut eligible = Vec::with_capacity(plan.targets.len());
     for (position, target) in &plan.targets {
-        let items = crate::durability::spell_item_transaction::read_qualification_scope_tile_in_transaction(
-            tx, &owned, target,
-        ).await.map_err(|error| fence(format!("qualification spawn current Item tile: {error:?}")))?;
+        use crate::durability::spell_item_transaction::{
+            SpellItemError, read_qualification_scope_tile_in_transaction,
+        };
+        let items = match read_qualification_scope_tile_in_transaction(tx, &owned, target).await {
+            Ok(items) => items,
+            // Never place on an undecodable tile. Other adjacent cells are independent.
+            Err(SpellItemError::Rejected("unknown native Item temporal capability"))
+                if plan.targets.len() > 1 =>
+            {
+                continue;
+            }
+            Err(error) => {
+                return Err(fence(format!(
+                    "qualification spawn current Item tile: {error:?}"
+                )));
+            }
+        };
         if !items
             .items
             .iter()

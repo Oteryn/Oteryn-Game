@@ -684,9 +684,19 @@ async fn scenario(
         })
         .await
         .map_err(debug)?;
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
+    // The holder of the assignment above may still be on its way back.
+    let sessions = FreshAdmissionStore::from_root(h.root.clone());
+    let (current, _) = crate::gameplay_transport::rune_use_bridge::read_while_busy(
+        &h.root,
+        Some,
+        async || {
+            sessions
+                .current_session_at(deps.admitted.game_session_id)
+                .await
+        },
+    )
+    .await
+    .ok_or("current House session")?;
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);

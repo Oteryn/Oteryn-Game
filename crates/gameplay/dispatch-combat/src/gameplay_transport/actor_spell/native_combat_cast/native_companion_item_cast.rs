@@ -690,7 +690,7 @@ pub async fn read_corpse(
 ) -> Result<DurableCorpseReservation, SpellCastDisposition> {
     let reference = item_tx::current_top_corpse_definition_in_transaction(tx, authority, address)
         .await
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+        .map_err(|e| refused("corpse_top", SpellCastDisposition::TargetIllegal)(&e))?;
     let policy = content
         .item_policy(&reference.production_key, &reference.revision_ref)
         .ok_or(SpellCastDisposition::NotAvailable)?;
@@ -699,7 +699,7 @@ pub async fn read_corpse(
             .map_err(|_| SpellCastDisposition::NotAvailable)?;
     let corpse = item_tx::prepare_corpse_in_transaction(tx, authority, address, &definition)
         .await
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+        .map_err(|e| refused("corpse_row", SpellCastDisposition::TargetIllegal)(&e))?;
     #[cfg(any(test, feature = "test-support"))]
     crate::gameplay_transport::rune_use_bridge::test_faults::after_read(
         crate::gameplay_transport::rune_use_bridge::test_faults::Read::Corpse,

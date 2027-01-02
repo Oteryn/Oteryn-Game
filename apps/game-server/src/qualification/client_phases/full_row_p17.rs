@@ -160,7 +160,12 @@ fn private_messages(client: &mut DevClientSession) -> Vec<String> {
         .into_iter()
         .filter_map(|event| match event {
             oteryn_dev_client::SessionEvent::ChatLine(delta) => match delta.value {
-                ChatLine::Private { speaker_name, text } if speaker_name == "Game" => Some(text),
+                // The two login lines can still arrive after the cast was sent.
+                ChatLine::Private { speaker_name, text }
+                    if speaker_name == "Game" && !text.starts_with("Today's boosted ") =>
+                {
+                    Some(text)
+                }
                 _ => None,
             },
             _ => None,

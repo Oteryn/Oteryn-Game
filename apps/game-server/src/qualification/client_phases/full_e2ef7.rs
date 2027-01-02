@@ -2833,7 +2833,15 @@ async fn light_journey(
             loop {
                 let accelerated = std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some();
                 let result = if accelerated {
-                    tokio::time::timeout_at(deadline, client.receive()).await??
+                    tokio::time::timeout_at(deadline, client.receive())
+                        .await
+                        .map_err(|_| {
+                            format!(
+                                "{words}: no lower light within 8 s of the clock step: elapsed={:?} last_level={last_level} light={:?} own_updates={} server_sequence={}",
+                                qualification_elapsed(started, offset).saturating_sub(offline),
+                                client.light, client.own_updates, client.sequence
+                            )
+                        })??
                 } else {
                     client.receive().await?
                 };
@@ -3344,7 +3352,6 @@ async fn party_spell_journey(
     pair[0] = Some(connect_character(clients, 0xe4, 1).await?);
     pair[1] = Some(connect_character(clients, 0xe5, 0).await?);
     let (caster, peer) = pair_mut(pair)?;
-    let peer_session = peer.join_snapshot().game_session_id;
     for (client, previous, expected, position) in [
         (caster, sessions[0], saved[0], caster_start),
         (peer, sessions[1], saved[1], peer_start),
@@ -3363,11 +3370,16 @@ async fn party_spell_journey(
                 && now.mana - expected.mana < charge
         });
         // First entries may share the entry tile, but a saved position held by another actor
-        // gives the nearest free cell (CHAR-POSITION-0 §3.3), and the caster returned first.
+        // gives the nearest free cell (CHAR-POSITION-0 §3.3): the caster returned first, and a
+        // lost session of an earlier row stands there during its grace.
+        let held = client.world_entities().is_some_and(|entities| {
+            entities
+                .iter()
+                .any(|entry| tile(entry.position).is_ok_and(|cell| cell == position))
+        });
         let placed = at == position
-            || position == caster_start
+            || held
                 && at.floor == position.floor
-                && client.join_snapshot().game_session_id == peer_session
                 && at.x.abs_diff(position.x).max(at.y.abs_diff(position.y)) == 1;
         if !new_session || !kept || !placed || members != 0 {
             return Err(format!(

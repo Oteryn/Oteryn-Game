@@ -527,7 +527,21 @@ pub(super) async fn spawn_beside(
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let position = client.world_spatial().actor_position;
     evidence(&format!("FIXTURE_PLACEMENT row={row} fixture_hunt_position={position:?} target_race={key}"));
-    let target = parse_spawned_entity(&request_spawn(session, key.to_owned()).await?)?;
+    // The owner refuses while it moves or admits another actor; nothing was placed then.
+    let retry = tokio::time::Instant::now() + Duration::from_secs(5);
+    let answer = loop {
+        match request_spawn(session.clone(), key.to_owned()).await {
+            Err(error)
+                if (error == "holder_busy" || error.contains("no_free_tile"))
+                    && tokio::time::Instant::now() < retry =>
+            {
+                evidence(&format!("FIXTURE_RETRY row={row} step=spawn reason={error}"));
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            answer => break answer?,
+        }
+    };
+    let target = parse_spawned_entity(&answer)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let target = loop {
         if let Some(entity) = client.world_entities().and_then(|view| view.get(&target)).copied() {

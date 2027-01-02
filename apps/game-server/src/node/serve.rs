@@ -3831,6 +3831,13 @@ async fn control_loop(
                     "qualification_damage",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
+                (_, Some(request)) if request.starts_with(b"dismiss ") => (
+                    qualification_fixture::dismiss(config, spawn, &request)
+                        .await
+                        .unwrap_or_else(|| "rejected reason=creature_unavailable".to_owned()),
+                    "qualification_dismiss",
+                ),
+                #[cfg(any(test, feature = "qualification-spawn"))]
                 (_, Some(request)) if request.starts_with(b"inspect-forge ") => (
                     qualification_fixture::inspect_forge(config, spawn, &request)
                         .await
@@ -5168,6 +5175,13 @@ async fn boot_and_serve(
     let config = &material.config;
     boot_report::start(Step::Platform);
     let journal = journal_worker::prepare(config, &material.gameplay_chain);
+    journal_worker::check_further(
+        journal.as_ref(),
+        material
+            .further
+            .iter()
+            .map(channel_set::FurtherChannel::gameplay_chain),
+    )?;
     let (premium_client, stream_pullers) = prepare_platform_stream_clients(
         |key| std::env::var_os(key),
         material
@@ -5917,24 +5931,19 @@ async fn boot_and_serve(
         signalled,
     }));
     let catalogue = async {
-        channel_set::every(
-            channels
-                .iter()
-                .zip(&assignments)
-                .map(|(channel, assignment)| {
-                    Box::pin(public_house_catalogue::capture(
-                        root,
-                        authority,
-                        proof,
-                        material,
-                        assignment,
-                        reset_epoch,
-                        channel.house_catalogue.as_ref(),
-                    ))
-                })
-                .collect(),
-        )
-        .await;
+        // One row for the World (`game_public_house_catalogue_state`), so one capture.
+        if let Some(assignment) = assignments.first() {
+            Box::pin(public_house_catalogue::capture(
+                root,
+                authority,
+                proof,
+                material,
+                assignment,
+                reset_epoch,
+                first_channel.house_catalogue.as_ref(),
+            ))
+            .await;
+        }
         // Successful capture is no reason to end serving; keep the original
         // enforcement-owner exit authoritative while this auxiliary worker is idle.
         std::future::pending::<()>().await;

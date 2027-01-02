@@ -18,7 +18,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `adm-g16.md` | `bfb7caeecae88ddb837d821c2b9ccc6b64f4ba7a0eeee3e93468b41ccf514f33` |
 | `adm-g17.md` | `4e8d7652720882c92a497726104274584b9c5c1424c2487fd02a1fa8962b0903` |
 | `adm-g18.md` | `079f1dca740c13a7af8d621d47360ea5fe11798860ec5b37f421bd54743f22b2` |
-| `adm-g4r.md` | `c1aaea35aeedd7be55cb222900e0795d8e5a33c9c8f18b6034ce81543fe32acb` |
+| `adm-g4r.md` | `bcaa4d9586589c082c48f0a2736dd6604775d1a130937dd8880dc48ef71699a8` |
 | `adm-g7.md` | `d5d6b17bd8738f4c67016bed3d570f55fe5b8a955502b2949cbf1c41e32f16ee` |
 | `adm-g9.md` | `cefe7c3b25379242f685eed3b232de17ce068a7d7822c5587ff949e652b5a3cb` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |

@@ -920,12 +920,22 @@ async fn ring_lifecycle(
             .all(|entry| entry.slot != items::EquipmentSlot::Ring);
         (ring_slot_empty && count + 1 == previous).then_some(())
     };
-    wait(
+    let expired = wait(
         client,
         deadline.saturating_duration_since(tokio::time::Instant::now()),
         retired,
     )
-    .await?;
+    .await;
+    if let Err(error) = expired {
+        let worn = equipped(client, active);
+        let timer = match worn {
+            Some(handle) => format!("{:?}", inspect_timer(client, handle, 0).await),
+            None => "not worn".into(),
+        };
+        return Err(
+            format!("restored budget={remaining}ms; timer after it={timer}; {error}").into(),
+        );
+    }
     let retirement_sequence = client.last_server_sequence();
     let retired_at: Option<i64> = sqlx::query_scalar(
         "SELECT w.committed_at FROM game_character_equipment_receipts r

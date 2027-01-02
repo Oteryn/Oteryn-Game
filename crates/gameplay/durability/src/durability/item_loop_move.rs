@@ -437,12 +437,15 @@ fn loop_error(error: LoopError) -> std::result::Result<LoopMoveRefusal, Durabili
         {
             Ok(LoopMoveRefusal::Rejected)
         }
-        LoopError::Database(error) => match DurabilityError::from(error) {
-            retry @ DurabilityError::Database(super::SqlxFailureClass::RetryableStatement) => {
-                Err(retry)
+        LoopError::Database(error) => {
+            let cause = error.to_string();
+            match DurabilityError::from(error) {
+                retry @ DurabilityError::Database(super::SqlxFailureClass::RetryableStatement) => {
+                    Err(retry)
+                }
+                _ => Err(super::db::pass_refused(&cause)),
             }
-            _ => Err(DurabilityError::Unavailable),
-        },
+        }
         LoopError::Durability(error) => Err(error),
     }
 }
@@ -3073,7 +3076,7 @@ impl DurabilityRoot {
         }
         let record = recovery
             .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+            .map_err(|error| super::db::pass_refused(&error))?;
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, hops, current, reprove, ground_at);

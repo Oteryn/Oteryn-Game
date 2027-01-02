@@ -13,14 +13,16 @@
 //! One shared session serves the whole sweep and restores low health using the classed build. A creature that cannot be killed within the bound
 //! gets `kill FAIL cause=deadline`; the sweep releases the target and moves on.
 //!
-//! Rows per species: `CS.<key>.spawn|kill|xp|corpse|loot|full`. `spawn` carries the node answer, or
-//! the rejected token with cause=precondition. A FAIL row makes `run` return Err, which `journeys`
+//! Rows per species: `CS.<key>.spawn|look|follow|battle_look|kill|xp|corpse|corpse_look|loot|full`.
+//! `battle_look` is SKIPPED when the first blow already killed the creature.
+//! `spawn` carries the node answer, or the rejected token with cause=precondition. A FAIL row makes
+//! `run` return Err, which `journeys`
 //! propagates with `?`, so the node-boot stage exits non-zero.
 //! XP oracle: the authored `experience` through the server's own
 //! `crates/gameplay/characters/src/hunting_experience.rs:13 hunting_experience` (called from
 //! `crates/gameplay/durability/src/durability/party_kill_xp.rs:369`), with no prey, the observed daily boost, full
 //! stamina and Premium only when `npc_sweep` is also selected (provision_stack.sh grants it to the
-//! sweep Account then) for a solo level-100 kill (`animus_mastery_experience` adds nothing without
+//! sweep Account then) for a solo level-1000 kill (`animus_mastery_experience` adds nothing without
 //! mastery, `crates/gameplay/combat/src/combat/death_reward.rs:939`).
 //! Loot oracle: the authored loot table. `crates/gameplay/items/src/loot_plan.rs:370 roll_entries`
 //! draws each entry independently with a 95..105% chance factor (`loot_factor_percent`), so an empty
@@ -37,8 +39,21 @@ use std::collections::BTreeSet;
 
 const BATCH_VARIABLE: &str = "OTERYN_E2E_CREATURE_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
-const STEPS: [&str; 5] = ["spawn", "kill", "xp", "corpse", "loot"];
-const SWEEP_LEVEL: u32 = 100;
+const STEPS: [&str; 9] = [
+    "spawn",
+    "look",
+    "kill",
+    "xp",
+    "corpse",
+    "corpse_look",
+    "loot",
+    "follow",
+    "battle_look",
+];
+const HUNTER_LEVEL: u32 = 1000;
+const HUNTER_WEAPON: u32 = full_row_p11::WEAPON_ID;
+const GROUNDS: usize = 40;
+const GROUND_REACH: u16 = 400;
 const SWEEP_CHARACTER: usize = 0;
 /// A full stamina bar in minutes (`composed_admission/vitals.rs:191`); no hunting time passes first.
 const FULL_STAMINA_MINUTES: i32 = 2520;
@@ -102,7 +117,7 @@ struct Tally {
 /// The rows of one species; each step is emitted once.
 struct Rows<'a> {
     short: &'a str,
-    emitted: [bool; 5],
+    emitted: [bool; STEPS.len()],
     lap: std::time::Instant,
     counts: Tally,
 }
@@ -111,7 +126,7 @@ impl<'a> Rows<'a> {
     fn new(short: &'a str) -> Self {
         Self {
             short,
-            emitted: [false; 5],
+            emitted: [false; STEPS.len()],
             lap: std::time::Instant::now(),
             counts: Tally::default(),
         }
@@ -200,6 +215,8 @@ fn failure(step: &'static str, cause: &'static str, detail: impl std::fmt::Displ
 
 struct Definition {
     name: String,
+    /// What LOOK shows after "You see": the name with its article.
+    inspection: String,
     experience: u64,
     reward_boss: bool,
 }
@@ -297,6 +314,11 @@ fn definitions(root: &Path) -> TestResult<BTreeMap<String, (Definition, Option<S
             (
                 Definition {
                     name: name.to_owned(),
+                    inspection: profile["details"]["inspection"]
+                        .as_str()
+                        .filter(|text| !text.trim().is_empty())
+                        .unwrap_or(name)
+                        .to_owned(),
                     experience: profile["experience"].as_u64().unwrap_or(0),
                     reward_boss: profile["details"]["system_eligibility"]["reward_boss"]
                         .as_bool()
@@ -434,7 +456,18 @@ pub(super) async fn run(
     let items = provisioning::item_index()?;
     let mut tally = Tally::default();
     let mut seconds = Vec::new();
-    let mut session: Option<DevClientSession> = None;
+    let mut hunter = Hunter {
+        session: None,
+        built: false,
+        grounds: hunting_grounds(world),
+        next: 0,
+        fighting: None,
+    };
+    evidence(&format!(
+        "creature_sweep grounds={} first={:?}",
+        hunter.grounds.len(),
+        hunter.grounds.first()
+    ));
     for key in &keys[start..end] {
         let (definition, table) = &definitions[key.as_str()];
         let loot = match table {
@@ -459,6 +492,7 @@ pub(super) async fn run(
             short: token(key.strip_prefix("oteryn:creature.").unwrap_or(key)),
             definition: Some(Definition {
                 name: definition.name.clone(),
+                inspection: definition.inspection.clone(),
                 experience: definition.experience,
                 reward_boss: definition.reward_boss,
             }),
@@ -478,7 +512,7 @@ pub(super) async fn run(
                     &items,
                     rewards,
                     &species,
-                    &mut session,
+                    &mut hunter,
                     &mut tally,
                 )
                 .await;
@@ -491,18 +525,19 @@ pub(super) async fn run(
             // The watchdog dropped the row before it could count itself, possibly
             // inside a command: the next species needs a fresh admission.
             tally.fail += 1;
-            drop(session.take());
+            hunter.abandon().await;
         }
         seconds.push(started.elapsed().as_secs_f64());
     }
-    if let Some(mut client) = session.take()
-        && let Err(error) = release(&mut client).await
-    {
-        tally.fail += 1;
-        evidence(&format!(
-            "creature_sweep release_failed error={}",
-            token(&error.to_string())
-        ));
+    if let Some(mut client) = hunter.session.take() {
+        let released = release(&mut client, Duration::from_secs(930)).await;
+        if !matches!(released, Ok(true)) {
+            tally.fail += 1;
+            evidence(&format!(
+                "creature_sweep release_failed answer={}",
+                token(&format!("{released:?}"))
+            ));
+        }
     }
     let mean = seconds.iter().sum::<f64>() / seconds.len().max(1) as f64;
     evidence(&format!(
@@ -528,37 +563,270 @@ async fn sweep_species(
     items: &crate::content::item_ref::ItemDefinitionIndex,
     rewards: &CreatureRewardTable,
     species: &Species,
-    session: &mut Option<DevClientSession>,
+    hunter: &mut Hunter,
     tally: &mut Tally,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let mut rows = Rows::new(&species.short);
     if let Err(stop) = Box::pin(hunt(
-        clients, world, items, rewards, species, session, &mut rows,
+        clients, world, items, rewards, species, hunter, &mut rows,
     ))
     .await
     {
         rows.fail(stop.step, stop.cause, &stop.detail);
         rows.block_rest(stop.step);
         // A hunt can stop mid-fight or mid-command: the next species needs a fresh admission.
-        *session = None;
+        hunter.abandon().await;
     }
+    hunter.fighting = None;
     rows.finish(started, tally, evidence)
 }
 
-/// The sweep owns a dedicated classed Character and carries its progression between hunts.
-async fn ready(
-    clients: &SeamClients<'_>,
-    world: &BundleWorld,
-    session: &mut Option<DevClientSession>,
-) -> TestResult {
+/// The sweep owns one hunter. After a hunt that failed, its creature may still live beside the
+/// hunter, so the next species starts on fresh ground instead of behind it.
+async fn ready(clients: &SeamClients<'_>, world: &BundleWorld, hunter: &mut Hunter) -> TestResult {
+    let session = &mut hunter.session;
     if session.is_none() {
+        if !hunter.built {
+            let mut built = prepare_hunter(clients, SWEEP_CHARACTER).await?;
+            harness_support::seed_logout(&mut built).await?;
+            drop(built);
+            hunter.built = true;
+        }
+        let ground = *hunter
+            .grounds
+            .get(hunter.next % hunter.grounds.len().max(1))
+            .ok_or("no hunting ground")?;
+        hunter.next += 1;
+        character_prep::place_released_character(
+            clients,
+            SWEEP_CHARACTER,
+            "creature_sweep",
+            ground,
+            "fresh-ground",
+        )
+        .await?;
         *session = Some(connect_character(clients, 0x80, SWEEP_CHARACTER).await?);
     }
-    prepare_player(clients, session).await?;
+    if !armed(session.as_ref().ok_or("session absent")?)? {
+        // A death can take the kit.
+        let client = session.take().ok_or("session absent")?;
+        *session = Some(arm_hunter(client, clients, SWEEP_CHARACTER).await?);
+    }
+    let (health, max_health, max_mana) = session
+        .as_ref()
+        .and_then(DevClientSession::actor_vitals)
+        .map(|vitals| (vitals.health, vitals.max_health, vitals.max_mana))
+        .ok_or("hunter vitals absent")?;
+    if health.saturating_mul(2) < max_health {
+        let mut client = session.take().ok_or("session absent")?;
+        harness_support::seed_logout(&mut client).await?;
+        drop(client);
+        refresh_hunter(clients, max_health, max_mana).await?;
+        *session = Some(connect_character(clients, 0x80, SWEEP_CHARACTER).await?);
+    }
     let client = session.as_mut().ok_or("session absent")?;
     restore_fixture_health(client).await?;
     leave_protection_zone(client, world).await
+}
+
+struct Hunter {
+    session: Option<DevClientSession>,
+    built: bool,
+    grounds: Vec<TilePos>,
+    next: usize,
+    /// The session and the creature of the hunt under way.
+    fighting: Option<(String, oteryn_dev_client::EntityRef)>,
+}
+
+impl Hunter {
+    /// End a failed hunt. Its creature may still attack: a character in a fight is not released,
+    /// so the creature leaves the world before the connection drops.
+    async fn abandon(&mut self) {
+        if let Some((session, creature)) = self.fighting.take() {
+            let answer = dismiss(session, creature).await;
+            // A creature that died or left is refused.
+            evidence(&format!("creature_sweep dismiss answer={answer:?}"));
+        }
+        // A dropped connection leaves a character in a fight in the world, where any wild
+        // creature keeps it. A usable session logs out, or stays when it is still in a fight.
+        if let Some(mut client) = self.session.take() {
+            match release(&mut client, Duration::from_secs(90)).await {
+                Ok(true) => {}
+                Ok(false) => self.session = Some(client),
+                Err(error) => evidence(&format!("creature_sweep abandon error={error}")),
+            }
+        }
+    }
+}
+
+/// Ask the node to take one creature out of the world.
+async fn dismiss(session: String, creature: oteryn_dev_client::EntityRef) -> TestResult<String> {
+    let identity: String = creature
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let target = format!("{identity} {}", creature.generation);
+    Ok(request_fixture_control(session, "--dismiss", target).await?)
+}
+
+/// Take every creature in view out of the world, so that none of them keeps the character in a
+/// fight that its logout must wait for.
+pub(super) async fn clear_creatures(client: &DevClientSession) -> TestResult {
+    clear_other_creatures(client, &[]).await
+}
+
+/// The same, without the creatures in `keep`: the ones a row still watches.
+pub(super) async fn clear_other_creatures(
+    client: &DevClientSession,
+    keep: &[oteryn_dev_client::EntityRef],
+) -> TestResult {
+    let creatures: Vec<_> = client
+        .world_entities()
+        .ok_or("world entity view absent")?
+        .iter()
+        .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature)
+        .map(|entity| entity.entity)
+        .filter(|entity| !keep.contains(entity))
+        .collect();
+    for creature in creatures {
+        let session = full_row_c12::uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        let answer = dismiss(session, creature).await;
+        evidence(&format!("sweep dismiss answer={answer:?}"));
+    }
+    Ok(())
+}
+
+/// Give the released hunter its whole health and mana back: a long fight can leave it without the
+/// mana of its healing spell, and then no later creature could be tried.
+async fn refresh_hunter(clients: &SeamClients<'_>, health: u32, mana: u32) -> TestResult {
+    wait_character_released(clients, SWEEP_CHARACTER).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let changed = sqlx::query(
+        "UPDATE game_character_last_positions SET health = $3, mana = $4,
+             write_sequence = write_sequence + 1
+         WHERE character_id = encode($1, 'hex')::uuid AND world_id = encode($2, 'hex')::uuid",
+    )
+    .bind(clients.characters[SWEEP_CHARACTER].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i64::from(health))
+    .bind(i64::from(mana))
+    .execute(&mut database)
+    .await?
+    .rows_affected();
+    full_row_a17::require(changed == 1, ("refreshed hunters", changed))?;
+    evidence("creature_sweep hunter vitals=full mode=seeded");
+    Ok(())
+}
+
+/// Open ground around the town, nearest first and out of sight of each other: no protection
+/// zone near it, so that neither side of a hunt can stand in one.
+fn hunting_grounds(world: &BundleWorld) -> Vec<TilePos> {
+    let wild = |at: TilePos| {
+        world.enterable(at)
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+    };
+    let around = |at: TilePos, reach: i16| {
+        (-reach..=reach).flat_map(move |dy| {
+            (-reach..=reach).map(move |dx| TilePos {
+                x: at.x.saturating_add_signed(dx),
+                y: at.y.saturating_add_signed(dy),
+                floor: at.floor,
+            })
+        })
+    };
+    let mut reached = far_route(world, TOWN, |_| false).err().unwrap_or_default();
+    let distance =
+        |one: TilePos, other: TilePos| one.x.abs_diff(other.x).max(one.y.abs_diff(other.y));
+    reached.retain(|at| at.floor == TOWN.floor && distance(*at, TOWN) <= GROUND_REACH);
+    reached.sort_by_key(|at| (distance(*at, TOWN), at.x, at.y));
+    let mut grounds: Vec<TilePos> = Vec::new();
+    for at in reached {
+        if grounds.len() < GROUNDS
+            && grounds.iter().all(|other| distance(at, *other) >= 24)
+            && around(at, 2).all(wild)
+            && around(at, 7).all(|near| {
+                world
+                    .base()
+                    .tile(near.x, near.y, near.floor)
+                    .is_none_or(|tile| !tile.protection_zone())
+            })
+        {
+            grounds.push(at);
+        }
+    }
+    grounds
+}
+
+fn armed(client: &DevClientSession) -> TestResult<bool> {
+    let weapon = provisioning::item_reference(&provisioning::item_index()?, HUNTER_WEAPON)?;
+    Ok(client.inventory().is_some_and(|inventory| {
+        inventory
+            .equipment
+            .iter()
+            .any(|slot| slot.item.item_definition_ref == weapon)
+    }))
+}
+
+/// A level-1000 knight with sword skill and armour: the creature is under test, not whether a
+/// weak character outlasts it.
+pub(super) async fn prepare_hunter(
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    character_prep::declare_seeded(
+        "sweep-hunter",
+        "knight-level-1000,sword-skill,sword,armour",
+        "the creatures and quests are under test, not the way to the level",
+    );
+    character_prep::prepare_build(clients, index, HUNTER_LEVEL, "p11-corridor-knight").await?;
+    let client = connect_character(clients, 0x81, index).await?;
+    arm_hunter(client, clients, index).await
+}
+
+async fn arm_hunter(
+    mut seed: DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    let index_of_items = provisioning::item_index()?;
+    let kit: Vec<(u32, EquipmentSlot)> = full_row_w02::ARMOUR
+        .into_iter()
+        .filter(|(_, slot)| *slot != EquipmentSlot::RightHand)
+        .chain([(HUNTER_WEAPON, EquipmentSlot::RightHand)])
+        .collect();
+    let mut missing = Vec::new();
+    for &(id, slot) in &kit {
+        let key = provisioning::item_reference(&index_of_items, id)?;
+        let held = seed.inventory().is_some_and(|inventory| {
+            inventory
+                .equipment
+                .iter()
+                .any(|entry| entry.slot == slot && entry.item.item_definition_ref == key)
+        });
+        if !held {
+            missing.push((id, slot, key));
+        }
+    }
+    let slots: Vec<_> = missing.iter().map(|&(_, slot, _)| slot).collect();
+    full_e2ef5::unequip(&mut seed, &slots).await?;
+    let granted: Vec<_> = missing.iter().map(|&(id, _, _)| (id, 1)).collect();
+    character_prep::grant_items(&seed, &granted).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    // The granted pieces are carried from the next admission on.
+    let mut client = connect_character(clients, 0x82, index).await?;
+    for (_, slot, key) in missing {
+        full_row_c02::equip(&mut client, key, slot).await?;
+    }
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+    connect_character(clients, 0x83, index).await
 }
 
 pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
@@ -566,6 +834,14 @@ pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> Tes
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
     let words = match profile.as_str() {
         "knight" | "explorer" => "exura infir ico",
+        // The sweep hunter is a knight whatever the profile of the run: only a knight has far
+        // more health than mana; a level 8 sorcerer has 185 health and 90 mana.
+        _ if client.actor_vitals().is_some_and(|vitals| {
+            vitals.max_health > 1_000 && vitals.max_health > vitals.max_mana.saturating_mul(2)
+        }) =>
+        {
+            "exura ico"
+        }
         _ => "exura infir",
     };
     let mut spell_index = None;
@@ -724,13 +1000,117 @@ fn boss_bonus_rolls(occurrence: [u8; 16]) -> u8 {
     2 + u8::from(draw % 101 < 50)
 }
 
+/// Follow as the context menu sends it: the server takes the creature as the followed target and
+/// lets it go again on Stop.
+async fn follow_and_stop(
+    client: &mut DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    const ACCEPTED: u8 = 1;
+    const NO_PATH_NOW: u8 = 2;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let answer = target_walk(client, target_move::TargetMoveIntent::Follow(target)).await?;
+        if answer == ACCEPTED {
+            break;
+        }
+        // The path search has a shared budget; only a lasting refusal is an answer.
+        if answer != NO_PATH_NOW || tokio::time::Instant::now() >= deadline {
+            return Err(format!("follow answered {answer}").into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
+    }
+    let followed = expect_followed(client, Some(target)).await;
+    let stopped = target_walk(client, target_move::TargetMoveIntent::Stop).await?;
+    followed?;
+    if stopped != ACCEPTED {
+        return Err(format!("stop answered {stopped}").into());
+    }
+    expect_followed(client, None).await
+}
+
+/// The disposition of one walk command: 1 accepted, 2 no path, 3 refused.
+async fn target_walk(
+    client: &mut DevClientSession,
+    intent: target_move::TargetMoveIntent,
+) -> TestResult<u8> {
+    let payload = target_move::encode_target_move_intent(intent)
+        .map_err(|error| format!("target move encode:{error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        target_move::CAPABILITY_TARGET_MOVE_V1,
+        target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
+        &payload,
+    )
+    .await?;
+    match reply.payload.as_slice() {
+        &[8, answer] => Ok(answer),
+        _ => Err(format!("target move answer {reply:?}").into()),
+    }
+}
+
+/// The server's own answer to "whom do I follow". A step in progress can hide it for a moment.
+async fn expect_followed(
+    client: &mut DevClientSession,
+    expected: Option<oteryn_dev_client::EntityRef>,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let reply = character_prep::command_unless_busy(
+            client,
+            oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+            target_move::COMMAND_TYPE_FOLLOW_STATE,
+            &[],
+        )
+        .await?;
+        let followed = attack::decode_attack_target_intent(&reply.payload)
+            .map_err(|error| format!("follow state:{error:?}"))?;
+        if reply.status == CommandStatus::Accepted && followed == expected {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "follow state expected {expected:?}, got {followed:?}/{:?}",
+                reply.status
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+    }
+}
+
+/// LOOK at the attacked creature. `false` when it died before the answer.
+async fn battle_look(
+    client: &mut DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+    inspection: &str,
+) -> TestResult<bool> {
+    let Err(error) = look_sweep::creature(client, target, inspection).await else {
+        return Ok(true);
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while tokio::time::Instant::now() < deadline {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        client.take_events();
+        let there = client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target).is_some());
+        if !there && error.to_string().starts_with("look-refused") {
+            return Ok(false);
+        }
+    }
+    Err(error)
+}
+
 async fn hunt(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     items: &crate::content::item_ref::ItemDefinitionIndex,
     rewards: &CreatureRewardTable,
     species: &Species,
-    session: &mut Option<DevClientSession>,
+    hunter: &mut Hunter,
     rows: &mut Rows<'_>,
 ) -> Result<(), Failure> {
     let definition = species.definition.as_ref().ok_or_else(|| {
@@ -740,11 +1120,12 @@ async fn hunt(
             "no creature definition with a display name in content/creatures/definitions",
         )
     })?;
-    if let Err(error) = ready(clients, world, session).await {
+    if let Err(error) = ready(clients, world, hunter).await {
         // A failed setup leaves no trusted session; the next species starts fresh.
-        *session = None;
+        hunter.session = None;
         return Err(failure("spawn", "precondition", format!("setup:{error}")));
     }
+    let session = &mut hunter.session;
     let selection = sweep_reward_selection(session, client_daily_boost::reward_selection)
         .await
         .map_err(|error| failure("xp", "protocol", error))?;
@@ -765,11 +1146,12 @@ async fn hunt(
         .map(|entry| entry.entity)
         .collect();
     let session_id = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session_id, species.key.clone())
+    let answer = request_spawn(session_id.clone(), species.key.clone())
         .await
         .map_err(|reason| failure("spawn", "precondition", format!("rejected:{reason}")))?;
     let expected =
         parse_spawned_entity(&answer).map_err(|error| failure("spawn", "protocol", error))?;
+    hunter.fighting = Some((session_id, expected));
     let visible_deadline = tokio::time::Instant::now() + Duration::from_secs(VISIBLE_SECONDS);
     let target = loop {
         client
@@ -789,7 +1171,19 @@ async fn hunt(
             return Err(failure(
                 "spawn",
                 "absent",
-                format!("{answer};no {name} visible within {VISIBLE_SECONDS}s"),
+                format!(
+                    "{answer};no {name} visible within {VISIBLE_SECONDS}s;entity={:?};creatures={}",
+                    client
+                        .world_entities()
+                        .and_then(|entities| entities.get(&expected))
+                        .map(|entry| (entry.position, entry.detail)),
+                    client.world_entities().map_or(0, |entities| {
+                        entities
+                            .others()
+                            .filter(|entry| entry.kind == EntityKind::Creature)
+                            .count()
+                    }),
+                ),
             ));
         }
     };
@@ -799,6 +1193,17 @@ async fn hunt(
         "spawn",
         &format!("answer:{answer};name:{name};player:{}", at(here)),
     );
+
+    match look_sweep::creature(client, target.entity, &definition.inspection).await {
+        Ok(()) => rows.pass("look", &definition.inspection),
+        Err(error) => rows.fail("look", "look", &error.to_string()),
+    }
+
+    // Follow comes before the attack: it would take the attack target away.
+    match follow_and_stop(client, target.entity).await {
+        Ok(()) => rows.pass("follow", "state-names-the-creature;stopped"),
+        Err(error) => rows.fail("follow", "follow", &error.to_string()),
+    }
 
     // Kill: attack in chase mode until that exact entity is gone, with damage observed.
     let modes = attack::FightModes {
@@ -858,8 +1263,38 @@ async fn hunt(
         ));
     }
     let combat_started = tokio::time::Instant::now();
+    match battle_look(client, target.entity, &definition.inspection).await {
+        Ok(true) => rows.pass("battle_look", &definition.inspection),
+        // The first blow can kill: there was nothing left to look at, which proves nothing.
+        Ok(false) => rows.emit(
+            "battle_look",
+            "SKIPPED",
+            "died-before-the-look",
+            Some("no-target"),
+        ),
+        Err(error) => rows.fail("battle_look", "look", &error.to_string()),
+    }
     let kill_deadline = combat_started + Duration::from_secs(KILL_SECONDS);
+    let healing = native_spell_book()
+        .and_then(|book| client_spell_journey::spell_index(book, "exura ico"))
+        .map_err(|error| failure("kill", "precondition", format!("healing:{error}")))?;
+    let mut heal_at = combat_started;
     let gone = loop {
+        if tokio::time::Instant::now() >= heal_at
+            && client.actor_vitals().is_some_and(|vitals| {
+                vitals.health > 0 && vitals.health * 10 < vitals.max_health * 7
+            })
+        {
+            heal_at = tokio::time::Instant::now() + Duration::from_millis(1_100);
+            client
+                .cast_spell(
+                    healing,
+                    oteryn_protocol_oteryn::actor_spell::SpellTarget::None,
+                    false,
+                )
+                .await
+                .map_err(|error| failure("kill", "protocol", format!("healing:{error}")))?;
+        }
         client
             .service_liveness(Duration::from_millis(50))
             .await
@@ -898,6 +1333,22 @@ async fn hunt(
             format!(
                 "no death within {KILL_SECONDS}s;damage_observed={damaged};health_percent={last_health};last_position={last_position:?};player={player:?};vitals={:?}",
                 client.actor_vitals()
+            ),
+        ));
+    }
+    // The dead hunter stands at the temple of the home town.
+    if player
+        .x
+        .abs_diff(i32::from(here.x))
+        .max(player.y.abs_diff(i32::from(here.y)))
+        > 100
+    {
+        return Err(failure(
+            "kill",
+            "hunter-died",
+            format!(
+                "seconds={:.1};damage_observed={damaged};health_percent={last_health}",
+                combat_started.elapsed().as_secs_f64()
             ),
         ));
     }
@@ -1031,13 +1482,20 @@ async fn hunt(
     );
     let (EntityDetail::Object {
         item_handle: Some(handle),
+        item_definition_ref,
         ..
     }
     | EntityDetail::ObjectWithAppearance {
         item_handle: Some(handle),
+        item_definition_ref,
         ..
     }) = corpse.detail
     else {
+        rows.fail(
+            "corpse_look",
+            "protocol",
+            "the corpse has no server-issued item handle",
+        );
         rows.fail(
             "loot",
             "protocol",
@@ -1045,6 +1503,11 @@ async fn hunt(
         );
         return Ok(());
     };
+
+    match look_sweep::item(client, items, item_definition_ref, handle).await {
+        Ok(served) => rows.pass("corpse_look", &served),
+        Err(error) => rows.fail("corpse_look", "look", &error.to_string()),
+    }
 
     let creature_boosted = selection.creature_key == species.key;
     let boss_boosted = selection.boss_key == species.key;
@@ -1383,10 +1846,6 @@ async fn open_corpse(
     Ok(got)
 }
 
-fn fixture_ready(_level: u32, classed: bool, equipped_and_supplied: bool) -> bool {
-    classed && equipped_and_supplied
-}
-
 /// The same condition under which provision_stack.sh grants the sweep Account Premium.
 fn sweep_account_is_premium() -> bool {
     std::env::var("NODE_BOOT_E2E_ONLY")
@@ -1402,53 +1861,6 @@ fn matches_seeded_loot<K: Ord>(got: &BTreeMap<K, u64>, expected: &BTreeMap<K, u6
 }
 
 /// Provision the level-100 axe build once (the fenced fixture command), then reuse it.
-async fn prepare_player(
-    clients: &SeamClients<'_>,
-    session: &mut Option<DevClientSession>,
-) -> TestResult {
-    let client = session.as_mut().ok_or("session absent")?;
-    let (_, level, vocation) = read_stats(client).await?;
-    let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
-    let expected = character::vocation_id(if profile == "explorer" {
-        "knight"
-    } else {
-        &profile
-    });
-    let classed = vocation.is_some() && vocation == expected;
-    let items = provisioning::item_index()?;
-    let axe = provisioning::item_reference(&items, 3276)?;
-    let rope = provisioning::item_reference(&items, 3003)?;
-    let shovel = provisioning::item_reference(&items, 3457)?;
-    let supplied = client.inventory().is_some_and(|inventory| {
-        inventory.main_backpack.is_some()
-            && inventory
-                .equipment
-                .iter()
-                .any(|slot| slot.item.item_definition_ref == axe && slot.item.count.get() == 1)
-            && [rope, shovel].iter().all(|reference| {
-                inventory
-                    .entries
-                    .iter()
-                    .chain(inventory.equipment.iter().map(|slot| &slot.item))
-                    .any(|item| item.item_definition_ref == *reference && item.count.get() == 1)
-            })
-    });
-    if fixture_ready(level, classed, supplied) {
-        return Ok(());
-    }
-    let fresh = session.take().ok_or("session absent")?;
-    *session = Some(
-        provisioning::provision_fixture(
-            fresh,
-            clients,
-            SWEEP_CHARACTER,
-            if classed { level } else { SWEEP_LEVEL },
-        )
-        .await?,
-    );
-    Ok(())
-}
-
 /// Experience and level from the Cyclopedia GeneralStats tab (the same panel MP09 reads).
 async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Option<u8>)> {
     let selection = general_stats::selected(client);
@@ -1481,18 +1893,19 @@ async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Opti
 }
 
 /// Logout with the combat lock honoured: wait it out with keep-alive Turns, never clear it.
-async fn release(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(930);
+/// False: the character is still in a fight at the end of the bound.
+async fn release(client: &mut DevClientSession, bound: Duration) -> TestResult<bool> {
+    let deadline = tokio::time::Instant::now() + bound;
     let mut activity_due = tokio::time::Instant::now();
     loop {
         verdict::Harness::global().progress("creature-sweep-logout");
         let (result, reply, attempts, busy_timed_out) =
             fixture_logout_retrying_busy(client).await?;
         match result {
-            Some(LogoutResult::Accepted) => return Ok(()),
+            Some(LogoutResult::Accepted) => return Ok(true),
             Some(LogoutResult::InFight { .. }) => {
                 if tokio::time::Instant::now() >= deadline {
-                    return Err("logout combat lock outlasted 930s".into());
+                    return Ok(false);
                 }
                 evidence("FIXTURE_RETRY step=creature-sweep-logout reason=in-fight");
                 client.service_liveness(Duration::from_millis(50)).await?;
@@ -1787,13 +2200,6 @@ mod evidence_tests {
     }
 
     #[test]
-    fn delta_sweep_resumes_incomplete_build_and_reuses_equipped_class_after_death() {
-        assert!(!fixture_ready(100, false, false));
-        assert!(!fixture_ready(100, true, false));
-        assert!(fixture_ready(99, true, true));
-    }
-
-    #[test]
     fn delta_sweep_checks_only_physical_seeded_loot() {
         assert!(!expects_physical_loot(true, 2520));
         assert!(!expects_physical_loot(false, 0));
@@ -1833,15 +2239,6 @@ mod evidence_tests {
         assert!(hunt.contains("expects_physical_loot(definition.reward_boss, death_stamina)"));
         assert!(hunt.contains("CorpseLootDraw {"));
         assert!(hunt.contains("verify_corpse_loot("));
-        let prepare = source
-            .split_once("async fn prepare_player(")
-            .and_then(|(_, body)| body.split_once("async fn read_stats("))
-            .map(|(body, _)| body)
-            .ok_or("missing sweep setup boundary")?;
-        assert!(prepare.contains("inventory.main_backpack.is_some()"));
-        assert!(prepare.contains("fixture_ready(level, classed, supplied)"));
-        assert!(prepare.contains("provisioning::provision_fixture("));
-
         let mp = include_str!("mp/mp09_party_xp.rs");
         for (start, end) in [
             ("async fn encounter(", "const HUNT_MODES:"),

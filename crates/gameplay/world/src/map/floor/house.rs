@@ -8,7 +8,7 @@ pub fn resolve_house_step(
     direction: CardinalStep,
     pz_blocked: bool,
     blocked: &dyn CellBlocker,
-) -> Result<(MovementLocalPosition, bool), MovementError> {
+) -> Result<(MovementLocalPosition, bool, Option<MovementFacing>), MovementError> {
     let table = table_of(cells).ok_or(MovementError::NotQualified)?;
     // The shared resolver performs cardinal arithmetic. Reject an invalid
     // authored origin before it can overflow, even on an untrusted fixture.
@@ -19,5 +19,4 @@ pub fn resolve_house_step(
         return Err(MovementError::CoordinateOverflow);
     }
     destination(false, cells, table, origin, direction, pz_blocked, blocked)
-        .map(|(landing, starts_stairhop, _)| (landing, starts_stairhop))
 }

@@ -140,6 +140,16 @@ def inspect_damage(socket_path, session, target):
     return answer.decode("ascii").rstrip("\n")
 
 
+def dismiss(socket_path, session, target):
+    identifier = uuid.UUID(session)
+    if identifier.version != 7 or str(identifier) != session or not re.fullmatch(r"[0-9a-f]{32} [1-9][0-9]{0,19}", target):
+        raise ValueError("invalid qualification creature dismissal")
+    answer = bytes(_request(socket_path, f"dismiss {session} {target}\n", 64))
+    if answer != b"dismissed\n":
+        raise RuntimeError(f"node refused qualification creature dismissal: {answer[:64]!r}")
+    return "dismissed"
+
+
 def inspect_forge(socket_path, session):
     identifier = uuid.UUID(session)
     if identifier.version != 7 or str(identifier) != session:
@@ -177,6 +187,7 @@ if __name__ == "__main__":
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish|ordinary}"')
     group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
+    group.add_argument("--dismiss", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")
     args = parser.parse_args()
     if args.items is not None:
@@ -193,6 +204,8 @@ if __name__ == "__main__":
         print(arm_taming_draw(args.socket, args.session, args.taming_draw))
     elif args.inspect_damage is not None:
         print(inspect_damage(args.socket, args.session, args.inspect_damage))
+    elif args.dismiss is not None:
+        print(dismiss(args.socket, args.session, args.dismiss))
     elif args.inspect_forge:
         print(json.dumps(inspect_forge(args.socket, args.session), separators=(",", ":")))
     else:
