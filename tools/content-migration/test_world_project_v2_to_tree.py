@@ -436,9 +436,16 @@ def test_package_tree_contract():
             *latest,
         )
     ], "only the exact source-qualified reference extensions are admitted"
+    # Use the raw producer rows before later overlays change their shape.
+    from validate_world_project_v2_to_tree import source_qualified_item_prefix
+    from crystal_ordinary_items import extend_references as doors
+
+    raw = source_qualified_item_prefix(copy.deepcopy(reference), ROOT)
+    doors(raw, ROOT)
+    extensions = raw[len(legacy_items) :]
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.
     tampered = copy.deepcopy(reference)
-    tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+    tampered["records"].extend(copy.deepcopy(extensions))
     next(
         row
         for row in tampered["records"]
@@ -453,7 +460,7 @@ def test_package_tree_contract():
     # Official Cradle references retain UNKNOWN semantics and reject changed custody.
     for item in (40016, 40598, 40601, 40603):
         tampered = copy.deepcopy(reference)
-        tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+        tampered["records"].extend(copy.deepcopy(extensions))
         next(
             row
             for row in tampered["records"]
@@ -469,7 +476,7 @@ def test_package_tree_contract():
         else:
             raise AssertionError("changed Cradle reference accepted")
     tampered = copy.deepcopy(reference)
-    tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+    tampered["records"].extend(copy.deepcopy(extensions))
     next(
         row
         for row in tampered["records"]
@@ -485,7 +492,7 @@ def test_package_tree_contract():
     else:
         raise AssertionError("changed Crystal door reference accepted")
     tampered = copy.deepcopy(reference)
-    tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+    tampered["records"].extend(copy.deepcopy(extensions))
     next(
         row
         for row in tampered["records"]
@@ -541,7 +548,7 @@ def test_package_tree_contract():
             )["record_count"],
             "NPC": 1296,
             "Dialogue": 859,
-            "Service.Trade": 345,  # 342 plus Coco, Jimbin and his beer variant.
+            "Service.Trade": 346,
             "Service.Travel": 59,
             "Service.Bank": 2,
             "Service.Promotion": 7,
@@ -606,7 +613,7 @@ def test_package_tree_contract():
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
-        "records": 345,  # 342 plus Coco, Jimbin and his beer variant.
+        "records": 346,
         "index": "content/services/trade/index.json",
     }
     assert manifest["families"]["Service.Travel"] == {

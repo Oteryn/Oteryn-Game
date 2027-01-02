@@ -9,9 +9,9 @@ use oteryn_session::stash::{
     StashIntent, StashOutcome, StashReply, StashRow,
 };
 
-const RINGS: (&str, u8) = ("oteryn:item.charged.might_ring", 21);
-const HAMMER: (&str, u8) = ("oteryn:item.weapon.club.battle_hammer", 22);
-const MACE: (&str, u8) = ("oteryn:item.weapon.club.mace", 23);
+const RINGS: (&str, u8) = ("oteryn:item.test.might_ring", 21);
+const HAMMER: (&str, u8) = ("oteryn:item.test.club.battle_hammer", 22);
+const MACE: (&str, u8) = ("oteryn:item.test.club.mace", 23);
 
 fn row((name, handle): (&str, u8), quantity: u32) -> StashRow {
     StashRow {

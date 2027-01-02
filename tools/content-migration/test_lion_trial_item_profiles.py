@@ -94,6 +94,11 @@ class LionTrialItemProfiles(unittest.TestCase):
         original['records'] = [row for row in original['records']
                                if row['production_definition']['production_key']
                                not in {f'oteryn:item.tibia.i{i}' for i in profiles.SOURCE_RECORDS}]
+        # The published bank has passed through compact_item_record, which omits
+        # UNKNOWN groups. Restore the input form for the custody comparison.
+        for row in original['records']:
+            if row['production_binding']['source_key'] != 'oteryn:source.oteryn_authored':
+                row['semantics'].setdefault('container', {'state': 'UNKNOWN'})
         # Match the immediately preceding producer stage in register_spell_families.
         # The final published provider also carries later, unrelated overlays.
         import quests_2_emperor_item_profiles as emperor

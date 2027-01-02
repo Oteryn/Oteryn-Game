@@ -29,9 +29,9 @@ const LOOT_REMOVE: u64 = 4;
 /// `browse` of `dispatch-items` (`gameplay_transport/stash.rs`).
 fn page() -> Result<Vec<u8>, String> {
     let rows = [
-        ("oteryn:item.charged.might_ring", 21),
-        ("oteryn:item.weapon.club.battle_hammer", 22),
-        ("oteryn:item.weapon.club.mace", 23),
+        ("oteryn:item.test.might_ring", 21),
+        ("oteryn:item.test.club.battle_hammer", 22),
+        ("oteryn:item.test.club.mace", 23),
     ]
     .map(|(name, handle)| StashRow {
         handle: [handle; 16],
@@ -161,7 +161,7 @@ fn open(size: [u32; 2]) -> TestResult<Played> {
         serve(kind, payload, &mut refused)
     })?;
     played.client.press_chord("Ctrl+S")?;
-    played.reads("oteryn:item.weapon.club.mace (r1) × 7")?;
+    played.reads("oteryn:item.test.club.mace (r1) × 7")?;
     Ok(played)
 }
 

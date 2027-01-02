@@ -1417,10 +1417,10 @@ mod tests {
     #[test]
     fn only_use_selects_a_transform() {
         let facts = serde_json::json!({"use_transform":{"state":"KNOWN","value":{"targets":[
-            {"kind":"EQUIP","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i1"}}},
-            {"kind":"USE","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i2"}}}
+            {"kind":"EQUIP","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i2907"}}},
+            {"kind":"USE","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i2908"}}}
         ]}}});
-        assert_eq!(use_target(&facts), Some(2));
+        assert_eq!(use_target(&facts), Some(2908));
         assert_eq!(use_target(&Value::Null), None);
     }
 
