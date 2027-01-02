@@ -6,7 +6,7 @@ use crate::{
         rules::{BUTTONS, leave_caption, read_only_window},
         survey::{Finding, Verdict},
     },
-    bevy_shell::automation::Controls,
+    bevy_shell::{automation::Controls, owner::HostOwner},
 };
 use bevy::{ecs::entity::EntityHashSet, prelude::*, ui_widgets::Activate};
 use std::{
@@ -114,6 +114,7 @@ impl Contents {
     pub(super) fn advance(
         &mut self,
         now: Instant,
+        owner: &mut HostOwner,
         controls: &mut Controls<'_, '_>,
         commands: &mut Commands<'_, '_>,
     ) -> bool {
@@ -145,7 +146,7 @@ impl Contents {
                 let over =
                     after.dialogs > self.opened.1 || after.windows.len() > self.opened.0.len();
                 self.stage = if over {
-                    press_escape(controls);
+                    press_escape(owner, controls);
                     Stage::Nested { since: now }
                 } else {
                     Stage::Press
@@ -159,7 +160,7 @@ impl Contents {
                 if now.duration_since(since) < SETTLE {
                     self.stage = Stage::Closing { since, escaped };
                 } else if !escaped && !controls.screen.shown().same_windows(&self.base) {
-                    press_escape(controls);
+                    press_escape(owner, controls);
                     self.stage = Stage::Closing {
                         since: now,
                         escaped: true,

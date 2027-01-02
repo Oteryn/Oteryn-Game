@@ -1,6 +1,6 @@
 //! Which windows are on the screen, so that a check can tell what a button opened or closed.
 use crate::bevy_shell::{
-    game_ui::{GameModal, hud_panes::Widget},
+    game_ui::{GameModal, hud_panes::WidgetFrame},
     ui::{
         toolbar::grid::{ControlButton, Extra},
         window_layout::WindowId,
@@ -28,7 +28,7 @@ type Drawn = (
 pub(in crate::bevy_shell::automation) struct Screen<'w, 's> {
     nodes: Query<'w, 's, Drawn>,
     parents: Query<'w, 's, &'static ChildOf>,
-    widgets: Query<'w, 's, &'static Widget>,
+    frames: Query<'w, 's, &'static WidgetFrame>,
     texts: Query<'w, 's, (Entity, &'static Text)>,
 }
 
@@ -42,9 +42,9 @@ impl Screen<'_, '_> {
     /// Battle list rows come and go with the actors around, so they do not count.
     pub(super) fn battle_row(&self, entity: Entity) -> bool {
         self.parents.iter_ancestors(entity).any(|parent| {
-            self.widgets
+            self.frames
                 .get(parent)
-                .is_ok_and(|widget| widget.battle().is_some())
+                .is_ok_and(|frame| frame.0.battle().is_some())
         })
     }
 
@@ -111,6 +111,38 @@ impl Shown {
         self.windows == base.windows && self.dialogs == base.dialogs
     }
 
+    /// What one press opened or closed after `base` and is still so now. `pressed` is the screen
+    /// after that press. Windows that came or went for another reason do not count.
+    pub(super) fn left(&self, base: &Self, pressed: &Self) -> Option<String> {
+        let opened = (pressed.windows.iter())
+            .filter(|name| !base.windows.contains(name) && self.windows.contains(name))
+            .collect::<Vec<_>>();
+        let closed = (base.windows.iter())
+            .filter(|name| !pressed.windows.contains(name) && !self.windows.contains(name))
+            .collect::<Vec<_>>();
+        if !opened.is_empty() || !closed.is_empty() {
+            return Some(format!("opened {opened:?}, closed {closed:?}"));
+        }
+        let (before, after) = (base.dialogs, pressed.dialogs);
+        (after > before && self.dialogs > before || after < before && self.dialogs < before)
+            .then(|| format!("dialogs {before} -> {}", self.dialogs))
+    }
+
+    /// This window is open and was not in `base`.
+    pub(super) fn opened(&self, base: &Self, window: &str) -> bool {
+        self.windows.contains(&window) && !base.windows.contains(&window)
+    }
+
+    /// As `left`, for a button that may show a tracker, which has no window id. Its nodes count
+    /// when it changed nothing else.
+    pub(super) fn stays(&self, base: &Self, pressed: &Self) -> Option<String> {
+        if pressed.same_windows(base) && self.same_windows(base) {
+            self.change(base)
+        } else {
+            self.left(base, pressed)
+        }
+    }
+
     /// What differs from `base`, or `None` when the same windows are open.
     pub(super) fn change(&self, base: &Self) -> Option<String> {
         let missing = |from: &Self, other: &Self| {
@@ -151,6 +183,7 @@ pub(super) fn id(button: ControlButton) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bevy_shell::game_ui::hud_panes::Widget;
 
     fn shown(windows: &[&'static str], nodes: usize) -> Shown {
         Shown {
@@ -180,6 +213,45 @@ mod tests {
     }
 
     #[test]
+    fn a_second_press_answers_only_for_what_the_first_one_did() {
+        let base = shown(&["chat", "module.skills"], 100);
+        let pressed = shown(&["chat", "module.skills", "prey"], 200);
+        // The login opened a bag and folded the skills meanwhile.
+        let login = ["chat", "module.container.0"];
+        assert_eq!(shown(&login, 300).stays(&base, &pressed), None);
+        let stuck = shown(&["chat", "module.container.0", "prey"], 300);
+        assert_eq!(
+            stuck.stays(&base, &pressed).as_deref(),
+            Some("opened [\"prey\"], closed []")
+        );
+        let folded = shown(&["chat"], 50);
+        assert_eq!(
+            folded.stays(&base, &folded).as_deref(),
+            Some("opened [], closed [\"module.skills\"]")
+        );
+        assert_eq!(base.stays(&base, &folded), None);
+    }
+
+    #[test]
+    fn a_tracker_and_a_dialog_that_stay_are_found() {
+        let base = shown(&["chat"], 100);
+        let tracker = shown(&["chat"], 120);
+        assert_eq!(tracker.stays(&base, &tracker).as_deref(), Some("20 nodes"));
+        assert_eq!(shown(&["chat"], 101).stays(&base, &tracker), None);
+        let bag = shown(&["chat", "module.container.0"], 160);
+        assert_eq!(bag.stays(&base, &tracker), None);
+        let dialog = || Shown {
+            dialogs: 1,
+            ..shown(&["chat"], 130)
+        };
+        assert_eq!(
+            dialog().stays(&base, &dialog()).as_deref(),
+            Some("dialogs 0 -> 1")
+        );
+        assert_eq!(base.stays(&base, &dialog()), None);
+    }
+
+    #[test]
     fn rows_of_the_battle_list_and_hidden_windows_are_ignored() -> Result<(), String> {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
@@ -193,7 +265,7 @@ mod tests {
                 InheritedVisibility::VISIBLE,
             )
         };
-        let battle = world.spawn((drawn(), Widget::BattleList)).id();
+        let battle = world.spawn((drawn(), WidgetFrame(Widget::BattleList))).id();
         for _ in 0..20 {
             world.spawn((drawn(), ChildOf(battle)));
         }

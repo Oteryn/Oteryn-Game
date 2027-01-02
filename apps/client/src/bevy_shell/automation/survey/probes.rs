@@ -270,7 +270,7 @@ impl Probes {
                         tries,
                     };
                 } else {
-                    self.tidy(now, play, controls, watch, (during, before, tries));
+                    self.tidy(now, owner, controls, watch, (during, before, tries));
                 }
             }
             Stage::Done => {}
@@ -653,11 +653,14 @@ impl Probes {
     fn tidy(
         &mut self,
         now: Instant,
-        play: &ActivePlay,
+        owner: &mut crate::bevy_shell::owner::HostOwner,
         controls: &mut Controls<'_, '_>,
         watch: &mut Watch,
         (during, before, tries): (String, Box<Evidence>, usize),
     ) {
+        let Some(play) = owner.play.as_ref() else {
+            return;
+        };
         let shown = controls.screen.shown();
         let containers = acts::containers(play)
             .into_iter()
@@ -679,7 +682,7 @@ impl Probes {
                 }
             }
             if left || window {
-                super::press_escape(controls);
+                super::press_escape(owner, controls);
             }
             self.stage = Stage::Tidy {
                 during,

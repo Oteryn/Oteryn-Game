@@ -2,8 +2,9 @@
 mod survey;
 
 use super::{
-    game_ui::modal::ModalGuard,
+    game_ui::{hud_panes::TitleButton, modal::ModalGuard},
     gameplay_dialogs::Reply,
+    input::ChatComposer,
     login::LoginControl,
     login_state::keeps_sign_in,
     owner::{HostOwner, Phase},
@@ -20,8 +21,8 @@ use crate::{
     play::StepReceipt,
 };
 use bevy::{
-    ecs::system::SystemParam, input::keyboard::KeyboardInput, prelude::*, ui::InteractionDisabled,
-    ui_widgets::Activate, window::PrimaryWindow,
+    ecs::system::SystemParam, input::keyboard::KeyboardInput, input_focus::InputFocus, prelude::*,
+    text::EditableText, ui::InteractionDisabled, ui_widgets::Activate, window::PrimaryWindow,
 };
 use serde::Serialize;
 use std::{
@@ -439,12 +440,15 @@ struct Controls<'w, 's> {
     picker: Widgets<'w, 's, PickerControl>,
     toolbar: Widgets<'w, 's, ControlButton>,
     dialog: Widgets<'w, 's, Reply>,
+    titles: Widgets<'w, 's, TitleButton>,
     directory: Option<Res<'w, PickerState>>,
     guard: ModalGuard<'w, 's>,
     screen: survey::Screen<'w, 's>,
     sights: survey::Sights<'w, 's>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
     keys: MessageWriter<'w, KeyboardInput>,
+    focus: Option<Res<'w, InputFocus>>,
+    editors: Query<'w, 's, Option<&'static ChatComposer>, With<EditableText>>,
 }
 
 /// Quick login restores the last Channel without the chooser, which may not be the requested one.
@@ -470,6 +474,12 @@ impl Controls<'_, '_> {
         controls
             .into_iter()
             .find(|&entity| self.guard.allows(entity))
+    }
+
+    /// Whether a text field has the keyboard, and whether it is the one of the chat.
+    fn editor(&self) -> Option<bool> {
+        let focused = self.focus.as_ref()?.get()?;
+        self.editors.get(focused).ok().map(|chat| chat.is_some())
     }
 }
 
@@ -569,7 +579,7 @@ fn drive(
             .is_none_or(|last| last.elapsed() >= survey::SETTLE)
     {
         // A window left open covers the logout button; the player closes it with Escape.
-        survey::press_escape(&mut controls);
+        survey::press_escape(&mut owner, &mut controls);
         runner.escaped = Some(Instant::now());
     }
     if runner.driver.surveying() {

@@ -6,7 +6,10 @@
 use super::{Controls, HostOwner};
 use crate::{
     automation::survey::{Finding, Motion, Verdict, distance, health, nearest_monster},
-    bevy_shell::ui::toolbar::grid::ControlButton,
+    bevy_shell::{
+        input::{belongs_to_window, route_keyboard},
+        ui::toolbar::grid::ControlButton,
+    },
 };
 use bevy::{
     input::{
@@ -16,11 +19,14 @@ use bevy::{
     prelude::*,
     ui_widgets::Activate,
 };
+use oteryn_input_actions::{KeyCode as PhysicalKey, Modifiers, NormalizedInputEvent};
 use oteryn_session::EntityRef;
 use std::time::{Duration, Instant};
 
 mod contents;
 mod deeds;
+#[cfg(test)]
+mod escape_tests;
 mod probes;
 mod screen;
 mod shortcuts;
@@ -94,11 +100,10 @@ impl Stage {
 pub(super) struct Survey {
     windows: Vec<&'static str>,
     next: usize,
-    /// What was open before the current button was pressed, and what the press changed.
+    /// What was open before the current button was pressed and after it, and what the press changed.
     base: Shown,
+    pressed: Shown,
     opened: Option<String>,
-    /// A window opened, so the nodes that other panels got meanwhile do not count.
-    by_window: bool,
     /// The texts of the opened window.
     said: String,
     stage: Stage,
@@ -115,7 +120,24 @@ pub(super) struct Survey {
     findings: Vec<Finding>,
 }
 
-pub(super) fn press_escape(controls: &mut Controls<'_, '_>) {
+/// Presses and releases Escape as the keyboard does: once for the game, unless an open window
+/// takes the key, and once for the interface.
+pub(super) fn press_escape(owner: &mut HostOwner, controls: &mut Controls<'_, '_>) {
+    let editor = controls.editor();
+    for state in [
+        oteryn_input_actions::ButtonState::Pressed,
+        oteryn_input_actions::ButtonState::Released,
+    ] {
+        let event = NormalizedInputEvent::Key {
+            code: PhysicalKey::ESCAPE,
+            state,
+            modifiers: Modifiers::NONE,
+            repeat: false,
+        };
+        if !belongs_to_window(&controls.guard, &event, editor) {
+            route_keyboard(owner, event, controls.guard.locks_input(), editor);
+        }
+    }
     let Some(window) = controls.windows.iter().next() else {
         return;
     };
@@ -165,8 +187,8 @@ impl Survey {
             windows,
             next: 0,
             base: Shown::default(),
+            pressed: Shown::default(),
             opened: None,
-            by_window: false,
             said: String::new(),
             stage: Stage::Press,
             fought: false,
@@ -239,13 +261,13 @@ impl Survey {
                 }
             }
             Stage::Contents => {
-                if self.contents.advance(now, controls, commands) {
+                if self.contents.advance(now, owner, controls, commands) {
                     self.stage = Stage::Shortcuts;
                 }
             }
             Stage::Shortcuts => {
                 let shortcuts = &mut self.shortcuts;
-                if shortcuts.advance(now, owner, controls, &self.probes) {
+                if shortcuts.advance(now, owner, controls, commands, &self.probes) {
                     self.deeds_over = true;
                     self.stage = Stage::Watch { since: now };
                 }
@@ -256,7 +278,7 @@ impl Survey {
                     commands.trigger(Activate { entity });
                     self.stage = Stage::Opening { since: now };
                 } else {
-                    press_escape(controls);
+                    press_escape(owner, controls);
                     self.stage = Stage::Covered { since: now };
                 }
             }
@@ -273,14 +295,13 @@ impl Survey {
             Stage::Opening { since } => {
                 // A panel that was already open closes on the first press.
                 if now.duration_since(since) >= SETTLE {
-                    let shown = controls.screen.shown();
-                    self.opened = shown.change(&self.base);
-                    self.by_window = !shown.same_windows(&self.base);
+                    self.pressed = controls.screen.shown();
+                    self.opened = self.pressed.change(&self.base);
                     self.said = controls.screen.read(&self.base);
                     if let Some(entity) = self.button(controls) {
                         commands.trigger(Activate { entity });
                     } else {
-                        press_escape(controls);
+                        press_escape(owner, controls);
                     }
                     self.stage = Stage::Closing {
                         since: now,
@@ -293,11 +314,9 @@ impl Survey {
                     return;
                 }
                 let shown = controls.screen.shown();
-                let left = shown
-                    .change(&self.base)
-                    .filter(|_| !(self.by_window && shown.same_windows(&self.base)));
+                let left = shown.stays(&self.base, &self.pressed);
                 if left.is_some() && !escaped {
-                    press_escape(controls);
+                    press_escape(owner, controls);
                     self.stage = Stage::Closing {
                         since: now,
                         escaped: true,
