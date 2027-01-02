@@ -9,9 +9,7 @@ pub fn tracking_query(panel: &super::QuestPanel) -> Option<super::QuestLogQuery>
     if panel.state.mission_tracking {
         return None;
     }
-    let Some(super::QuestLogView::Line(line)) = &panel.state.log.view else {
-        return None;
-    };
+    let line = panel.journal_line()?;
     let mut indexes: Vec<_> = panel
         .state
         .log

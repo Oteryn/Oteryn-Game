@@ -1,11 +1,8 @@
 //! The Rule Violation Record: what the server recorded, over a real session.
-use super::{press, window};
+use super::{fits, pick, press, reads, shows};
 use crate::bevy_shell::{
-    click_harness::{Client, SIZES, TestResult, scenario},
-    game_ui::live_client_tests::{
-        batch23_answers::{join, toolbar},
-        texts,
-    },
+    click_harness::{SIZES, TestResult, scenario},
+    game_ui::live_client_tests::batch23_answers::{join, toolbar},
 };
 use oteryn_session::sanction_record::{
     CAPABILITY_SANCTION_RECORD_V1, COMMAND_TYPE_SANCTION_RECORD_QUERY, SanctionEntry, SanctionKind,
@@ -28,26 +25,8 @@ fn entry(kind: SanctionKind, starts_at_ms: i64, ends_at_ms: Option<i64>) -> Sanc
     }
 }
 
-/// Waits until the window reads these lines one after another.
-fn reads_lines(client: &mut Client, lines: &[&str]) -> TestResult {
-    let wanted = lines.join("\n");
-    let mut last = String::new();
-    client
-        .wait("the record in the window", |app| {
-            last = window(app)
-                .map(|root| texts(app.world(), root).replace("\r\n", "\n"))
-                .unwrap_or_default();
-            last.contains(&wanted)
-        })
-        .map_err(|error| format!("{error}: {wanted:?} is not in\n{last}").into())
-}
-
-const BAN: [&str; 4] = [
-    "Account ban — Account — Active",
-    "Reason: Spamming",
-    "Start: 2023-11-14 22:13:20 UTC",
-    "End: 2100-01-01 00:00:00 UTC",
-];
+const BAN: &str =
+    "Account ban | Account | Active | 2023-11-14 22:13:20 UTC | 2100-01-01 00:00:00 UTC";
 
 #[test]
 fn the_record_shows_an_active_ban_with_its_end_and_what_is_over() -> TestResult {
@@ -60,11 +39,14 @@ fn the_record_shows_an_active_ban_with_its_end_and_what_is_over() -> TestResult 
                 revoked: true,
                 ..entry(SanctionKind::CharacterBan, 1_600_000_000_000, None)
             },
-            entry(
-                SanctionKind::Mute,
-                1_500_000_000_000,
-                Some(1_500_086_400_000),
-            ),
+            SanctionEntry {
+                reason: "Shouting".into(),
+                ..entry(
+                    SanctionKind::Mute,
+                    1_500_000_000_000,
+                    Some(1_500_086_400_000),
+                )
+            },
         ],
     })
     .ok_or("the record")?;
@@ -86,35 +68,27 @@ fn the_record_shows_an_active_ban_with_its_end_and_what_is_over() -> TestResult 
             played
                 .client
                 .click("Rule Violation Record", |app| toolbar(app, "sanctions"))?;
-            reads_lines(&mut played.client, &BAN)?;
-            reads_lines(
+            shows(
                 &mut played.client,
                 &[
-                    "Character ban — This character — Revoked",
                     "Reason: Spamming",
-                    "Start: 2020-09-13 12:26:40 UTC",
-                    "End: Permanent",
+                    BAN,
+                    "Character ban | This character | Revoked | 2020-09-13 12:26:40 UTC | \
+                     Permanent",
+                    "Mute | This character | Expired | 2017-07-14 02:40:00 UTC | \
+                     2017-07-15 02:40:00 UTC",
                 ],
             )?;
-            reads_lines(
-                &mut played.client,
-                &[
-                    "Mute — This character — Expired",
-                    "Reason: Spamming",
-                    "Start: 2017-07-14 02:40:00 UTC",
-                    "End: 2017-07-15 02:40:00 UTC",
-                ],
-            )?;
+            fits(&mut played.client, 640.)?;
+            pick(&mut played.client, "Mute")?;
+            reads(&mut played.client, "Reason: Shouting")?;
 
             // A refused refresh says so and keeps the record that was read.
             press(&mut played.client, "Refresh")?;
-            reads_lines(
-                &mut played.client,
-                &["The server refused the sanction record"],
-            )?;
-            reads_lines(&mut played.client, &BAN)?;
+            reads(&mut played.client, "The server refused the sanction record")?;
+            shows(&mut played.client, &[BAN])?;
             press(&mut played.client, "Refresh")?;
-            reads_lines(&mut played.client, &["No sanctions on record"])?;
+            reads(&mut played.client, "No sanctions on record")?;
             // The query names nobody: the server answers for the session's own character.
             assert_eq!(
                 played.sent(COMMAND_TYPE_SANCTION_RECORD_QUERY),

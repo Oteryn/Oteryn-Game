@@ -96,6 +96,7 @@ pub(super) fn command(
     }
     let payload = task_board::full::encode_request(&request).ok()?;
     panel.pending = true;
+    panel.quiet = false;
     panel.status = TaskBoardStatus::Idle;
     Some(FeatureCommand {
         capability: task_board::CAPABILITY_TASK_BOARD_V1,
@@ -131,16 +132,26 @@ pub fn apply_creature_page(
     }
 }
 
+/// Reads the board again for an open window: what the last answer said stays readable.
+pub fn quiet_request(panel: &mut TaskBoardPanel) -> Option<FeatureCommand> {
+    let status = panel.status;
+    let command = full_request(panel, FullIntent::Refresh)?;
+    panel.status = status;
+    panel.quiet = true;
+    Some(command)
+}
+
 pub fn apply_full_result(panel: &mut TaskBoardPanel, result: &GatedCommandResult) -> bool {
     panel.pending = false;
+    let said = std::mem::take(&mut panel.quiet).then_some(panel.status);
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.status = TaskBoardStatus::Refused {
+        panel.status = said.unwrap_or(TaskBoardStatus::Refused {
             command_id: Some(result.command_id),
             code: None,
-        };
+        });
         return false;
     }
     let decoded = task_board::full::decode_reply_with_extensions(
@@ -152,6 +163,9 @@ pub fn apply_full_result(panel: &mut TaskBoardPanel, result: &GatedCommandResult
         Ok((reply, markers)) => {
             let confirmed = reply.refusal == 0;
             super::apply_weekly_result(panel, reply, Some(result.command_id));
+            if let Some(said) = said.filter(|_| confirmed) {
+                panel.status = said;
+            }
             panel.markers = markers;
             confirmed
         }

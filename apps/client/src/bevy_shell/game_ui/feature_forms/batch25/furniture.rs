@@ -1,6 +1,6 @@
 //! The House furniture window opened by its key: the chosen row is the one that is wrapped, and a
 //! row of an outdated list is not sent again.
-use super::{fill, id, press, reads};
+use super::{fits, id, pick, press, reads, row_reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played},
@@ -86,11 +86,12 @@ fn the_chosen_furniture_is_wrapped_and_a_stale_row_is_not_sent_again() -> TestRe
             )?;
             played.client.press_chord("Ctrl+Alt+F")?;
             assert_eq!(played.sent(COMMAND_WRAP)?, list);
-            reads(&mut played.client, "2. oven — Wrap")?;
+            row_reads(&mut played.client, "oven", &["Wrap"])?;
 
             // The first press only shows what will be wrapped.
-            fill(&mut played.client, 0, "2")?;
+            pick(&mut played.client, "oven")?;
             press(&mut played.client, "Wrap / place")?;
+            reads(&mut played.client, "Wrap: oven. ")?;
             reads(&mut played.client, REVIEW)?;
             press(&mut played.client, "Wrap / place")?;
             assert_eq!(played.sent(COMMAND_WRAP)?, wrap(5));
@@ -103,8 +104,8 @@ fn the_chosen_furniture_is_wrapped_and_a_stale_row_is_not_sent_again() -> TestRe
 
             press(&mut played.client, "Refresh")?;
             assert_eq!(played.sent(COMMAND_WRAP)?, list);
-            reads(&mut played.client, "2. oven — Wrap")?;
-            fill(&mut played.client, 0, "2")?;
+            row_reads(&mut played.client, "oven", &["Wrap"])?;
+            pick(&mut played.client, "oven")?;
             press(&mut played.client, "Wrap / place")?;
             reads(&mut played.client, REVIEW)?;
             press(&mut played.client, "Wrap / place")?;
@@ -116,8 +117,9 @@ fn the_chosen_furniture_is_wrapped_and_a_stale_row_is_not_sent_again() -> TestRe
 
             press(&mut played.client, "Refresh")?;
             assert_eq!(played.sent(COMMAND_WRAP)?, list);
-            reads(&mut played.client, "1. wooden chair — Wrap")?;
-            reads(&mut played.client, "2. oven kit — Place")?;
+            row_reads(&mut played.client, "wooden chair", &["Wrap"])?;
+            row_reads(&mut played.client, "oven kit", &["Place"])?;
+            fits(&mut played.client, 400.)?;
             assert!(played.unread(COMMAND_WRAP).is_empty());
         }
         Ok(())

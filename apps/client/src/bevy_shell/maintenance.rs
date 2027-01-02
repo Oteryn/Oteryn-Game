@@ -2,6 +2,7 @@
 //! (`--updates`): it checks the signed channel release, then updates, verifies or repairs the
 //! installation on request. The window cannot close while an operation runs.
 use super::ui::EXTERNAL_FONT as FONT;
+use crate::bevy_shell::ui::sheet;
 use crate::updater::{Action, maintain};
 use bevy::{
     asset::AssetPlugin,
@@ -98,6 +99,8 @@ fn run_window(directory: &Path, args: &[OsString], state: Maintenance) {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
+            .build()
+            .disable::<bevy::ui_widgets::ButtonPlugin>()
             .set(AssetPlugin {
                 file_path: assets
                     .as_deref()
@@ -134,9 +137,10 @@ fn ui_assets(directory: &Path, args: &[OsString]) -> Option<PathBuf> {
         .map(PathBuf::from);
     let release = crate::updater::read_release_pointer(directory)
         .ok()
-        .map(|current| current.trim().to_owned())
-        .filter(|current| crate::updater::release_directory(current))
-        .map(|current| directory.join("releases").join(current).join("ui-assets"));
+        .and_then(|pointer| {
+            let current = crate::updater::active_release(&pointer)?;
+            Some(directory.join("releases").join(current).join("ui-assets"))
+        });
     explicit
         .into_iter()
         .chain(std::env::var_os("OTERYN_UI_ASSETS").map(PathBuf::from))
@@ -162,7 +166,8 @@ fn start(directory: PathBuf, channel: &str, action: Action) -> Receiver<Outcome>
 }
 
 fn install(app: &mut App, state: Maintenance) {
-    app.add_message::<AppExit>()
+    app.add_plugins(super::primary_button::PrimaryButtonPlugin)
+        .add_message::<AppExit>()
         .add_message::<WindowCloseRequested>()
         .insert_non_send(state)
         .add_systems(Startup, setup)
@@ -184,14 +189,15 @@ fn setup(
     };
     commands.spawn(Camera2d);
     let root = commands
-        .spawn(Node {
-            width: percent(100.),
-            height: percent(100.),
-            padding: px(16.).all(),
-            row_gap: px(10.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "maintenance.root",
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     let report = commands
         .spawn((Report, source::text("", source::font(font.clone(), false))))
@@ -210,13 +216,14 @@ fn setup(
             .spawn((
                 choice,
                 Button,
-                Node {
-                    width: px(360.),
-                    height: px(24.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
+                sheet::styled(
+                    "maintenance.button",
+                    Node {
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 BackgroundColor(Color::srgb(0.25, 0.25, 0.25)),
             ))
             .observe(activate)

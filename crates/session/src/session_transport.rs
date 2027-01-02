@@ -26,33 +26,38 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         label: &'static str,
     ) -> Result<(MessageType, u64, Vec<u8>), SessionError> {
-        let frame = self.read_post_admission(label).await?;
-        let envelope = decode_wire_envelope(&frame)?;
-        let message_type = envelope.message_type();
-        if !matches!(
-            message_type,
-            MessageType::CommandResult | MessageType::StateDelta
-        ) {
-            return Err(SessionError::UnexpectedMessage {
-                expected: MessageType::CommandResult,
-                actual: message_type,
-            });
-        }
-        let server_sequence = self.next_sequence(&envelope)?;
-        let payload = envelope.payload().to_vec();
-        if let Some(capture) = self.exchange_capture.as_mut() {
-            if message_type == MessageType::CommandResult {
-                capture.result_frame.clone_from(&frame);
-            } else {
-                capture.pushed_frames.push(frame.clone());
+        loop {
+            let frame = self.read_post_admission(label).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            let message_type = envelope.message_type();
+            if !matches!(
+                message_type,
+                MessageType::CommandResult | MessageType::StateDelta
+            ) {
+                return Err(SessionError::UnexpectedMessage {
+                    expected: MessageType::CommandResult,
+                    actual: message_type,
+                });
             }
+            let server_sequence = self.next_sequence(&envelope)?;
+            let payload = envelope.payload().to_vec();
+            if message_type == MessageType::CommandResult && self.take_unanswered(&payload)? {
+                continue;
+            }
+            if let Some(capture) = self.exchange_capture.as_mut() {
+                if message_type == MessageType::CommandResult {
+                    capture.result_frame.clone_from(&frame);
+                } else {
+                    capture.pushed_frames.push(frame.clone());
+                }
+            }
+            if message_type == MessageType::CommandResult
+                && let Some(capture) = self.command_result_capture.as_mut()
+            {
+                *capture = frame;
+            }
+            return Ok((message_type, server_sequence, payload));
         }
-        if message_type == MessageType::CommandResult
-            && let Some(capture) = self.command_result_capture.as_mut()
-        {
-            *capture = frame;
-        }
-        Ok((message_type, server_sequence, payload))
     }
 
     /// Requires `envelope`'s `server_sequence` to be exactly the last applied one plus one and

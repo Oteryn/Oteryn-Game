@@ -69,9 +69,6 @@ impl NpcShopPanel {
         self.request_id = None;
         self.pending = false;
         self.live.finish_trade();
-        if self.live.feedback == tr!("Trade pending") {
-            self.live.feedback.clear();
-        }
     }
 }
 
@@ -111,18 +108,15 @@ pub fn request(panel: &mut NpcShopPanel, intent: Intent) -> Option<NpcShopComman
 pub fn apply_result(panel: &mut NpcShopPanel, response: &NpcShopResponse) {
     panel.finish_request();
     let Some(result) = response.result.clone() else {
-        panel.feedback = Some(tr!("NPC shop request refused by the command gate"));
+        panel.feedback = Some(tr!("Sorry, not possible."));
         return;
     };
     panel.feedback = match result.disposition {
         NpcIntentDisposition::Ok => None,
-        NpcIntentDisposition::NotInRange => Some(tr!("NPC shop refused: not in range")),
-        NpcIntentDisposition::NoConversation => Some(tr!("NPC shop refused: no open conversation")),
-        NpcIntentDisposition::RateLimited => Some(tr!("NPC shop refused: rate limited")),
-        NpcIntentDisposition::Stale => Some(tr!("NPC shop refused: stale catalogue or price")),
-        NpcIntentDisposition::InsufficientFunds => Some(tr!("Insufficient funds")),
-        NpcIntentDisposition::InsufficientCapacity => Some(tr!("Capacity")),
-        NpcIntentDisposition::Rejected => Some(tr!("NPC shop request rejected")),
+        NpcIntentDisposition::Stale => Some(tr!(
+            "The shop quote changed. Check the new price before trading"
+        )),
+        refused => Some(crate::npc_dialogue::intent_feedback(refused)),
     };
     panel.result = Some(result);
 }
@@ -132,7 +126,7 @@ pub fn panel_text(panel: &NpcShopPanel) -> String {
         return tr!("NPC shop is unavailable in this session").into();
     }
     if panel.pending {
-        return tr!("NPC shop request pending").into();
+        return String::new();
     }
     if let Some(feedback) = panel.feedback {
         return feedback.into();
@@ -144,8 +138,7 @@ pub fn panel_text(panel: &NpcShopPanel) -> String {
             result.sold_units,
             result.total_gold_units
         ),
-        Some(_) => tr!("NPC shop ready").into(),
-        None => tr!("Select a live NPC trade offer").into(),
+        _ => String::new(),
     }
 }
 

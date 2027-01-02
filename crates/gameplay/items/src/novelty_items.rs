@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 mod feroxa_trap;
+mod ground_food;
+pub use ground_food::ground_food;
 mod fireworks;
 mod item_uses;
 mod party_animal;
@@ -585,6 +587,33 @@ impl NoveltyRule {
     }
 }
 
+/// Only actions whose source is spent by a plain ground USE qualify for
+/// materialization. A fixed prop, an equipped effect or a targeted action does not.
+pub fn is_map_consumable(key: &str) -> bool {
+    let Some(id) = key
+        .strip_prefix("oteryn:item.tibia.i")
+        .and_then(|id| id.parse().ok())
+    else {
+        return false;
+    };
+    if let Some(consumed) = item_uses::consumed_on_ground(id) {
+        return consumed;
+    }
+    rule_for_key(key).is_some_and(|rule| {
+        matches!(
+            rule.kind,
+            NoveltyKind::ConsumeEffect | NoveltyKind::Firework
+        )
+    })
+}
+
+#[test]
+fn plain_ground_use_spends_the_blackjack_pot_but_not_equipment_or_a_piggy_bank() {
+    assert!(is_map_consumable("oteryn:item.tibia.i11586"));
+    assert!(!is_map_consumable("oteryn:item.tibia.i22767"));
+    assert!(!is_map_consumable("oteryn:item.tibia.i2995"));
+}
+
 pub fn is_ground_action(key: &str) -> bool {
     if feroxa_trap::is_closed(key) {
         return true;
@@ -683,6 +712,9 @@ pub fn plan_ground(
         || policy.record().production_definition.family != used.family
     {
         return None;
+    }
+    if let Some(food) = ground_food(native, used) {
+        return ground_food::plan(id, food, ground);
     }
     if let Some(kit) = item_uses::kit(&used.production_key) {
         return item_uses::plan_kit(native, kit, ground, in_house);

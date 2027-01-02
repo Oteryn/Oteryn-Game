@@ -111,3 +111,31 @@ fn loot_and_private_messages_leave_the_screen_with_their_own_option_only() -> Te
         Ok(())
     })
 }
+
+/// The server cuts a long report after a comma; only the first part names the creature.
+#[test]
+fn a_loot_report_in_parts_stays_in_the_loot_text_and_leaves_with_its_option() -> TestResult {
+    const PARTS: [&str; 2] = ["Loot of a demon: 11 gold coins,", "an ice rapier."];
+    scenario(|| {
+        for shown in [true, false] {
+            let mut live = in_game(SIZES[0])?;
+            if !shown {
+                live.client
+                    .change_options("GameWindow", &["game_window.loot"])?;
+            }
+            status(&mut live, 0, PARTS[0])?;
+            status(&mut live, 1, PARTS[1])?;
+            status(&mut live, 2, STATUS)?;
+            live.client
+                .wait("the status text", |app| text(app, Area::Bottom) == STATUS)?;
+            let expected = if shown {
+                PARTS.join(" ")
+            } else {
+                String::new()
+            };
+            live.client
+                .wait("the loot text", |app| text(app, Area::Loot) == expected)?;
+        }
+        Ok(())
+    })
+}

@@ -69,14 +69,25 @@ fn painted(client: &mut Client, what: &str, wanted: Option<[u8; 3]>) -> TestResu
 
 /// Waits until every widget and the Options window have this colour, and no other theme's.
 fn previewed(client: &mut Client, what: &str, wanted: Option<[u8; 3]>) -> TestResult {
-    painted(client, what, wanted)?;
-    client.wait(what, |app| {
-        let dialog = dialog(app);
-        [OTERYN, SOFT]
-            .into_iter()
-            .flatten()
-            .all(|panel| dialog.contains(&panel) == (wanted == Some(panel)))
-    })
+    painted(client, what, wanted).map_err(|error| {
+        let actual = widgets(&mut client.app);
+        let draft = client
+            .app
+            .world()
+            .non_send::<HostOwner>()
+            .preferences_draft()
+            .map(|p| p.miscellaneous.interface_theme);
+        format!("{error}; widgets {actual:?}, draft {draft:?}")
+    })?;
+    client
+        .wait(what, |app| {
+            let dialog = dialog(app);
+            [OTERYN, SOFT]
+                .into_iter()
+                .flatten()
+                .all(|panel| dialog.contains(&panel) == (wanted == Some(panel)))
+        })
+        .map_err(|error| format!("{error}; dialog {:?}", dialog(&mut client.app)).into())
 }
 
 /// Opens the Options window again, on the page it was closed on.
@@ -94,25 +105,26 @@ fn reopen(client: &mut Client) -> TestResult {
 }
 
 #[test]
-fn the_picked_theme_paints_the_open_windows_and_stays_only_when_applied() -> TestResult {
+fn the_picked_theme_paints_the_open_windows_and_stays_after_cancel() -> TestResult {
     scenario(|| {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("preferences.json");
         let mut client = started(&path)?;
-        painted(&mut client, "the first start in Oteryn", OTERYN)?;
+        painted(&mut client, "the first start in Classic", CLASSIC)?;
 
         client.open_options(&["options.advanced", "options.page.Interface"])?;
-        previewed(&mut client, "the Options window in Oteryn", OTERYN)?;
+        previewed(&mut client, "the Options window in Classic", CLASSIC)?;
         client.option_click("interface.theme.1")?;
-        previewed(&mut client, "the preview of Soft", SOFT)?;
+        previewed(&mut client, "the windows in Soft", SOFT)?;
         client.option_click("interface.theme.2")?;
-        previewed(&mut client, "the preview of Classic", CLASSIC)?;
+        previewed(&mut client, "the windows in Classic", CLASSIC)?;
         client.option_click("options.cancel")?;
-        painted(&mut client, "the old colours after Cancel", OTERYN)?;
+        painted(&mut client, "the old colours after Cancel", CLASSIC)?;
 
         reopen(&mut client)?;
-        previewed(&mut client, "the old colours in the window", OTERYN)?;
-        client.option_click("interface.theme.2")?;
+        previewed(&mut client, "the old colours in the window", CLASSIC)?;
+        client.option_click("interface.theme.0")?;
+        previewed(&mut client, "the preview of Oteryn", OTERYN)?;
         client.option_click("options.apply")?;
         client.wait("the theme saved", |app| {
             !app.world()
@@ -124,10 +136,10 @@ fn the_picked_theme_paints_the_open_windows_and_stays_only_when_applied() -> Tes
         client.wait("the Options window closed", |app| {
             !app.world().non_send::<HostOwner>().modal_active()
         })?;
-        painted(&mut client, "Classic after Apply and Cancel", CLASSIC)?;
+        painted(&mut client, "Oteryn after Apply and Cancel", OTERYN)?;
         drop(client);
 
         let mut client = started(&path)?;
-        painted(&mut client, "Classic after a restart", CLASSIC)
+        painted(&mut client, "Oteryn after a restart", OTERYN)
     })
 }

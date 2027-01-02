@@ -1,41 +1,55 @@
 //! A second battle list, added by the player, with filters of its own.
 use super::super::battle::Filter;
 use super::{
-    batch11_filters::{KINDS, Kind, button, client, rows},
+    batch11_filters::{KINDS, Kind, client, rows},
     *,
 };
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::GameRegions,
+    click_harness::{SIZES, TestResult, scenario},
+    game_ui::hud_panes::{BattlePage, OfList, Side, SidebarWidgets},
 };
 
-/// The kinds under the header of each list, in the order of `KINDS`.
+/// The kinds in the window of each list, in the order of `KINDS`.
 fn lists(app: &mut App) -> Vec<Vec<Kind>> {
     let kinds = rows();
-    let world = app.world();
-    let mut open = vec![world.resource::<GameRegions>().battle];
-    let mut lists = Vec::new();
-    // Depth first and from top to bottom.
-    while let Some(entity) = open.pop() {
-        match world.get::<HudAction>(entity).map(|action| &action.command) {
-            Some(Command::BattleList(_)) => lists.push(Vec::new()),
-            Some(Command::Attack(target)) => {
-                let kind = kinds
-                    .iter()
-                    .find_map(|(kind, row)| (row.entity == *target).then_some(*kind));
-                if let (Some(list), Some(kind)) = (lists.last_mut(), kind) {
-                    list.push(kind);
-                }
-            }
-            _ => {}
-        }
-        let children = world.get::<Children>(entity).into_iter().flatten();
-        open.extend(children.copied().collect::<Vec<_>>().into_iter().rev());
-    }
-    for list in &mut lists {
-        list.sort_by_key(|kind| KINDS.iter().position(|known| known == kind));
-    }
-    lists
+    let owner = app.world().non_send::<HostOwner>();
+    let count = owner.settings.preferences.battle_lists.len();
+    let world = app.world_mut();
+    let mut pages: Vec<BattlePage> = world.query::<&BattlePage>().iter(world).copied().collect();
+    pages.retain(|page| page.list < count);
+    pages.sort_by_key(|page| page.list);
+    pages
+        .into_iter()
+        .map(|page| {
+            let targets: Vec<EntityRef> = world
+                .get::<Children>(page.rows)
+                .into_iter()
+                .flatten()
+                .filter_map(|row| match world.get::<HudAction>(*row)?.command {
+                    Command::Attack(target) => Some(target),
+                    _ => None,
+                })
+                .collect();
+            kinds
+                .iter()
+                .filter(|(_, row)| targets.contains(&row.entity))
+                .map(|(kind, _)| *kind)
+                .collect()
+        })
+        .collect()
+}
+
+/// This filter button in the window of this list.
+fn button(app: &mut App, list: usize, wanted: Filter) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &HudAction, &OfList)>()
+        .iter(world)
+        .find_map(|(entity, action, of)| {
+            (of.0 == list
+                && matches!(action.command, Command::BattleFilter(filter) if filter == wanted))
+            .then_some(entity)
+        })
 }
 
 fn without(hidden: &[Kind]) -> Vec<Kind> {
@@ -58,21 +72,19 @@ fn command_button(app: &mut App, wanted: impl Fn(&Command) -> bool) -> Option<En
 fn a_filter_of_the_second_battle_list_leaves_the_first_list_alone() -> TestResult {
     scenario(|| {
         let mut client = client(SIZES[1])?;
+        // Both windows have room in two sidebars.
+        client
+            .app
+            .world_mut()
+            .resource_mut::<SidebarWidgets>()
+            .set_sidebar(Side::Left, true);
         client.click("the list menu", |app| {
             command_button(app, |command| matches!(command, Command::BattleMenu))
         })?;
-        // The entry is the last one of the menu, which is longer than the widget's page.
-        client.click_scrolled("Edit Lists", |app| {
-            command_button(app, |command| matches!(command, Command::BattleListEditor))
-        })?;
-        client.option_press("Add list", |app| button_captioned(app, "Add list"))?;
+        client.choose("Open secondary battle list")?;
         client.wait("the second list", |app| {
             let owner = app.world().non_send::<HostOwner>();
             owner.settings.preferences.battle_lists.len() == 2
-        })?;
-        client.option_press("Close", |app| button_captioned(app, "Close"))?;
-        client.wait("the editor closed", |app| {
-            button_captioned(app, "Add list").is_none()
         })?;
 
         let all = without(&[]);
@@ -84,8 +96,9 @@ fn a_filter_of_the_second_battle_list_leaves_the_first_list_alone() -> TestResul
             })
             .map_err(|error| format!("{error}; {seen:?}"))?;
 
-        // The new list is the active one.
-        client.click("Hide NPCs", |app| button(app, Filter::Npcs))?;
+        let hide_npcs = |app: &mut App| button(app, 1, Filter::Npcs);
+        client.scroll_sidebar_to("Hide NPCs", hide_npcs)?;
+        client.click("Hide NPCs", hide_npcs)?;
         let second = without(&[Kind::Npc]);
         client
             .wait("the second list without the NPC", |app| {
@@ -95,17 +108,10 @@ fn a_filter_of_the_second_battle_list_leaves_the_first_list_alone() -> TestResul
             .map_err(|error| format!("{error}; {seen:?}"))?;
         assert_eq!(seen, [all, second.clone()]);
 
-        client.click_scrolled("the first list", |app| {
-            command_button(app, |command| matches!(command, Command::BattleList(0)))
-        })?;
-        client.wait("the first list is active", |app| {
-            let owner = app.world().non_send::<HostOwner>();
-            owner
-                .play
-                .as_ref()
-                .is_some_and(|play| play.link.active_battle_list() == 0)
-        })?;
-        client.click("Hide monsters", |app| button(app, Filter::Monsters))?;
+        // No list has to be chosen before its buttons work.
+        let hide_monsters = |app: &mut App| button(app, 0, Filter::Monsters);
+        client.scroll_sidebar_to("Hide monsters", hide_monsters)?;
+        client.click("Hide monsters", hide_monsters)?;
         let first = without(&[Kind::Monster, Kind::Summon]);
         client
             .wait("the first list without the monsters", |app| {

@@ -1367,6 +1367,11 @@ impl NpcTalkBook {
         self.npcs.values()
     }
 
+    /// Stable NPC keys join public merchant offers to the current atlas.
+    pub fn keyed_entries(&self) -> impl Iterator<Item = (&str, &NpcTalkEntry)> {
+        self.npcs.iter().map(|(key, entry)| (key.as_str(), entry))
+    }
+
     pub fn get(&self, key: &str) -> Option<&NpcTalkEntry> {
         self.npcs.get(key)
     }

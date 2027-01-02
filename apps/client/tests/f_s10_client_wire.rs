@@ -1,5 +1,5 @@
 use oteryn_client::play::{PlayView, play_channel, run_session};
-use oteryn_client_ui::chat::{ChannelTab, panel_text};
+use oteryn_client_ui::chat::{ChannelTab, ConsoleDisplay, panel_text};
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::npc_service::{
     self, NpcConversation, NpcConversationState, NpcOffer, NpcTradeSide, NpcTradeWindow,
@@ -169,6 +169,11 @@ async fn replay() -> Result<(), Error> {
     let mut view = PlayView::from_join(session.join_snapshot())?;
     let origin = view.scene().view().origin();
     let (link, commands, outbox) = play_channel();
+    // A console that shows levels asks the server for them; this peer answers no such query.
+    link.console_display(ConsoleDisplay {
+        levels: false,
+        ..ConsoleDisplay::default()
+    })?;
     let run = tokio::spawn(run_session(session, commands, outbox));
     // Crystal 201189f8 data-global/npc/valindara.lua:34.
     let voice = wire::chat::encode_chat_line(&wire::chat::ChatLine::Local {
@@ -230,7 +235,11 @@ async fn replay() -> Result<(), Error> {
         Ok(at.x - origin.x == ARRIVAL.x - PORT.x && at.y - origin.y == ARRIVAL.y - PORT.y)
     })
     .await?;
-    assert_eq!(panel_text(&link.chat_panel()), "Set the sails!\n");
+    // The tab keeps the whole talk, as the NPCs tab of OTClient.
+    assert_eq!(
+        panel_text(&link.chat_panel()),
+        "Do you seek a passage to Venore for 60 gold?\nSet the sails!\n"
+    );
     assert_eq!(link.npc_dialogue_panel().target, None);
     drop(link);
     drop(peer);
@@ -324,6 +333,12 @@ async fn repeated_balance_replay() -> Result<(), Error> {
             (intent.npc_actor, intent.text.as_str()),
             (PETROS, "balance")
         );
+        if command_id == 2 {
+            // The player leaves the tab before the answer, which then brings it back.
+            assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Npc));
+            link.chat_channel_cycle(true);
+            assert_eq!(link.chat_panel().console.current, None);
+        }
         write_frame(
             &mut peer,
             &wire::encode_command_result(
@@ -371,7 +386,9 @@ async fn repeated_balance_replay() -> Result<(), Error> {
     .await?;
     let chat = link.chat_panel();
     assert_eq!(chat.console.npc_lines, [balance, balance]);
-    assert!(chat.console.tab_unread(Some(&ChannelTab::Npc)));
+    // Every NPC line selects the tab, as OTClient's `addPrivateText`, so none waits unread.
+    assert_eq!(chat.console.current, Some(ChannelTab::Npc));
+    assert!(!chat.console.tab_unread(Some(&ChannelTab::Npc)));
     drop(peer);
     run.await?;
     Ok(())

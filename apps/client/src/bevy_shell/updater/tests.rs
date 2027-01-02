@@ -177,3 +177,27 @@ fn linux_updates_offer_the_package_notice_without_mutation_actions() -> TestResu
     assert!(!app.world().non_send::<State>().open);
     Ok(())
 }
+
+#[test]
+fn the_updates_button_opens_its_window_from_the_login_page() -> TestResult {
+    use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::with_entry_bars(size, |_, _| Ok(()))?;
+            {
+                let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+                owner.leave("logged out");
+                owner.request_login();
+                // The message about the end of the session covers the page until it is closed.
+                owner.login.form.dismiss_alert();
+            }
+            client.click("Updates", |app| button(app, Action::Open).ok())?;
+            assert!(client.app.world().non_send::<State>().open);
+            client.click("the end of the updates window", |app| {
+                button(app, Action::Close).ok()
+            })?;
+            assert!(!client.app.world().non_send::<State>().open);
+        }
+        Ok(())
+    })
+}

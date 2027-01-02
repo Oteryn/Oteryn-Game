@@ -1,7 +1,7 @@
 //! The current release as a package that is already on the disk. The real operations need a
 //! signed channel whose root is pinned at build time; `tests/updater.rs` of the platform client
 //! covers that channel. The check of the files and the repair here are the real ones.
-use super::{Action, install, read_release_pointer, release_id_from_slot};
+use super::{Action, active_release, install, read_release_pointer, release_id_from_slot};
 use oteryn_platform_client::updates::UpdateError;
 use std::{
     fs,
@@ -33,8 +33,8 @@ pub(crate) fn installed(directory: &Path) -> Result<(), Box<dyn std::error::Erro
 
 /// The part of an operation that comes after the download.
 pub(crate) fn run(directory: &Path, action: Action) -> Result<String, UpdateError> {
-    let current = read_release_pointer(directory).map_err(|_| UpdateError::Storage)?;
-    let current = current.trim();
+    let pointer = read_release_pointer(directory).map_err(|_| UpdateError::Storage)?;
+    let current = active_release(&pointer).unwrap_or_default();
     match action {
         Action::Check => Ok(format!("Release: {RELEASE}\nInstalled: {current}")),
         Action::Verify => {

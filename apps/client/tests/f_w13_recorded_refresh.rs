@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-#[path = "../src/native_entry/world_info.rs"]
+#[path = "../../../crates/client-play/src/native_entry/world_info.rs"]
 mod world_info;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -171,7 +171,7 @@ async fn send_startup(peer: &mut tokio::io::DuplexStream) -> Result<(), Error> {
     // Reuse the quest-log recording's normal snapshot and framing. Swap the
     // selected capability in ServerAccepted, and omit the quest-log domain.
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../src/features/0016-quest-log/tests/wire-recorded.json"
+        "../../../crates/client-play/src/features/0016-quest-log/tests/wire-recorded.json"
     ))?;
     let startup: Vec<Vec<u8>> = serde_json::from_value(fixture["startup"].clone())?;
     let [mut accepted, mut begin, mut chunk, commit]: [Vec<u8>; 4] = startup

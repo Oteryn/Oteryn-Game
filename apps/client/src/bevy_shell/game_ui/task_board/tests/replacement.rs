@@ -10,13 +10,13 @@ fn replacing_a_full_daily_token_requires_confirmation_and_fresh_state()
         let bounty = &mut p.weekly.as_mut().ok_or("board")?.bounty;
         bounty.rerolls = count;
         bounty.daily_bounty_claimed_for_committed_reset = claimed;
-        assert!(model::full_request(&mut p, FullIntent::ReplaceOldestBountyToken).is_none());
+        assert!(model::full_request(&mut p, model::FullIntent::ReplaceOldestBountyToken).is_none());
     }
     let bounty = &mut p.weekly.as_mut().ok_or("board")?.bounty;
     bounty.rerolls = 10;
     bounty.daily_bounty_claimed_for_committed_reset = false;
     p.daily_bounty_claimed_selected = false;
-    assert!(model::full_request(&mut p, FullIntent::ReplaceOldestBountyToken).is_none());
+    assert!(model::full_request(&mut p, model::FullIntent::ReplaceOldestBountyToken).is_none());
     p.daily_bounty_claimed_selected = true;
     let (mut app, mut commands, _) = extra_fixture(p)?;
     extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Bounty)))?;

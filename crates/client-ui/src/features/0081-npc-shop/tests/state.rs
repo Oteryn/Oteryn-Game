@@ -52,7 +52,10 @@ fn replies_render_state_and_refusals() {
             result: Some(NpcShopResult::refused(NpcIntentDisposition::Stale)),
         },
     );
-    assert!(panel_text(&panel).contains("stale"));
+    assert_eq!(
+        panel_text(&panel),
+        "The shop quote changed. Check the new price before trading"
+    );
 }
 
 #[test]
@@ -122,7 +125,7 @@ fn npc_shop_projects_typed_rejection_from_server_reply() -> Result<(), String> {
         ..Default::default()
     };
     apply_result(&mut panel, &response);
-    assert_eq!(panel_text(&panel), "NPC shop request rejected");
+    assert_eq!(panel_text(&panel), "Sorry, not possible.");
     assert_eq!(
         panel.result.map(|result| result.disposition),
         Some(NpcIntentDisposition::Rejected)

@@ -964,5 +964,7 @@ fn item_commands_are_refused_before_sending_without_capability_4() -> Result<(),
     })?
 }
 
+#[path = "tests/item_busy.rs"]
+mod busy;
 #[path = "tests/item_appearance.rs"]
 mod item_appearance;

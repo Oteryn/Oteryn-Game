@@ -456,7 +456,7 @@ fn quick_loot_can_add_carried_item_and_remove_confirmed_filter_entry() -> TestRe
             },
         },
     )]);
-    super::super::install::install_scroll_memory(&mut app);
+    super::super::dialog::install_scroll_memory(&mut app);
     open(&mut app)?;
     fn named(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
         app.world_mut()
@@ -508,13 +508,23 @@ fn quick_loot_can_add_carried_item_and_remove_confirmed_filter_entry() -> TestRe
     response(&outbox, CommandStatus::Accepted, true)?;
     app.update();
     assert!(panel(&app)?.accepted.contains(&42));
+    let search = named(&mut app, "quick_loot.search")?;
+    assert_eq!(
+        app.world()
+            .get::<bevy::text::EditableText>(search)
+            .ok_or("search")?
+            .value()
+            .to_string(),
+        "#42",
+        "the answer of the server keeps what the player searches for"
+    );
     let remove = named(&mut app, "quick_loot.remove.accept.42")?;
     let filters = |app: &mut App| -> Result<Entity, Box<dyn std::error::Error>> {
         let title = app
             .world_mut()
             .query::<(Entity, &Text)>()
             .iter(app.world())
-            .find_map(|(e, t)| (t.0 == "QuickLoot filter").then_some(e))
+            .find_map(|(e, t)| (t.0 == "Quick Loot Filter:").then_some(e))
             .ok_or("filter title")?;
         Ok(app
             .world()
@@ -552,29 +562,24 @@ fn quick_loot_can_add_carried_item_and_remove_confirmed_filter_entry() -> TestRe
 fn confirmed_filter_mutations_update_the_displayed_mode() -> TestResult {
     let (mut app, mut commands, outbox) = fixture(true)?;
     open(&mut app)?;
-    let has_label = |app: &mut App, label: &str| {
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0 == label)
-    };
-    for (action, label) in [
-        (Action::Select(Mode::Skip), "Confirmed: skip listed items"),
+    assert_eq!(chosen_filter(&mut app), None);
+    for (action, mode) in [
+        (Action::Select(Mode::Skip), Mode::Skip),
         (
             Action::Add {
                 mode: Mode::Accept,
                 definition: 42,
             },
-            "Confirmed: only listed items",
+            Mode::Accept,
         ),
         (
             Action::Remove {
                 mode: Mode::Skip,
                 definition: 42,
             },
-            "Confirmed: skip listed items",
+            Mode::Skip,
         ),
-        (Action::Clear(Mode::Accept), "Confirmed: only listed items"),
+        (Action::Clear(Mode::Accept), Mode::Accept),
     ] {
         let link = &app
             .world()
@@ -587,9 +592,38 @@ fn confirmed_filter_mutations_update_the_displayed_mode() -> TestResult {
         let _ = request(&mut commands)?;
         config_response(&outbox, CommandStatus::Accepted)?;
         app.update();
-        assert!(has_label(&mut app, label));
+        assert_eq!(chosen_filter(&mut app), Some(mode));
     }
+    let words: Vec<_> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.to_lowercase())
+        .collect();
+    for technical in ["confirmed", "session", "server", "entries"] {
+        assert!(
+            words.iter().all(|text| !text.contains(technical)),
+            "{technical}: {words:?}"
+        );
+    }
+    assert!(
+        words
+            .iter()
+            .any(|text| text.starts_with("select containers for your loot!"))
+    );
     Ok(())
+}
+
+/// The filter whose button is pressed in.
+fn chosen_filter(app: &mut App) -> Option<Mode> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Control, With<bevy::ui::Checked>>()
+        .iter(world)
+        .find_map(|control| match control.kind {
+            Kind::Request(Action::Select(mode)) => Some(mode),
+            _ => None,
+        })
 }
 
 #[test]

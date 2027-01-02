@@ -82,14 +82,14 @@ fn each_volume_slider_turns_down_its_own_sounds_only() -> TestResult {
         let events = Rc::new(RefCell::new(Vec::new()));
         let mut player = Player::default();
         client.open_options(&["options.advanced", "options.page.Sound"])?;
-        assert_eq!(gains(&mut client, &mut player, &events), Some([1.; 6]));
+        assert_eq!(gains(&mut client, &mut player, &events), Some([0.25; 6]));
 
-        // The master slider goes to about a half; the number beside it says to how much.
-        client.option_slide("sound.master", 0.5)?;
+        // The master slider goes down a little; the number beside it says to how much.
+        client.option_slide("sound.master", 0.1)?;
         let master = client.option_number("sound.master")?;
         let device = client.app.world().non_send::<Playback>().status();
         assert!(
-            (1..100).contains(&master),
+            (1..25).contains(&master),
             "master volume {master}, device {device:?}"
         );
         let mut expected = [f32::from(master) / 100.; 6];
@@ -97,12 +97,16 @@ fn each_volume_slider_turns_down_its_own_sounds_only() -> TestResult {
         apply(&mut client, &mut player, &events, step)?;
 
         for (index, slider) in SLIDERS.into_iter().enumerate() {
+            if slider == "sound.ui" {
+                client.option_click("options.page.UiSounds")?;
+            }
             client.option_slide(slider, 1.)?;
             assert_eq!(client.option_number(slider)?, 0, "{slider}");
             expected[index] = 0.;
             apply(&mut client, &mut player, &events, (slider, expected))?;
         }
 
+        client.option_click("options.page.Sound")?;
         client.option_slide("sound.master", 1.)?;
         apply(&mut client, &mut player, &events, ("sound.master", [0.; 6]))
     })

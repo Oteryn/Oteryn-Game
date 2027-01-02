@@ -6,6 +6,14 @@ use syn::visit::{self, Visit};
 
 const TREES: &[&str] = &[
     "apps/client",
+    "crates/client-play",
+    "crates/client-kit",
+    "crates/client-character",
+    "crates/client-cyclopedia",
+    "crates/client-hud",
+    "crates/client-items",
+    "crates/client-options",
+    "crates/client-trade",
     "crates/client-domain",
     "crates/client-simulation",
     "crates/client-runtime",
@@ -58,6 +66,14 @@ pub fn validate(root: &Path) -> Result<(), String> {
             && !path.rsplit('/').next().is_some_and(|n| n.contains("tests"))
             && [
                 "apps/client/",
+                "crates/client-play/",
+                "crates/client-kit/",
+                "crates/client-character/",
+                "crates/client-cyclopedia/",
+                "crates/client-hud/",
+                "crates/client-items/",
+                "crates/client-options/",
+                "crates/client-trade/",
                 "crates/client-ui/",
                 "crates/client-domain/",
                 "crates/client-runtime/",

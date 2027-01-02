@@ -1,10 +1,13 @@
 """Local comparison viewer for the native HUD. Keeps the reference images local."""
 import argparse
+from tempfile import NamedTemporaryFile
+from time import time_ns
 from pathlib import Path
 from html import escape
 from PIL import Image, ImageChops
 
 def render(out):
+    revision = str(time_ns())
     parts = ['''<!doctype html><html lang="pl"><meta charset="utf-8">
 <title>Oteryn | HUD offline</title>
 <style>
@@ -27,16 +30,44 @@ input{vertical-align:middle}small{color:#ddd}a{color:#f3cd84}figure{display:inli
         hist=ImageChops.lighter(r,ImageChops.lighter(g,b)).histogram()
         parts.append(f'<section><h2>{escape(p.parent.name)} · {w} × {h}</h2><p>{w*h-hist[0]} z {w*h} pikseli różni się. {sum(hist[9:])} ma różnicę większą niż 8 w co najmniej jednym kanale RGB.</p>')
         for name,label in [('reference','OTClient offline'),('bevy','Oteryn Bevy'),('diff','Różnica bezwzględna')]:
-            parts.append(f'<figure><figcaption>{label}</figcaption><img data-w="{w}" src="{escape(p.parent.name)}/{name}.png" alt="{label}"></figure>')
+            parts.append(f'<figure><figcaption>{label}</figcaption><img data-w="{w}" src="{escape(p.parent.name)}/{name}.png?v={revision}" alt="{label}"></figure>')
         parts.append('</section>')
     parts.append('''<section><h2>Cały interfejs</h2><img src="hud.png" alt="HUD"></section>
 <script>
 const scale=document.querySelector('#scale'),auto=document.querySelector('#auto')
 function zoom(){for(const img of document.querySelectorAll('[data-w]'))img.width=Number(img.dataset.w)*Number(scale.value)}
 scale.onchange=zoom
-setInterval(()=>{if(auto.checked)for(const img of document.images)img.src=img.src.split('?')[0]+'?'+Date.now()},3000)
+const page=new URL(location.href)
+auto.checked=page.searchParams.get("watch")==="1"
+const level=page.searchParams.get("zoom")
+if(["1","2","3"].includes(level))scale.value=level
+zoom()
+if(auto.checked){
+  window.addEventListener("load",()=>{
+    window.scrollTo(0,Number(page.searchParams.get("y"))||0)
+    const offsets=(page.searchParams.get("panels")||"").split(",")
+    document.querySelectorAll("section").forEach((panel,i)=>panel.scrollLeft=Number(offsets[i])||0)
+  })
+}
+setInterval(()=>{
+  if(!auto.checked)return
+  page.searchParams.set("watch","1")
+  page.searchParams.set("zoom",scale.value)
+  page.searchParams.set("y",String(window.scrollY))
+  page.searchParams.set("panels",Array.from(document.querySelectorAll("section"),s=>s.scrollLeft).join(","))
+  page.searchParams.set("v",Date.now())
+  location.replace(page.href)
+},3000)
 </script></html>''')
-    (out/'index.html').write_text(''.join(parts),encoding='utf8')
+    # Atomically publish the new panel list and counters, including for file:// viewers.
+    html = ''.join(parts).replace('src="hud.png"', f'src="hud.png?v={revision}"')
+    with NamedTemporaryFile(dir=out, delete=False) as tmp:
+        tmp.write(html.encode("utf8"))
+    path = Path(tmp.name)
+    try:
+        path.replace(out / "index.html")
+    finally:
+        path.unlink(missing_ok=True)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()

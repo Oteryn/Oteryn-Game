@@ -87,6 +87,10 @@ fn app_with_choices(
     app.update();
     Ok((app, editor, fixture))
 }
+/// The dialog has been up long enough to take Enter and Escape.
+fn up_for_a_while(app: &mut App) {
+    app.world_mut().resource_mut::<State>().opened = None;
+}
 fn button(app: &mut App) -> Result<Entity, Box<dyn std::error::Error>> {
     app.world_mut()
         .query::<(Entity, &Action)>()
@@ -240,6 +244,13 @@ fn parity_a_modal_selects_first_choice_and_arrows_change_real_answer() -> TestRe
     };
     let (mut app, _editor, mut fixture) = app_with_choices(true)?;
     assert_eq!(app.world().resource::<State>().selected, Some(7));
+    #[derive(Resource, Default)]
+    struct Followed(Vec<Entity>);
+    app.init_resource::<Followed>().add_observer(
+        |event: On<bevy::ui_widgets::ScrollIntoView>, mut followed: ResMut<Followed>| {
+            followed.0.push(event.entity);
+        },
+    );
     app.world_mut().write_message(KeyboardInput {
         key_code: KeyCode::ArrowDown,
         logical_key: Key::ArrowDown,
@@ -250,6 +261,14 @@ fn parity_a_modal_selects_first_choice_and_arrows_change_real_answer() -> TestRe
     });
     app.update();
     assert_eq!(app.world().resource::<State>().selected, Some(9));
+    let followed = std::mem::take(&mut app.world_mut().resource_mut::<Followed>().0);
+    let shown = followed
+        .first()
+        .and_then(|id| app.world().get::<Action>(*id));
+    assert!(
+        matches!(shown, Some(action) if matches!(action.kind, ActionKind::Choice(9))),
+        "the list scrolls to the choice"
+    );
     let entity = button(&mut app)?;
     app.world_mut().trigger(Activate { entity });
     app.update();
@@ -296,6 +315,7 @@ fn enter_on_remember_only_toggles_and_explicit_submit_keeps_consent() -> TestRes
     });
     app.update();
     assert!(app.world().resource::<State>().remember);
+    up_for_a_while(&mut app);
     for remember in [false, true] {
         app.world_mut().write_message(KeyboardInput {
             key_code: KeyCode::Enter,
@@ -318,5 +338,56 @@ fn enter_on_remember_only_toggles_and_explicit_submit_keeps_consent() -> TestRes
             .ok_or("explicit consent")?
             .dont_show_again
     );
+    Ok(())
+}
+
+#[test]
+fn enter_writes_a_line_in_a_letter_and_closes_a_text_to_read() -> TestResult {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    for (editable, code, answers) in [
+        (true, KeyCode::Enter, false),
+        (false, KeyCode::Enter, true),
+        (false, KeyCode::NumpadEnter, true),
+        (false, KeyCode::Escape, true),
+    ] {
+        let (mut app, _, mut fixture) = app_with_choices(false)?;
+        fixture.with_text(editable);
+        app.update();
+        if !editable {
+            // A click on the text took the focus from the button.
+            app.world_mut().resource_mut::<InputFocus>().clear();
+        }
+        up_for_a_while(&mut app);
+        app.world_mut().write_message(KeyboardInput {
+            key_code: code,
+            logical_key: if code == KeyCode::Escape {
+                Key::Escape
+            } else {
+                Key::Enter
+            },
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert_eq!(
+            fixture.accepted_input()?.is_some(),
+            answers,
+            "editable {editable}, {code:?}"
+        );
+        if editable {
+            let send = button(&mut app)?;
+            app.world_mut().trigger(Activate { entity: send });
+            app.update();
+            let answer = fixture.accepted_input()?.ok_or("Ok sends the letter")?;
+            assert!(
+                matches!(answer.value, Some(InputValue::Text(text)) if text.starts_with("First"))
+            );
+        }
+    }
     Ok(())
 }

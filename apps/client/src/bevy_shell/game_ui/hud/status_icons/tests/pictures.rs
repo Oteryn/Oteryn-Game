@@ -1,4 +1,4 @@
-//! What a condition slot draws: a strip cell or a glyph, never its caption.
+//! What a condition slot draws: a strip cell or the bed of the resting area, never its caption.
 use super::*;
 use crate::bevy_shell::{
     game_ui::art::{ArtFallback, ArtSlot},
@@ -88,28 +88,11 @@ fn pixels(app: &App, node: &ImageNode) -> Result<Vec<[u8; 4]>, &'static str> {
 }
 
 #[test]
-fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
+fn every_shown_condition_has_a_picture_without_installed_files() -> TestResult {
     let (mut app, _commands, outbox) = app()?;
     app.insert_resource(OptionalArt::default());
     let all: Vec<(u8, u8)> = (1..=27).map(|id| (id, 0)).collect();
-    let mut expected: Vec<String> = all.iter().map(|(id, _)| icon_key(*id).into()).collect();
-    expected.extend(
-        [
-            "In Fight",
-            "Resting Area",
-            "Hungry",
-            "Soul War",
-            "Rotten Blood",
-            "Battle Instinct",
-            "a timer of a newer server",
-        ]
-        .map(String::from),
-    );
-    let mut timers = vec!["a timer of a newer server".to_owned()];
-    for (key, ..) in super::super::TIMER_LABELS.iter() {
-        expected.push((*key).into());
-        timers.push((*key).into());
-    }
+    let timers = ["a timer of a newer server", "wealth_duplex"];
     outbox.battle_publish(
         Some(ActorCombatState {
             target: None,
@@ -152,7 +135,7 @@ fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
                 timers: timers
                     .into_iter()
                     .map(|key| EffectTimer {
-                        key,
+                        key: key.into(),
                         remaining_ms: 1000,
                         online_only: true,
                     })
@@ -162,7 +145,6 @@ fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
         },
     )?;
     app.update();
-    expected.sort();
     let cells = [
         ("Poison", 0),
         ("Burning", 1),
@@ -175,6 +157,7 @@ fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
         ("Freezing", 9),
         ("Dazzled", 10),
         ("Cursed", 11),
+        ("Attributes", 12),
         ("Bleeding", 15),
         ("Intense Hex", 17),
         ("Rooted", 19),
@@ -186,6 +169,9 @@ fn every_condition_shows_a_picture_without_installed_files() -> TestResult {
         ("Hungry", 31),
         ("Rotten Blood", 33),
     ];
+    let mut expected: Vec<String> = cells.iter().map(|(key, _)| (*key).into()).collect();
+    expected.push("Resting Area".into());
+    expected.sort();
     for row in ["Status icons", "HUD condition icons"] {
         let shown = pictures(&mut app, row)?;
         let mut keys: Vec<_> = shown.iter().map(|(key, _)| key.clone()).collect();

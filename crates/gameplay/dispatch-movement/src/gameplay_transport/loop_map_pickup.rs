@@ -3,6 +3,9 @@
 //! an existing MINT receipt for the exact command under the same spell permit.
 
 use super::*;
+
+#[path = "loop_map_food.rs"]
+pub mod food;
 use crate::durability::item_loop_move::MapItemLoopDropError;
 use crate::durability::map_item_mint::{
     FlatMapCrateProof, MapItemMintError, MapItemMintOutcome, MapItemMintRequest,

@@ -1,8 +1,8 @@
 use super::*;
 use oteryn_protocol_oteryn::weapon_proficiency_receipt::Submission;
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_submit_from_panel(
+impl crate::window_tests::ProficiencyNoticeFixtures for crate::play::PlayLink {
+    async fn test_proficiency_submit_from_panel(
         &self,
         submission: Submission,
         perk: u8,
@@ -47,7 +47,7 @@ impl crate::play::PlayLink {
         click(&mut app, is_submit).map_err(|error| error.to_string())
     }
 
-    pub(crate) fn test_proficiency_rendered_notice_key(
+    fn test_proficiency_rendered_notice_key(
         &self,
     ) -> std::result::Result<Option<[u8; 41]>, String> {
         let mut app = shell(self.bevy_item_details_link()).map_err(|error| error.to_string())?;
@@ -61,9 +61,9 @@ impl crate::play::PlayLink {
             .map(RecoveryPresentation::receipt_key))
     }
 
-    pub(crate) async fn test_proficiency_notice_after_room_return(
+    async fn test_proficiency_notice_after_room_return(
         self,
-        handoff: impl AsyncFnOnce(&Self) -> std::result::Result<(), String>,
+        handoff: impl Future<Output = std::result::Result<(), String>>,
     ) -> std::result::Result<(), String> {
         fn notice_visible(app: &mut App) -> bool {
             texts(app).iter().any(|text| {
@@ -82,7 +82,7 @@ impl crate::play::PlayLink {
         );
         assert!(link.weapon_proficiency_recovery_notice_pending());
 
-        handoff(&link).await?;
+        handoff.await?;
         app.update();
         assert!(!notice_visible(&mut app), "the handoff closes the panel");
         open(&link).map_err(|error| error.to_string())?;

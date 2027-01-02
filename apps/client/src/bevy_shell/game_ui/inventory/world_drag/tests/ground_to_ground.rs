@@ -2,7 +2,8 @@
 use super::{picking_tests::current_pointer, *};
 use crate::bevy_shell::{
     game_ui::modal,
-    input::{NativeInput, route},
+    input::RouteInput,
+    input_route::{NativeInput, route},
 };
 use bevy::{
     input_focus::InputFocus,
@@ -88,7 +89,7 @@ fn drag_two_tiles_east(
         .insert_resource(ui)
         .insert_resource(gesture)
         .insert_resource(viewport)
-        .add_systems(Update, route)
+        .add_systems(Update, route.in_set(RouteInput))
         .add_observer(picking::press);
     modal::install(&mut app);
     let window = app

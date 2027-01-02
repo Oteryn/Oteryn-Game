@@ -20,7 +20,7 @@ fn field(app: &mut App, index: usize) -> Option<Entity> {
         .find_map(|(entity, field)| (field.0 == index).then_some(entity))
 }
 
-/// Opens the window with the chord, writes the report, reviews it and sends it.
+/// Opens the window with the chord, writes the report and sends it.
 fn report(
     size: [u32; 2],
     category: usize,
@@ -31,12 +31,14 @@ fn report(
         Ok(())
     })?;
     client.press_chord("CTRL+Z")?;
-    client.option_press("the category", |app| button(app, Kind::Category(category)))?;
+    if category != 3 {
+        client.option_press("Details", |app| button(app, Kind::Details))?;
+        client.option_press("the category", |app| button(app, Kind::Category(category)))?;
+    }
     if !position.is_empty() {
         client.option_type("the position", |app| field(app, 0), position)?;
     }
     client.option_type("the description", |app| field(app, 1), BUG)?;
-    client.option_press("Review report", |app| button(app, Kind::Review))?;
     client.drain();
     client.option_press("Send", |app| button(app, Kind::Send))?;
     let report = client.command("bug report", |command| match command {

@@ -8,6 +8,7 @@ use oteryn_session::{Admission, AppliedDelta, Session, SessionEvent, read_frame,
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 use tokio::io::DuplexStream;
+use tokio::sync::mpsc::error::TryRecvError;
 use wire::world_map::{
     DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1, MapItem, MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW,
     WorldMapViewSnapshot, decode_world_map_snapshot,
@@ -219,10 +220,13 @@ fn assert_east_prediction(view: &PlayView, phase: &str, predicts: bool) -> Resul
     let sample = Instant::now();
     probe.arrow(StepDir::East);
     probe.tick(&link).map_err(|error| format!("{error:?}"))?;
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::RegisteredExchange { .. }
-    ));
+    let sent = commands.try_recv();
+    if predicts {
+        assert!(matches!(sent?, PlayCommand::RegisteredExchange { .. }));
+    } else {
+        // Without a forecast, a tile that nobody can walk on takes the key press.
+        assert_eq!(sent.err(), Some(TryRecvError::Empty), "east step {phase}");
+    }
     assert_eq!(
         probe.camera_offset(sample),
         predicts.then(|| [view.scene().view().tile_px() as f32, 0.0]),

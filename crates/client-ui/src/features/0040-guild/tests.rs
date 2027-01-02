@@ -280,8 +280,8 @@ fn a_value_no_guild_request_can_carry_is_refused_with_a_reason() {
             Intent::Invite("a".repeat(30)),
             "Enter a valid character name",
         ),
-        (rank(0), "Enter a member row and a rank level"),
-        (rank(21), "Enter a member row and a rank level"),
+        (rank(0), "Choose a member and a rank"),
+        (rank(21), "Choose a member and a rank"),
     ] {
         assert!(request(&mut panel, intent.clone()).is_none(), "{intent:?}");
         assert!(!panel.pending, "{intent:?}");

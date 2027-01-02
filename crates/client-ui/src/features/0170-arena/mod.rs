@@ -11,7 +11,7 @@ mod protocol;
 mod state;
 mod view;
 pub use input::{DROME_REWARDS, drome_intent, open_key};
-pub use protocol::{DromeAction, DromeReply, Intent, apply_result, request};
+pub use protocol::{DromeAction, DromeReply, Intent, apply_result, request, request_queued};
 pub use state::ArenaPanel;
 pub use view::panel_text;
 #[cfg(test)]

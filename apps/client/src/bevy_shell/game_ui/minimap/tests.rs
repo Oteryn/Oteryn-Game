@@ -18,6 +18,10 @@ mod batch33_mark_editor;
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
 mod layer_knob;
+#[path = "tests/marker_menu.rs"]
+mod marker_menu;
+#[path = "tests/otclient_marks.rs"]
+mod otclient_marks;
 #[path = "tests/wheel_up.rs"]
 mod wheel_up;
 
@@ -71,6 +75,19 @@ fn enable_live_minimap(view: &mut PlayView) -> TestResult {
     Ok(())
 }
 
+/// The mouse comes over the minimap, whose further controls show only then.
+fn hover(app: &mut App) {
+    use bevy::picking::hover::Hovered;
+    let panels = app
+        .world_mut()
+        .query_filtered::<Entity, With<Hovered>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    for panel in panels {
+        app.world_mut().entity_mut(panel).insert(Hovered(true));
+    }
+    app.update();
+}
 fn activate(app: &mut App, label: &str) -> TestResult {
     let name = match label {
         "N" | "W" | "E" | "S" => format!("Rose {label}"),
@@ -81,9 +98,12 @@ fn activate(app: &mut App, label: &str) -> TestResult {
         "Floor down" => "minimap-floor-down".to_owned(),
         // Dialog buttons keep their caption text.
         other => {
+            if other == "Current area" {
+                hover(app);
+            }
             let text = app
                 .world_mut()
-                .query::<(Entity, &Text)>()
+                .query_filtered::<(Entity, &Text), Without<crate::bevy_shell::text_outline::Outline>>()
                 .iter(app.world())
                 .find_map(|(e, t)| (t.0 == other).then_some(e))
                 .ok_or("missing minimap control")?;
@@ -119,7 +139,7 @@ fn the_minimap_is_a_tibia_viewport_with_a_rose_and_icon_buttons() -> TestResult 
     };
     assert_eq!(
         size(&mut app, "Minimap viewport"),
-        Some((px(115.), px(111.)))
+        Some((px(108.), px(111.)))
     );
     assert_eq!(size(&mut app, "minimap-rose"), Some((px(43.), px(43.))));
     for key in [
@@ -298,14 +318,16 @@ fn sidebar_navigation_changes_shared_camera_and_centre_restores_following() -> T
     activate(&mut app, "Centre")?;
     assert_eq!(camera(&app)?, (100, 200, 7, 2, true));
     activate(&mut app, "Zoom in")?;
-    activate(&mut app, "Zoom in")?;
     assert_eq!(camera(&app)?.3, 1);
+    // The next step shows each tile two pixels wide.
+    activate(&mut app, "Zoom in")?;
+    assert_eq!(camera(&app)?.3, -2);
     for _ in 0..20 {
         activate(&mut app, "Zoom out")?;
         activate(&mut app, "Floor up")?;
     }
     assert_eq!(camera(&app)?.2, 0);
-    assert_eq!(camera(&app)?.3, 8);
+    assert_eq!(camera(&app)?.3, 128);
     for _ in 0..20 {
         activate(&mut app, "Floor down")?;
     }
@@ -323,6 +345,27 @@ fn key(app: &mut App, key: KeyCode) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset_all();
+}
+#[test]
+fn an_alt_key_given_to_an_action_leaves_the_minimap_alone() -> TestResult {
+    let mut app = fixture()?;
+    let before = camera(&app)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .assign_custom_hotkey(
+            "ALT+HOME",
+            crate::play::CustomAction::Text {
+                text: "hi".into(),
+                send: true,
+            },
+        )?;
+    key(&mut app, KeyCode::Home);
+    assert_eq!(camera(&app)?, before);
+    key(&mut app, KeyCode::PageDown);
+    assert_ne!(camera(&app)?, before);
+    Ok(())
 }
 #[test]
 fn alt_navigation_shortcuts_respect_modal_and_hidden_sidebar() -> TestResult {
@@ -455,7 +498,7 @@ mod foreground_click {
             commands.try_recv()?,
             crate::combat_input::PlayCommand::TargetWalk(ActorPosition {
                 x: 108,
-                y: 94,
+                y: 93,
                 floor: -7
             })
         );
@@ -497,6 +540,14 @@ fn open_marker_editor(app: &mut App) -> TestResult {
         count: 1,
     });
     app.update();
+    choose_mark(app)
+}
+
+/// The entry of the open menu that shows the window of a mark, new or already here.
+fn choose_mark(app: &mut App) -> TestResult {
+    if activate(app, "Create mark").is_err() {
+        activate(app, "Edit mark")?;
+    }
     Ok(())
 }
 
@@ -640,19 +691,19 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
         let sprites = scene.sprites().instances();
         let range = scene.minimap_quad_range();
         let caption = range
-            .filter(|&i| sprites[i].position[1] >= 102.)
+            .filter(|&i| sprites[i].position[1] >= 118.)
             .collect::<Vec<_>>();
         assert!(
             caption
                 .iter()
-                .any(|&i| (104. ..112.).contains(&sprites[i].position[1]))
+                .any(|&i| (120. ..128.).contains(&sprites[i].position[1]))
         );
         assert!(
             caption
                 .iter()
-                .any(|&i| (114. ..122.).contains(&sprites[i].position[1]))
+                .any(|&i| (130. ..138.).contains(&sprites[i].position[1]))
         );
-        assert!(caption.iter().all(|&i| sprites[i].position[1] < 122.));
+        assert!(caption.iter().all(|&i| sprites[i].position[1] < 138.));
         caption
             .into_iter()
             .map(|i| (tiles + i) as f32 * 0.001)
@@ -691,7 +742,7 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
     };
     assert_eq!(layout(&app), Some((Display::Flex, px(24.))));
     let region = caption.rect.ok_or("caption image region")?;
-    assert_eq!(region, Rect::new(0., 102., 124., 126.));
+    assert_eq!(region, Rect::new(0., 118., 124., 142.));
     let target = app
         .world()
         .resource::<Assets<Image>>()
@@ -707,8 +758,8 @@ fn nearest_quest_mark_caption_is_inside_minimap_clip() -> TestResult {
         .world_mut()
         .query_filtered::<(&ImageNode, &Node), With<MiniImage>>()
         .single(app.world())?;
-    assert_eq!(image.0.rect, Some(Rect::new(0., 0., 124., 100.)));
-    assert_eq!(image.1.height, px(100.));
+    assert_eq!(image.0.rect, Some(Rect::new(0., 0., 124., 116.)));
+    assert_eq!(image.1.height, px(116.));
 
     activate(&mut app, "Floor up")?;
     assert_eq!(layout(&app), Some((Display::None, px(0.))));

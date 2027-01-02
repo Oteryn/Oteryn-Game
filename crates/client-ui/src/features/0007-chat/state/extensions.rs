@@ -60,6 +60,8 @@ impl Console {
         for notice in notices.iter().filter(|notice| notice.serial > seen) {
             self.notice_seen = notice.serial;
             self.channel_notices.push(notice.clone());
+            self.channel_notice_order
+                .insert(notice.serial, self.metadata.arrived());
             if self.show_server_messages
                 && self.shows_messages(ConsoleTab::Private)
                 && self
@@ -71,6 +73,60 @@ impl Console {
         }
         let surplus = self.channel_notices.len().saturating_sub(MAX_NOTICES);
         self.channel_notices.drain(..surplus);
+        if let Some(first) = self.channel_notices.first() {
+            self.channel_notice_order = self.channel_notice_order.split_off(&first.serial);
+        }
+    }
+
+    /// The participant notices this private channel lists, as rows between its lines.
+    pub fn participant_rows(&self, id: u16) -> Vec<super::NoticeRow> {
+        self.channel_notices
+            .iter()
+            .filter(|notice| self.filters.shows_participant_notice(notice, id))
+            .map(|notice| super::NoticeRow {
+                class: super::NoticeClass::Status,
+                text: format!(
+                    "{}\n",
+                    crate::chat_channel_participants::notice_text(notice)
+                ),
+                after: self
+                    .channel_notice_order
+                    .get(&notice.serial)
+                    .copied()
+                    .unwrap_or(u64::MAX),
+            })
+            .collect()
+    }
+
+    /// The notices the tab lists between its lines. Local Chat is for talk while the Server
+    /// Log is open (OTClient's `displayMessage`).
+    pub fn notice_rows(
+        &self,
+        tab: ConsoleTab,
+        channel: Option<&ChannelTab>,
+    ) -> Vec<super::NoticeRow> {
+        use super::NoticeScope;
+        if !self.show_server_messages {
+            return Vec::new();
+        }
+        let combined = NoticeScope::Combined {
+            loot_tab_open: self.channels.contains(&ChannelTab::Loot),
+        };
+        let scope = match channel {
+            Some(ChannelTab::Loot) => NoticeScope::LootOnly,
+            Some(ChannelTab::ServerLog) => combined,
+            Some(ChannelTab::Private(id)) if self.shows_messages(ConsoleTab::Private) => {
+                return self.participant_rows(*id);
+            }
+            None if tab == ConsoleTab::All
+                && self.shows_messages(tab)
+                && !self.channels.contains(&ChannelTab::ServerLog) =>
+            {
+                combined
+            }
+            _ => return Vec::new(),
+        };
+        self.notices.rows(self.filters, self.display, scope)
     }
 
     /// Capability 496: open a Conversation tab for each sender of a new private message.
@@ -112,6 +168,7 @@ impl Console {
         self.owners.clear();
         self.participants.clear();
         self.channel_notices.clear();
+        self.channel_notice_order.clear();
         self.joined_seen.clear();
         self.notice_seen = 0;
         self.sequence_seen = 0;

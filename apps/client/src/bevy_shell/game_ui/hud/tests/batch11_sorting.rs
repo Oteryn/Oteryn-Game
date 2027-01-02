@@ -1,11 +1,10 @@
-//! Every order of the battle list, chosen in the list editor while creatures move, over the wire.
+//! Every order of the battle list, chosen in the menu of the list while creatures move, over the wire.
 use super::super::battle::RowCaption;
 use super::*;
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::Live,
 };
-use bevy::text::EditableText;
 use oteryn_session::{
     EntityDisplayName, SessionError,
     test_support::wire::{entity_names, world_spatial, world_spatial_entities as spatial},
@@ -18,7 +17,7 @@ const CAPABILITIES: [u32; 4] = [
     spatial::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
 ];
 
-/// The word of the editor, the list at first, and the list after the Bear has walked away and
+/// The entry of the menu, the list at first, and the list after the Bear has walked away and
 /// the Amazon is wounded.
 type Order = (&'static str, [&'static str; 4], [&'static str; 4]);
 
@@ -26,42 +25,42 @@ type Order = (&'static str, [&'static str; 4], [&'static str; 4]);
 /// has these eight orders; its age is the order of appearance, which a step does not change.
 const ORDERS: [Order; 8] = [
     (
-        "newest",
+        "Sort Descending by Display Time",
         ["Bear", "Amazon", "Cyclops", "Ally"],
         ["Bear", "Amazon", "Cyclops", "Ally"],
     ),
     (
-        "nearest",
+        "Sort Ascending by Distance",
         ["Ally", "Bear", "Cyclops", "Amazon"],
         ["Ally", "Cyclops", "Amazon", "Bear"],
     ),
     (
-        "farthest",
+        "Sort Descending by Distance",
         ["Amazon", "Cyclops", "Bear", "Ally"],
         ["Bear", "Amazon", "Cyclops", "Ally"],
     ),
     (
-        "name",
+        "Sort Ascending by Name",
         ["Ally", "Amazon", "Bear", "Cyclops"],
         ["Ally", "Amazon", "Bear", "Cyclops"],
     ),
     (
-        "name-desc",
+        "Sort Descending by Name",
         ["Cyclops", "Bear", "Amazon", "Ally"],
         ["Cyclops", "Bear", "Amazon", "Ally"],
     ),
     (
-        "low",
+        "Sort Ascending by % Hit Points",
         ["Cyclops", "Bear", "Amazon", "Ally"],
         ["Amazon", "Cyclops", "Bear", "Ally"],
     ),
     (
-        "high",
+        "Sort Descending by % Hit Points",
         ["Ally", "Amazon", "Bear", "Cyclops"],
         ["Ally", "Bear", "Cyclops", "Amazon"],
     ),
     (
-        "appearance",
+        "Sort Ascending by Display Time",
         ["Ally", "Cyclops", "Amazon", "Bear"],
         ["Ally", "Cyclops", "Amazon", "Bear"],
     ),
@@ -171,32 +170,12 @@ fn command_button(app: &mut App, wanted: impl Fn(&Command) -> bool) -> Option<En
         .find_map(|(entity, action)| wanted(&action.command).then_some(entity))
 }
 
-fn field(app: &mut App, value: &str) -> Option<Entity> {
-    let world = app.world_mut();
-    world
-        .query::<(Entity, &EditableText)>()
-        .iter(world)
-        .find_map(|(entity, text)| (text.value() == value).then_some(entity))
-}
-
-/// Header menu, Edit Lists, the order's field, Save list, Close.
-fn choose(live: &mut Live, before: &str, wanted: &str) -> TestResult {
+fn choose(live: &mut Live, wanted: &str) -> TestResult {
     let client = &mut live.client;
     client.click("the list menu", |app| {
         command_button(app, |command| matches!(command, Command::BattleMenu))
     })?;
-    // The entry is the last one of the menu, which is longer than the widget's page.
-    client.click_scrolled("Edit Lists", |app| {
-        command_button(app, |command| matches!(command, Command::BattleListEditor))
-    })?;
-    client.wait("the order's field", |app| field(app, before).is_some())?;
-    let order = field(&mut client.app, before).ok_or("the order's field")?;
-    client.option_type("the order's field", move |_| Some(order), wanted)?;
-    client.option_press("Save list", |app| button_captioned(app, "Save list"))?;
-    client.option_press("Close", |app| button_captioned(app, "Close"))?;
-    client.wait("the editor closed", |app| {
-        button_captioned(app, "Save list").is_none()
-    })
+    client.choose(wanted)
 }
 
 #[test]
@@ -215,15 +194,13 @@ fn every_battle_order_holds_after_a_creature_walks_and_another_is_wounded() -> T
         for entity in [cyclops, amazon, bear] {
             world.change(vec![entity], Vec::new())?;
         }
-        let mut before = "appearance";
         shows(
             &mut world.live,
-            before,
+            "the order of a new list",
             &["Ally", "Cyclops", "Amazon", "Bear"],
         )?;
         for (order, first, then) in ORDERS {
-            choose(&mut world.live, before, order)?;
-            before = order;
+            choose(&mut world.live, order)?;
             shows(&mut world.live, order, &first)?;
             world.change(Vec::new(), vec![walked, wounded])?;
             // The list follows in the frame after the change.

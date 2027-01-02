@@ -93,14 +93,18 @@ fn press_all(client: &mut Client, index: usize, form: FeatureForm) -> TestResult
     Ok(())
 }
 
-fn press_every_form(size: [u32; 2]) -> TestResult {
+/// The forms are shared out among the tests, which run beside each other.
+const PARTS: usize = 3;
+
+fn press_every_form(size: [u32; 2], part: usize) -> TestResult {
     let mut client = Client::new(size, |_, _| Ok(()))?;
     client
         .app
         .init_resource::<Requested>()
         .add_systems(PostUpdate, take_request.before(finish));
     let mut faults = Vec::new();
-    for (index, form) in FeatureForm::all().iter().copied().enumerate() {
+    let forms = FeatureForm::all().iter().copied().enumerate();
+    for (index, form) in forms.skip(part).step_by(PARTS) {
         let Err(fault) = press_all(&mut client, index, form) else {
             continue;
         };
@@ -114,11 +118,31 @@ fn press_every_form(size: [u32; 2]) -> TestResult {
 }
 
 #[test]
-fn every_button_of_every_form_is_pressed_in_a_small_window() -> TestResult {
-    scenario(|| press_every_form(SIZES[0]))
+fn every_button_of_every_form_is_pressed_in_a_small_window_part_1_of_3() -> TestResult {
+    scenario(|| press_every_form(SIZES[0], 0))
 }
 
 #[test]
-fn every_button_of_every_form_is_pressed_in_a_large_window() -> TestResult {
-    scenario(|| press_every_form(SIZES[1]))
+fn every_button_of_every_form_is_pressed_in_a_small_window_part_2_of_3() -> TestResult {
+    scenario(|| press_every_form(SIZES[0], 1))
+}
+
+#[test]
+fn every_button_of_every_form_is_pressed_in_a_small_window_part_3_of_3() -> TestResult {
+    scenario(|| press_every_form(SIZES[0], 2))
+}
+
+#[test]
+fn every_button_of_every_form_is_pressed_in_a_large_window_part_1_of_3() -> TestResult {
+    scenario(|| press_every_form(SIZES[1], 0))
+}
+
+#[test]
+fn every_button_of_every_form_is_pressed_in_a_large_window_part_2_of_3() -> TestResult {
+    scenario(|| press_every_form(SIZES[1], 1))
+}
+
+#[test]
+fn every_button_of_every_form_is_pressed_in_a_large_window_part_3_of_3() -> TestResult {
+    scenario(|| press_every_form(SIZES[1], 2))
 }

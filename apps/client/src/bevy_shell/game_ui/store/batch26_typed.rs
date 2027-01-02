@@ -73,17 +73,17 @@ fn a_hireling_is_bought_once_with_the_typed_name_and_the_clicked_sex() -> TestRe
             let products = page_with(HIRE_OFFER, "Hireling Apprentice", 500)?;
             let mut live = opened(size, &products)?;
             press(&mut live, "the hireling", Kind::Product(1))?;
-            live.reads("Price: 150 TIBIA_COIN", window)?;
-            enter(&mut live, "the hireling's name", 0, "Bella Donna")?;
+            live.reads("Hireling name", window)?;
+            enter(&mut live, "the hireling's name", HIRELING, "Bella Donna")?;
             press(&mut live, "Male", Kind::HirelingSex(1))?;
             press(&mut live, "Female", Kind::HirelingSex(2))?;
             press(&mut live, "the Buy button", Kind::Buy)?;
-            live.reads("Name: Bella Donna; sex: Female;", window)?;
+            live.reads("Name: Bella Donna\nSex: Female", window)?;
 
             // Cancel keeps the details and sends nothing: the next command is the purchase.
             press(&mut live, "the Cancel button", Kind::Cancel)?;
             press(&mut live, "the Buy button", Kind::Buy)?;
-            live.reads("Name: Bella Donna; sex: Female;", window)?;
+            live.reads("Name: Bella Donna\nSex: Female", window)?;
             press(&mut live, "the Confirm button", Kind::Confirm)?;
             let (id, request, details) = purchase(&mut live)?;
             assert_eq!(
@@ -106,26 +106,20 @@ fn a_hireling_is_bought_once_with_the_typed_name_and_the_clicked_sex() -> TestRe
     })
 }
 
-/// Checks the typed name with the server, which only knows its syntax.
+/// Types the name into the open window and presses Ok; the server only knows its syntax.
 fn check(live: &mut Live, name: &str, valid: bool) -> TestResult {
-    enter(live, "the new name", 4, name)?;
-    press(live, "Check name", Kind::ValidateName)?;
+    enter(live, "the new name", NEW_NAME, name)?;
+    press(live, "Ok", Kind::ValidateName)?;
     let (id, payload) = live.request(COMMAND_TYPE_NAME_INPUT)?;
     assert_eq!(payload, name.as_bytes());
-    live.reply(id, CommandStatus::Accepted, &[u8::from(valid)])?;
-    let shown = if valid {
-        "Name syntax is valid"
-    } else {
-        "Name has invalid syntax"
-    };
-    live.reads(shown, window)
+    live.reply(id, CommandStatus::Accepted, &[u8::from(valid)])
 }
 
-/// Buys the name change after its confirmation; returns the number of the purchase.
+/// The accepted name is bought without another question; returns the number of the purchase.
 fn rename(live: &mut Live, name: &str) -> TestResult<u64> {
     press(live, "the Buy button", Kind::Buy)?;
-    live.reads(&format!("New character name: {name}"), window)?;
-    press(live, "the Confirm button", Kind::Confirm)?;
+    live.reads("Please enter the new name for your character:", window)?;
+    check(live, name, true)?;
     let (id, request, details) = purchase(live)?;
     assert_eq!(
         (
@@ -138,19 +132,20 @@ fn rename(live: &mut Live, name: &str) -> TestResult<u64> {
     Ok(id)
 }
 
+/// `changename.otui`: the purchase of a new name asks for it in a window of its own.
 #[test]
 fn a_malformed_name_cannot_be_bought_and_a_taken_one_is_replaced_by_the_next() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let products = page_with(CHARACTER_NAME_CHANGE_OFFER, "Character Name Change", 500)?;
             let mut live = opened(size, &products)?;
-            press(&mut live, "Character Name Change", Kind::NameChange)?;
+            press(&mut live, "Character Name Change", Kind::Product(1))?;
+            press(&mut live, "the Buy button", Kind::Buy)?;
+            // A purchase would be met before the next check of a name.
             check(&mut live, "Al  Dric", false)?;
-            let app = &mut live.client.app;
-            let buy = action(Kind::Buy)(app).ok_or("the Buy button")?;
-            assert!(app.world().get::<InteractionDisabled>(buy).is_some());
+            live.reads("Name has invalid syntax", window)?;
+            press(&mut live, "Cancel", Kind::Cancel)?;
 
-            check(&mut live, "Al Dric", true)?;
             let id = rename(&mut live, "Al Dric")?;
             refuses(
                 &mut live,
@@ -159,8 +154,8 @@ fn a_malformed_name_cannot_be_bought_and_a_taken_one_is_replaced_by_the_next() -
                 &products,
             )?;
             live.reads("The name is taken, reserved or not allowed.", window)?;
+            press(&mut live, "the Ok of the refusal", Kind::Dismiss)?;
 
-            check(&mut live, "Bo Dric", true)?;
             let id = rename(&mut live, "Bo Dric")?;
             let done = wire::encode_purchase_result(&wire::StorePurchaseResult {
                 code: wire::StorePurchaseCode::Accepted,

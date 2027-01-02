@@ -1,6 +1,6 @@
 //! The Boss difficulty window: the typed difficulty is previewed and started for the boss the
 //! server opened, and the window shows the difficulty and the bonus the server confirms.
-use super::{fill, id, press, reads};
+use super::{fill, fits, id, pick, press, press_own, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::{
@@ -120,10 +120,7 @@ fn opened(size: [u32; 2]) -> TestResult<Played> {
     played.client.click("the Encounter tab", encounter_icon)?;
     played.reads("Selected boss: Faceless Bane")?;
     played.press("Boss difficulty")?;
-    reads(
-        &mut played.client,
-        "Enter a boss id and open its server window",
-    )?;
+    reads(&mut played.client, "Choose a boss and open its difficulty")?;
     Ok(played)
 }
 
@@ -134,8 +131,8 @@ fn sent(played: &mut Played, request: &Request) -> TestResult {
     Ok(())
 }
 
-fn open_boss(played: &mut Played, boss: &str) -> TestResult {
-    fill(&mut played.client, 0, boss)?;
+fn open_boss(played: &mut Played, name: &str, boss: &str) -> TestResult {
+    pick(&mut played.client, name)?;
     press(&mut played.client, "Open")?;
     sent(
         played,
@@ -150,12 +147,12 @@ fn another_difficulty_is_previewed_and_started_as_far_as_it_is_unlocked() -> Tes
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            open_boss(&mut played, "oteryn:boss.nobody")?;
+            open_boss(&mut played, "Maior Domus", "oteryn:boss.maior_domus")?;
             reads(
                 &mut played.client,
                 "This boss is unavailable for difficulty selection",
             )?;
-            open_boss(&mut played, BOSS)?;
+            open_boss(&mut played, "Mimar Haffar", BOSS)?;
             reads(
                 &mut played.client,
                 "Selected difficulty: 1\nPersonal highest: 3\nUnlocked difficulty: 4 / 25",
@@ -165,7 +162,18 @@ fn another_difficulty_is_previewed_and_started_as_far_as_it_is_unlocked() -> Tes
                 "Bad luck bonus: +20.0%\nKills without drop: 2",
             )?;
 
-            fill(&mut played.client, 2, "6")?;
+            fits(&mut played.client, 840.)?;
+            for text in [
+                "Mimar Haffar",
+                "Personal highest\n3",
+                "Bad luck bonus\n+20.0%",
+            ] {
+                reads(&mut played.client, text)?;
+            }
+
+            fill(&mut played.client, 2, "4")?;
+            press_own(&mut played.client, "+")?;
+            press_own(&mut played.client, "+")?;
             press(&mut played.client, "Preview")?;
             sent(
                 &mut played,
@@ -201,11 +209,30 @@ fn another_difficulty_is_previewed_and_started_as_far_as_it_is_unlocked() -> Tes
 }
 
 #[test]
+fn another_boss_picked_in_the_list_is_opened_before_it_is_started() -> TestResult {
+    scenario(|| {
+        let mut played = opened(SIZES[0])?;
+        open_boss(&mut played, "Mimar Haffar", BOSS)?;
+        reads(&mut played.client, "Selected difficulty: 1")?;
+        pick(&mut played.client, "Maior Domus")?;
+        for button in ["Preview", "Start"] {
+            press(&mut played.client, button)?;
+            reads(
+                &mut played.client,
+                "Choose a boss or open its difficulty first",
+            )?;
+        }
+        assert!(played.unread(COMMAND_TYPE_BOSS_DIFFICULTY).is_empty());
+        Ok(())
+    })
+}
+
+#[test]
 fn cancel_closes_the_context_and_a_difficulty_above_every_boss_is_not_sent() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut played = opened(size)?;
-            open_boss(&mut played, BOSS)?;
+            open_boss(&mut played, "Mimar Haffar", BOSS)?;
             reads(&mut played.client, "Selected difficulty: 1")?;
             // 28 is the highest maximum of any boss.
             fill(&mut played.client, 2, "29")?;

@@ -18,7 +18,7 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use serde::Deserialize;
 use std::{collections::BTreeSet, sync::OnceLock};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Pair {
     item_id: u32,
     target: u32,
@@ -49,7 +49,7 @@ fn catalogue() -> Option<&'static Catalogue> {
         })
         .as_ref()
 }
-fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
+fn source_rule(id: u32, rotate: bool) -> Option<(Pair, bool)> {
     let catalogue = catalogue()?;
     // Crystal items.xml:24109-24129,35424-35427 and the verdant head.
     static STATIC_PAIRS: std::sync::LazyLock<[Pair; 3]> = std::sync::LazyLock::new(|| {
@@ -63,10 +63,10 @@ fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
         })
     });
     if rotate && let Some(pair) = STATIC_PAIRS.iter().find(|pair| pair.item_id == id) {
-        return Some((pair, false));
+        return Some((pair.clone(), false));
     }
     if !rotate && let Some(pair) = catalogue.windows.iter().find(|pair| pair.item_id == id) {
-        return Some((pair, true));
+        return Some((pair.clone(), true));
     }
     catalogue
         .native_transforms
@@ -74,6 +74,18 @@ fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
         .find(|pair| {
             pair.item_id == id
                 && pair.kind.as_deref() == Some(if rotate { "ROTATE" } else { "USE" })
+        })
+        .cloned()
+        .or_else(|| {
+            if rotate {
+                return None;
+            }
+            Some(Pair {
+                item_id: id,
+                target: crate::durability::item_rotate::switches::successor(id)?,
+                kind: Some("USE".into()),
+                noop: false,
+            })
         })
         .map(|pair| (pair, false))
 }
@@ -625,6 +637,20 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
 #[cfg(test)]
 mod tests {
     use super::source_rule;
+
+    #[test]
+    fn house_lamps_switch_on_use_only() {
+        for (id, target) in [(2907, 2908), (2908, 2907), (2535, 2536), (2772, 2773)] {
+            assert_eq!(
+                source_rule(id, false).map(|(rule, _)| rule.target),
+                Some(target)
+            );
+            assert_ne!(
+                source_rule(id, true).map(|(rule, _)| rule.target),
+                Some(target)
+            );
+        }
+    }
 
     #[test]
     fn house_rotation_resolves_new_decoration_and_bed_forms() {

@@ -106,13 +106,13 @@ fn vip_replay_add_edit_query_and_duplicate_refusal() -> Result<(), Error> {
     assert_eq!(panel.revision, revision);
     assert_eq!(
         panel.feedback.as_deref(),
-        Some("Character is already listed")
+        Some("This player is already in your list.")
     );
     assert_eq!(panel.view, listed_view);
     assert_eq!(
         panel_text(&panel),
         format!(
-            "{}\r\nCharacter is already listed",
+            "{}\r\nThis player is already in your list.",
             listed_view.unwrap_or_default()
         )
     );

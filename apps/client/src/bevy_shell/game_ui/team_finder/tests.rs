@@ -10,6 +10,8 @@ use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 
 #[path = "batch28_session.rs"]
 mod batch28_session;
+#[path = "layout_tests.rs"]
+mod layout_tests;
 #[path = "leader_row_tests.rs"]
 mod leader_row_tests;
 #[path = "level_filter_tests.rs"]
@@ -25,6 +27,10 @@ fn fixture(selected: bool) -> Result<Fixture> {
     fixture_with_layout(selected, false)
 }
 pub(super) fn fixture_with_layout(selected: bool, layout: bool) -> Result<Fixture> {
+    fixture_on(selected, layout.then_some(UVec2::new(1200, 900)))
+}
+/// The window with the real layout on a screen of this size, or without a layout.
+fn fixture_on(selected: bool, screen: Option<UVec2>) -> Result<Fixture> {
     let (link, rx, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_team_selected(selected);
@@ -35,8 +41,8 @@ pub(super) fn fixture_with_layout(selected: bool, layout: bool) -> Result<Fixtur
     owner.phase = Phase::Playing;
     owner.play.as_ref().ok_or("play")?.link.discovery_open(232);
     let mut app = App::new();
-    if layout {
-        super::super::pointer_layout::install(&mut app, UVec2::new(1200, 900));
+    if let Some(screen) = screen {
+        super::super::pointer_layout::install(&mut app, screen);
         app.add_systems(
             Startup,
             configure_shell_camera.after(crate::bevy_shell::ui::setup),
@@ -183,7 +189,7 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
         encode_result(&page(MemberStatus::None)).map_err(|error| format!("{error:?}"))?,
     );
     app.update();
-    assert!(shown(&mut app, "Boss #1; No application"));
+    assert!(row(&mut app, "Boss #1; No application"));
     let filter = TeamFilter {
         name: "second".into(),
         level: Some(25),
@@ -204,12 +210,7 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
     app.update();
     click(&mut app, Kind::Filter(TeamFilter::default()))?;
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0.contains("Second") && t.0.contains("2 free"))
-    );
+    assert!(row(&mut app, "Second — 10–100; 2 free"));
     assert_eq!(
         app.world()
             .resource::<State>()
@@ -311,6 +312,15 @@ fn listing_texts(app: &mut App, values: [&str; 9]) {
         }
     }
 }
+/// Whether a row of a list, named with all its values and `>` before the selected one, has this.
+pub(super) fn row(app: &mut App, value: &str) -> bool {
+    app.world_mut()
+        .query::<(&Name, &Control)>()
+        .iter(app.world())
+        .any(|(name, control)| {
+            matches!(control.kind, Kind::Select(_)) && name.as_str().contains(value)
+        })
+}
 pub(super) fn shown(app: &mut App, value: &str) -> bool {
     app.world_mut()
         .query::<&Text>()
@@ -349,7 +359,7 @@ fn manage_team_decides_applicants_and_publishes_and_removes_the_listing() -> Res
     );
     app.update();
     assert!(shown(&mut app, "Social — Manage Team"));
-    assert!(shown(&mut app, "Ally — level 50; Application pending"));
+    assert!(row(&mut app, "Ally — level 50; Application pending"));
     click(&mut app, Kind::Decide(3))?;
     let sent = command(&mut rx)?;
     assert_eq!((sent.capability, sent.command_type), (232, 446));
@@ -586,6 +596,26 @@ fn manage_team_editors_follow_the_latest_server_listing() -> Result {
     Ok(())
 }
 #[test]
+fn a_changed_listing_keeps_its_start_time() -> Result {
+    let published = LeaderListing {
+        timestamp: 1_700_000_000,
+        ..advertised(10)
+    };
+    let (mut app, mut rx, _) = manage_team(Some(published))?;
+    listing_texts(&mut app, ["10", "100", "15", "4", "2", "0", "1", "1", ""]);
+    click(&mut app, Kind::Publish(Vec::new()))?;
+    let sent = oteryn_client_ui::team_finder_leader::decode_upsert(&command(&mut rx)?.payload)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        sent,
+        LeaderListing {
+            free_slots: 2,
+            ..published
+        }
+    );
+    Ok(())
+}
+#[test]
 fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() -> Result {
     let (mut app, mut rx, outbox) = manage_team(Some(advertised(10)))?;
     let draft = ["40", "90", "15", "5", "2", "1", "2", "7", "12"];
@@ -593,7 +623,7 @@ fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() 
     listing_texts(&mut app, draft);
     click(&mut app, Kind::Select(1))?;
     app.update();
-    assert!(shown(&mut app, "> Brave"));
+    assert!(row(&mut app, "> Brave"));
     assert_eq!(editors(&mut app), typed);
     click(&mut app, Kind::Applicants(false))?;
     command(&mut rx)?;
@@ -910,6 +940,13 @@ fn lane03_declined_application_cannot_be_resubmitted() -> Result {
     assert_eq!(lane03_apply_disabled(&mut app), Some(true));
     click(&mut app, Kind::Apply(false))?;
     assert!(rx.is_empty());
+    // Cancelling the declined application makes room for a new one.
+    click(&mut app, Kind::Apply(true))?;
+    let sent = command(&mut rx)?;
+    assert_eq!(
+        decode_member_action(&sent.payload).map_err(|error| format!("{error:?}"))?,
+        MemberAction::Cancel { leader: 7 }
+    );
     Ok(())
 }
 

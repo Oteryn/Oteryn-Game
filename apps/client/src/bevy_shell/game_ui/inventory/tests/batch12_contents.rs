@@ -7,6 +7,7 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::{Live, Server},
 };
 use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews};
+use oteryn_protocol_oteryn::logout;
 use oteryn_session::{
     container_batch::{
         CAPABILITY_STASH_CONTAINER_V1, COMMAND_TYPE_STASH_CONTAINER, Reply, Request,
@@ -104,6 +105,14 @@ pub(super) fn join(size: [u32; 2], further: &[u32], views: Vec<ContainerView>) -
     Ok(Live { client, server })
 }
 
+/// Clicks the menu button in the title of this window.
+pub(super) fn open_menu(live: &mut Live, view: u8) -> TestResult {
+    let name = format!("inventory.container.{view}.menu");
+    let find = |app: &mut App| named(app, &name);
+    live.client.scroll_sidebar_to("the menu button", find)?;
+    live.client.click("the menu button", find)
+}
+
 /// The handles of the items in this window.
 pub(super) fn shown(app: &mut App, wanted: u8) -> Vec<u64> {
     let world = app.world_mut();
@@ -163,6 +172,100 @@ fn answers(live: &mut Live, id: u64, outcome: item_view::ItemMoveOutcome) -> Tes
     live.server.accept(id, &result)
 }
 
+/// The first cell of the bag in reading order; the order of the query changes under the pointer.
+fn first_cell(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Slot, &bevy::ui::UiGlobalTransform)>()
+        .iter(world)
+        .filter(|(_, slot, _)| matches!(slot.location, Location::Container { view: 5, .. }))
+        .min_by(|(_, _, a), (_, _, b)| {
+            a.translation
+                .y
+                .total_cmp(&b.translation.y)
+                .then(a.translation.x.total_cmp(&b.translation.x))
+        })
+        .map(|(entity, ..)| entity)
+}
+
+/// The second move and the closing wait for the first move when the player logs out. The server
+/// refuses the logout: neither goes out late, and the bag closes with the next click.
+#[test]
+fn a_refused_logout_frees_the_bag_whose_closing_was_still_waiting() -> TestResult {
+    scenario(|| {
+        let mut live = join(
+            [1920, 1080],
+            &[logout::CAPABILITY_LOGOUT_V1],
+            vec![
+                window(4, BACKPACK, single(&[11, 12])?)?,
+                window(5, BAG, Vec::new())?,
+            ],
+        )?;
+        live.client
+            .wait("the items", |app| shown(app, 4) == [11, 12])?;
+        for item in [11, 12] {
+            live.client
+                .drag(("the item", |app| cell(app, item)), ("the bag", first_cell))?;
+        }
+        let close = |app: &mut App| named(app, "inventory.container.5.close");
+        live.client.click("close the bag", close)?;
+        moves(&mut live, 1, 11)?;
+        live.client.press_chord("CTRL+Q")?;
+        answers(&mut live, 1, item_view::ItemMoveOutcome::Moved)?;
+        let (id, _) = live.asks("the logout", logout::COMMAND_TYPE_LOGOUT_INTENT)?;
+        let refusal = logout::encode_logout_result(logout::LogoutResult::InFight {
+            retry_after_ms: 60_000,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.server.refuse(id, &refusal)?;
+        live.shows("You may not logout during a fight (60 s)")?;
+        live.client.click("close the bag", close)?;
+        let close = container_tree::encode_container_view_intent(&ContainerViewIntent::Close {
+            view_id: 5,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.asks_for("the bag", COMMAND_TYPE_CONTAINER_VIEW_INTENT, &close)?;
+        Ok(())
+    })
+}
+
+/// Two quick moves and the closing of the bag reach the server in the order the player made them.
+#[test]
+fn actions_made_before_an_answer_are_kept_and_sent_in_order() -> TestResult {
+    scenario(|| {
+        let mut live = join(
+            [1920, 1080],
+            &[],
+            vec![
+                window(4, BACKPACK, single(&[11, 12])?)?,
+                window(5, BAG, Vec::new())?,
+            ],
+        )?;
+        live.client
+            .wait("the items", |app| shown(app, 4) == [11, 12])?;
+        for item in [11, 12] {
+            live.client
+                .drag(("the item", |app| cell(app, item)), ("the bag", first_cell))?;
+        }
+        live.client.click("close the bag", |app| {
+            named(app, "inventory.container.5.close")
+        })?;
+        moves(&mut live, 1, 11)?;
+        answers(&mut live, 1, item_view::ItemMoveOutcome::Moved)?;
+        live.client.wait("the waiting actions sent", |app| {
+            Live::play(app).is_some_and(|play| play.link.queued_actions() == 0)
+        })?;
+        moves(&mut live, 2, 12)?;
+        answers(&mut live, 2, item_view::ItemMoveOutcome::Moved)?;
+        let close = container_tree::encode_container_view_intent(&ContainerViewIntent::Close {
+            view_id: 5,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.server
+            .command(3, COMMAND_TYPE_CONTAINER_VIEW_INTENT, &close)
+    })
+}
+
 /// The next command after the refusal is the player's own, so the third item is not sent.
 #[test]
 fn move_contents_sends_the_items_in_order_and_a_refusal_keeps_the_rest_shown() -> TestResult {
@@ -178,9 +281,10 @@ fn move_contents_sends_the_items_in_order_and_a_refusal_keeps_the_rest_shown() -
             )?;
             live.client
                 .wait("the items", |app| shown(app, 4) == [11, 12, 13])?;
-            let find = |app: &mut App| named(app, "inventory.bulk.open");
-            live.client.scroll_sidebar_to("Move contents", find)?;
-            live.client.click("Move contents", find)?;
+            crate::bevy_shell::game_ui::inventory::bulk_tests::move_nested(&mut live.client.app);
+            open_menu(&mut live, 4)?;
+            live.client
+                .click("Move contents", |app| named(app, "inventory.bulk.open"))?;
             live.client
                 .click("the bag", |app| named(app, "inventory.bulk.destination"))?;
             moves(&mut live, 1, 11)?;

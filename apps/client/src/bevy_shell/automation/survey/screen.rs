@@ -6,10 +6,15 @@ use crate::bevy_shell::{
         window_layout::WindowId,
     },
 };
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::{
+    ecs::{entity::EntityHashSet, system::SystemParam},
+    prelude::*,
+};
 
 /// Fewer added or removed interface nodes than this are ordinary changes of the open panels.
 const WINDOW_NODES: usize = 8;
+/// So much of the text of a window goes into the event log.
+const READ: usize = 500;
 
 type Drawn = (
     Entity,
@@ -24,6 +29,7 @@ pub(in crate::bevy_shell::automation) struct Screen<'w, 's> {
     nodes: Query<'w, 's, Drawn>,
     parents: Query<'w, 's, &'static ChildOf>,
     widgets: Query<'w, 's, &'static Widget>,
+    texts: Query<'w, 's, (Entity, &'static Text)>,
 }
 
 impl Screen<'_, '_> {
@@ -34,10 +40,35 @@ impl Screen<'_, '_> {
     }
 
     /// Battle list rows come and go with the actors around, so they do not count.
-    fn battle_row(&self, entity: Entity) -> bool {
-        self.parents
-            .iter_ancestors(entity)
-            .any(|parent| self.widgets.get(parent) == Ok(&Widget::BattleList))
+    pub(super) fn battle_row(&self, entity: Entity) -> bool {
+        self.parents.iter_ancestors(entity).any(|parent| {
+            self.widgets
+                .get(parent)
+                .is_ok_and(|widget| widget.battle().is_some())
+        })
+    }
+
+    /// What the texts on the screen say that were not there in `base`, up to `READ` characters.
+    pub(super) fn read(&self, base: &Shown) -> String {
+        let mut said = String::new();
+        for (entity, text) in &self.texts {
+            let line = text.trim();
+            if line.is_empty()
+                || base.texts.contains(&entity)
+                || !self.drawn(entity)
+                || self.battle_row(entity)
+            {
+                continue;
+            }
+            if !said.is_empty() {
+                said.push('/');
+            }
+            said.push_str(line);
+            if said.chars().count() >= READ {
+                break;
+            }
+        }
+        said.chars().take(READ).collect()
     }
 
     pub(super) fn shown(&self) -> Shown {
@@ -56,18 +87,30 @@ impl Screen<'_, '_> {
             }
         }
         result.windows.sort_unstable();
+        result.texts = self
+            .texts
+            .iter()
+            .map(|(entity, _)| entity)
+            .filter(|entity| self.drawn(*entity))
+            .collect();
         result
     }
 }
 
 #[derive(Default)]
 pub(super) struct Shown {
-    windows: Vec<&'static str>,
-    dialogs: usize,
+    pub(super) windows: Vec<&'static str>,
+    pub(super) dialogs: usize,
     nodes: usize,
+    texts: EntityHashSet,
 }
 
 impl Shown {
+    /// The same windows and dialogs are open. Chat lines and other rows may have come since.
+    pub(super) fn same_windows(&self, base: &Self) -> bool {
+        self.windows == base.windows && self.dialogs == base.dialogs
+    }
+
     /// What differs from `base`, or `None` when the same windows are open.
     pub(super) fn change(&self, base: &Self) -> Option<String> {
         let missing = |from: &Self, other: &Self| {
@@ -92,14 +135,16 @@ impl Shown {
 /// The toolbar id of a button that opens a window.
 pub(super) fn id(button: ControlButton) -> Option<&'static str> {
     match button {
+        // Only a conversation opens the shop; the deeds check it with a real NPC.
+        ControlButton::Grid(control) if control.id() == "npc" => None,
         ControlButton::Grid(control) => Some(control.id()),
         // The lens mode changes the pointer and opens no window.
         ControlButton::Extra(Extra::LensHelp) => None,
         ControlButton::Extra(extra) => Some(extra.id()),
         ControlButton::Options => Some("shell.options"),
-        ControlButton::Manage => Some("shell.manage_buttons"),
         ControlButton::Store => Some("store"),
-        ControlButton::Logout => None,
+        // `Manage` stands in for "tibia.manage_shortcuts" and is hidden while that one is shown.
+        ControlButton::Manage | ControlButton::Logout => None,
     }
 }
 
@@ -112,6 +157,7 @@ mod tests {
             windows: windows.to_vec(),
             dialogs: 0,
             nodes,
+            texts: EntityHashSet::default(),
         }
     }
 
@@ -153,10 +199,16 @@ mod tests {
         }
         world.spawn((drawn(), WindowId("prey")));
         world.spawn((Node::default(), WindowId("store")));
+        world.spawn((drawn(), Text::new("Prey")));
+        world.spawn((Node::default(), Text::new("hidden")));
+        let said = world
+            .run_system_once(|screen: Screen| screen.read(&Shown::default()))
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(said, "Prey");
         let shown = world
             .run_system_once(|screen: Screen| screen.shown())
             .map_err(|error| format!("{error:?}"))?;
-        assert_eq!((shown.windows, shown.nodes), (vec!["prey"], 2));
+        assert_eq!((shown.windows, shown.nodes), (vec!["prey"], 3));
         Ok(())
     }
 }

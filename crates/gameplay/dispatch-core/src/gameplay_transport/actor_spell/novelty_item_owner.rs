@@ -196,6 +196,25 @@ impl ChannelSpellStates {
         {
             return Err(UseDisposition::NotPossible);
         }
+        if matches!(
+            effects.personal.as_ref().and_then(|use_| use_.change),
+            Some(PersonalChange::Food(_))
+        ) {
+            let gate = self
+                .item_uses
+                .gate(runtime, actor, session)
+                .ok_or(UseDisposition::Rejected)?;
+            if gate.unspendable.contains(&request.source) {
+                return Err(UseDisposition::StaleState);
+            }
+            gate.admit(request.command.command_id().get(), now_us / 1000)?;
+            gate.start(
+                crate::durability::item_use::ItemUseKind::Food,
+                now_us / 1000,
+            )?;
+            // The pending effect below owns reconciliation, not the backpack writer.
+            gate.in_flight_since_ms = None;
+        }
         self.pending_item_effects.push(PendingItemEffect {
             actor,
             fence,
@@ -320,6 +339,18 @@ fn personal_successor(
     match change {
         PersonalChange::Health(amount) => gained(current.after_health_gain(u64::from(amount))),
         PersonalChange::Mana(amount) => gained(current.after_mana_gain(u64::from(amount))),
+        PersonalChange::Food(seconds) => {
+            if seconds == 0 {
+                crate::spell::actor_conditions::eat_food(&mut current.clone(), 0, now_us / 1000)
+                    .map_err(|_| UseDisposition::Full)?;
+                Ok(None)
+            } else {
+                current
+                    .after_food(seconds, now_us / 1000)
+                    .map(Some)
+                    .ok_or(UseDisposition::Full)
+            }
+        }
         PersonalChange::Curse => {
             let digest = Sha256::new()
                 .chain_update(b"oteryn:noxious-claw:v1")

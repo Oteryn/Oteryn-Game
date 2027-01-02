@@ -212,6 +212,7 @@ impl Summary {
             text.push_str(tr!(
                 "Equal balance split · suggestions only; no currency is moved\r\n"
             ));
+            text.push_str(&super::party::profit_text(&self.rows, &self.adjustments));
             if transfers.is_empty() {
                 text.push_str(tr!("Already balanced\r\n"));
             }

@@ -10,8 +10,8 @@ use oteryn_session::test_support::wire::chat::{
     self, ChatDisposition, ChatIntent, ChatIntentResult, ChatRoom, ChatRoomSet,
 };
 
-/// Our default key; the reference has the same action on Ctrl+H.
-const HELP_KEY: &str = "CTRL+T";
+/// The default key of the reference.
+const HELP_KEY: &str = "CTRL+H";
 
 #[test]
 fn the_help_key_asks_for_the_help_channel_and_shows_its_tab() -> TestResult {

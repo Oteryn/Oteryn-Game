@@ -22,13 +22,21 @@ fn control(app: &mut App, wanted: impl Fn(Kind) -> bool) -> Option<Entity> {
 }
 
 fn journal_button(app: &mut App) -> Option<Entity> {
+    tracker_control(app, tracker::Control::Journal)
+}
+
+fn tracker_button(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query::<(Entity, &tracker::ButtonAction)>()
+        .query::<(Entity, &ControlButton)>()
         .iter(world)
-        .find_map(|(entity, action)| {
-            matches!(action.kind, tracker::Control::Journal).then_some(entity)
+        .find_map(|(entity, button)| {
+            matches!(button, ControlButton::Extra(Extra::QuestTracker)).then_some(entity)
         })
+}
+
+fn tracked_row(app: &mut App) -> Option<Entity> {
+    tracker_control(app, tracker::Control::Mission(QUEST, 1))
 }
 
 /// Every text of the tracker window.
@@ -37,7 +45,9 @@ fn tracker_texts(app: &mut App) -> Vec<String> {
         return Vec::new();
     };
     let world = app.world();
-    while let Some(parent) = world.get::<ChildOf>(root) {
+    while world.get::<tracker::Window>(root).is_none()
+        && let Some(parent) = world.get::<ChildOf>(root)
+    {
         root = parent.parent();
     }
     let mut open = vec![root];
@@ -126,10 +136,10 @@ fn send_list(client: &Client) -> TestResult {
     Ok(())
 }
 
-/// Selects the mission of the open quest, clicks Track and returns the bytes sent.
+/// Selects the mission of the open quest, clicks Track once and returns the bytes sent.
 ///
 /// The journal asks for the list again every five seconds. A click before that answer, or within
-/// the second after it, sends nothing and says so; the player then clicks once more.
+/// the second after it, is sent as soon as the server takes the next request.
 fn click_track(client: &mut Client, mission: u32) -> TestResult<Vec<u8>> {
     client.option_press("the mission", |app| {
         control(
@@ -137,18 +147,17 @@ fn click_track(client: &mut Client, mission: u32) -> TestResult<Vec<u8>> {
             |kind| matches!(kind, Kind::Mission(QUEST, found) if found == mission),
         )
     })?;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    client.option_press("Track", |app| {
+        control(app, |kind| matches!(kind, Kind::Track))
+    })?;
+    tracking(client)
+}
+
+/// The next mission tracking sent, with every request for the list answered before it.
+fn tracking(client: &mut Client) -> TestResult<Vec<u8>> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < end {
-        client.option_press("Track", |app| {
-            control(app, |kind| matches!(kind, Kind::Track))
-        })?;
-        client.wait("the tracking sent or the request to wait", |app| {
-            let owner = app.world().non_send::<HostOwner>();
-            owner.play.as_ref().is_some_and(|play| {
-                let panel = play.link.quest_panel();
-                panel.pending_missions.is_some() || panel.request_busy
-            })
-        })?;
+        client.app.update();
         while let Ok(command) = client.commands.try_recv() {
             match command {
                 PlayCommand::QuestLog(payload) if payload == [0x22, 0] => send_list(client)?,
@@ -156,6 +165,7 @@ fn click_track(client: &mut Client, mission: u32) -> TestResult<Vec<u8>> {
                 _ => {}
             }
         }
+        std::thread::yield_now();
     }
     Err("no mission tracking command".into())
 }
@@ -187,18 +197,13 @@ fn a_tracked_mission_shows_its_progress_in_place_of_the_old_text() -> TestResult
                 });
                 Ok(())
             })?;
-            client.click("the quest tracker button", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &ControlButton)>()
-                    .iter(world)
-                    .find_map(|(entity, button)| {
-                        matches!(button, ControlButton::Extra(Extra::QuestTracker))
-                            .then_some(entity)
-                    })
-            })?;
+            client.click("the quest tracker button", tracker_button)?;
             answer_list(&mut client)?;
-            client.click("Open quest journal", journal_button)?;
+            // The journal leaves the spells, which share its window.
+            client.link()?.spellbook_set_open(true);
+            client.app.update();
+            client.click_scrolled("Open quest journal", journal_button)?;
+            assert!(!client.link()?.spellbook_window_open());
             answer_list(&mut client)?;
 
             let mut pairs: Vec<_> = TRACKED.map(|quest| (quest, 1)).collect();
@@ -247,10 +252,92 @@ fn a_tracked_mission_shows_its_progress_in_place_of_the_old_text() -> TestResult
                 control(app, |kind| matches!(kind, Kind::Close))
             })?;
             quest_delta(&client, 2, log(NEW, true));
-            client.option_reads(NEW)?;
+            client.reach_in_widget("the new text", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Text)>()
+                    .iter(world)
+                    .find_map(|(entity, text)| (text.0 == NEW).then_some(entity))
+            })?;
             let progressed = tracker_texts(&mut client.app);
             assert!(!progressed.iter().any(|text| text == OLD), "{progressed:?}");
         }
+        Ok(())
+    })
+}
+
+/// OTClient docks the tracker in the side panel and opens a menu on it with the right button
+/// (game_questlog.lua, `onTrackOptions` and the menu of the tracker window).
+#[test]
+fn the_right_button_removes_missions_from_the_docked_tracker() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_journal_quest_state(QuestState {
+                    mission_tracking: true,
+                    log: log(OLD, true),
+                    list: quests(),
+                    ..quest_state()
+                });
+                Ok(())
+            })?;
+            client.click("the quest tracker button", tracker_button)?;
+            answer_list(&mut client)?;
+            client.reach_in_widget("the tracked mission", tracked_row)?;
+            client.player_right_click("the tracked mission", tracked_row)?;
+            client.choose("Remove")?;
+            let pairs: Vec<_> = TRACKED.map(|quest| (quest, 1)).collect();
+            assert_eq!(tracking(&mut client)?, track(&pairs));
+            client.outbox.bevy_journal_quest_result(&result(Vec::new()));
+            quest_delta(&client, 1, log(OLD, false));
+            client.wait("the mission gone", |app| tracked_row(app).is_none())?;
+
+            client.scroll_sidebar_to("Open quest journal", journal_button)?;
+            client.player_right_click("the tracker window", journal_button)?;
+            client.choose("Remove all quests")?;
+            assert_eq!(tracking(&mut client)?, Vec::<u8>::new());
+        }
+        Ok(())
+    })
+}
+
+/// A mission clicked while the server still answers is tracked after that answer.
+#[test]
+fn two_quick_clicks_track_two_missions() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, outbox| {
+            outbox.bevy_journal_quest_state(QuestState {
+                mission_tracking: true,
+                log: QuestLog {
+                    tracked: Vec::new(),
+                    ..log(OLD, false)
+                },
+                list: quests(),
+                ..quest_state()
+            });
+            Ok(())
+        })?;
+        client.click("the quest tracker button", tracker_button)?;
+        answer_list(&mut client)?;
+        client.click_scrolled("Open quest journal", journal_button)?;
+        answer_list(&mut client)?;
+        assert_eq!(click_track(&mut client, 1)?, track(&[(73, 1)]));
+        client.option_press("the second mission", |app| {
+            control(app, |kind| matches!(kind, Kind::Mission(QUEST, 2)))
+        })?;
+        client.option_press("Track", |app| {
+            control(app, |kind| matches!(kind, Kind::Track))
+        })?;
+        client.outbox.bevy_journal_quest_result(&result(Vec::new()));
+        quest_delta(
+            &client,
+            1,
+            QuestLog {
+                tracked: vec![line(QUEST, vec![mission(1, "Find the guide", OLD)])],
+                ..log(OLD, false)
+            },
+        );
+        assert_eq!(tracking(&mut client)?, track(&[(73, 1), (73, 2)]));
         Ok(())
     })
 }

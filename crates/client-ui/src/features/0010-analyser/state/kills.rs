@@ -130,6 +130,8 @@ pub fn text(panel: &Panel) -> String {
         let count = panel.kills_by_race.get(&race).copied().unwrap_or(0);
         let name = if race == 0 {
             tr!("Race unavailable").into()
+        } else if let Some(name) = panel.drop_race_names.get(&race) {
+            name.clone()
         } else {
             lfmt!("Race #{race}", race = race)
         };

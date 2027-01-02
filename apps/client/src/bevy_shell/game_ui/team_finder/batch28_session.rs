@@ -70,11 +70,20 @@ fn holds(played: &mut Played, wanted: Field, text: &str) -> TestResult {
         })
 }
 
-/// The list shows exactly these rows, in any order; `part` is in every row and nowhere else.
+/// The list shows exactly these rows, in any order; `part` is in the name of every row, which
+/// holds all its columns, and nowhere else.
 fn lists(played: &mut Played, part: &str, rows: &[&str]) -> TestResult {
-    played.texts(&format!("the rows {rows:?}"), |texts| {
-        let shown = texts.iter().filter(|text| text.contains(part)).count();
-        shown == rows.len() && rows.iter().all(|row| texts.iter().any(|text| text == row))
+    played.client.wait(&format!("the rows {rows:?}"), |app| {
+        let world = app.world_mut();
+        let shown: Vec<String> = world
+            .query_filtered::<(&Name, &ComputedNode, &InheritedVisibility), With<Control>>()
+            .iter(world)
+            .filter(|(name, node, visibility)| {
+                name.contains(part) && visibility.get() && node.size().cmpgt(Vec2::ZERO).all()
+            })
+            .map(|(name, ..)| name.trim_start_matches("Team Finder: ").to_owned())
+            .collect();
+        shown.len() == rows.len() && rows.iter().all(|row| shown.iter().any(|name| name == row))
     })
 }
 
@@ -82,7 +91,10 @@ fn open(played: &mut Played) -> TestResult {
     played.client.wait("the teams of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.discovery_panel().teams.selected)
     })?;
-    played.client.press_chord("Ctrl+Alt+T")
+    played.client.press_chord("Ctrl+Alt+T")?;
+    // The window asks by itself; the player presses nothing for the first page.
+    asked(played, TeamFinderQuery::Browse { after: None })?;
+    played.reads("Page received")
 }
 
 fn asked(played: &mut Played, query: TeamFinderQuery) -> TestResult {
@@ -180,9 +192,6 @@ fn a_filtered_team_is_applied_to_and_left_and_the_next_page_keeps_the_filter() -
                 }
             })?;
             open(&mut played)?;
-            press(&mut played, "Refresh")?;
-            asked(&mut played, TeamFinderQuery::Browse { after: None })?;
-            played.reads("Page received")?;
 
             fill(&mut played, Field::Name, "knight")?;
             fill(&mut played, Field::Level, "120")?;
@@ -222,13 +231,15 @@ fn a_filtered_team_is_applied_to_and_left_and_the_next_page_keeps_the_filter() -
             holds(&mut played, Field::Name, "knight")?;
             holds(&mut played, Field::Level, "120")?;
 
-            // Each press takes the next choice of that filter.
-            press(&mut played, "All capacities")?;
+            // Each press ticks or unticks one box.
+            press(&mut played, "Open slots only")?;
             lists(&mut played, " free; ", &[cora])?;
-            press(&mut played, "All activities")?;
+            press(&mut played, "Boss")?;
+            lists(&mut played, " free; ", &[cora])?;
+            press(&mut played, "Hunt")?;
             played.reads("No teams match on this page. Adjust filters or browse the next page.")?;
             lists(&mut played, " free; ", &[])?;
-            press(&mut played, "Boss")?;
+            press(&mut played, "Hunt")?;
             lists(&mut played, " free; ", &[cora])?;
             assert!(played.unread(QUERY).is_empty(), "a filter asked the server");
             assert!(played.unread(MEMBER).is_empty());
@@ -300,7 +311,13 @@ fn a_leader_publishes_the_typed_team_and_accepts_the_second_applicant() -> TestR
         let mut premium = false;
         let mut played = Played::new(SIZES[1], &CAPABILITIES, &[], move |kind, payload| {
             match kind {
-                QUERY => return applicants(listing, status).map(Answer::accept),
+                QUERY => {
+                    return match decode_query(payload).map_err(fault)? {
+                        TeamFinderQuery::Browse { after } => browse(after, MemberStatus::None),
+                        TeamFinderQuery::Applicants { .. } => applicants(listing, status),
+                    }
+                    .map(Answer::accept);
+                }
                 // `team_finder_leader.rs` (`dispatch-social`) refuses a leader without Premium.
                 UPSERT if !premium => {
                     premium = true;

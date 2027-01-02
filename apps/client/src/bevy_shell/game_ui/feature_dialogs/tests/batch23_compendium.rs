@@ -1,5 +1,5 @@
 //! Reading articles of the Compendium with the pointer, in the whole client.
-use super::super::notices::NoticeText;
+use super::super::guide::{ArticlePage, page_text};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
     ui::toolbar::grid::ControlButton,
@@ -8,28 +8,28 @@ use bevy::prelude::*;
 
 fn body(app: &mut App) -> Option<(Entity, String)> {
     let world = app.world_mut();
-    world
-        .query_filtered::<(Entity, &Text), With<NoticeText>>()
+    let page = world
+        .query_filtered::<Entity, With<ArticlePage>>()
         .iter(world)
-        .next()
-        .map(|(entity, text)| (entity, text.0.clone()))
+        .next()?;
+    Some((page, page_text(app)))
 }
 
 /// What the player reads under the title of the open article.
 fn article(client: &mut Client, title: &str) -> TestResult<String> {
     client.click_scrolled(title, |app| button_captioned(app, title))?;
-    let heading = format!("\n\n{title}\n\n");
+    let heading = format!("{title}\n\n");
     client.wait(title, |app| {
-        body(app).is_some_and(|(_, text)| text.contains(&heading))
+        body(app).is_some_and(|(_, text)| text.starts_with(&heading))
     })?;
     let (_, place) = client.shown("the article", |app| body(app).map(|(entity, _)| entity))?;
     let (_, text) = body(&mut client.app).ok_or("the article vanished")?;
-    let (_, read) = text.split_once(&heading).ok_or("no heading")?;
+    let (_, read) = text.split_once(&heading).ok_or("no title")?;
     assert!(
         read.split_whitespace().count() > 5,
         "the article {title} is empty: {text:?}"
     );
-    // Three lines of text at the least: the category, the title and what is under it.
+    // Three lines of text at the least: the title and what is under it.
     assert!(
         place.height() > 3. * 11.,
         "{title} is laid out at {place:?}"
@@ -61,24 +61,30 @@ fn a_clicked_compendium_article_shows_its_own_text() -> TestResult {
             for (category, titles, elsewhere) in [
                 (
                     "Major Updates",
-                    ["Daily rewards", "Weapon Proficiency"],
+                    [
+                        ("", "Daily rewards"),
+                        ("Summer Update", "Weapon Proficiency"),
+                    ],
                     "Bug Reporting",
                 ),
                 (
                     "Support",
-                    ["Support tickets", "Bug Reporting"],
+                    [("", "Support tickets"), ("", "Bug Reporting")],
                     "Weapon Proficiency",
                 ),
             ] {
                 client.click_scrolled(category, |app| button_captioned(app, category))?;
                 client.wait("the articles of the category", |app| {
-                    body(app).is_some_and(|(_, text)| text.starts_with(category))
+                    body(app).is_some_and(|(_, text)| text.starts_with(titles[0].1))
                 })?;
                 assert!(
                     button_captioned(&mut client.app, elsewhere).is_none(),
                     "an article of another category is listed under {category}"
                 );
-                for title in titles {
+                for (heading, title) in titles {
+                    if !heading.is_empty() {
+                        client.click_scrolled(heading, |app| button_captioned(app, heading))?;
+                    }
                     read.push(article(&mut client, title)?);
                 }
             }

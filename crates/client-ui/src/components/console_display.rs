@@ -10,10 +10,10 @@ pub struct ConsoleDisplay {
 impl Default for ConsoleDisplay {
     fn default() -> Self {
         Self {
-            font_px: 14,
-            time: false,
+            font_px: 11,
+            time: true,
             seconds: false,
-            levels: false,
+            levels: true,
         }
     }
 }
@@ -21,15 +21,16 @@ impl ConsoleDisplay {
     pub fn valid(self) -> bool {
         (10..=32).contains(&self.font_px)
     }
+    /// OTClient's `%H:%M` before a line; `time` is already in the player's local time.
     pub fn timestamp(self, time: u64) -> String {
         if !self.time {
             return String::new();
         }
         let (hours, minutes, seconds) = ((time / 3600) % 24, (time / 60) % 60, time % 60);
         if self.seconds {
-            format!("[{hours:02}:{minutes:02}:{seconds:02} UTC] ")
+            format!("{hours:02}:{minutes:02}:{seconds:02} ")
         } else {
-            format!("[{hours:02}:{minutes:02} UTC] ")
+            format!("{hours:02}:{minutes:02} ")
         }
     }
 }
@@ -60,10 +61,15 @@ pub struct Metadata {
     retry_at: Option<std::time::Instant>,
     previous: Vec<ChatLine>,
     receipts: Vec<u64>,
+    /// The arrival number of each line of `previous`, counted over the whole session.
+    order: Vec<u64>,
+    arrived: u64,
     /// For each line of `previous`, whether the ignore list refused it when it arrived.
     refused: Vec<bool>,
     /// The last lines of `previous` that the ignore list has not judged yet.
     unjudged: usize,
+    /// The last lines of `previous` that came as events since the log was last observed.
+    announced: usize,
 }
 impl Metadata {
     pub(super) fn begin_query(&mut self, names: Vec<String>) -> Option<Vec<u8>> {
@@ -119,11 +125,15 @@ impl Metadata {
             self.previous.drain(..remove);
             self.receipts.drain(..remove);
             self.refused.drain(..remove);
+            self.order.drain(..remove);
         }
         self.previous.push(line.clone());
         self.receipts.push(received_seconds);
         self.refused.push(false);
+        self.arrived += 1;
+        self.order.push(self.arrived);
         self.unjudged = (self.unjudged + 1).min(self.previous.len());
+        self.announced = (self.announced + 1).min(self.previous.len());
     }
     /// Decides once for every line that arrived since the last call whether it stays hidden.
     pub(super) fn judge(&mut self, refuses: impl Fn(&ChatLine) -> bool) {
@@ -134,6 +144,14 @@ impl Metadata {
         for (line, refused) in self.previous.iter().zip(&mut self.refused).skip(start) {
             *refused = refuses(line);
         }
+    }
+    /// How many chat lines have arrived.
+    pub(super) fn arrived(&self) -> u64 {
+        self.arrived
+    }
+    /// The arrival number of the line at this place of the log.
+    pub fn order(&self, index: usize) -> u64 {
+        self.order.get(index).copied().unwrap_or_default()
     }
     /// Whether the line at this place of the log was refused when it arrived.
     pub fn refused(&self, index: usize) -> bool {
@@ -166,21 +184,59 @@ impl Metadata {
         self.speakers_changed = true;
         self.previous.clear();
         self.receipts.clear();
+        self.order.clear();
         self.refused.clear();
         self.unjudged = 0;
+        self.announced = 0;
         self.levels.clear();
     }
     pub fn observe(&mut self, lines: &[ChatLine], received_seconds: u64) {
         self.speakers_changed |= self.previous != lines;
-        let overlap = (0..=self.previous.len().min(lines.len()))
-            .rev()
-            .find(|&n| self.previous[self.previous.len() - n..] == lines[..n])
-            .unwrap_or(0);
+        // The log is often observed before the events of its last lines come, so those lines
+        // are here twice: the end that only repeats them is left out of the comparison.
+        let overlap = |repeated: usize| {
+            let kept = &self.previous[..self.previous.len() - repeated];
+            (0..=kept.len().min(lines.len()))
+                .rev()
+                .find(|&n| kept[kept.len() - n..] == lines[..n])
+                .unwrap_or(0)
+        };
+        let (overlap, repeated) = (0..=std::mem::take(&mut self.announced))
+            .map(|repeated| (overlap(repeated), repeated))
+            .max()
+            .unwrap_or_default();
+        let kept = self.previous.len() - repeated;
+        let events: Vec<_> = self
+            .previous
+            .drain(kept..)
+            .zip(self.order.drain(kept..))
+            .collect();
+        self.receipts.truncate(kept);
+        self.refused.truncate(kept);
+        self.unjudged = self.unjudged.saturating_sub(repeated);
         let old = self.receipts.len().saturating_sub(overlap);
         self.receipts = self.receipts[old..].to_vec();
         self.receipts.resize(lines.len(), received_seconds);
         self.refused = self.refused[old..].to_vec();
         self.refused.resize(lines.len(), false);
+        self.order = self.order[old..].to_vec();
+        while self.order.len() < lines.len() {
+            self.arrived += 1;
+            self.order.push(self.arrived);
+        }
+        // The events tell where a line stands between the notices.
+        let mut end = lines.len();
+        for (line, order) in events.into_iter().rev() {
+            if let Some(index) = lines[..end].iter().rposition(|kept| *kept == line) {
+                self.order[index] = order;
+                end = index;
+            }
+        }
+        let mut last = 0;
+        for order in &mut self.order {
+            last = last.max(*order);
+            *order = last;
+        }
         self.unjudged = self.unjudged.min(overlap) + lines.len() - overlap;
         self.previous = lines.to_vec();
         self.queried.retain(|name| {
@@ -197,6 +253,7 @@ impl Metadata {
     pub(super) fn skip_receipts(&mut self, count: usize) {
         self.receipts.drain(..count.min(self.receipts.len()));
         self.refused.drain(..count.min(self.refused.len()));
+        self.order.drain(..count.min(self.order.len()));
     }
     pub fn prefix(&self, display: ConsoleDisplay, index: usize) -> String {
         if !display.time {
@@ -212,7 +269,7 @@ impl Metadata {
         if display.levels
             && let Some(level) = self.levels.get(name)
         {
-            return format!("{name} [current level {level}]");
+            return format!("{name} [{level}]");
         }
         name.to_owned()
     }

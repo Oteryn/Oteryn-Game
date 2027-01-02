@@ -391,3 +391,20 @@ fn bulletin_calendar_arrows_browse_months_without_repeating_or_editing_articles(
     }
     Ok(())
 }
+
+#[test]
+fn the_same_news_open_by_themselves_only_once() -> TestResult {
+    let mut app = app()?;
+    let mut host = app.world_mut().non_send_mut::<HostOwner>();
+    let bulletin = &mut host.login.bulletin;
+    bulletin.receive(DOCUMENT)?;
+    assert!(bulletin.visible);
+    bulletin.visible = false;
+    bulletin.receive(DOCUMENT)?;
+    assert!(!bulletin.visible, "the player has closed these news");
+    let changed = DOCUMENT.replace("Operator notice", "Another notice");
+    assert_ne!(changed, DOCUMENT);
+    bulletin.receive(&changed)?;
+    assert!(bulletin.visible);
+    Ok(())
+}

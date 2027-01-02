@@ -53,7 +53,7 @@ impl TaskBoardPanel {
     }
 
     pub fn feedback(&self) -> Option<&'static str> {
-        if self.pending {
+        if self.pending && !self.quiet {
             return Some(tr!("Waiting for the server"));
         }
         Some(match self.status {
@@ -71,9 +71,9 @@ impl TaskBoardPanel {
             TaskBoardStatus::Unavailable => tr!("Task Board is unavailable in this session"),
             TaskBoardStatus::SessionEnded => tr!("The session has ended"),
             TaskBoardStatus::TalismanSelectionRequired => {
-                "Refresh the board and select a talisman path"
+                tr!("Refresh the board and select a talisman path")
             }
-            TaskBoardStatus::TalismanAtMaximum => "Maximum talisman level reached",
+            TaskBoardStatus::TalismanAtMaximum => tr!("Maximum talisman level reached"),
             TaskBoardStatus::Dropped(text) => text,
         })
     }

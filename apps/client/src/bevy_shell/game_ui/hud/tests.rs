@@ -120,13 +120,15 @@ pub(in crate::bevy_shell::game_ui) fn unstarted_app(
         world: entities[10],
     });
     let mut sidebar = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..9 {
         sidebar.push(app.world_mut().spawn(Node::default()).id());
     }
     app.insert_resource(super::super::Sidebar {
         left: sidebar[0],
+        left_inner: sidebar[7],
         extra: sidebar[1],
         left_widgets: sidebar[3],
+        left_inner_widgets: sidebar[8],
         extra_widgets: sidebar[4],
         right_widgets: sidebar[5],
         analytics: sidebar[6],
@@ -201,7 +203,7 @@ fn stale_or_modal_battle_actions_do_not_reach_current_session() -> TestResult {
 #[cfg(feature = "live-ui")]
 #[test]
 fn offline_preview_fills_both_bars_only_while_active() -> TestResult {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let (mut app, _commands, _outbox) = app_with_vitals(None)?;
     app.insert_resource(Preview);
     app.update();
@@ -422,7 +424,7 @@ fn activating_current_battle_target_stops_attacking() -> TestResult {
     app.world_mut().trigger(Activate { entity: button });
     assert_eq!(
         commands.try_recv()?,
-        PlayCommand::Battle(CombatCommand::Stop)
+        PlayCommand::StopAttacking(row(7).entity)
     );
     Ok(())
 }
@@ -583,7 +585,7 @@ fn combat_column_follows_the_reference_order() -> TestResult {
     let node = |id| app.world().get::<Node>(id).ok_or("combat node");
     assert_eq!(node(column)?.width, px(44.));
     assert_eq!(node(column)?.right, px(5.));
-    assert_eq!(node(column)?.top, px(5.));
+    assert_eq!(node(column)?.top, px(1.));
     assert_eq!(node(column)?.height, px(157.));
     assert_eq!(node(column)?.row_gap, px(3.));
     assert_eq!(node(modes)?.row_gap, px(3.));
@@ -608,14 +610,28 @@ fn combat_column_follows_the_reference_order() -> TestResult {
     assert!(matches!(
         commands_in(modes)[..],
         [
-            Command::Fight(FightMode::Offensive),
-            Command::Fight(FightMode::Balanced),
-            Command::Fight(FightMode::Defensive),
             Command::Chase(ChaseMode::Stand),
             Command::Chase(ChaseMode::Chase),
             Command::ToggleExpert,
+            Command::Fight(FightMode::Offensive),
+            Command::Fight(FightMode::Balanced),
+            Command::Fight(FightMode::Defensive),
         ]
     ));
+    // The hidden expert toggle keeps its cell, so the fight modes stay in the right column.
+    let cells: Vec<_> = app
+        .world()
+        .get::<Children>(modes)
+        .ok_or("postures")?
+        .iter()
+        .filter_map(|child| app.world().get::<Node>(child))
+        .map(|node| (node.grid_column, node.grid_row))
+        .collect();
+    let expected: Vec<_> = (1..=2)
+        .flat_map(|column| (1..=3).map(move |row| (column, row)))
+        .map(|(column, row)| (GridPlacement::start(column), GridPlacement::start(row)))
+        .collect();
+    assert_eq!(cells, expected);
     // Column by column: dove over yellow hand, white hand over red fist.
     assert!(matches!(
         commands_in(pvp)[..],
@@ -632,7 +648,7 @@ fn combat_column_follows_the_reference_order() -> TestResult {
 #[cfg(feature = "live-ui")]
 #[test]
 fn offline_filters_reflow_without_losing_actions() -> TestResult {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let (mut app, _, _) = app()?;
     let filters = |app: &mut App| {
         app.world_mut()
@@ -664,7 +680,7 @@ fn offline_filters_reflow_without_losing_actions() -> TestResult {
 #[cfg(feature = "live-ui")]
 #[test]
 fn offline_combat_expander_shows_disabled_pvp_controls() -> TestResult {
-    use crate::bevy_shell::hud_preview::Preview;
+    use crate::bevy_shell::preview_mode::Preview;
     let (mut app, mut commands, _) = app()?;
     app.insert_resource(Preview);
     app.update();
@@ -885,7 +901,7 @@ fn battle_unarmed_primary_click_toggles_attack() -> TestResult {
         primary_battle_click(&mut app, entity);
         match commands.try_recv()? {
             PlayCommand::Battle(CombatCommand::Attack(id)) => assert!(!attacking && id == target),
-            PlayCommand::Battle(CombatCommand::Stop) => assert!(attacking),
+            PlayCommand::StopAttacking(id) => assert!(attacking && id == target),
             _ => return Err("expected attack toggle".into()),
         }
         assert!(commands.try_recv().is_err());
@@ -914,7 +930,7 @@ fn classic_bars_precede_inventory_and_respect_sidebar_inset() -> TestResult {
     assert_eq!(node.padding.left, px(6.));
     assert_eq!(
         world.get::<Node>(equipment).ok_or("inventory")?.min_height,
-        px(162.)
+        px(158.)
     );
     let siblings = world.get::<Children>(parent).ok_or("sidebar")?;
     assert_eq!(siblings[0], bars);
@@ -937,7 +953,7 @@ fn compact_inventory_reflows_without_replacing_controls() -> TestResult {
         .ok_or("stop")?;
     for (small, height, position) in [
         (true, 62., PositionType::Absolute),
-        (false, 162., PositionType::Relative),
+        (false, 158., PositionType::Relative),
     ] {
         app.world_mut().resource_mut::<EquipmentWidget>().minimised = small;
         app.update();
@@ -964,6 +980,12 @@ mod batch18_two_lists;
 mod batch30_battle_lists;
 #[path = "tests/battle_filters.rs"]
 mod battle_filters;
+#[path = "tests/battle_menu.rs"]
+mod battle_menu;
+#[path = "tests/battle_windows.rs"]
+mod battle_windows;
+#[path = "tests/status_bar_menu.rs"]
+mod status_bar_menu;
 
 #[path = "tests/battle_rune.rs"]
 mod battle_rune;

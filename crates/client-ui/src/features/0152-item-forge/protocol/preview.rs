@@ -52,9 +52,6 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
             panel.preview.quote = None;
         }
         panel.preview.feedback = Some("Forge preview refused; refresh current items".into());
-        if matches!(request.selection, wire::Selection::Resource(_)) {
-            panel.resource_dialog.message("The server could not provide a current resource review. Refresh before trying again.");
-        }
         return;
     }
     let Some(reply) =
@@ -64,11 +61,6 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
             panel.preview.quote = None;
         }
         panel.preview.feedback = Some("Invalid Forge preview".into());
-        if matches!(request.selection, wire::Selection::Resource(_)) {
-            panel
-                .resource_dialog
-                .message("The resource review could not be decoded. Nothing was submitted.");
-        }
         return;
     };
     match (request.selection, reply.payload) {
@@ -88,15 +80,6 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
             panel.resource_dialog.reset();
             panel.resource_dialog.content =
                 Some(crate::item_forge::resource_dialog::Content::Effects(e));
-        }
-        (wire::Selection::Resource(operation), wire::Payload::Resource(quote))
-            if quote.operation == operation =>
-        {
-            panel.resource_dialog.offer(operation, Some(quote));
-            panel.preview.feedback = None;
-        }
-        (wire::Selection::Resource(_), wire::Payload::Refused) => {
-            panel.resource_dialog.message("This resource conversion is unavailable with your current resources or dust limit.");
         }
         (wire::Selection::BrowseSlots { after }, wire::Payload::SlotPage(page, groups))
             if page.after == after =>

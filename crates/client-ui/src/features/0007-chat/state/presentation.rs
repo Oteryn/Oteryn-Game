@@ -13,7 +13,8 @@ impl Default for Presentation {
     fn default() -> Self {
         Self {
             visible: [true; 5],
-            mode_labels: true,
+            // OTClient prints "Name [level]: text" and no speech mode.
+            mode_labels: false,
             dropped: true,
             feedback: true,
             limit: 1000,

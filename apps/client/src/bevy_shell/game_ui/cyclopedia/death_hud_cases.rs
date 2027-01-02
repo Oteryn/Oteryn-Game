@@ -3,7 +3,7 @@ use crate::bevy_shell::game_ui::{GameRegions, feature_dialogs, hud};
 use tokio::sync::oneshot;
 use wire::death_protection::{DeathItemLoss, DeathOutcome, DeathSkillLoss};
 
-const SELECTED: &[u32] = &[
+pub(super) const SELECTED: &[u32] = &[
     199,
     382,
     503,
@@ -15,7 +15,7 @@ const REPORT: &str = "Experience lost: 1234";
 const PROTECTION_REFUSED: &str = "The server refused the death protection query.";
 const REPORT_REFUSED: &str = "The server refused the death report query.";
 
-fn install_views(app: &mut App) {
+pub(super) fn install_views(app: &mut App) {
     feature_dialogs::install_notice_input_for_test(app);
     let sidebar = app.world_mut().spawn(Node::default()).id();
     let world = app
@@ -103,7 +103,7 @@ fn visible_hud_text(app: &mut App) -> Vec<&str> {
         .collect()
 }
 
-async fn visible_hud(app: &mut App, expected: &[&str]) -> TestResult {
+pub(super) async fn visible_hud(app: &mut App, expected: &[&str]) -> TestResult {
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             tick(app)?;
@@ -122,8 +122,26 @@ async fn visible_hud(app: &mut App, expected: &[&str]) -> TestResult {
     .map_err(|_| format!("visible production HUD nodes did not contain {expected:?}"))?
 }
 
+/// Ok closes the reference death window.
+pub(super) fn press_ok(app: &mut App) -> TestResult {
+    app.update();
+    let button = ok_button(app).ok_or("the death window")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert!(ok_button(app).is_none(), "the death window is closed");
+    Ok(())
+}
+
+fn ok_button(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .find_map(|(entity, name)| (name.as_str() == "death.ok").then_some(entity))
+}
+
 #[test]
-fn default_death_hud_shows_retry_item_and_skill_losses_after_continue() -> TestResult {
+fn default_death_hud_shows_retry_item_and_skill_losses_after_ok() -> TestResult {
     let report = accepted_report(&DeathOutcome {
         skills: vec![DeathSkillLoss {
             family: 0,
@@ -160,8 +178,7 @@ fn default_death_hud_shows_retry_item_and_skill_losses_after_continue() -> TestR
             death_text(app, REPORT_REFUSED).await?;
             refresh(outbox);
             retry_requested.await?;
-            activate_label(app, "Continue")?;
-            assert!(!texts(app).iter().any(|text| text == "Continue"));
+            press_ok(app)?;
             continue_clicked
                 .send(())
                 .map_err(|()| "retry reply receiver closed")?;
@@ -196,8 +213,7 @@ fn accepted_report_in_hud(refuse_refresh: bool) -> TestResult {
             rendered(app, "Level: 42").await?;
             respawn(outbox, Some(id(7)));
             death_text(app, REPORT).await?;
-            activate_label(app, "Continue")?;
-            assert!(!texts(app).iter().any(|text| text == "Continue"));
+            press_ok(app)?;
             if refuse_refresh {
                 refresh(outbox);
                 visible_hud(app, &[REPORT, PROTECTION_REFUSED]).await?;
@@ -216,7 +232,7 @@ fn accepted_report_in_hud(refuse_refresh: bool) -> TestResult {
 }
 
 #[test]
-fn default_death_hud_shows_accepted_report_after_continue() -> TestResult {
+fn default_death_hud_shows_accepted_report_after_ok() -> TestResult {
     accepted_report_in_hud(false)
 }
 

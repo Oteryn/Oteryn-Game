@@ -27,6 +27,8 @@ use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 const DEFAULT_SURFACE: (u32, u32) = (640, 384);
+/// From one tile to an 8K screen: every tile is one character of each printed frame.
+const SURFACE_SIDES: std::ops::RangeInclusive<u32> = 32..=7680;
 const IDLE_SLICE: Duration = Duration::from_millis(200);
 const JOIN_DEADLINE: Duration = Duration::from_secs(30);
 const CLIENT_BUILD_ID: &str = "oteryn-synthetic-client-harness-live";
@@ -155,10 +157,26 @@ pub fn parse_args(
 fn parse_surface(text: &str) -> Result<(u32, u32), String> {
     let invalid = || format!("invalid surface `{text}` (want WIDTHxHEIGHT)");
     let (width, height) = text.split_once('x').ok_or_else(invalid)?;
-    Ok((
-        width.parse().map_err(|_| invalid())?,
-        height.parse().map_err(|_| invalid())?,
-    ))
+    let side = |text: &str| {
+        let pixels = text.parse::<u32>().map_err(|_| invalid())?;
+        if SURFACE_SIDES.contains(&pixels) {
+            Ok(pixels)
+        } else {
+            Err(format!(
+                "{}; each side is {SURFACE_SIDES:?} pixels",
+                invalid()
+            ))
+        }
+    };
+    Ok((side(width)?, side(height)?))
+}
+
+#[test]
+fn a_surface_has_at_least_one_tile_and_a_size_that_a_screen_can_have() {
+    assert_eq!(parse_surface("640x384"), Ok((640, 384)));
+    for text in ["0x384", "31x384", "640x0", "4294967295x4294967295", "640"] {
+        assert!(parse_surface(text).is_err(), "{text}");
+    }
 }
 
 /// A canonical or bare-hex UUID -> `CharacterId` (which itself demands a v7 UUID).

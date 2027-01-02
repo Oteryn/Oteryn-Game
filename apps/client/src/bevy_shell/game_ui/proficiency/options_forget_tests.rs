@@ -1,12 +1,12 @@
 use super::*;
 
-impl crate::play::PlayLink {
-    pub(crate) async fn test_proficiency_projected_options_forget(
+impl crate::window_tests::ProficiencyOptionsFixture for crate::play::PlayLink {
+    async fn test_proficiency_projected_options_forget(
         self,
         remember: bool,
         marker_failure: bool,
         submit: impl FnOnce(&mut dyn FnMut()),
-        wait_for_refusal: impl AsyncFnOnce(&Self) -> std::result::Result<(), String>,
+        refusal: impl Future<Output = std::result::Result<(), String>>,
     ) -> std::result::Result<(), String> {
         fn visible(app: &mut App) -> bool {
             texts(app).iter().any(|text| {
@@ -65,7 +65,7 @@ impl crate::play::PlayLink {
         app.update();
         let visible_after_fence = visible(&mut app);
         if !marker_failure {
-            wait_for_refusal(&link).await?;
+            refusal.await?;
         }
         assert!(!visible_after_fence, "the first frame after device forget");
         let panel = link.weapon_proficiency_panel();

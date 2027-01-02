@@ -327,8 +327,6 @@ fn compile(source: &str) -> Result<String, String> {
     let scroll_x = battle.horizontal(176)?["miniwindowScrollBar"];
     let scroll_y = battle.vertical(battle.px("height")?)?["miniwindowScrollBar"];
     let mut out = subject_routes(CYCLO, (cell_w, cell_h))?;
-    let cd = doc.child("cooldownWindow")?;
-    let groups = cd.child("contentsPanel2")?;
     let glyph = doc.child("SpellGroupIcon")?;
     let (gw, gh) = glyph.size("size")?;
     let console = doc.child("consolePanel")?;
@@ -342,16 +340,6 @@ fn compile(source: &str) -> Result<String, String> {
         Ok(w)
     };
     for (name, value) in [
-        ("CD_HEIGHT", cd.size("size")?.1),
-        (
-            "CD_LEFT",
-            groups.px("margin-left")? + groups.child("groupIconAttack")?.px("margin-left")?,
-        ),
-        (
-            "CD_GAP",
-            groups.child("groupIconHealing")?.px("margin-left")?,
-        ),
-        ("CD_TOP", glyph.px("margin-top")?),
         ("CD_WIDTH", gw),
         ("CD_ICON_HEIGHT", gh),
         ("CHAT_TAB_WIDTH", tab_width),
@@ -370,13 +358,9 @@ fn compile(source: &str) -> Result<String, String> {
         ("CYCLO_CELL_W", cell_w),
         ("CYCLO_CELL_H", cell_h),
         ("CYCLO_GLYPH_W", glyph_w),
-        ("CYCLO_GLYPH_H", glyph_h),
-        ("BOSS_W", boss_w),
-        ("BOSS_H", boss_h),
         ("BOSS_CARD_W", card_w),
         ("BOSS_CARD_H", card_h),
         ("REPORT_HEADER", bar.px("height")?),
-        ("REPORT_ICON", icon),
         ("REWARD_PADDING", (reward_width - reward_inner) / 2),
         ("REWARD_CELL", reward_cell),
         ("REWARD_GAP", reward_pitch - reward_cell),
@@ -404,10 +388,7 @@ fn compile(source: &str) -> Result<String, String> {
                 .child("battlePanel")?
                 .px("margin-top")?,
         ),
-        ("FILTER_W", filter.px("width")?),
         ("FILTER_H", filter.px("height")?),
-        ("FILTER_CELL", button),
-        ("FILTER_GAP", gap),
         (
             "SCROLL_STEP",
             battle.child("miniwindowScrollBar")?.px("step")?,
@@ -435,7 +416,6 @@ fn compile(source: &str) -> Result<String, String> {
         ("MAP_BORDER", border.child("minimap")?.px("margin")?),
         ("ROSE", rose),
         ("MAP_GAP", bounds["rosePanel"].0 - bounds["minimapBorder"].1),
-        ("ZOOM_STEP", map.child("zoomIn")?.px("margin-bottom")?),
         ("HP_W", r - l),
         ("HP_H", hp.child("total")?.px("height")?),
         ("ICON_W", iw),
@@ -466,13 +446,11 @@ fn compile(source: &str) -> Result<String, String> {
             "openCyclopediaMap()" => "None",
             other => return Err(format!("OTUI unsupported action {other}")),
         };
-        out.push_str(&format!("pub(super) const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
+        out.push_str(&format!("pub const {name}_BUTTON: (Option<crate::play::MinimapNavigation>,f32,f32) = ({action},{w}.0,{h}.0);\n"));
     }
     for id in [
-        "quickLoot",
         "rewardWall",
         "ruleViolation",
-        "stash",
         "channels",
         "communication",
         "wheel",
@@ -480,13 +458,7 @@ fn compile(source: &str) -> Result<String, String> {
         "cyclopedia",
         "market",
         "highscores",
-        "proficiency",
         "imbuing",
-        "impactTarget",
-        "lootTarget",
-        "supplyTarget",
-        "xpTarget",
-        "dropTarget",
         "unjustifiedPoints",
         "outfit",
         "prey",
@@ -578,7 +550,7 @@ fn action_layout(source: &str, side: bool) -> Result<String, String> {
 fn action_styles() -> Result<String, String> {
     let mut output = String::new();
     for (side, file) in [(false, "actionbar.otui"), (true, "sideactionbar.otui")] {
-        let local = std::path::Path::new("build_support/otclient").join(file);
+        let local = std::path::Path::new("../../apps/client/build_support/otclient").join(file);
         let path = std::env::var_os("OTERYN_OTUI_ROOT")
             .map(|r| {
                 std::path::PathBuf::from(r)
@@ -600,18 +572,20 @@ fn action_styles() -> Result<String, String> {
 }
 
 pub fn emit() -> Result<(), String> {
-    let path = "src/bevy_shell/game_ui/sidebar.otui";
+    let path = "../../apps/client/src/bevy_shell/game_ui/sidebar.otui";
     println!("cargo:rerun-if-changed={path}");
-    println!("cargo:rerun-if-changed=src/bevy_shell/game_ui/cyclopedia_strip.otui");
-    println!("cargo:rerun-if-changed=build_support/otui.rs");
+    println!(
+        "cargo:rerun-if-changed=../../apps/client/src/bevy_shell/game_ui/cyclopedia_strip.otui"
+    );
+    println!("cargo:rerun-if-changed=../../apps/client/build_support/otui.rs");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     println!("cargo:rerun-if-env-changed=OTERYN_OTUI_ROOT");
     let source_path = if let Some(root) = std::env::var_os("OTERYN_OTUI_ROOT") {
         let root = std::path::PathBuf::from(root);
-        let importer = "build_support/import_otui.py";
+        let importer = "../../apps/client/build_support/import_otui.py";
         let target = out.join("otui-import");
         println!("cargo:rerun-if-changed={importer}");
-        println!("cargo:rerun-if-changed=build_support/otui_anchors.py");
+        println!("cargo:rerun-if-changed=../../apps/client/build_support/otui_anchors.py");
         for dir in ["modules", "data/styles"] {
             println!("cargo:rerun-if-changed={}", root.join(dir).display());
         }
@@ -640,7 +614,7 @@ pub fn emit() -> Result<(), String> {
                 .map_err(|e| e.to_string())?,
         );
     } else {
-        generated.push_str("pub const LOOT_COLUMNS:[f32;3]=[255.,140.,265.];pub const CHANNEL_SIZES:[f32;3]=[146.,16.,64.];");
+        generated.push_str("pub const CHANNEL_SIZES:[f32;3]=[146.,16.,64.];");
     }
     generated.push_str(&action_styles()?);
     if std::env::var_os("OTERYN_OTUI_ROOT").is_some() {
@@ -685,11 +659,11 @@ mod tests {
     #[test]
     fn checks_route_and_selected_state() {
         assert!(subject_routes(&CYCLO.replacen("SelectWindow", "execute", 1), (34, 34)).is_err());
-        assert!(subject_routes(&CYCLO.replacen("150 34", "151 34", 1), (34, 34)).is_err());
+        assert!(subject_routes(&CYCLO.replacen("200 34", "201 34", 1), (34, 34)).is_err());
         assert!(
             subject_routes(CYCLO, (34, 34))
                 .unwrap()
-                .contains("CYCLO_SELECTED:f32=150.0")
+                .contains("CYCLO_SELECTED:f32=200.0")
         );
     }
     #[test]

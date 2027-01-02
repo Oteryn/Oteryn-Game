@@ -2,6 +2,17 @@
 use crate::world_spatial::WorldSpatialError;
 
 pub const CAPABILITY_WORLD_SPATIAL_ENTITIES_V2: u32 = 286;
+pub const CAPABILITY_NPC_SERVICE_ICON_V1: u32 = 809;
+
+/// Authoritative services for an NPC nameplate. No badge means ordinary dialogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum NpcServiceIcon {
+    Trade = 2,
+    Travel = 5,
+    Hireling = 7,
+}
+
 pub const MAX_ENTITY_DISPLAY_NAME_BYTES: usize = 64;
 
 /// A bounded UTF-8 value keeps spatial entries cheap to copy without truncating names.
@@ -9,6 +20,7 @@ pub const MAX_ENTITY_DISPLAY_NAME_BYTES: usize = 64;
 pub struct EntityDisplayName {
     bytes: [u8; MAX_ENTITY_DISPLAY_NAME_BYTES],
     len: u8,
+    pub npc_service: Option<NpcServiceIcon>,
 }
 
 impl EntityDisplayName {
@@ -21,6 +33,7 @@ impl EntityDisplayName {
         }
         let mut value = Self {
             bytes: [0; MAX_ENTITY_DISPLAY_NAME_BYTES],
+            npc_service: None,
             len: name.len() as u8,
         };
         value.bytes[..name.len()].copy_from_slice(name.as_bytes());
@@ -48,6 +61,7 @@ mod tests {
         // Exercise the encode-side check even though public construction already rejects it.
         let invalid = EntityDisplayName {
             bytes: [b'x'; MAX_ENTITY_DISPLAY_NAME_BYTES],
+            npc_service: None,
             len: 65,
         };
         let entity = crate::world_spatial_entities::WorldSpatialEntity {

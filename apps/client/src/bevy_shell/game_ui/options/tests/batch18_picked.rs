@@ -2,7 +2,7 @@
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
-        game_ui::ItemIcon,
+        game_ui::{ItemIcon, projection},
         owner::HostOwner,
     },
     play::{Outbox, PlayLink, SettingsState},
@@ -107,11 +107,7 @@ fn each_loot_style_marks_the_valuable_items_in_the_colour_of_their_value() -> Te
                 price,
             ));
         }
-        client.open_options(&[
-            "options.advanced",
-            "options.page.Interface",
-            "options.page.GameWindow",
-        ])?;
+        client.open_options(&["options.advanced", "options.page.Interface"])?;
         client.close_options()?;
         for (style, marked) in [(0, 0), (1, 1), (2, 4), (0, 0)] {
             client.open_options(&[
@@ -146,6 +142,57 @@ fn each_loot_style_marks_the_valuable_items_in_the_colour_of_their_value() -> Te
             }
         }
         Ok(())
+    })
+}
+
+/// `t_market.lua`, `setRarityItem`: an item of a list, which nobody carries, has the same marks.
+#[test]
+fn a_listed_item_gets_the_marks_of_its_value() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], carry)?;
+        for (_, definition, price) in ITEMS {
+            assert!(client.link()?.analyser_item_price_for(
+                oteryn_client_ui::analyser::Tool::Loot,
+                &definition.to_string(),
+                price,
+            ));
+        }
+        client.open_options(&[
+            "options.advanced",
+            "options.page.Interface",
+            "game_window.loot_style",
+            "game_window.loot_style.1",
+        ])?;
+        client.close_options()?;
+        let listed = ITEMS.map(|(_, definition, _)| {
+            client
+                .app
+                .world_mut()
+                .spawn((
+                    Node::default(),
+                    ImageNode::default(),
+                    projection::ItemArtwork {
+                        key: (0, 1, 0),
+                        show_count: false,
+                    },
+                    projection::ItemValue(definition),
+                ))
+                .id()
+        });
+        client.wait("the marks of the listed items", |app| {
+            let world = app.world();
+            let marks = listed.map(|item| {
+                let parts = world.get::<Children>(item).into_iter().flatten();
+                parts
+                    .filter(|part| {
+                        world
+                            .get::<Name>(**part)
+                            .is_some_and(|name| name.as_str() == "Loot value border")
+                    })
+                    .count()
+            });
+            marks == [0, 1, 1, 1]
+        })
     })
 }
 
@@ -192,12 +239,14 @@ fn started(path: &Path) -> TestResult<Client> {
     Ok(client)
 }
 
+/// Of the cameras that draw on the window. The pictures of the maps are never smoothed.
 fn sampling(client: &mut Client) -> Vec<Msaa> {
     let world = client.app.world_mut();
     world
-        .query_filtered::<&Msaa, With<Camera2d>>()
+        .query_filtered::<(&Msaa, &bevy::camera::RenderTarget), With<Camera2d>>()
         .iter(world)
-        .copied()
+        .filter(|(_, target)| matches!(target, bevy::camera::RenderTarget::Window(_)))
+        .map(|(msaa, _)| *msaa)
         .collect()
 }
 

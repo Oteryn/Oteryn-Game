@@ -97,3 +97,11 @@ fn gap_0585_conversation_refusal_preserves_the_report_receipt() {
     assert_eq!(panel.summary, "Report #42 queued");
     assert!(!panel.pending);
 }
+
+#[test]
+fn the_guide_names_the_key_that_opens_the_bug_report() {
+    assert!(panel_text(&Panel::default()).contains("Guided bug report: Ctrl+Z"));
+    let mut guide = crate::guide::Guide::default();
+    guide.select(crate::guide::Page::Help);
+    assert!(guide.text().contains("Bug report: Ctrl+Z "));
+}

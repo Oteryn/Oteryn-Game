@@ -22,7 +22,7 @@ impl Client {
     }
 
     /// One pointer move as the window backend reports it, then one frame.
-    pub(super) fn move_to(&mut self, point: Vec2) -> TestResult {
+    pub(in crate::bevy_shell) fn move_to(&mut self, point: Vec2) -> TestResult {
         let window = self.window()?;
         let world = self.app.world_mut();
         let scale = {
@@ -147,7 +147,7 @@ impl Client {
     }
 
     /// One left button change as the window backend reports it, then one frame.
-    pub(super) fn button(&mut self, state: ButtonState) -> TestResult {
+    pub(in crate::bevy_shell) fn button(&mut self, state: ButtonState) -> TestResult {
         let window = self.window()?;
         let input = MouseButtonInput {
             button: MouseButton::Left,

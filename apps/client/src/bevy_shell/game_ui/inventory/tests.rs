@@ -18,6 +18,14 @@ pub(super) fn entry(handle: u64, count: u32) -> Result<ItemEntry, Box<dyn std::e
         sub_type: 0,
     })
 }
+/// The time on the items is shown from the start and asks the server by itself; a test of it turns
+/// the option it needs on.
+pub(super) fn quiet(mut app: App) -> App {
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    owner.settings.preferences.expiry_inventory = false;
+    owner.settings.preferences.expiry_containers = false;
+    app
+}
 pub(super) fn host(link: PlayLink) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
@@ -246,7 +254,7 @@ fn live_inventory_delta_updates_visible_cells_without_inventing_items() -> TestR
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Count: 12\nRight-click for Look and item actions")
+            .any(|text| text.0 == "Count: 12")
     );
     let changed = entry(11, 4)?;
     inventory(&outbox, vec![changed]);
@@ -315,7 +323,7 @@ fn inventory_panel_shows_server_capacity_as_tibia_cap() -> TestResult {
             })
             .collect::<Vec<_>>()
             .chunks(2)
-            .map(|pair| pair.join(": "))
+            .map(|pair| pair.join(" "))
             .collect()
     };
     // A session without capability 508 never receives a capacity: the box shows no value.
@@ -333,12 +341,24 @@ fn inventory_panel_shows_server_capacity_as_tibia_cap() -> TestResult {
     };
     outbox.push(capacity(58_750));
     app.update();
-    assert!(texts(&mut app).contains(&"Cap: 587".to_owned()));
+    // Tenths of an ounce from 100 to 1000, as `onFreeCapacityChange` writes them.
+    assert!(texts(&mut app).contains(&"Cap: 587.5".to_owned()));
     outbox.push(capacity(41_299));
     app.update();
     let shown = texts(&mut app);
-    assert!(shown.contains(&"Cap: 412".to_owned()));
-    assert!(!shown.contains(&"Cap: 587".to_owned()));
+    assert!(shown.contains(&"Cap: 412.9".to_owned()));
+    assert!(!shown.contains(&"Cap: 587.5".to_owned()));
+    // The next precision starts just over 99, 999 and 99999 ounces.
+    for (free, caption) in [
+        (9_900, "Cap: 99"),
+        (9_955, "Cap: 99.5"),
+        (99_950, "Cap: 999"),
+        (9_999_950, "Cap: 99k"),
+    ] {
+        outbox.push(capacity(free));
+        app.update();
+        assert!(texts(&mut app).contains(&caption.to_owned()), "{free}");
+    }
     Ok(())
 }
 #[test]
@@ -455,9 +475,10 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 &skins,
                 slot,
                 Vec2::ZERO,
-                (false, false, false),
-                None,
-                (false, Default::default()),
+                super::extras::ItemExtras {
+                    kind: super::extras::MenuKind::Container,
+                    ..Default::default()
+                },
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -523,10 +544,16 @@ mod batch29_store_inbox;
 mod batch31_manual_sort;
 #[path = "tests/batch32_letters.rs"]
 mod batch32_letters;
+#[path = "tests/batch40_blessing.rs"]
+mod batch40_blessing;
+#[path = "tests/container_sort_menu.rs"]
+mod container_sort_menu;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]
 mod item_commands;
+#[path = "tests/item_menu.rs"]
+mod item_menu;
 #[path = "tests/pointer_bags.rs"]
 mod pointer_bags;
 #[path = "tests/pointer_moves.rs"]
@@ -568,7 +595,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
     .init_asset::<Image>()
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ButtonInput<MouseButton>>()
-    .init_resource::<super::super::hud::EquipmentWidget>()
+    .init_resource::<super::super::shared::EquipmentWidget>()
     .insert_non_send(host(link)?)
     .add_systems(
         Startup,
@@ -675,7 +702,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
         .trigger(bevy::ui_widgets::Activate { entity: blessings });
     assert!(
         app.world()
-            .resource::<super::super::hud::EquipmentWidget>()
+            .resource::<super::super::shared::EquipmentWidget>()
             .blessings
     );
     let minimise = button(&mut app, super::view::WidgetButton::Minimise)?;
@@ -720,7 +747,7 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
         .parent();
     assert_eq!(
         app.world().get::<Node>(holder).ok_or("holder")?.top,
-        px(45.)
+        px(47.)
     );
     Ok(())
 }
@@ -767,7 +794,7 @@ fn configured_direct_click_opens_the_backpack_without_a_context_menu() -> TestRe
             app.insert_non_send(owner)
                 .init_resource::<InventoryUi>()
                 .insert_resource(UiScale(1.));
-            let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+            let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
             app.world_mut().trigger(PointerClick {
                 entity,
                 button,
@@ -839,7 +866,7 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
     app.insert_non_send(owner)
         .init_resource::<InventoryUi>()
         .insert_resource(UiScale(1.));
-    let entity = app.world_mut().spawn(slot).observe(actions::click).id();
+    let entity = app.world_mut().spawn(slot).observe(slot_click::click).id();
     app.world_mut().trigger(PointerClick {
         entity,
         button: PointerButton::Primary,

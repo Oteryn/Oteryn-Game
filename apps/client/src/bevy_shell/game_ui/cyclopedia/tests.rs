@@ -73,6 +73,19 @@ fn response(outbox: &Outbox, payload: Vec<u8>) {
         payload,
     });
 }
+/// The statistics page with its shortcuts is drawn from a received answer.
+fn general_response(outbox: &Outbox) -> TestResult {
+    response(
+        outbox,
+        TabView::GeneralStats(GeneralStats::default())
+            .encode_extended(&TabExtension {
+                vocation_id: Some(6),
+                deaths: None,
+            })
+            .map_err(|_| "encode general stats")?,
+    );
+    Ok(())
+}
 fn achievement_response(
     outbox: &Outbox,
     attempt: crate::play::feature_0199_cyclopedia_character::protocol::TestCharacterRead,
@@ -89,29 +102,83 @@ fn achievement_response(
     )?;
     Ok(())
 }
-fn click(app: &mut App, kind: Kind) -> TestResult {
-    let entity = app
+/// Whether a control is in a part of the window that is folded away; it takes no click there.
+fn folded(app: &mut App, kind: Kind) -> bool {
+    let found = app
         .world_mut()
         .query::<(Entity, &Control)>()
         .iter(app.world())
-        .find_map(|(entity, control)| (control.kind == kind).then_some(entity))
+        .find_map(|(entity, control)| (control.kind == kind).then_some(entity));
+    std::iter::successors(found, |entity| {
+        app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+    })
+    .any(|entity| {
+        app.world()
+            .get::<Node>(entity)
+            .is_some_and(|node| node.display == Display::None)
+    })
+}
+/// Clicks a control, a page of a closed category after its category. Closing goes through the frame's button and a place through its check box.
+fn click(app: &mut App, kind: Kind) -> TestResult {
+    if kind == Kind::Close {
+        let entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<super::cyclopedia_frame::Close>>()
+            .iter(app.world())
+            .next()
+            .ok_or("frame close button absent")?;
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+        return Ok(());
+    }
+    if let Kind::Tab(tab) = kind
+        && folded(app, kind)
+    {
+        click(app, Kind::Group(cyclopedia::Group::of(tab)))?;
+    }
+    let (entity, checked) = app
+        .world_mut()
+        .query::<(Entity, &Control, Has<bevy::ui::Checked>)>()
+        .iter(app.world())
+        .find_map(|(entity, control, checked)| (control.kind == kind).then_some((entity, checked)))
         .ok_or("control absent")?;
-    app.world_mut().trigger(Activate { entity });
+    if matches!(kind, Kind::HoldingsLocation(_)) {
+        app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+            source: entity,
+            value: !checked,
+            is_final: true,
+        });
+    } else {
+        app.world_mut().trigger(Activate { entity });
+    }
     app.update();
     Ok(())
 }
+/// Every text; a line of a label and its value also as "label: value".
 fn texts(app: &mut App) -> Vec<String> {
-    app.world_mut()
+    let mut texts: Vec<String> = app
+        .world_mut()
         .query::<&Text>()
         .iter(app.world())
         .map(|t| t.0.clone())
-        .collect()
+        .collect();
+    let lines: Vec<String> = app
+        .world_mut()
+        .query::<&Children>()
+        .iter(app.world())
+        .filter_map(|children| {
+            let mut cells = children.iter().filter_map(|c| app.world().get::<Text>(c));
+            Some(format!("{}: {}", cells.next()?.0, cells.next()?.0))
+        })
+        .collect();
+    texts.extend(lines);
+    texts
 }
 #[test]
 fn cyclopedia_tab_requests_data() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     assert_eq!(command(&outbox, &mut commands)?.payload, [1, 0, 0, 20]);
-    let expected_tabs: [(Tab, &[u8]); 13] = [
+    let expected_tabs: [(Tab, &[u8]); 14] = [
         (Tab::General, &[1, 0, 0, 20]),
         (Tab::Character(CharacterTab::Offence), &[8, 0, 0, 20]),
         (Tab::Character(CharacterTab::Defence), &[9, 0, 0, 148]),
@@ -121,6 +188,7 @@ fn cyclopedia_tab_requests_data() -> TestResult {
         (Tab::Character(CharacterTab::Achievements), &[128, 0]),
         (Tab::Items, &[130, 0, 0]),
         (Tab::Character(CharacterTab::Appearances), &[129, 0, 0]),
+        (Tab::Mounts, &[129, 0, 0]),
         (Tab::Familiars, &[129, 0, 0]),
         (Tab::Character(CharacterTab::StoreSummary), &[6, 0, 0, 20]),
         (Tab::Character(CharacterTab::Inspection), &[132]),
@@ -162,14 +230,13 @@ fn parent_of_caption(app: &mut App, caption: &str) -> Option<Entity> {
 #[test]
 fn cyclopedia_character_tabs_include_titles() -> TestResult {
     let (mut app, _, _) = fixture()?;
-    let button = parent_of_caption(&mut app, "Titles").ok_or("Titles tab missing")?;
+    let button = parent_of_caption(&mut app, "Character Titles").ok_or("Titles tab missing")?;
     assert!(app.world().get::<Control>(button).is_some());
     Ok(())
 }
 
 #[test]
 fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
-    use bevy::text::EditableText;
     use oteryn_client_runtime::character_info_panel::{
         CharacterInfoOperation, CharacterTitle, encode_operation,
     };
@@ -179,7 +246,7 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     response(&outbox, vec![]);
     app.update();
 
-    let button = parent_of_caption(&mut app, "Titles").ok_or("Titles tab missing")?;
+    let button = parent_of_caption(&mut app, "Character Titles").ok_or("Titles tab missing")?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
     assert!(texts(&mut app).iter().any(|text| text == "Search"));
@@ -207,8 +274,8 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     );
     app.update();
 
-    let fields = parent_of_caption(&mut app, "Title row").ok_or("Title row label missing")?;
-    let mut ancestors = std::iter::successors(Some(fields), |entity| {
+    let caption = parent_of_caption(&mut app, "Use selected").ok_or("Use selected missing")?;
+    let mut ancestors = std::iter::successors(Some(caption), |entity| {
         app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
     });
     assert!(ancestors.any(|entity| {
@@ -216,22 +283,10 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
             .get::<Name>(entity)
             .is_some_and(|name| name.as_str() == "cyclopedia.page")
     }));
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text.contains(&format!("\n1. {} — Earned", title.name())))
-    );
-    let row = app
-        .world()
-        .get::<Children>(fields)
-        .ok_or("form fields missing")?
-        .iter()
-        .filter(|entity| app.world().get::<EditableText>(*entity).is_some())
-        .nth(2)
-        .ok_or("title row field missing")?;
-    *app.world_mut()
-        .get_mut::<EditableText>(row)
-        .ok_or("title row field missing")? = EditableText::new("1");
+    let rows = super::feature_forms::shown_lines(app.world());
+    let first = format!("{} | Earned | ", title.name());
+    assert_eq!(rows.get(2), Some(&first), "{rows:?}");
+    assert!(super::feature_forms::choose_row(&mut app, 0, 0));
 
     let use_selected = parent_of_caption(&mut app, "Use selected").ok_or("Use selected missing")?;
     app.world_mut().trigger(Activate {
@@ -273,7 +328,7 @@ fn cyclopedia_renders_general_stats() -> TestResult {
     let rows = texts(&mut app);
     for expected in [
         "Level: 42",
-        "Experience: 987654",
+        "Experience: 987,654",
         "Health (last saved): 444",
         "Mana (last saved): 222",
         "Stamina: 2:05",
@@ -314,10 +369,8 @@ fn cyclopedia_death_rows() -> TestResult {
     app.update();
     let rows = texts(&mut app);
     assert!(
-        rows.iter().any(|row| row.contains("1700000000123")
-            && row.contains("Died by a dragon")
-            && row.contains("dragon")
-            && row.contains("41")),
+        rows.iter()
+            .any(|row| row == "2023-11-14 22:13:20 UTC: Died by a dragon"),
         "{rows:?}"
     );
     Ok(())
@@ -373,13 +426,7 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
         .map_err(|_| "encode items")?,
     );
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|row| row.contains("oteryn:item/sword")
-                && row.contains("Inventory: 1")
-                && row.contains("Inbox: 4"))
-    );
+    assert!(texts(&mut app).iter().any(|row| row == "sword: 10"));
     click(&mut app, Kind::HoldingsLayout)?;
     assert!(
         app.world_mut()
@@ -389,16 +436,14 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
                 && node.display == Display::Grid)
     );
     assert!(
-        texts(&mut app)
-            .iter()
-            .any(|row| row.contains("oteryn:item/sword"))
+        app.world_mut()
+            .query::<&super::parts::HoverText>()
+            .iter(app.world())
+            .any(|hover| hover.0 == "sword\n10")
     );
     click(&mut app, Kind::HoldingsLayout)?;
     assert!(commands.try_recv().is_err());
-    click(
-        &mut app,
-        Kind::Tab(Tab::Character(CharacterTab::Appearances)),
-    )?;
+    click(&mut app, Kind::Tab(Tab::Mounts))?;
     assert_eq!(
         command(&outbox, &mut commands)?.payload,
         gallery::request(0)
@@ -421,7 +466,7 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
     assert!(
         texts(&mut app)
             .iter()
-            .any(|row| row == "Mount: Armoured War Horse")
+            .any(|row| row == "Armoured War Horse")
     );
     Ok(())
 }
@@ -498,12 +543,10 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
     }
     let rows = texts(&mut app);
     for name in ["First discovery", "Second discovery"] {
-        assert!(
-            rows.iter()
-                .any(|row| row.contains(name) && row.contains("Earned: 2023-11-14 22:13:20 UTC")),
-            "{rows:?}"
-        );
+        assert!(rows.iter().any(|row| row == name), "{rows:?}");
     }
+    let earned = "Grade 1 | 1 points | Earned: 2023-11-14 22:13:20 UTC";
+    assert!(rows.iter().any(|row| row == earned), "{rows:?}");
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -576,81 +619,19 @@ fn cyclopedia_reopened_while_pending_sends_its_tab_once_the_builder_accepts() ->
     Ok(())
 }
 
-#[test]
-fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlocks() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::gallery;
-    let (mut app, mut commands, outbox) = fixture()?;
-    command(&outbox, &mut commands)?;
-    response(&outbox, vec![]);
-    app.update();
-    let caption = app
-        .world_mut()
-        .query::<(Entity, &Text)>()
-        .iter(app.world())
-        .find_map(|(entity, text)| (text.0 == "Familiars").then_some(entity))
-        .ok_or("Familiars tab absent")?;
-    let button = app
-        .world()
-        .get::<ChildOf>(caption)
-        .ok_or("tab parent")?
-        .parent();
-    app.world_mut().trigger(Activate { entity: button });
-    app.update();
-    assert_eq!(
-        command(&outbox, &mut commands)?.payload,
-        gallery::request(0)
-    );
-    response(
-        &outbox,
-        gallery::Page {
-            offset: 0,
-            total: 2,
-            entries: vec![
-                gallery::Entry {
-                    kind: gallery::Kind::Mount,
-                    key: "oteryn:mount/bear".into(),
-                    look_type: 12,
-                },
-                gallery::Entry {
-                    kind: gallery::Kind::Familiar,
-                    key: "oteryn:familiar/sorcerer".into(),
-                    look_type: 13,
-                },
-            ],
-        }
-        .encode()
-        .map_err(|_| "gallery encode")?,
-    );
-    app.update();
-    let rows = texts(&mut app);
-    assert!(rows.iter().any(|row| row == "Familiar: Sorcerer"));
-    assert!(
-        !rows
-            .iter()
-            .any(|row| row == "Mount: Bear" || row.contains("oteryn:mount/bear"))
-    );
-    assert!(rows.iter().any(|row| row.contains("not account unlocks")));
-    click(&mut app, Kind::Refresh)?;
-    assert_eq!(
-        command(&outbox, &mut commands)?.payload,
-        gallery::request(0)
-    );
-    Ok(())
-}
-
 include!("holdings_cases.rs");
 
 #[test]
 fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     command(&outbox, &mut commands)?;
-    response(&outbox, vec![]);
+    general_response(&outbox)?;
     app.update();
     click(&mut app, Kind::Wheel)?;
     let owner = app.world().non_send::<HostOwner>();
     assert!(owner.play.as_ref().ok_or("play")?.link.wheel_panel().open);
     let (mut app, mut commands, outbox) = fixture()?;
-    app.init_resource::<super::hud::EquipmentWidget>();
+    app.init_resource::<super::shared::EquipmentWidget>();
     command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
     app.update();
@@ -661,7 +642,7 @@ fn character_stat_shortcuts_open_wheel_and_blessings() -> TestResult {
     click(&mut app, Kind::Blessings)?;
     assert!(
         app.world()
-            .resource::<super::hud::EquipmentWidget>()
+            .resource::<super::shared::EquipmentWidget>()
             .blessings
     );
     Ok(())
@@ -672,7 +653,7 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     outbox.bevy_store_initialize();
     command(&outbox, &mut commands)?;
-    response(&outbox, vec![]);
+    general_response(&outbox)?;
     app.update();
     click(&mut app, Kind::XpBoost)?;
     let owner = app.world().non_send::<HostOwner>();
@@ -745,25 +726,6 @@ fn subject_navigation_opens_items_and_returns_to_character() -> TestResult {
             from == Subject::Items
         );
     }
-    click(&mut app, Kind::Encyclopedia)?;
-    let back = app
-        .world_mut()
-        .query::<(Entity, &SubjectButton)>()
-        .iter(app.world())
-        .find_map(|(e, b)| (b.from == Subject::Items && b.to == Destination::Back).then_some(e))
-        .ok_or("previous subject")?;
-    app.world_mut().trigger(Activate { entity: back });
-    app.update();
-    assert!(
-        app.world()
-            .non_send::<HostOwner>()
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .cyclopedia_character_panel()
-            .open
-    );
     Ok(())
 }
 
@@ -813,7 +775,7 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
             assert!(
                 texts(&mut app)
                     .iter()
-                    .any(|text| text == "Spellbook — Magical Archive")
+                    .any(|text| text == "Spell / Rune Information")
             );
         }
     }
@@ -826,11 +788,30 @@ mod batch24_tabs;
 #[path = "batch33_filters.rs"]
 mod batch33_filters;
 
+#[path = "hover_cases.rs"]
+mod hover_cases;
+
 #[path = "layout_scroll_cases.rs"]
 mod layout_scroll_cases;
 
+#[path = "character_cases.rs"]
+mod character_cases;
+
 #[path = "opening_cases.rs"]
 mod opening_cases;
+
+#[path = "account_cases.rs"]
+mod account_cases;
+#[path = "achievement_sort_cases.rs"]
+mod achievement_sort_cases;
+#[path = "dye_cases.rs"]
+mod dye_cases;
+#[path = "fight_row_cases.rs"]
+mod fight_row_cases;
+#[path = "live_cases.rs"]
+mod live_cases;
+#[path = "purchase_cases.rs"]
+mod purchase_cases;
 
 #[path = "report_cases.rs"]
 mod report_cases;

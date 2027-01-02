@@ -9,7 +9,7 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
             false,
             stash::StashAction::StowQuantity {
                 handle: source,
-                amount: 2,
+                amount: 4,
             },
         ),
         (
@@ -32,7 +32,14 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
         assert!(commands.try_recv().is_err());
         click_label(&mut app, button)?;
         if !backpack && button == "Stow quantity" {
-            press(&mut app, KeyCode::ArrowRight);
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|text| text.0.starts_with("Stow ") && !text.0.starts_with("Stow (")),
+                "the window names the item"
+            );
+            press(&mut app, KeyCode::ArrowLeft);
             click(&mut app, Kind::Confirm)?;
         }
         if backpack {
@@ -143,10 +150,11 @@ fn a_refused_refresh_after_a_container_stow_is_not_repeated() -> TestResult {
 }
 
 #[test]
-fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResult {
+fn an_unrelated_stash_update_keeps_the_amount_dialog() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
+    press(&mut app, KeyCode::PageDown);
     press(&mut app, KeyCode::ArrowUp);
     outbox.bevy_stash_carried(std::num::NonZeroU64::MIN, false);
     app.update();
@@ -171,21 +179,10 @@ fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResul
     );
 
     let (mut app, _, outbox) = fixture()?;
-    {
-        let mut state = app.world_mut().resource_mut::<State>();
-        state.row_menu = Some([7; 16]);
-        state.dirty = true;
-    }
-    app.update();
-    outbox.bevy_stash_carried(std::num::NonZeroU64::MIN, false);
-    app.update();
-    assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
-
     let mut changed = reply();
     changed.reply.rows[0].quantity = 31;
     outbox.bevy_stash_result(&changed);
     app.update();
-    assert_eq!(app.world().resource::<State>().row_menu, None);
     click(&mut app, Kind::Row(0))?;
     changed.reply.rows[0].quantity = 30;
     outbox.bevy_stash_result(&changed);

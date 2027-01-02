@@ -1,5 +1,6 @@
 //! Replay a targeted USE result and inventory delta through the native play session.
 use oteryn_client::play::{play_channel, run_session};
+use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn as wire;
 use oteryn_session::{Admission, CharacterInventory, ItemEntry, Session, read_frame, write_frame};
 use std::time::Duration;
@@ -173,11 +174,22 @@ async fn replay() -> TestResult {
             use_with_position: None,
         }
     );
+    assert!(
+        !link.use_with_armed(),
+        "the sent use took the crosshair away"
+    );
     assert!(link.inventory_select(*pick));
     assert!(
-        !link.inventory_use_with(),
-        "targeted USE is awaiting its reply"
+        link.inventory_use_with(),
+        "the next use does not wait for the answer"
     );
+    assert!(link.use_with_cancel_input(&[NormalizedInputEvent::Key {
+        code: KeyCode::ESCAPE,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    }]));
+    assert!(!link.use_with_armed());
 
     write_frame(
         &mut peer,
@@ -221,7 +233,7 @@ async fn replay() -> TestResult {
     assert!(link.inventory_select(*pick));
     assert!(
         link.inventory_use_with(),
-        "reply released the pending targeted USE"
+        "the next use arms after the reply"
     );
     assert!(link.use_with_armed());
     drop(peer);

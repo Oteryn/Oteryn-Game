@@ -1,6 +1,7 @@
 //! Pinned characters: the roster order, the pin control of a row and its tooltip.
-use super::bridge::SelectionRequest;
+use super::super::selection_bridge::SelectionRequest;
 use super::*;
+use crate::bevy_shell::ui::sheet;
 use crate::play::ReferencePreferences;
 use bevy::picking::events::{PointerEnter, PointerLeave};
 
@@ -20,7 +21,7 @@ pub(super) fn offered<'a>(
     (!preview && !request.training_only()).then_some(preferences.pinned_characters.as_slice())
 }
 
-/// The rows in the chosen sort order, pinned characters first in that same order.
+/// The rows in the chosen sort order, pinned characters first except in the order by level.
 pub(super) fn roster_order(
     request: &SelectionRequest,
     preferences: &ReferencePreferences,
@@ -31,18 +32,27 @@ pub(super) fn roster_order(
     if preview {
         return order;
     }
+    let column = preferences.miscellaneous.character_sort_column;
     order.sort_by_cached_key(|&index| {
         let row = &request.rows[index];
-        match preferences.miscellaneous.character_sort_column {
-            1 => (u8::from(!row.available), String::new()),
-            2 => (0, row.world_name.to_lowercase()),
-            _ => (0, row.character.name.to_lowercase()),
-        }
+        let name = row.character.name.to_lowercase();
+        let world = row.world_name.to_lowercase();
+        let vocation = row.character.vocation.as_deref().unwrap_or_default();
+        let (number, text) = match column {
+            1 => (u32::from(!row.available), String::new()),
+            2 => (0, world.clone()),
+            3 => (row.character.level.unwrap_or_default(), String::new()),
+            4 => (0, vocation.to_lowercase()),
+            _ => (0, String::new()),
+        };
+        // Equal rows follow the name, then the world.
+        (number, text, name, world)
     });
     if preferences.miscellaneous.character_sort_descending {
         order.reverse();
     }
-    if let Some(pins) = pins {
+    // The level order mixes the pinned characters in.
+    if let Some(pins) = pins.filter(|_| column != 3) {
         order.sort_by_key(|&index| !pins.contains(&request.rows[index].character.character_id));
     }
     order
@@ -61,16 +71,16 @@ pub(super) fn button(
         .spawn((
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            Node {
-                width: px(24.),
-                height: px(24.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border: px(1.).all(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.pin",
+                Node {
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             if pinned {
                 (Paint(Role::SelectionButtonPrimary), Surface::Primary)
             } else {
@@ -90,12 +100,15 @@ pub(super) fn button(
             } else {
                 Role::SelectionMuted
             }),
-            Node {
-                width: px(width),
-                height: px(height),
-                flex_shrink: 0.,
-                ..default()
-            },
+            sheet::styled(
+                "selection.pin.mark",
+                Node {
+                    width: px(width),
+                    height: px(height),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(pin),
         ));
@@ -134,17 +147,19 @@ pub(super) fn button(
                     let tip = commands
                         .spawn((
                             PinTip,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(left),
-                                top: px(top),
-                                width: px(TIP.x),
-                                height: px(TIP.y),
-                                border: px(1.).all(),
-                                align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
+                            sheet::styled(
+                                "selection.pin.tip",
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: px(left),
+                                    top: px(top),
+                                    width: px(TIP.x),
+                                    height: px(TIP.y),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                            ),
                             ZIndex(10),
                             Paint(Role::SelectionPanel),
                             Surface::Panel,

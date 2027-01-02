@@ -2,22 +2,14 @@ use super::{Panel, RaceFilter};
 use oteryn_client_runtime::charm_progression::catalogue::Card;
 impl Panel {
     pub fn catalogue_rows(&self) -> Vec<&Card> {
-        let mut rows: Vec<_> = self.catalogue.page.cards.iter().collect();
+        let mut rows: Vec<_> = self.catalogue.cards.iter().collect();
         if self.race_filter != RaceFilter::All {
             rows.extend(&self.selector.races);
             rows.sort_by_key(|c| c.race);
             rows.dedup_by_key(|c| c.race);
         }
-        let category = self
-            .catalogue
-            .category
-            .checked_sub(1)
-            .and_then(|i| self.catalogue.page.categories.get(usize::from(i)));
         rows.into_iter()
             .filter(|card| {
-                if category.is_some_and(|c| *c != card.category) {
-                    return false;
-                }
                 let progress = self
                     .reply
                     .iter()

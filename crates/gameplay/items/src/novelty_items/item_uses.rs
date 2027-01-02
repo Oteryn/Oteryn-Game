@@ -512,6 +512,19 @@ fn uses() -> &'static [ItemUse] {
     })
 }
 
+/// Do not turn a kept, worn or product-producing item into a loose consumable.
+pub(super) fn consumed_on_ground(id: u32) -> Option<bool> {
+    let item = use_of(id)?;
+    Some(
+        !item.outcomes.is_empty()
+            && item.outcomes.iter().all(|outcome| {
+                matches!(outcome.fate, Fate::Removed)
+                    && outcome.gift.is_none()
+                    && outcome.worn.is_none()
+            }),
+    )
+}
+
 fn use_of(id: u32) -> Option<&'static ItemUse> {
     uses().iter().find(|item| item.id == id)
 }

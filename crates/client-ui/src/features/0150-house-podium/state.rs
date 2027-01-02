@@ -5,8 +5,21 @@ pub enum Intent {
     Projection,
     Set,
 }
+/// How far the list of the house's podiums is read; it starts again with each opening.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Listing {
+    #[default]
+    Due,
+    Reading,
+    Done,
+}
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
+    /// The podiums of the house the player stands in: item and name.
+    pub podiums: Vec<([u8; 16], String)>,
+    pub listing: Listing,
+    /// Why the server gave no list.
+    pub list_note: String,
     pub artwork: Option<oteryn_client_runtime::cui3::house_podium::preview::Artwork>,
     pub graphic_worker: bool,
     pub preview_requested: bool,

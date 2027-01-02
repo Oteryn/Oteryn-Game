@@ -10,7 +10,10 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 use oteryn_session::task_board::{
     COMMAND_TYPE_TASK_BOARD,
-    full::{Bounty, ListSlot, Reply, Request, Weekly, WeeklyResults, encode_reply, encode_request},
+    full::{
+        Bounty, COMMAND_WEEKLY_RESULTS, ListSlot, Reply, Request, Weekly, WeeklyResults,
+        encode_reply, encode_request,
+    },
 };
 
 const RESULTS: &str = "Week 41 rewards already paid: 8 points, 2 soulseals";
@@ -83,11 +86,14 @@ fn the_weekly_results_close_and_stay_closed_when_the_board_repeats_them() -> Tes
         let query = encode_request(&Request::query()).map_err(|error| format!("{error:?}"))?;
         for size in SIZES {
             let reply = reply.clone();
-            let mut live = join(size, &[6, 72, 474], &[], "tasks")?
-                .answered(move |kind, _| (kind == COMMAND_TYPE_TASK_BOARD).then(|| reply.clone()));
+            let mut live = join(size, &[6, 72, 474], &[], "tasks")?.answered(move |kind, _| {
+                [COMMAND_WEEKLY_RESULTS, COMMAND_TYPE_TASK_BOARD]
+                    .contains(&kind)
+                    .then(|| reply.clone())
+            });
             live.until("the weekly results", results)?;
             assert_eq!(
-                live.sent(COMMAND_TYPE_TASK_BOARD),
+                live.sent(COMMAND_WEEKLY_RESULTS),
                 std::slice::from_ref(&query)
             );
             assert!(
@@ -106,9 +112,10 @@ fn the_weekly_results_close_and_stay_closed_when_the_board_repeats_them() -> Tes
                 refresh(app).is_some()
                     && Live::play(app).is_some_and(|play| !play.link.task_board_panel().pending)
             })?;
-            let asked = live.sent(COMMAND_TYPE_TASK_BOARD);
+            let mut asked = live.sent(COMMAND_WEEKLY_RESULTS).split_off(1);
+            asked.extend(live.sent(COMMAND_TYPE_TASK_BOARD));
             assert!(
-                asked.len() > 1 && asked.iter().all(|sent| *sent == query),
+                !asked.is_empty() && asked.iter().all(|sent| *sent == query),
                 "{asked:?}"
             );
             for _ in 0..5 {

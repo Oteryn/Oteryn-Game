@@ -10,6 +10,7 @@ use crate::{
 use oteryn_client_ui::task_board::{TaskBoardPanel, task_board::full::*};
 use oteryn_client_ui_bevy as source;
 mod batch23_progress;
+mod rows;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn board(current: u32) -> TaskBoardPanel {
     TaskBoardPanel {
@@ -79,6 +80,7 @@ fn fixture() -> Result<
         view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         link,
     });
+    owner.task_tracker = Some(owner.generation());
     let mut app = App::new();
     app.insert_non_send(owner)
         .insert_resource(Time::<()>::default())
@@ -108,11 +110,53 @@ fn fixture() -> Result<
     install(&mut app);
     Ok((app, outbox, commands))
 }
+/// Every text on the screen, a row of the tracker as one line: "Dragon: 3/10".
 fn text(app: &mut App) -> String {
-    app.world_mut()
-        .query::<&Text>()
+    let rows: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<TaskRow>>()
         .iter(app.world())
-        .map(|t| t.0.as_str())
+        .collect();
+    let mut inside = Vec::new();
+    let mut lines = Vec::new();
+    for row in rows {
+        let world = app.world();
+        let mut parts = Vec::new();
+        let mut open = vec![row];
+        while let Some(entity) = open.pop() {
+            if let Some(text) = world.get::<Text>(entity) {
+                parts.push(text.0.clone());
+                inside.push(entity);
+            }
+            let children = world.get::<Children>(entity);
+            open.extend(
+                children
+                    .into_iter()
+                    .flat_map(|children| children.iter().rev()),
+            );
+        }
+        lines.push(parts.join(": "));
+    }
+    let others = app
+        .world_mut()
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .filter(|(entity, _)| !inside.contains(entity))
+        .map(|(_, text)| text.0.clone())
+        .collect::<Vec<_>>();
+    others
+        .into_iter()
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+/// What the rows say while the pointer stands on them.
+fn hints(app: &mut App) -> String {
+    use crate::bevy_shell::game_ui::parts::HoverText;
+    app.world_mut()
+        .query_filtered::<&HoverText, With<TaskRow>>()
+        .iter(app.world())
+        .map(|hint| hint.0.as_str())
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -131,27 +175,62 @@ fn task_tracker_survives_closed_board_and_refreshes_live_progress() -> TestResul
     app.update();
     let rendered = text(&mut app);
     assert!(rendered.contains("Task tracker"), "{rendered}");
-    assert!(rendered.contains("dragon: 3/10"), "{rendered}");
-    assert!(rendered.contains("rat: 3/10"), "{rendered}");
+    assert!(rendered.contains("Dragon: 3/10"), "{rendered}");
+    assert!(rendered.contains("Rat: 3/10"), "{rendered}");
     assert!(!link(&app)?.task_board_panel().open);
     assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
     outbox.bevy_task_board_fixture(board(8));
     app.update();
-    assert!(text(&mut app).contains("dragon: 8/10"));
+    assert!(text(&mut app).contains("Dragon: 8/10"));
     assert!(commands.try_recv().is_err());
     app.world_mut()
         .resource_mut::<Time>()
-        .advance_by(std::time::Duration::from_secs(5));
+        .advance_by(std::time::Duration::from_secs(10));
     app.update();
     assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
     app.world_mut()
         .resource_mut::<Time>()
-        .advance_by(std::time::Duration::from_secs(5));
+        .advance_by(std::time::Duration::from_secs(10));
     app.update(); // pending query must not be duplicated
     assert!(commands.try_recv().is_err());
     app.world_mut().non_send_mut::<HostOwner>().play = None;
     app.update();
     assert!(!text(&mut app).contains("Task tracker"));
+    Ok(())
+}
+#[test]
+fn a_refresh_neither_moves_nor_resizes_the_tracker() -> TestResult {
+    let (mut app, outbox, _commands) = fixture()?;
+    app.update();
+    let root = app
+        .world_mut()
+        .query_filtered::<Entity, With<Tracker>>()
+        .single(app.world())?;
+    let below = app.world_mut().spawn(Node::default()).id();
+    let dock = app.world().get::<ChildOf>(root).ok_or("dock")?.parent();
+    app.world_mut().entity_mut(dock).add_child(below);
+    let rows = text(&mut app).lines().count();
+    for (current, pending) in [(3, true), (3, false), (4, true), (4, false)] {
+        let mut panel = board(current);
+        panel.pending = pending;
+        outbox.bevy_task_board_fixture(panel);
+        app.update();
+        let shown = text(&mut app);
+        assert_eq!(shown.lines().count(), rows, "{shown}");
+        assert!(shown.contains(&format!("Rat: {current}/10")), "{shown}");
+        let children = app.world().get::<Children>(dock).ok_or("children")?;
+        let place = |entity| children.iter().position(|child| child == entity);
+        assert!(place(root).is_some() && place(root) < place(below));
+    }
+    // Folding keeps the place too.
+    app.world_mut().resource_mut::<State>().fold(true);
+    app.update();
+    assert!(!text(&mut app).contains("Rat:"));
+    app.world_mut().resource_mut::<State>().fold(false);
+    app.update();
+    assert!(text(&mut app).contains("Rat: 4/10"));
+    let children = app.world().get::<Children>(dock).ok_or("children")?;
+    assert_eq!(children.last(), Some(&below));
     Ok(())
 }
 #[test]
@@ -165,7 +244,7 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
     outbox.bevy_prey_initialize(true);
     app.world_mut()
         .resource_mut::<Time>()
-        .advance_by(Duration::from_secs(5));
+        .advance_by(Duration::from_secs(10));
     app.update();
     assert!(matches!(
         commands.try_recv()?,
@@ -205,13 +284,13 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
     };
     apply(&reply)?;
     app.update();
-    assert!(text(&mut app).contains("Damage +19%"));
-    assert!(text(&mut app).contains("Hunting time: 01:01:00"));
+    assert!(hints(&mut app).contains("Damage +19%"));
+    assert!(text(&mut app).contains("Dragon: 01:01"));
     app.world_mut()
         .resource_mut::<Time>()
         .advance_by(std::time::Duration::from_secs(60));
     app.update();
-    assert!(text(&mut app).contains("Hunting time: 01:01:00"));
+    assert!(text(&mut app).contains("Dragon: 01:01"));
     assert!(matches!(
         commands.try_recv()?,
         PlayCommand::Prey(prey::Request::Query)
@@ -240,11 +319,11 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
     );
     apply(&spent)?;
     app.update();
-    assert!(text(&mut app).contains("Hunting time: 01:00:00"));
+    assert!(text(&mut app).contains("Dragon: 01:00"));
     assert!(
-        text(&mut app).contains("Free reroll in 00:01:00"),
+        hints(&mut app).contains("Free reroll in 00:01:00"),
         "{}",
-        text(&mut app)
+        hints(&mut app)
     );
     let mut panel = oteryn_client_ui::prey::PreyPanel {
         selected: true,
@@ -252,26 +331,21 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
         ..default()
     };
     panel.confirmed.as_mut().ok_or("reply")?.slots[0].free_reroll_at = 1060;
-    let first = content(
-        &TaskBoardPanel::default(),
-        &panel,
-        Some(Duration::from_secs(1000)),
-    );
-    let later = content(
-        &TaskBoardPanel::default(),
-        &panel,
-        Some(Duration::from_secs(1030)),
-    );
-    assert!(first.contains("Free reroll in 00:01:00"));
-    assert!(later.contains("Free reroll in 00:00:30"));
-    assert!(
-        !content(
+    let hint = |seconds: u64| -> String {
+        content(
             &TaskBoardPanel::default(),
             &panel,
-            Some(Duration::from_secs(1060))
+            &BTreeMap::new(),
+            Some(Duration::from_secs(seconds)),
         )
-        .contains("Free reroll in")
-    );
+        .into_iter()
+        .map(|row| row.hover)
+        .collect()
+    };
+    let (first, later) = (hint(1000), hint(1030));
+    assert!(first.contains("Free reroll in 00:01:00"));
+    assert!(later.contains("Free reroll in 00:00:30"));
+    assert!(!hint(1060).contains("Free reroll in"));
     Ok(())
 }
 #[test]
@@ -303,7 +377,7 @@ fn task_tracker_click_opens_board_and_rejects_stale_session() -> TestResult {
     assert!(link(&app)?.task_board_panel().open);
     link(&app)?.task_board_set_open(false);
     app.update();
-    assert!(text(&mut app).contains("dragon: 3/10"));
+    assert!(text(&mut app).contains("Dragon: 3/10"));
     Ok(())
 }
 
@@ -347,9 +421,9 @@ fn tracker_controls_collapse_restore_and_open_destinations() -> TestResult {
         Ok(())
     };
     click(&mut app, Destination::Toggle)?;
-    assert!(!text(&mut app).contains("dragon: 3/10"));
+    assert!(!text(&mut app).contains("Dragon: 3/10"));
     click(&mut app, Destination::Toggle)?;
-    assert!(text(&mut app).contains("dragon: 3/10"));
+    assert!(text(&mut app).contains("Dragon: 3/10"));
     click(&mut app, Destination::Weekly)?;
     assert!(link(&app)?.task_board_panel().open);
     assert!(link(&app)?.task_board_panel().open_weekly);
@@ -380,5 +454,67 @@ fn s6fu1_open_prey_button_queues_first_read_during_admission() -> TestResult {
         commands.try_recv()?,
         PlayCommand::Prey(oteryn_client_ui::prey::prey::Request::Query)
     ));
+    Ok(())
+}
+
+#[test]
+fn a_closed_task_tracker_stays_closed_for_its_character() -> TestResult {
+    fn enter(app: &mut App, character: u8) {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.enter_character(Some([character; 16]));
+        for _ in 0..2 {
+            app.update();
+        }
+    }
+    let shown = |app: &mut App| text(app).contains("Task tracker");
+    let (mut app, _outbox, _commands) = fixture()?;
+    enter(&mut app, 1);
+    assert!(!shown(&mut app), "a tracker nobody opened");
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.task_tracker = Some(owner.generation());
+    }
+    app.update();
+    assert!(shown(&mut app));
+    enter(&mut app, 2);
+    assert!(!shown(&mut app), "the tracker of another character");
+    enter(&mut app, 1);
+    assert!(shown(&mut app));
+    let close = app
+        .world_mut()
+        .query::<(Entity, &TrackerControl)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| (control.kind == Destination::Close).then_some(entity))
+        .ok_or("close button")?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(!shown(&mut app));
+    enter(&mut app, 1);
+    assert!(!shown(&mut app));
+    Ok(())
+}
+
+#[test]
+fn a_walking_player_waits_for_one_read_of_the_tracker_at_a_time() -> TestResult {
+    use oteryn_client_ui::prey::prey::Request;
+    let (mut app, outbox, mut commands) = fixture()?;
+    outbox.bevy_prey_initialize(true);
+    link(&app)?.bevy_gap_between_steps();
+    app.update();
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    app.update();
+    assert!(
+        commands.try_recv().is_err(),
+        "a second read in the same gap holds the next step back"
+    );
+    link(&app)?.bevy_gap_between_steps();
+    app.update();
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Prey(Request::Query)
+    ));
+    link(&app)?.bevy_gap_between_steps();
+    app.update();
+    assert!(commands.try_recv().is_err(), "each is asked for once");
     Ok(())
 }

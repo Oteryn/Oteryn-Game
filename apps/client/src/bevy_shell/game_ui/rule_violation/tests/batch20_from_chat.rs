@@ -22,6 +22,14 @@ fn control(app: &mut App, wanted: fn(Kind) -> bool) -> Option<Entity> {
         .find_map(|(entity, control)| wanted(control.kind).then_some(entity))
 }
 
+fn says(app: &mut App, words: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Text, With<Status>>()
+        .iter(world)
+        .any(|text| text.0.contains(words))
+}
+
 fn comment(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
@@ -68,9 +76,22 @@ fn a_report_from_the_chat_menu_names_the_speaker_and_the_chosen_reason() -> Test
                     })
             })?;
             client.choose("Report Bandit")?;
+            // The line goes with the report, and the window says what is still missing.
+            client.wait("the quoted line", |app| {
+                let quoted = comment(app).and_then(|field| {
+                    let text = app.world().get::<EditableText>(field)?;
+                    Some(text.value().to_string())
+                });
+                quoted.as_deref() == Some("\"Give me your gold.\" ")
+            })?;
+            assert_eq!(client.link()?.player_report_panel().fields[1], "1");
+            client.wait("the missing reason", |app| {
+                says(app, "You must select a reason.")
+            })?;
             client.click("the reason", |app| {
                 control(app, |kind| matches!(kind, Kind::Reason(REASON)))
             })?;
+            client.wait("no missing part", |app| !says(app, "You must"))?;
             client.click("the report type", |app| {
                 control(app, |kind| matches!(kind, Kind::Action(STATEMENT)))
             })?;

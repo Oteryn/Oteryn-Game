@@ -1,6 +1,6 @@
 use crate::chat::{ConsoleDisplay, ConsoleTab};
 use oteryn_client_runtime::chat::ChatLine;
-use std::{collections::VecDeque, fmt::Write};
+use std::collections::VecDeque;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsoleFilters {
     pub auto_private_tabs: bool,
@@ -8,6 +8,8 @@ pub struct ConsoleFilters {
     pub information: bool,
     pub events: bool,
     pub status: bool,
+    /// What a hit, a heal or experience did to other players and creatures.
+    pub others_status: bool,
     pub private_messages: bool,
     pub store: bool,
     pub private_tab: bool,
@@ -15,11 +17,12 @@ pub struct ConsoleFilters {
 impl Default for ConsoleFilters {
     fn default() -> Self {
         Self {
-            auto_private_tabs: true,
+            auto_private_tabs: false,
             join_leave: true,
             information: true,
             events: true,
             status: true,
+            others_status: false,
             private_messages: true,
             store: true,
             private_tab: false,
@@ -30,7 +33,8 @@ impl ConsoleFilters {
     pub(super) fn shows_notice(self, class: NoticeClass) -> bool {
         match class {
             NoticeClass::Event => self.events,
-            NoticeClass::Status => self.status,
+            NoticeClass::Status | NoticeClass::Combat => self.status,
+            NoticeClass::OthersCombat => self.others_status,
             NoticeClass::Store => self.store,
             NoticeClass::Loot | NoticeClass::Look => self.information,
             NoticeClass::Warning => true,
@@ -54,6 +58,10 @@ impl ConsoleFilters {
 pub enum NoticeClass {
     Event,
     Status,
+    /// The player's own hits, wounds, heals and experience.
+    Combat,
+    /// The same of the others around.
+    OthersCombat,
     /// A server warning; no option hides it.
     Warning,
     /// What the player looked at.
@@ -77,6 +85,16 @@ struct Notice {
     text: String,
     received: u64,
     serial: u64,
+    /// How many chat lines had arrived before it: it reads after them.
+    after: u64,
+}
+/// One displayed notice, its final line break included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoticeRow {
+    pub class: NoticeClass,
+    pub text: String,
+    /// How many chat lines had arrived before it.
+    pub after: u64,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConsoleNotices {
@@ -95,12 +113,17 @@ impl ConsoleNotices {
 
     fn push_entry(&mut self, class: NoticeClass, text: String, received: u64) {
         const HISTORY_LIMIT: usize = 100;
-        let is_loot = class == NoticeClass::Loot;
+        // A long fight must not push out the loot or the other messages.
+        let budget = |class| match class {
+            NoticeClass::Loot => 0,
+            NoticeClass::Combat | NoticeClass::OthersCombat => 1,
+            _ => 2,
+        };
         let mut same_budget = self
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, entry)| (entry.class == NoticeClass::Loot) == is_loot);
+            .filter(|(_, entry)| budget(entry.class) == budget(class));
         if let Some((oldest, _)) = same_budget.next()
             && same_budget.nth(HISTORY_LIMIT - 2).is_some()
         {
@@ -112,7 +135,14 @@ impl ConsoleNotices {
             text,
             received,
             serial: self.serial,
+            after: 0,
         });
+    }
+    /// The newest notice came after this many chat lines.
+    pub(super) fn place_last(&mut self, after: u64) {
+        if let Some(notice) = self.entries.back_mut() {
+            notice.after = after;
+        }
     }
     pub(super) fn serial(&self) -> u64 {
         self.serial
@@ -135,29 +165,34 @@ impl ConsoleNotices {
         display: ConsoleDisplay,
         scope: NoticeScope,
     ) -> String {
-        let mut text = String::new();
-        for notice in &self.entries {
-            let in_scope = match scope {
-                NoticeScope::Combined { loot_tab_open } => {
-                    !(loot_tab_open && notice.class == NoticeClass::Loot)
-                }
-                NoticeScope::LootOnly => notice.class == NoticeClass::Loot,
-            };
-            let label = match notice.class {
-                NoticeClass::Event => "Event",
-                NoticeClass::Status | NoticeClass::Warning | NoticeClass::Look => "Status",
-                NoticeClass::Store => "Store",
-                NoticeClass::Loot => "Loot",
-            };
-            if in_scope && filters.shows_notice(notice.class) {
-                let _ = writeln!(
-                    text,
-                    "{}[{label}] {}",
-                    display.timestamp(notice.received),
-                    notice.text
-                );
-            }
-        }
-        text
+        self.rows(filters, display, scope)
+            .into_iter()
+            .map(|row| row.text)
+            .collect()
+    }
+    /// The notices this view lists, oldest first. As in OTClient, only the colour tells
+    /// their kind.
+    pub fn rows(
+        &self,
+        filters: ConsoleFilters,
+        display: ConsoleDisplay,
+        scope: NoticeScope,
+    ) -> Vec<NoticeRow> {
+        self.entries
+            .iter()
+            .filter(|notice| {
+                let loot = notice.class == NoticeClass::Loot;
+                filters.shows_notice(notice.class)
+                    && match scope {
+                        NoticeScope::Combined { loot_tab_open } => !(loot_tab_open && loot),
+                        NoticeScope::LootOnly => loot,
+                    }
+            })
+            .map(|notice| NoticeRow {
+                class: notice.class,
+                text: format!("{}{}\n", display.timestamp(notice.received), notice.text),
+                after: notice.after,
+            })
+            .collect()
     }
 }

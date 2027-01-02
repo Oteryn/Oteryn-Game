@@ -3,9 +3,9 @@ mod install;
 mod launcher;
 mod login;
 pub use install::verify_archive;
+pub use login::install_login_update;
 #[cfg(windows)]
 pub use login::login_update_requested;
-pub(crate) use login::start_login_update;
 use oteryn_platform_client::native_login::ReleaseIdentity;
 use oteryn_platform_client::updates::{UpdateClient, UpdateConfig, UpdateError};
 use std::{
@@ -43,6 +43,16 @@ pub fn read_release_pointer(directory: &Path) -> io::Result<String> {
         ));
     }
     Ok(current)
+}
+
+/// The release that the pointer names, as the launcher reads it: one trailing line ending and
+/// no other space.
+pub fn active_release(pointer: &str) -> Option<&str> {
+    let name = pointer
+        .strip_suffix("\r\n")
+        .or_else(|| pointer.strip_suffix('\n'))
+        .unwrap_or(pointer);
+    release_directory(name).then_some(name)
 }
 
 /// A release slot may name an opaque Platform release or a manual installer release.
@@ -140,7 +150,8 @@ async fn maintain_release(
     let _ = std::fs::remove_file(package.with_extension("partial"));
     update.download(&package).await?;
     if action == Action::Verify {
-        let current = current.trim();
+        // A pointer that the launcher refuses is not a whole installation.
+        let current = active_release(&current).ok_or(UpdateError::Unavailable)?;
         if release_id_from_slot(current) != Some(&update.policy.current_release_id) {
             return Err(UpdateError::Unavailable);
         }

@@ -67,6 +67,9 @@ fn a_damaged_file_is_found_and_repaired_without_touching_the_client_in_use() -> 
 
             let mut client = open(directory)?;
             assert!(button_captioned(&mut client.app, REPAIR).is_none());
+            // Only the left button presses a choice.
+            client.player_right_click(VERIFY, |app| button_captioned(app, VERIFY))?;
+            assert!(report(&mut client.app)?.contains("Installed: "));
             press(&mut client, VERIFY)?;
             reads(&mut client, "Verification failed.")?;
             assert_eq!(read_release_pointer(directory)?.trim(), RELEASE);
@@ -93,6 +96,28 @@ fn a_damaged_file_is_found_and_repaired_without_touching_the_client_in_use() -> 
             reads(&mut client, "The installed files are whole.")?;
             assert!(button_captioned(&mut client.app, REPAIR).is_none());
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_pointer_that_the_launcher_refuses_is_offered_for_repair() -> TestResult {
+    scenario(|| {
+        let fixture = crate::play::screenshot::TestDir::new()?;
+        let directory = fixture.path();
+        installed(directory)?;
+        let pointer = directory.join("current.txt");
+        fs::write(&pointer, format!(" {RELEASE}\n"))?;
+        let mut client = open(directory)?;
+        press(&mut client, VERIFY)?;
+        reads(&mut client, "Verification failed.")?;
+        press(&mut client, REPAIR)?;
+        reads(&mut client, &format!("{RELEASE}~1"))?;
+        let repaired = read_release_pointer(directory)?;
+        assert_eq!(
+            crate::updater::active_release(&repaired),
+            Some(format!("{RELEASE}~1").as_str())
+        );
         Ok(())
     })
 }

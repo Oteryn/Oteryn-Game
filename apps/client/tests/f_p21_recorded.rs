@@ -1,6 +1,7 @@
 //! Replay frozen imbuement and targeted USE reply bodies over a real Session.
 use oteryn_client::play::{PlayLink, play_channel, run_session};
 use oteryn_client_ui::imbue::Intent;
+use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::imbuement::{
     AppliedImbuement, ImbuementAction, decode_imbuement_request,
@@ -198,7 +199,16 @@ async fn use_reply(
     assert_eq!(request.target, UseTarget::Item(source));
     assert_eq!(request.use_with_map_item, Some(MapUseTarget::Item(target)));
     assert!(!link.use_with_armed());
-    assert!(!link.inventory_use_with());
+    // The next use does not wait for the answer.
+    assert!(link.inventory_select(source));
+    assert!(link.inventory_use_with());
+    assert!(link.use_with_cancel_input(&[NormalizedInputEvent::Key {
+        code: KeyCode::ESCAPE,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    }]));
+    assert!(!link.use_with_armed());
     send_reply(peer, id, COMMITTED).await?;
     wait_for(|| link.world_context_feedback().as_deref() == Some("Use with: completed")).await
 }

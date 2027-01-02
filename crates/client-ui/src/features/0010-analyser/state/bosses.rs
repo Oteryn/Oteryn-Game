@@ -70,6 +70,14 @@ pub fn observe(panel: &mut Panel, bosses: &BossEncounterPanel, response: &BossRe
     }
 }
 pub fn rows<'a>(panel: &Panel, bosses: &'a BossEncounterPanel) -> Vec<&'a (String, u64)> {
+    rows_at(panel, bosses, Instant::now())
+}
+/// The running cooldowns first, the shortest on top; what is ready stands below them.
+fn rows_at<'a>(
+    panel: &Panel,
+    bosses: &'a BossEncounterPanel,
+    now: Instant,
+) -> Vec<&'a (String, u64)> {
     let Some(snapshot) = &bosses.snapshot else {
         return Vec::new();
     };
@@ -85,12 +93,46 @@ pub fn rows<'a>(panel: &Panel, bosses: &'a BossEncounterPanel) -> Vec<&'a (Strin
     if panel.display.boss_name_order {
         rows.sort_by_key(|(key, _)| boss_label(bosses, key).to_lowercase());
     } else {
-        rows.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        rows.sort_by(|a, b| {
+            let ready = |deadline| remaining_at(bosses, deadline, now) == 0;
+            ready(a.1)
+                .cmp(&ready(b.1))
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.0.cmp(&b.0))
+        });
     }
     rows
 }
+/// Milliseconds until the deadline of the last server reply.
+fn remaining_at(bosses: &BossEncounterPanel, deadline: u64, now: Instant) -> u64 {
+    let elapsed = bosses.cooldown_received_at.map_or(0, |at| {
+        u64::try_from(now.saturating_duration_since(at).as_millis()).unwrap_or(u64::MAX)
+    });
+    let server = bosses.snapshot.as_ref().map_or(0, |snapshot| snapshot.now);
+    deadline.saturating_sub(server).saturating_sub(elapsed)
+}
+/// The cooldown as its row shows it: seconds in the last minute, else days, hours and minutes.
+#[must_use]
+pub fn cooldown(bosses: &BossEncounterPanel, deadline: u64) -> String {
+    let seconds = remaining_at(bosses, deadline, Instant::now()).div_ceil(1000);
+    let (days, hours, minutes) = (seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60);
+    match seconds {
+        0 => analyser_local!("No Cooldown", "Gotowy").into(),
+        1..=60 => format!("{seconds}s"),
+        _ if days > 0 => format!("{days}d {hours:02}h {minutes:02}min"),
+        _ => format!("{hours:02}h {minutes:02}min"),
+    }
+}
 pub fn text(panel: &Panel, bosses: &BossEncounterPanel, rewards: &BossRewardsPanel) -> String {
     text_at(panel, bosses, rewards, Instant::now())
+}
+/// The report below the boss rows of the window, which show the cooldowns themselves.
+pub fn window_text(
+    panel: &Panel,
+    bosses: &BossEncounterPanel,
+    rewards: &BossRewardsPanel,
+) -> String {
+    report(panel, bosses, rewards, Instant::now(), false)
 }
 pub fn text_at(
     panel: &Panel,
@@ -98,12 +140,21 @@ pub fn text_at(
     rewards: &BossRewardsPanel,
     now: Instant,
 ) -> String {
+    report(panel, bosses, rewards, now, true)
+}
+fn report(
+    panel: &Panel,
+    bosses: &BossEncounterPanel,
+    rewards: &BossRewardsPanel,
+    now: Instant,
+    list: bool,
+) -> String {
     let elapsed = bosses.cooldown_received_at.map_or(0, |at| {
         u64::try_from(now.saturating_duration_since(at).as_millis()).unwrap_or(u64::MAX)
     });
     let cooldowns = if let Some(snapshot) = bosses.snapshot.as_ref().filter(|_| bosses.selected) {
         let mut text = String::from(tr!("Boss cooldown tracker — Ctrl+Alt+Shift+J\r\n"));
-        let rows = rows(panel, bosses);
+        let rows = rows_at(panel, bosses, now);
         if snapshot.cooldowns.is_empty() {
             text.push_str(tr!("No cooldown records on this page\r\n"));
         } else if rows.is_empty() {
@@ -112,11 +163,9 @@ pub fn text_at(
                 "Brak pasujących wyników na stronie\r\n"
             ));
         }
-        for (key, deadline) in rows {
+        for (key, deadline) in rows.into_iter().filter(|_| list) {
             let key = boss_label(bosses, key);
-            let remaining = deadline
-                .saturating_sub(snapshot.now)
-                .saturating_sub(elapsed);
+            let remaining = remaining_at(bosses, *deadline, now);
             if remaining == 0 {
                 let _ = lwrite!(text, "{key}: Ready — refresh to confirm\r\n", key = key);
             } else {

@@ -2,9 +2,12 @@
 use super::batch12_contents::{cell, choice, shown, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::{Live, Server, batch17_script::fault},
+    game_ui::{
+        live_client_tests::{Live, Server, batch17_script::fault, texts},
+        parts::Cell,
+    },
 };
-use bevy::prelude::App;
+use bevy::prelude::{App, Entity};
 use oteryn_client_runtime::{
     container_tree::ContainerViews,
     timed_item::{
@@ -43,8 +46,13 @@ const CAPABILITIES: [u32; 8] = [
 const BACKPACK: u64 = 100;
 const RING: u64 = 11;
 const BOOTS: u64 = 12;
-/// Worn soft boots.
-const WORN_BOOTS: u32 = 6530;
+/// The worn soft boots as the server names them: by their place in the catalogue.
+fn worn_boots() -> TestResult<u32> {
+    Ok(
+        crate::play::PlayLink::key_definition("oteryn:item.tibia.i6530")
+            .ok_or("worn soft boots")?,
+    )
+}
 const ALDO: EntityRef = EntityRef {
     identity: [9, 9, 9, 9, 9, 9, 0x70, 9, 0x80, 9, 9, 9, 9, 9, 9, 9],
     generation: 17,
@@ -62,7 +70,7 @@ fn item(handle: u64, definition: u32) -> TestResult<ItemEntry> {
 
 /// The game with an open backpack that holds a ring and the worn boots after it.
 fn join(size: [u32; 2]) -> TestResult<Live> {
-    let entries = vec![item(RING, 42)?, item(BOOTS, WORN_BOOTS)?];
+    let entries = vec![item(RING, 42)?, item(BOOTS, worn_boots()?)?];
     let views = container_tree::encode_container_views(&ContainerViews {
         views: vec![window(4, BACKPACK, entries.clone())?],
     })
@@ -103,6 +111,9 @@ fn join(size: [u32; 2]) -> TestResult<Live> {
             .preferences
             .visible_panels
             .retain(|panel| panel != "battle");
+        // The time on items asks the server by itself and would take command numbers.
+        owner.settings.preferences.expiry_inventory = false;
+        owner.settings.preferences.expiry_containers = false;
         Ok(())
     })?;
     Ok(Live { client, server })
@@ -247,6 +258,52 @@ fn the_worn_boots_are_repaired_for_the_shown_price_and_an_old_revision_is_sent_o
             live.reply(id, CommandStatus::Accepted, &repaired)?;
             live.client.option_reads("Repair fee: 10000 gold")?;
             live.client.option_reads("Timed item updated")?;
+        }
+        Ok(())
+    })
+}
+
+/// The window opened by itself lists the carried items; the server's answer gives the revision
+/// that the use of the picked one names.
+#[test]
+fn an_item_picked_from_the_list_is_inspected_and_then_used() -> TestResult {
+    let worn = worn_boots()?;
+    let row = move |app: &mut App| {
+        let world = app.world_mut();
+        let cells: Vec<Entity> = world
+            .query::<(Entity, &Cell)>()
+            .iter(world)
+            .map(|(entity, _)| entity)
+            .collect();
+        let name = format!("Item {worn}");
+        cells
+            .into_iter()
+            .find(|cell| texts(world, *cell).contains(&name))
+    };
+    scenario(move || {
+        for size in SIZES {
+            let mut live = join(size)?;
+            live.client
+                .wait("the boots", |app| shown(app, 4) == [RING, BOOTS])?;
+            let play = Live::play(&live.client.app).ok_or("play")?;
+            play.link.timed_item_open();
+            live.client.option_press("the boots in the list", row)?;
+            press(&mut live, "Inspect")?;
+            let id = heard(&mut live, TimedAction::Inspect, 0)?;
+            let facts = encode_timed_item_result_with_refusal_revision(TimedItemResult {
+                disposition: TimedDisposition::Ok,
+                revision: 5,
+                charges: Some(8),
+                remaining_ms: Some(90_000),
+                retired: false,
+                fee_gold: 0,
+            })
+            .map_err(fault)?;
+            live.reply(id, CommandStatus::Accepted, &facts)?;
+            live.client.option_reads("Charges: 8")?;
+            live.client.option_reads("Time left: 1min 30s")?;
+            press(&mut live, "Use")?;
+            heard(&mut live, TimedAction::Use, 5)?;
         }
         Ok(())
     })

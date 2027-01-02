@@ -23,11 +23,8 @@ pub fn font(bold_face: Handle<Font>, small: bool) -> TextFont {
     TextFont {
         font: bold_face.into(),
         font_size: FontSize::Px(if small { 8. } else { 11. }),
-        font_smoothing: if small {
-            FontSmoothing::AntiAliased
-        } else {
-            FontSmoothing::None
-        },
+        weight: bevy::text::FontWeight::BOLD,
+        font_smoothing: FontSmoothing::AntiAliased,
         ..default()
     }
 }
@@ -36,11 +33,21 @@ pub fn font(bold_face: Handle<Font>, small: bool) -> TextFont {
 #[derive(Component)]
 struct UiFace(bool);
 
-#[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
 pub struct Typography {
     pub delta: i8,
     pub smooth: bool,
     pub bright: bool,
+}
+
+impl Default for Typography {
+    fn default() -> Self {
+        Self {
+            delta: 0,
+            smooth: true,
+            bright: false,
+        }
+    }
 }
 
 fn apply_face(font: &mut TextFont, small: bool, look: Typography) {
@@ -258,6 +265,12 @@ impl Plugin for GlobalUiPlugin {
             )
             .add_systems(
                 PostUpdate,
+                frames::regrow
+                    .before(UiSystems::Layout)
+                    .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+            )
+            .add_systems(
+                PostUpdate,
                 frames::project
                     .after(button_skins)
                     .after(UiSystems::Layout)
@@ -329,12 +342,21 @@ pub fn caption_state(
     (Color::srgba_u8(r, g, b, a), offset)
 }
 
+/// Beside [`InteractionDisabled`] on a control that waits for the server and nothing else. It
+/// does not act, but keeps its look, so that a window does not blink with every question.
+#[derive(Component)]
+pub struct Waiting;
+
+/// The controls that are drawn as disabled.
+pub type DrawnDisabled = (With<InteractionDisabled>, Without<Waiting>);
+
 type ButtonState = (
     Option<&'static bevy::picking::hover::Hovered>,
     Has<Pressed>,
     Has<Checked>,
     Has<InteractionDisabled>,
     Option<&'static FramePalette>,
+    Has<Waiting>,
 );
 
 type StyledCaption = (With<ButtonCaption>, Without<CustomCaption>);
@@ -346,8 +368,10 @@ fn button_captions(
     mut captions: Query<(&ChildOf, &mut Node, &mut TextColor), StyledCaption>,
 ) {
     for (parent, mut node, mut color) in &mut captions {
-        if let Ok((interaction, pressed, checked, disabled, palette)) = buttons.get(parent.parent())
+        if let Ok((interaction, pressed, checked, disabled, palette, waiting)) =
+            buttons.get(parent.parent())
         {
+            let disabled = disabled && !waiting;
             if let Some(style) = &style
                 && palette.is_none()
             {

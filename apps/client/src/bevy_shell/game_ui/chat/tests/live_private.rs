@@ -20,7 +20,7 @@ const CAPABILITIES: [u32; 4] = [
 ];
 const LOCAL: Tab = Tab::Fixed(ConsoleTab::All);
 /// The caption of a tab with messages the player has not read.
-const UNREAD: Color = Color::srgb_u8(255, 70, 70);
+const UNREAD: Color = Color::srgb_u8(247, 95, 95);
 
 /// The client in the game with Local Chat selected.
 fn console(size: [u32; 2]) -> TestResult<Live> {
@@ -39,6 +39,7 @@ fn console(size: [u32; 2]) -> TestResult<Live> {
         Live::play(app).is_some_and(|play| play.link.chat_panel().selected)
             && caption(app, &LOCAL).is_some_and(|(_, _, selected)| selected)
     })?;
+    live.private_tabs();
     Ok(live)
 }
 
@@ -209,6 +210,29 @@ fn shows(client: &mut Client, text: &str) -> TestResult {
     })
 }
 
+/// OTClient's defaults (`openPrivateMessagesInTab`): a private message goes to Local Chat and
+/// opens no tab of its own.
+#[test]
+fn a_received_private_message_is_in_local_chat_by_default() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = console(size)?;
+            {
+                let world = live.client.app.world_mut();
+                let mut owner = world.non_send_mut::<HostOwner>();
+                owner.settings.preferences.console =
+                    crate::play::ReferencePreferences::default().console;
+                owner.settings.preferences.console.levels = false;
+            }
+            live.client.app.update();
+            deliver(&mut live, 1, from_ally("psst")?)?;
+            shows(&mut live.client, "Ally: psst")?;
+            assert_eq!(conversations(&mut live.client.app), 0);
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn a_received_private_message_opens_one_tab_and_marks_it_until_it_is_read() -> TestResult {
     scenario(|| {
@@ -257,6 +281,52 @@ fn a_starred_name_sends_a_private_message_to_that_player_and_keeps_the_name() ->
                 .click("the player's tab", |app| tab(app, &ally()))?;
             shows(&mut live.client, "how are you?")?;
             shows(&mut live.client, "hello")?;
+        }
+        Ok(())
+    })
+}
+
+/// The text field belongs to the selected tab: a refused private line never becomes a draft of
+/// Local Chat, where the next Enter would say it aloud.
+#[test]
+fn a_refused_private_line_does_not_return_to_local_chat() -> TestResult {
+    scenario(|| {
+        let refuse = |live: &mut Live, id: u64| -> TestResult {
+            let intent = chat::encode_chat_intent(&ChatIntent::Private {
+                recipient_name: "Ally".into(),
+                text: "secret".into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            live.server
+                .command(id, chat::COMMAND_TYPE_CHAT_INTENT, &intent)?;
+            let refused = chat::encode_chat_intent_result(&ChatIntentResult {
+                disposition: ChatDisposition::Rejected,
+                wait_seconds: 0,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            live.server.refuse(id, &refused)?;
+            live.client.wait("the answer", |app| {
+                app.world().resource::<ChatState>().awaiting.is_empty()
+            })
+        };
+        let mut live = console(SIZES[0])?;
+        deliver(&mut live, 1, from_ally("psst")?)?;
+        live.client
+            .wait("the ally's tab", |app| tab(app, &ally()).is_some())?;
+        for (id, stays) in [(1, true), (2, false)] {
+            live.client
+                .click("the ally's tab", |app| tab(app, &ally()))?;
+            say(&mut live, if stays { "secret" } else { "" })?;
+            if !stays {
+                live.client.click("Local Chat", |app| tab(app, &LOCAL))?;
+            }
+            refuse(&mut live, id)?;
+            // The text field takes an edit over with one of the next frames.
+            for _ in 0..3 {
+                live.client.app.update();
+            }
+            let text = composer(&mut live.client.app).map(|(_, text)| text);
+            assert_eq!(text.as_deref(), Some(if stays { "secret" } else { "" }));
         }
         Ok(())
     })

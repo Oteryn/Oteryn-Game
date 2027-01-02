@@ -1,0 +1,208 @@
+use super::*;
+use crate::bevy_shell::local_art::controls::ButtonArt;
+use crate::bevy_shell::ui::sheet;
+
+/// The buttons that turn the figure left and right.
+const TURN: [ButtonArt; 2] = [
+    ButtonArt::new(
+        [
+            "images/button-rotate-left-up.png",
+            "images/button-rotate-left-down.png",
+        ],
+        20,
+        20,
+    ),
+    ButtonArt::new(
+        [
+            "images/button-rotate-right-up.png",
+            "images/button-rotate-right-down.png",
+        ],
+        20,
+        20,
+    ),
+];
+
+pub(super) fn edge() -> BorderColor {
+    let light = Color::srgb_u8(105, 105, 105);
+    let dark = Color::srgb_u8(34, 34, 34);
+    BorderColor {
+        top: light,
+        left: light,
+        right: dark,
+        bottom: dark,
+    }
+}
+
+pub fn panel(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    name: &'static str,
+    width: f32,
+    height: f32,
+    horizontal: bool,
+) -> Entity {
+    let outer = group(
+        commands,
+        parent,
+        sheet::layout(
+            "outfit.panel",
+            Node {
+                width: px(width),
+                height: px(height),
+                ..default()
+            },
+        ),
+    );
+    commands.entity(outer).try_insert((Name::new(name), edge()));
+    heading(commands, skin, outer, name);
+    group(
+        commands,
+        outer,
+        sheet::styled(
+            "outfit.panel.body",
+            Node {
+                flex_direction: if horizontal {
+                    FlexDirection::Row
+                } else {
+                    FlexDirection::Column
+                },
+                ..default()
+            },
+        ),
+    )
+}
+
+pub(super) fn checkbox(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    action: Action,
+    label: &str,
+    checked: bool,
+    enabled: bool,
+) {
+    let filter = matches!(&action.kind, Kind::Gallery(_));
+    let entity = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            action,
+            edge(),
+            sheet::background("outfit.checkbox"),
+            sheet::styled(
+                "outfit.checkbox",
+                Node {
+                    width: px(if filter { 78. } else { 118. }),
+                    ..default()
+                },
+            ),
+        ))
+        .observe(activate)
+        .id();
+    if !enabled {
+        commands
+            .entity(entity)
+            .try_insert(bevy::ui::InteractionDisabled);
+    }
+    let check = commands
+        .spawn(source::checkbox_indicator(if checked {
+            skin.checked.clone()
+        } else {
+            skin.unchecked.clone()
+        }))
+        .id();
+    let text = commands
+        .spawn(source::text(
+            caption(label),
+            source::font(skin.font.clone(), true),
+        ))
+        .id();
+    if !enabled {
+        commands
+            .entity(text)
+            .try_insert(sheet::text_color("outfit.checkbox.disabled"));
+    }
+    commands.entity(entity).add_children(&[check, text]);
+    commands.entity(parent).add_child(entity);
+}
+
+pub(super) fn portrait_controls(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    generation: u64,
+    state: &State,
+) {
+    use animation::Control::*;
+    let moving = state.playback.moving;
+    for (action, label, x, y, w) in [
+        (
+            Movement(!moving),
+            if moving {
+                "Movement off"
+            } else {
+                "Movement on"
+            },
+            3.,
+            3.,
+            98.,
+        ),
+        (Left, "<", 3., 164., 20.),
+        (Right, ">", 309., 164., 20.),
+    ] {
+        let control = button(
+            commands,
+            skin,
+            parent,
+            generation,
+            Kind::Preview(action),
+            label,
+        );
+        commands.entity(control).try_insert((
+            Name::new(match label {
+                "<" => "Turn left",
+                ">" => "Turn right",
+                _ => label,
+            }),
+            sheet::styled_as(
+                "outfit.preview.button",
+                Node {
+                    left: px(x),
+                    top: px(y),
+                    width: px(w),
+                    ..default()
+                },
+            ),
+        ));
+        if let Some(turn) = ["<", ">"].iter().position(|sign| *sign == label) {
+            commands.entity(control).try_insert(TURN[turn]);
+        }
+    }
+    if state.show_bars {
+        let bars = commands
+            .spawn((
+                Pickable::IGNORE,
+                sheet::background("outfit.preview.bars"),
+                sheet::named("outfit.preview.bars"),
+            ))
+            .id();
+        for (amount, color) in [
+            (state.levels[0], Color::srgb_u8(0, 175, 0)),
+            (state.levels[1], Color::srgb_u8(0, 90, 255)),
+        ] {
+            commands.entity(bars).with_child((
+                Pickable::IGNORE,
+                BackgroundColor(color),
+                sheet::styled(
+                    "outfit.preview.bar",
+                    Node {
+                        width: percent(amount as f32),
+                        ..default()
+                    },
+                ),
+            ));
+        }
+        commands.entity(parent).add_child(bars);
+    }
+}

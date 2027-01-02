@@ -87,7 +87,7 @@ class IndexedVerdictTests(unittest.TestCase):
     def test_runner_selects_all_capture_consuming_packages(self):
         source = (ROOT / 'tools/qualification/e2e_all/run.sh').read_text()
         for package in ['oteryn-client-runtime', 'oteryn-client-domain', 'oteryn-client-ui',
-                        'oteryn-client', 'oteryn-session', 'oteryn-dev-client']:
+                        'oteryn-client', 'oteryn-client-play', 'oteryn-session', 'oteryn-dev-client']:
             with self.subTest(package=package):
                 self.assertRegex(source, r'-p ' + package + r'(?:\s|$)')
         self.assertIn('export E2E_ALL_CAPTURE_DIR=', source)

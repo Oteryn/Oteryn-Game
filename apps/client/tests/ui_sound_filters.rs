@@ -43,7 +43,7 @@ fn confirmed_ui_events_reach_filtered_native_audio_queue() -> Result<(), Box<dyn
         view.take_ui_sounds(),
         vec![
             UiSound::Party,
-            UiSound::Chat,
+            UiSound::PrivateWithoutTab,
             UiSound::Interaction,
             UiSound::Vip
         ]
@@ -89,7 +89,7 @@ fn channel_switches_filter_confirmed_messages_before_native_playback()
     view.set_preferences(prefs.clone())?;
     outbox.push(events());
     assert!(view.tick(&link).is_ok());
-    assert_eq!(view.take_ui_sounds(), [UiSound::Chat, UiSound::Party]);
+    assert_eq!(view.take_ui_sounds(), [UiSound::System, UiSound::Party]);
     prefs.audio.system = false;
     prefs.audio.party_messages = false;
     prefs.audio.global = true;
@@ -97,5 +97,43 @@ fn channel_switches_filter_confirmed_messages_before_native_playback()
     outbox.push(events());
     assert!(view.tick(&link).is_ok());
     assert_eq!(view.take_ui_sounds(), [UiSound::Chat]);
+    Ok(())
+}
+
+#[test]
+fn a_friend_who_leaves_and_an_advance_have_their_own_sounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::vip_presence::{PresenceBatch, PresenceEntry, Status};
+    let (link, _commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    let friend = |status| {
+        SessionEvent::VipPresence(delta(PresenceBatch {
+            entries: vec![PresenceEntry {
+                channel: None,
+                entry: 1,
+                name: "Friend".into(),
+                status,
+                announce: true,
+                confirmed_for_ms: 10_000,
+            }],
+        }))
+    };
+    outbox.push(vec![
+        friend(Status::Online),
+        friend(Status::Offline),
+        SessionEvent::ServerMessage(delta(oteryn_session::ServerMessage::Advance(
+            "You advanced from level 8 to level 9.".into(),
+        ))),
+    ]);
+    assert!(view.tick(&link).is_ok());
+    let heard = view.take_ui_sounds();
+    assert_eq!(heard, [UiSound::Vip, UiSound::VipLeft, UiSound::Advance]);
+    assert_eq!(
+        heard
+            .into_iter()
+            .map(UiSound::recording)
+            .collect::<Vec<_>>(),
+        [2807, 2806, 2772]
+    );
     Ok(())
 }

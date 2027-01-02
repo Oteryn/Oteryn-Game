@@ -1,11 +1,12 @@
 //! The caster's two windows: the settings that start and stop the own cast, and its chat with
 //! the moderation of one viewer.
-use super::{fill, press, reads, typed, window};
+use super::{fill, fits, pick, press, press_own, reads, typed, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
+        texts,
     },
 };
 use oteryn_protocol_oteryn::cast::{DELTA_TYPE_CAST_ROSTER, Message};
@@ -112,9 +113,15 @@ fn the_cast_starts_with_the_typed_settings_and_ends_with_stop() -> TestResult {
             );
             reads(&mut played.client, "Allow me to be shown in casts: on")?;
 
-            for (number, text) in ["60", "10", "1", "2"].into_iter().enumerate() {
+            fits(&mut played.client, 430.)?;
+            press_own(&mut played.client, "60 s")?;
+            for (number, text) in [(1, "10"), (3, "2")] {
                 fill(&mut played.client, number, text)?;
             }
+            press_own(
+                &mut played.client,
+                "Viewers need the password from the account settings",
+            )?;
             let start = |access_revision| Message::Start {
                 revision: 0,
                 access_revision,
@@ -206,8 +213,12 @@ fn the_reply_goes_to_the_cast_room_and_ban_names_the_second_viewer() -> TestResu
             push(&mut played, 2, 1, &line)?;
             played.client.press_chord("CTRL+ALT+SHIFT+H")?;
             reads(&mut played.client, "Viewers: 2")?;
-            let shown = format!("{} Viewer-2: first", typed(SECOND));
-            reads(&mut played.client, &shown)?;
+            reads(&mut played.client, "Viewer 2: first")?;
+            fits(&mut played.client, 520.)?;
+            // Nobody has to copy the number of a viewer.
+            let hidden = typed(SECOND);
+            let root = window(&mut played.client.app).ok_or("no window")?;
+            assert!(!texts(played.client.app.world(), root).contains(&hidden));
 
             fill(&mut played.client, 0, "Hello all")?;
             press(&mut played.client, "Reply")?;
@@ -219,7 +230,7 @@ fn the_reply_goes_to_the_cast_room_and_ban_names_the_second_viewer() -> TestResu
 
             press(&mut played.client, "Ban")?;
             reads(&mut played.client, "Select a viewer handle from cast chat")?;
-            fill(&mut played.client, 1, &typed(SECOND))?;
+            pick(&mut played.client, "Viewer 2")?;
             for answer in ["Cast action refused", "Cast action applied"] {
                 press(&mut played.client, "Ban")?;
                 let moderation = sent(&mut played, MODERATE)?;
@@ -241,7 +252,7 @@ fn the_reply_goes_to_the_cast_room_and_ban_names_the_second_viewer() -> TestResu
             push(&mut played, 3, DELTA_TYPE_CAST_ROSTER, &roster(vec![FIRST]))?;
             reads(&mut played.client, "Viewers: 1")?;
             press(&mut played.client, "Ban")?;
-            reads(&mut played.client, "Unknown viewer handle")?;
+            reads(&mut played.client, "Select a viewer handle from cast chat")?;
             assert!(played.unread(MODERATE).is_empty(), "a viewer who is gone");
         }
         Ok(())

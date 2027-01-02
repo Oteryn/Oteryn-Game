@@ -18,7 +18,7 @@ fn gap_house_commands_are_owned_by_house_not_adjacent_panels()
     assert_eq!(query["capability"], 49);
     Ok(())
 }
-#[path = "../src/features/0049-house/controller.rs"]
+#[path = "../../../crates/client-play/src/features/0049-house/controller.rs"]
 mod controller;
 #[test]
 fn gap_house_all_action_selections() -> Result<(), &'static str> {

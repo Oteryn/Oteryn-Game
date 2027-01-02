@@ -1,6 +1,9 @@
 use super::*;
 use oteryn_client_runtime::chat::{ChatIntent, ChatLine, ChatSpeechMode};
 
+mod order;
+mod tabs;
+
 #[test]
 fn speech_and_named_private_input_are_validated_and_serialized() {
     let mut panel = ChatPanel {
@@ -51,7 +54,7 @@ fn private_lines_and_dropped_delivery_are_visible() {
         ..ChatPanel::default()
     };
     let text = panel_text(&panel);
-    assert!(text.contains("[Private] Player One: hello"));
+    assert!(text.contains("Player One: hello"));
     assert!(text.contains("dropped"));
 }
 
@@ -74,7 +77,7 @@ fn open_key_is_an_explicit_non_repeating_play_shortcut() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn local_speech_projection_preserves_mode_and_speaker() {
+fn local_speech_projection_names_only_the_speaker() {
     let panel = ChatPanel {
         lines: vec![ChatLine::Local {
             speaker: oteryn_client_runtime::chat::ChatSpeaker {
@@ -92,7 +95,7 @@ fn local_speech_projection_preserves_mode_and_speaker() {
         }],
         ..ChatPanel::default()
     };
-    assert!(panel_text(&panel).contains("[Yell] Bob: over here"));
+    assert!(panel_text(&panel).contains("\nBob: over here"));
 }
 
 #[test]
@@ -113,7 +116,7 @@ fn guild_lines_reach_the_native_chat_projection() {
         )],
         ..Default::default()
     };
-    assert!(panel_text(&panel).contains("[Guild] Alice: Guild hello"));
+    assert!(panel_text(&panel).contains("\nAlice: Guild hello"));
 }
 
 #[test]
@@ -242,15 +245,15 @@ fn console_receipt_times_are_stable_and_seconds_are_optional() {
         time: true,
         ..Default::default()
     };
-    assert_eq!(metadata.prefix(display, 0), "[01:01 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "01:01 ");
     display.seconds = true;
-    assert_eq!(metadata.prefix(display, 0), "[01:01:01 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "01:01:01 ");
     display.time = false;
     assert_eq!(metadata.prefix(display, 0), "");
 }
 
 #[test]
-fn npc_speech_never_inherits_a_players_current_level() -> Result<(), &'static str> {
+fn monster_talk_stays_out_of_the_console_and_asks_for_no_level() -> Result<(), &'static str> {
     let mut panel = ChatPanel::default();
     panel.console.display.levels = true;
     panel
@@ -272,8 +275,8 @@ fn npc_speech_never_inherits_a_players_current_level() -> Result<(), &'static st
             floor: 0,
         },
     });
-    assert!(panel_text(&panel).contains("Forest crier: The paths are open."));
-    assert!(!panel_text(&panel).contains("current level"));
+    // OTClient's `hideInConsole`: monster and NPC talk is on the map only.
+    assert!(!panel_text(&panel).contains("The paths are open."));
     assert!(console_request(&mut panel).is_none());
     Ok(())
 }
@@ -298,8 +301,8 @@ fn identical_messages_at_log_capacity_keep_new_receipt_times() {
         seconds: true,
         ..Default::default()
     };
-    assert_eq!(metadata.prefix(display, 0), "[00:00:10 UTC] ");
-    assert_eq!(metadata.prefix(display, max - 1), "[00:00:20 UTC] ");
+    assert_eq!(metadata.prefix(display, 0), "00:00:10 ");
+    assert_eq!(metadata.prefix(display, max - 1), "00:00:20 ");
 }
 
 #[test]
@@ -418,10 +421,9 @@ mod channels {
         );
         public.rooms = rooms(&[ChatRoom::World]);
         chat.console.sync_rooms(public.rooms);
-        assert_eq!(
-            chat.console.current,
-            Some(ChannelTab::Room(ChatRoom::World))
-        );
+        // OTClient's `removeTab` returns to Local Chat, not to the neighbour.
+        assert_eq!(chat.console.current, None);
+        assert_eq!(chat.console.tab, ConsoleTab::All);
         assert_eq!(chat.console.tab_count(), 2);
     }
 
@@ -652,7 +654,7 @@ mod channels {
 
         chat.text = "hello".into();
         assert_eq!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Private {
                 recipient_name: "bryn".into(),
                 text: "hello".into()
@@ -661,7 +663,7 @@ mod channels {
         chat.pending = false;
         chat.console.open_channel(ChannelTab::Private(100));
         assert_eq!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::PrivateChannel(PrivateChannelIntent::Say {
                 channel_id: 100,
                 text: "hello".into()
@@ -670,7 +672,7 @@ mod channels {
         chat.pending = false;
         chat.console.open_channel(ChannelTab::Room(ChatRoom::Help));
         assert_eq!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Room {
                 room: ChatRoom::Help,
                 text: "hello".into()
@@ -678,7 +680,7 @@ mod channels {
         );
         chat.pending = false;
         chat.console.select(ConsoleTab::All);
-        assert_eq!(channel_request(&mut chat), None);
+        assert_eq!(channel_request(&mut chat, Mode::Say), None);
     }
 
     #[test]
@@ -756,7 +758,7 @@ mod channels {
         assert!(text.contains("guild hello") && !text.contains("local hello"));
         chat.text = "for the guild".into();
         assert_eq!(
-            crate::chat::channel_request(&mut chat),
+            crate::chat::channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Guild {
                 text: "for the guild".into()
             })
@@ -800,12 +802,17 @@ mod channels {
         // Typing in a local tab speaks locally; nothing is sent to a channel.
         chat.text = "hi".into();
         assert!(matches!(
-            channel_request(&mut chat),
+            channel_request(&mut chat, Mode::Say),
             Some(ChatIntent::Say { .. })
         ));
         assert_eq!(close_current(&mut chat, &mut public, &mut private), None);
         assert_eq!(chat.console.channels.len(), 2);
-        assert!(dialog_rows(&entries, &chat.console)[entries.len() - 1].contains("closed"));
+        assert_eq!(
+            dialog_rows(&entries, &chat.console)
+                .last()
+                .map(String::as_str),
+            Some("NPC")
+        );
     }
 
     #[test]
@@ -837,14 +844,26 @@ mod channels {
     #[test]
     fn chat_npc_tab_keeps_the_last_conversation_lines() {
         let mut chat = ChatPanel::default();
-        chat.console.open_channel(ChannelTab::Npc);
+        let unknown = NpcSpeaker::default();
         chat.console
-            .sync_npc(&["Hello, traveller.".into(), "Buy?".into()]);
+            .sync_npc(&["Hello, traveller.".into(), "Buy?".into()], &unknown);
+        // The answer opens and selects the tab.
+        assert_eq!(chat.console.current, Some(ChannelTab::Npc));
         assert_eq!(panel_text(&chat), "Hello, traveller.\nBuy?\n");
-        chat.console.sync_npc(&[]);
+        chat.console.sync_npc(&[], &unknown);
         assert!(panel_text(&chat).contains("Buy?"));
-        chat.console.sync_npc(&["Farewell.".into()]);
-        assert_eq!(panel_text(&chat), "Farewell.\n");
+        chat.console.said_to_npc("Ann", "bye", 0);
+        chat.console.sync_npc(
+            &["Farewell.".into()],
+            &NpcSpeaker {
+                name: "Norma".into(),
+                ..NpcSpeaker::default()
+            },
+        );
+        assert_eq!(
+            panel_text(&chat),
+            "Hello, traveller.\nBuy?\nAnn: bye\nNorma: Farewell.\n"
+        );
     }
 
     #[test]
@@ -854,7 +873,8 @@ mod channels {
         let console = Console::default();
         let rows = dialog_rows(&entries, &console);
         assert_eq!(rows.len(), entries.len());
-        assert!(rows[0].starts_with("World") && rows.iter().any(|row| row.contains("Ana")));
+        assert_eq!(rows[0], "World");
+        assert!(rows.contains(&"Ana's channel".to_owned()), "{rows:?}");
         let mut dialog = ChannelDialog::default();
         dialog.show();
         assert!(dialog.open && dialog.selected == 0);
@@ -885,102 +905,4 @@ mod channels {
         let create = dialog_rows(&[ChannelEntry::CreateOwn], &console);
         assert_eq!(create, ["Create own private channel"]);
     }
-}
-
-#[test]
-fn server_notice_switch_covers_combined_local_and_private_channel_views() {
-    use crate::chat_channel_participants::{NoticeKind, NoticeLine};
-    let mut panel = ChatPanel::default();
-    panel
-        .console
-        .notices
-        .push(NoticeClass::Status, "safe area", 1);
-    panel
-        .console
-        .notices
-        .push(NoticeClass::Loot, "gold coin", 2);
-    panel.console.channel_notices.push(NoticeLine {
-        serial: 1,
-        channel_id: 7,
-        kind: NoticeKind::Joined,
-        name: "Bryn".into(),
-    });
-    panel.lines = vec![ChatLine::Private {
-        speaker_name: "Bryn".into(),
-        text: "player line".into(),
-    }];
-    assert!(panel_text(&panel).contains("safe area"));
-    panel.console.show_server_messages = false;
-    assert!(panel_text(&panel).contains("player line"));
-    assert!(!panel_text(&panel).contains("safe area"));
-    for tab in [ChannelTab::ServerLog, ChannelTab::Loot] {
-        panel.console.current = Some(tab);
-        assert!(!panel_text(&panel).contains("safe area"));
-        assert!(!panel_text(&panel).contains("gold coin"));
-        panel.console.show_server_messages = true;
-        assert!(panel_text(&panel).contains("gold coin"));
-        panel.console.show_server_messages = false;
-    }
-    panel.console.current = Some(ChannelTab::Private(7));
-    assert!(!panel_text(&panel).contains("Bryn"));
-    panel.console.show_server_messages = true;
-    assert!(panel_text(&panel).contains("Bryn"));
-}
-
-#[test]
-fn dismissed_oldest_line_preserves_remaining_receipt_metadata_after_publish() {
-    let old = ChatLine::Private {
-        speaker_name: "Bryn".into(),
-        text: "old".into(),
-    };
-    let retained = ChatLine::Private {
-        speaker_name: "Cy".into(),
-        text: "retained".into(),
-    };
-    let incoming = ChatLine::Private {
-        speaker_name: "Dana".into(),
-        text: "new".into(),
-    };
-    let mut metadata = Metadata::default();
-    let display = ConsoleDisplay {
-        time: true,
-        seconds: true,
-        ..Default::default()
-    };
-    metadata.observe(&[old], 1);
-    metadata.observe(
-        &[
-            ChatLine::Private {
-                speaker_name: "Bryn".into(),
-                text: "old".into(),
-            },
-            retained.clone(),
-        ],
-        2,
-    );
-    metadata.observe(std::slice::from_ref(&retained), 3);
-    assert_eq!(metadata.prefix(display, 0), "[00:00:02 UTC] ");
-    metadata.observe(&[retained, incoming], 4);
-    assert_eq!(metadata.prefix(display, 0), "[00:00:02 UTC] ");
-    assert_eq!(metadata.prefix(display, 1), "[00:00:04 UTC] ");
-}
-
-#[test]
-fn disabled_private_tabs_consume_sequences_without_replaying_them() {
-    let mut panel = ChatPanel::default();
-    panel.lines.push(ChatLine::Private {
-        speaker_name: "Bryn".into(),
-        text: "hello".into(),
-    });
-    let extras = ChatExtras {
-        sequences: Some(vec![Some(1)]),
-        recipients: Some(vec![None]),
-        ..Default::default()
-    };
-    panel.console.filters.auto_private_tabs = false;
-    panel.apply_extras("", None, extras.clone());
-    assert!(panel.console.channels.is_empty());
-    panel.console.filters.auto_private_tabs = true;
-    panel.apply_extras("", None, extras);
-    assert!(panel.console.channels.is_empty());
 }

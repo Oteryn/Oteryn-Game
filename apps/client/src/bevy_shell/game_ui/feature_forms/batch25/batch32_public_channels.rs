@@ -1,7 +1,8 @@
 //! The Public Channels window: opening, leaving and refused rooms, and a refused message.
-use super::{button, fill, press, reads, window};
+use super::super::native::State;
+use super::{button, fill, fits, pick, press, reads, row_reads, window};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, player_keys::PlayerKey, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
@@ -46,7 +47,7 @@ fn asked(played: &mut Played, intent: &ChatIntent) -> TestResult {
 }
 
 #[test]
-fn rooms_open_and_close_by_their_number_and_a_refusal_is_shown() -> TestResult {
+fn rooms_open_and_close_from_the_list_and_a_refusal_is_shown() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let none = encode_chat_rooms(ChatRoomSet::default());
@@ -65,29 +66,46 @@ fn rooms_open_and_close_by_their_number_and_a_refusal_is_shown() -> TestResult {
             played.client.wait("the rooms of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.chat_public_panel().selected)
             })?;
+            // The chat field copies with Ctrl+C while the chat is on; Escape turns it off.
+            played.client.player_key(PlayerKey::ESCAPE)?;
+            played
+                .client
+                .wait("the keyboard back with the game", |app| {
+                    app.world()
+                        .resource::<bevy::input_focus::InputFocus>()
+                        .get()
+                        .is_none()
+                })?;
             played.client.press_chord("Ctrl+C")?;
-            reads(&mut played.client, "Help: closed")?;
+            row_reads(&mut played.client, "Help", &["closed"])?;
+            fits(&mut played.client, 540.)?;
 
-            fill(&mut played.client, 0, "9")?;
+            // The list has no such room; a request that names one is still refused.
+            played
+                .client
+                .app
+                .world_mut()
+                .resource_mut::<State>()
+                .draft(0, "9");
             press(&mut played.client, "Open")?;
             let unknown = "Enter a room number from the list";
             reads(&mut played.client, unknown)?;
             assert!(played.unread(COMMAND_TYPE_CHAT_INTENT).is_empty());
 
-            fill(&mut played.client, 0, "7")?;
+            pick(&mut played.client, "Gamemaster")?;
             press(&mut played.client, "Open")?;
             asked(&mut played, &ChatIntent::OpenRoom(ChatRoom::Gamemaster))?;
             reads(&mut played.client, "You are not allowed in this room")?;
-            reads(&mut played.client, "Gamemaster: closed")?;
+            row_reads(&mut played.client, "Gamemaster", &["closed"])?;
 
-            fill(&mut played.client, 0, "3")?;
+            pick(&mut played.client, "Help")?;
             press(&mut played.client, "Open")?;
             asked(&mut played, &ChatIntent::OpenRoom(ChatRoom::Help))?;
             let mut open = ChatRoomSet::default();
             open.insert(ChatRoom::Help);
             let delta = encode_chat_rooms(open);
             played.push(STATE_DOMAIN_CHAT, 0, DELTA_TYPE_CHAT_ROOMS_V1, delta)?;
-            reads(&mut played.client, "Help: open")?;
+            row_reads(&mut played.client, "Help", &["open"])?;
 
             fill(&mut played.client, 1, "Where is the depot?")?;
             press(&mut played.client, "Send")?;
@@ -105,7 +123,7 @@ fn rooms_open_and_close_by_their_number_and_a_refusal_is_shown() -> TestResult {
             asked(&mut played, &ChatIntent::CloseRoom(ChatRoom::Help))?;
             let delta = encode_chat_rooms(ChatRoomSet::default());
             played.push(STATE_DOMAIN_CHAT, 1, DELTA_TYPE_CHAT_ROOMS_V1, delta)?;
-            reads(&mut played.client, "Help: closed")?;
+            row_reads(&mut played.client, "Help", &["closed"])?;
 
             played
                 .client

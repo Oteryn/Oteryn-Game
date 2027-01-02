@@ -3,7 +3,7 @@ use super::{Client, TestResult};
 use crate::{
     bevy_shell::{
         game_ui::modal::ModalGuard,
-        input::{ChatComposer, route_keyboard},
+        input::{ChatComposer, belongs_to_window, route_keyboard},
         owner::HostOwner,
         ui::toolbar::grid::ControlButton,
     },
@@ -48,7 +48,10 @@ fn route_chord(
         .get()
         .and_then(|entity| editors.get(entity).ok())
         .map(|composer| composer.is_some());
-    route_keyboard(&mut owner, event, !guard.allows_focus(None), editor);
+    if belongs_to_window(&guard, &event, editor) {
+        return;
+    }
+    route_keyboard(&mut owner, event, guard.locks_input(), editor);
 }
 
 impl Client {
@@ -80,8 +83,15 @@ impl Client {
         what: &str,
         find: impl Fn(&mut App) -> Option<Entity>,
     ) -> TestResult {
-        self.option_reach(what, &find)?;
-        self.click(what, find)
+        self.wait(what, |app| find(app).is_some())?;
+        // What already shows needs no wheel, and the frames that let a page come to rest.
+        let shows = find(&mut self.app).is_some_and(|entity| self.place(entity).is_ok());
+        if !shows || self.reach(what, &find).is_err() {
+            self.option_reach(what, &find)?;
+            self.reach(what, &find)?;
+        }
+        self.button(ButtonState::Pressed)?;
+        self.button(ButtonState::Released)
     }
 
     /// Clicks OK and waits until the game has the keyboard and the pointer again.
@@ -293,5 +303,20 @@ impl Client {
                 .map_err(|error| format!("{error:?}"))?;
         }
         Ok(())
+    }
+
+    /// Gives this window a key in both chat modes, as the hotkey page does, and presses it.
+    pub fn press_own_key(&mut self, id: &str) -> TestResult {
+        const OWN: &str = "CTRL+SHIFT+F9";
+        {
+            let mut owner = self.app.world_mut().non_send_mut::<HostOwner>();
+            let preferences = &mut owner.settings.preferences;
+            let chat = preferences.hotkey_contexts.chat_on;
+            for mode in [!chat, chat] {
+                preferences.select_hotkey_context(mode)?;
+                preferences.rebind(id, OWN)?;
+            }
+        }
+        self.press_chord(OWN)
     }
 }

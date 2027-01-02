@@ -345,7 +345,7 @@ fn replay(capture: &Capture) -> Result<(), Error> {
         );
         let looted = apply_result(&mut panel, &probe.response);
         assert_eq!(panel.pending, None, "I07 probe {key}");
-        assert_eq!(panel.feedback, "Confirmed by the server", "I07 probe {key}");
+        assert_eq!(panel.feedback, "", "I07 probe {key}");
         assert_eq!(looted, key == 4, "I07 probe {key}");
     }
     assert_eq!(panel.confirmed, expected_confirmed);
@@ -380,10 +380,7 @@ fn replay(capture: &Capture) -> Result<(), Error> {
     assert_eq!(panel.accepted, stable.accepted);
     assert_eq!(panel.confirmed, stable.confirmed);
     assert_eq!(panel.destinations, stable.destinations);
-    assert_eq!(
-        panel.feedback,
-        "Loot request refused or invalid reply; try again"
-    );
+    assert_eq!(panel.feedback, "Sorry, not possible.");
     assert_eq!(before.result, panel.result);
     Ok(())
 }
@@ -594,10 +591,7 @@ fn i07_refused_pouch_assignment_keeps_destinations() -> Result<(), Error> {
     ));
     assert!(panel.destinations.is_empty());
     assert!(panel.confirmed.is_empty());
-    assert_eq!(
-        panel.feedback,
-        "Loot request refused or invalid reply; try again"
-    );
+    assert_eq!(panel.feedback, "Sorry, not possible.");
     Ok(())
 }
 

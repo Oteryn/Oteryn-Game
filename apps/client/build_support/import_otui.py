@@ -456,8 +456,7 @@ def native_layout(anchors):
                  "cyclopedia":["window."+k for k in ("bestiary","cyclopedia","cyclopedia_items","cyclopedia_map","houses")]}
         for name in targets.get(group,["window."+key]):
             sheet[name]={"width":w,"height":h}
-    code="".join("pub const "+key+":[f32;3]=["+",".join(str(x)+"." for x in values)+"];"
-                 for key,values in [("LOOT_COLUMNS",widths),("CHANNEL_SIZES",channels)])
+    code="pub const CHANNEL_SIZES:[f32;3]=["+",".join(str(x)+"." for x in channels)+"];"
     return code,sheet
 
 def main():
@@ -495,7 +494,11 @@ def main():
         raise SystemExit("No OTUI input")
     resolve(catalog)
     out,links,skipped=bind(catalog,args.template.read_text(encoding="utf-8-sig"))
-    if not links:
+    from otui_anchors import resolve_anchors
+    anchors, solved = resolve_anchors(catalog)
+    code,sheet=native_layout(anchors)
+    # The template has no window whose size is in the JSON files only.
+    if not links and not any(name.startswith("window.") for name in sheet):
         raise SystemExit("No matching OTUI properties")
     args.out.mkdir(exist_ok=True,parents=True)
     box=messagebox(args.root)
@@ -514,8 +517,7 @@ def main():
                 unresolved=sum(len(m["warnings"]) for m in catalog.values()),
                 linked=len(links),changed=sum(i["value"]!=i["old"] for i in links),
                 skipped=len(skipped),events_to_review=len(actions))
-    from otui_anchors import resolve_anchors
-    anchors, report["anchors"] = resolve_anchors(catalog)
+    report["anchors"] = solved
     # The live inspector retains all nodes, including condition and event records.
     inspector={}
     for file,module in catalog.items():
@@ -524,7 +526,6 @@ def main():
                              warnings=module["warnings"],bound=sum(r[0]==file for r in routes),
                              unbound=sum(a[0]==file for a in actions))
     (args.out/"otui-catalog.json").write_bytes(json.dumps(inspector,ensure_ascii=False,separators=(",",":")).encode())
-    code,sheet=native_layout(anchors)
     equipment = equipment_layout(anchors)
     sheet.update(equipment)
     report["equipment_targets"] = len(equipment)

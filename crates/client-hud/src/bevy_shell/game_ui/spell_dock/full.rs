@@ -1,0 +1,663 @@
+//! Expanded view. The actor catalogue owns live values. Detail pages supply
+//! premium and profession metadata only. Casting stays in the journal.
+use super::*;
+use crate::bevy_shell::game_ui::{
+    hud_panes::scroll::{FIRST_REPEAT, NEXT_REPEAT},
+    parts::scrollbar,
+    spell_dock_state::{Snapshot, family},
+};
+use crate::bevy_shell::ui::sheet;
+use oteryn_client_runtime::spell_catalog::spellbook_details::PAGE_SIZE;
+use std::time::{Duration, Instant};
+
+#[derive(Component)]
+pub(super) struct Overlay(Entity);
+#[derive(Component)]
+pub struct List;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Back,
+    Select(u32),
+    Group(u32),
+    Family(u8),
+    Premium(Option<bool>),
+    Level,
+    Mine,
+    Available,
+    Clear,
+    Retry,
+}
+/// The vocations that learn a spell. As in OTClient's `updateSpellInformation`, a promoted one is
+/// named only when its base vocation does not learn it.
+pub(super) fn vocations(bits: u16) -> String {
+    let learns = |id: u8| bits & (1 << (id - 1)) != 0;
+    (1..=11u8)
+        .filter(|id| learns(*id) && (family(*id) == *id || !learns(family(*id))))
+        .map(|id| spell_term(SPELLBOOK_VOCATIONS[usize::from(id)]))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+/// Whether this vocation learns a spell of these vocations; an unknown one hides nothing.
+pub(super) fn learnable(vocations: u16, own: Option<u8>) -> bool {
+    own.is_none_or(|id| !(1..=11).contains(&id) || vocations & (1 << (id - 1)) != 0)
+}
+pub fn choose(dock: &mut Dock, choice: Choice) {
+    if choice == Choice::Back {
+        dock.expanded = None;
+        return;
+    }
+    let Some(b) = dock.expanded.as_mut() else {
+        return;
+    };
+    b.last = None;
+    match choice {
+        Choice::Select(id) => {
+            b.selection = Some(id);
+            return;
+        }
+        Choice::Group(g) => b.filters.group = g,
+        Choice::Family(id) => {
+            b.own_family = false;
+            b.filters.family = id;
+        }
+        Choice::Premium(p) => b.filters.premium = p,
+        Choice::Level => b.filters.level = !b.filters.level,
+        Choice::Available => b.filters.available = !b.filters.available,
+        Choice::Mine => b.filters.mine = !b.filters.mine,
+        Choice::Clear => {
+            b.own_family = false;
+            b.filters = default();
+        }
+        Choice::Retry => {
+            b.failed = false;
+            b.reset = true;
+            b.next = 0;
+            b.details.clear();
+        }
+        Choice::Back => return,
+    }
+    b.start = 0;
+    b.scroll = 0.;
+    b.selection = None;
+}
+fn professions(entry: &SpellCatalogEntry) -> u16 {
+    use oteryn_client_ui::spell_catalog::{VOCATIONS, professions};
+    professions(entry)
+        .iter()
+        .filter_map(|v| VOCATIONS.iter().position(|key| key == v))
+        .fold(0, |mask, id| mask | (1 << id))
+}
+// Catalogue eligibility and resources only. Targets, inventory and
+// temporary cooldowns remain the responsibility of the action bar.
+fn affordable(e: &SpellCatalogEntry, vitals: Option<&oteryn_session::ActorVitals>) -> bool {
+    if !e.available || !e.learned || e.rune_item.is_some() {
+        return false;
+    }
+    let Some(v) = vitals else { return false };
+    let mana = if e.mana_percent {
+        u64::from(v.max_mana) * u64::from(e.mana) / 100
+    } else {
+        u64::from(e.mana)
+    };
+    u64::from(v.mana) >= mana && v.soul >= e.soul
+}
+
+/// The arrow key to follow now: at its press and again and again while it is held down.
+fn arrow(keys: &ButtonInput<KeyCode>, next: &mut Option<Instant>, now: Instant) -> Option<bool> {
+    let key = match (
+        keys.pressed(KeyCode::ArrowUp),
+        keys.pressed(KeyCode::ArrowDown),
+    ) {
+        (true, false) => KeyCode::ArrowUp,
+        (false, true) => KeyCode::ArrowDown,
+        _ => {
+            *next = None;
+            return None;
+        }
+    };
+    if keys.just_pressed(key) {
+        *next = Some(now + FIRST_REPEAT);
+    } else if next.is_some_and(|at| at <= now) {
+        *next = Some(now + NEXT_REPEAT);
+    } else {
+        return None;
+    }
+    Some(key == KeyCode::ArrowDown)
+}
+
+fn step(b: &mut Browser, down: bool) {
+    let Some(view) = &b.drawn else { return };
+    let Some(i) = view
+        .entries
+        .iter()
+        .position(|row| Some(row.0) == b.selection)
+    else {
+        return;
+    };
+    let next = if down {
+        (i + 1).min(view.entries.len() - 1)
+    } else {
+        i.saturating_sub(1)
+    };
+    if next != i {
+        b.selection = Some(view.entries[next].0);
+        let y = next as f32 * 36.;
+        b.scroll = b.scroll.min(y).max(y - 7. * 36.);
+        b.last = None;
+    }
+}
+
+fn snapshot(b: &mut Browser, link: &crate::play::PlayLink) -> Snapshot {
+    let book = link.spellbook_state();
+    let catalog = link.spell_catalog_panel();
+    let own = link.own_hud_vocation().0;
+    if let (true, Some(own)) = (b.own_family, own) {
+        b.own_family = false;
+        b.filters.family = if own < 2 { 0 } else { family(own) };
+    }
+    let mut snap = Snapshot {
+        filters: b.filters.clone(),
+        level: link.spellbook_actor_level(),
+        vocation: own,
+        premium_available: book.selected && (book.filter == Default::default() || b.reset),
+        ..default()
+    };
+    // At most one page per poll. Never cycle a failed request or silently
+    // replace an existing journal filter.
+    if book.selected {
+        let custom = book.filter != Default::default() && !b.reset;
+        if book.pending.is_none() && !custom {
+            if let Some(page) = book.page.as_ref().filter(|p| {
+                p.page == b.next && book.confirmed_filter.as_ref() == Some(&Default::default())
+            }) {
+                for detail in &page.entries {
+                    b.details.insert(detail.spell.cast_index, detail.clone());
+                }
+                b.next += 1;
+                b.waiting = false;
+            } else if b.waiting {
+                b.failed = true;
+                b.waiting = false;
+            }
+            let pages = book
+                .page
+                .as_ref()
+                .map_or(1, |p| usize::from(p.total).div_ceil(PAGE_SIZE).clamp(1, 32));
+            if !b.failed && usize::from(b.next) < pages && !book.open {
+                b.waiting = link.spellbook_request(default(), b.next);
+                b.failed = !b.waiting;
+                b.reset = false;
+            }
+        }
+        snap.retry = custom || b.failed;
+        if custom {
+            snap.status = tr("Journal filters active").into();
+        } else if b.failed {
+            snap.status = tr("Details unavailable").into();
+        } else if b.waiting || book.pending.is_some() {
+            snap.status = tr("Loading...").into();
+        }
+    }
+    let mut rows: Vec<_> = catalog
+        .catalog
+        .entries()
+        .iter()
+        .filter(|_| catalog.selected)
+        .collect();
+    if rows.is_empty() {
+        rows.extend(b.details.values().map(|d| &d.spell));
+    }
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    let detail = |e: &SpellCatalogEntry| {
+        b.details
+            .get(&e.cast_index)
+            .filter(|d| d.spell.name == e.name)
+    };
+    let mask = |e: &SpellCatalogEntry| detail(e).map_or_else(|| professions(e), |d| d.vocations);
+    // The actor's own catalogue holds only spells of the own vocation.
+    let learners = |e: &SpellCatalogEntry| match (mask(e), own) {
+        (0, Some(own @ 1..=11)) => 1 << (own - 1),
+        (known, _) => known,
+    };
+    let vitals = link.actor_vitals();
+    rows.retain(|e| {
+        if b.filters.available && !affordable(e, vitals.as_ref()) {
+            return false;
+        }
+        b.filters.accepts(
+            e,
+            learners(e),
+            detail(e).map(|d| d.premium),
+            snap.level,
+            snap.vocation,
+        )
+    });
+    let selected = rows
+        .iter()
+        .position(|e| Some(e.cast_index) == b.selection)
+        .unwrap_or_else(|| b.start.min(rows.len().saturating_sub(1)));
+    if let Some(e) = rows.get(selected) {
+        if b.selection.is_none() || b.drawn.is_none() {
+            b.scroll = selected.saturating_sub(2) as f32 * 36.;
+        }
+        b.selection = Some(e.cast_index);
+        snap.selected = b.selection;
+        let mut shown = card(e);
+        let bits = mask(e);
+        if bits != 0 {
+            shown.detail("Vocation", vocations(bits));
+        }
+        if let Some(d) = detail(e) {
+            shown.detail(
+                "Premium",
+                tr(if d.premium { "Yes" } else { "No" }).to_owned(),
+            );
+        }
+        if let Some(info) = book
+            .info
+            .get(&e.cast_index)
+            .or_else(|| catalog.info.get(&e.cast_index))
+        {
+            snap.description = info.description.clone().unwrap_or_default();
+            let times = std::iter::once(info.cooldown_ms)
+                .chain(info.group_cooldowns_ms.iter().map(|(_, ms)| *ms));
+            shown.detail(
+                "Cooldown",
+                times
+                    .map(|ms| format!("{}s", ms as f64 / 1000.))
+                    .collect::<Vec<_>>()
+                    .join(" / "),
+            );
+        }
+        snap.card = shown;
+    }
+    snap.entries = rows.iter().map(|e| listed(e)).collect();
+    snap
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn project(
+    mut c: Commands,
+    mut dock: ResMut<Dock>,
+    owner: NonSend<HostOwner>,
+    s: Res<Skins>,
+    assets: Res<AssetServer>,
+    roots: Query<(Entity, &Overlay)>,
+    positions: Query<&ScrollPosition, With<List>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    guard: ModalGuard,
+    mut focus: ResMut<InputFocus>,
+    search: Query<(), With<Search>>,
+    held: Held,
+) {
+    let root = roots.single().ok().map(|(id, _)| id);
+    let active = dock.generation == Some(owner.generation()) && owner.play.is_some();
+    if !active
+        || root.is_some_and(|id| {
+            guard.allows(id)
+                && keys
+                    .as_ref()
+                    .is_some_and(|k| k.just_pressed(KeyCode::Escape))
+        })
+    {
+        dock.expanded = None;
+    }
+    let Some(b) = dock.expanded.as_mut() else {
+        if let Some(id) = root {
+            c.entity(id).despawn();
+        }
+        return;
+    };
+    let Some(play) = &owner.play else { return };
+    if !held.is_empty() {
+        return;
+    }
+    let movement = root.filter(|id| guard.allows(*id)).and_then(|_| {
+        let k = keys
+            .as_deref()
+            .filter(|k| crate::bevy_shell::input::plain_keys(Some(*k)))?;
+        arrow(k, &mut b.arrow, Instant::now())
+    });
+    if movement.is_none()
+        && b.last
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(250))
+    {
+        return;
+    }
+    b.last = Some(Instant::now());
+    // Opening the list takes the keyboard from the field beside it; later the player may return.
+    if root.is_none() && focus.get().is_some_and(|e| search.contains(e)) {
+        focus.clear();
+    }
+    if b.selection.is_some()
+        && let Ok(pos) = positions.single()
+    {
+        b.scroll = pos.0.y;
+    }
+    if let Some(down) = movement {
+        step(b, down);
+    }
+    let view = snapshot(b, &play.link);
+    if b.drawn.as_ref() == Some(&view) && root.is_some() {
+        return;
+    }
+    let frame = if let Ok((_, layer)) = roots.single() {
+        c.entity(layer.0).despawn_children();
+        layer.0
+    } else {
+        spawn_frame(&mut c, &s)
+    };
+    render(&mut c, &s, &assets, &view, b.scroll, frame);
+    b.drawn = Some(view);
+}
+fn check(
+    c: &mut Commands,
+    s: &Skins,
+    parent: Entity,
+    choice: Choice,
+    caption: &str,
+    active: bool,
+    enabled: bool,
+) {
+    let id = c
+        .spawn((
+            Button,
+            Action::Expanded(choice),
+            TabIndex(0),
+            sheet::named("spells.full.check"),
+        ))
+        .id();
+    if !enabled {
+        c.entity(id).try_insert(bevy::ui::InteractionDisabled);
+    }
+    if active {
+        c.entity(id).try_insert(bevy::ui::Checked);
+    }
+    let indicator = c
+        .spawn(source::checkbox_indicator(if active {
+            s.checked.clone()
+        } else {
+            s.unchecked.clone()
+        }))
+        .id();
+    c.entity(parent).add_child(id);
+    c.entity(id).add_child(indicator);
+    let text = label(c, s, id, caption);
+    if !enabled {
+        c.entity(text)
+            .try_insert(sheet::text_color("spells.option.disabled"));
+    }
+}
+fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
+    let layer = c
+        .spawn((
+            super::super::GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("spell_list"),
+            GlobalZIndex(159),
+            sheet::named("spells.full.overlay"),
+        ))
+        .id();
+    let frame = c
+        .spawn((
+            sheet::background("spells.full"),
+            crate::bevy_shell::window_drag::DraggableDialog,
+            source::frame(s.frame.clone(), [4., 17., 4., 4.]),
+            sheet::named("spells.full"),
+        ))
+        .id();
+    source::dialog_caption(c, frame, tr("Spell List"), s.font.clone());
+    // Frame slices and caption belong to the persistent frame, not the content
+    // replaced on selection or arrival of the next page.
+    let content = container(c, frame, sheet::named("spells.full.content"), 66);
+    c.entity(layer)
+        .try_insert(Overlay(content))
+        .add_child(frame);
+    content
+}
+fn render(
+    c: &mut Commands,
+    s: &Skins,
+    assets: &AssetServer,
+    snap: &Snapshot,
+    y: f32,
+    frame: Entity,
+) {
+    let body = container(c, frame, sheet::named("spells.full.body"), 57);
+    let left = container(c, body, sheet::named("spells.full.left"), 38);
+    let list = container(c, left, sheet::named("spells.full.listing"), 36);
+    c.entity(list)
+        .try_insert((List, ScrollArea, ScrollPosition(Vec2::new(0., y))));
+    scrollbar(c, left, list);
+    if snap.entries.is_empty() {
+        label(
+            c,
+            s,
+            list,
+            if snap.status.is_empty() {
+                tr("No matches")
+            } else {
+                &snap.status
+            },
+        );
+    }
+    for (i, entry) in snap.entries.iter().enumerate() {
+        let selected = Some(entry.0) == snap.selected;
+        let row = entry_row(c, s, assets, list, i, entry, selected);
+        c.entity(row)
+            .try_insert((Button, Action::Expanded(Choice::Select(entry.0))));
+    }
+    let right = container(c, body, sheet::named("spells.full.right"), 57);
+    let detail_panel = container(c, right, sheet::named("spells.full.details_panel"), 66);
+    let details = container(c, detail_panel, sheet::named("spells.full.details"), 66);
+    c.entity(details).try_insert(ScrollArea);
+    if let Some(id) = snap.selected {
+        c.entity(details)
+            .try_insert(super::super::dialog::RememberScroll(
+                "spell-description",
+                id,
+            ));
+    }
+    scrollbar(c, detail_panel, details);
+    {
+        let fields = [
+            "Name",
+            "Formula",
+            "Vocation",
+            "Group",
+            "Type",
+            "Cooldown",
+            "Min Level",
+            "Mana / SP",
+            "Premium",
+            "Description",
+        ];
+        for key in fields {
+            let val = match key {
+                "Name" => snap.card.title.as_str(),
+                "Description" => snap.description.as_str(),
+                _ => snap
+                    .card
+                    .fields
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map_or("", |(_, v)| v.as_str()),
+            };
+            let row = container(c, details, sheet::named("spells.full.fact"), 66);
+            let k = label(
+                c,
+                s,
+                row,
+                &format!(
+                    "{}:",
+                    match key {
+                        "Description" => tr("Description"),
+                        "Min Level" => tr("Level"),
+                        _ => tr(key),
+                    }
+                ),
+            );
+            c.entity(k).try_insert((
+                TextLayout::justify(Justify::Right),
+                sheet::named("spells.full.fact.name"),
+            ));
+            let v = label(
+                c,
+                s,
+                row,
+                if snap.selected.is_none() {
+                    ""
+                } else if val.is_empty() {
+                    "—"
+                } else {
+                    val
+                },
+            );
+            c.entity(v).try_insert((
+                sheet::text_color("spells.full.value"),
+                TextLayout::default(),
+                sheet::named("spells.full.value"),
+            ));
+        }
+    }
+    let filters = container(c, right, sheet::named("spells.full.filters"), 66);
+    let group = |c: &mut Commands, title: &str| {
+        let column = container(c, filters, sheet::named("spells.full.filter_group"), 66);
+        label(c, s, column, title);
+        column
+    };
+    let f = &snap.filters;
+    let any = tr("Any");
+    let families = group(c, tr("Vocation"));
+    for id in [0u8, 4, 2, 8, 6, 10] {
+        check(
+            c,
+            s,
+            families,
+            Choice::Family(id),
+            if id == 0 {
+                any
+            } else {
+                spell_term(SPELLBOOK_VOCATIONS[id as usize])
+            },
+            f.family == id,
+            true,
+        );
+    }
+    let groups = group(c, tr("Group"));
+    for id in 0..=3 {
+        check(
+            c,
+            s,
+            groups,
+            Choice::Group(id),
+            if id == 0 {
+                any
+            } else {
+                spell_term(SPELLBOOK_GROUPS[id as usize])
+            },
+            f.group == id,
+            true,
+        );
+    }
+    let premium = group(c, tr("Premium"));
+    for (p, name) in [
+        (None, any),
+        (Some(false), tr("No")),
+        (Some(true), tr("Yes")),
+    ] {
+        check(
+            c,
+            s,
+            premium,
+            Choice::Premium(p),
+            name,
+            p == f.premium,
+            p.is_none() || snap.premium_available,
+        );
+    }
+    let polish =
+        oteryn_client_ui::localization::current() == oteryn_client_ui::localization::Language::Pl;
+    label(c, s, groups, if polish { "Czary" } else { "Spells" });
+    check(
+        c,
+        s,
+        groups,
+        Choice::Available,
+        if polish { "Dostępne" } else { "Available" },
+        f.available,
+        true,
+    );
+    let footer = container(c, frame, sheet::named("spells.full.footer"), 57);
+    label(c, s, footer, &format!("{}:", tr("Filters")));
+    for (choice, title, hint, enabled, checked) in [
+        (
+            Choice::Level,
+            tr("Level"),
+            if polish {
+                "Ukryj czary wyższych poziomów"
+            } else {
+                "Hide spells for higher exp. levels"
+            },
+            snap.level.is_some() || f.level,
+            f.level,
+        ),
+        (
+            Choice::Mine,
+            tr("Vocation"),
+            if polish {
+                "Ukryj czary innych profesji"
+            } else {
+                "Hide spells for other vocations"
+            },
+            snap.vocation.is_some() || f.mine,
+            f.mine,
+        ),
+    ] {
+        let id = button(c, s, footer, title, Action::Expanded(choice), 64., 20.);
+        c.entity(id)
+            .try_insert(crate::bevy_shell::hints::Hint(hint.into()));
+        if checked {
+            c.entity(id).try_insert(bevy::ui::Checked);
+        }
+        if !enabled {
+            c.entity(id).try_insert(bevy::ui::InteractionDisabled);
+        }
+    }
+    let space = container(c, footer, sheet::named("spells.full.footer.space"), 66);
+    label(c, s, space, &snap.entries.len().to_string());
+    let status = label(c, s, filters, &format!("{} {}", snap.status, f.search));
+    c.entity(status)
+        .try_insert(sheet::named("spells.full.hint"));
+    if snap.retry {
+        button(
+            c,
+            s,
+            footer,
+            tr("Load all"),
+            Action::Expanded(Choice::Retry),
+            92.,
+            20.,
+        );
+    }
+    button(
+        c,
+        s,
+        footer,
+        tr("Reset"),
+        Action::Expanded(Choice::Clear),
+        54.,
+        20.,
+    );
+    button(c, s, footer, tr("Spellbook"), Action::Journal, 96., 20.);
+    button(
+        c,
+        s,
+        footer,
+        tr("Close"),
+        Action::Expanded(Choice::Back),
+        64.,
+        21.,
+    );
+}
+
+#[cfg(test)]
+mod tests;

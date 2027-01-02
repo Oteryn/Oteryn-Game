@@ -1,11 +1,15 @@
 //! The Boss rewards window: which reward a click takes, and what stays when the backpack is full.
-use super::{fill, id, press, reads, typed};
+use super::{super::services::picks::row, id, press, reads, window};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
+        texts,
     },
+};
+use oteryn_protocol_oteryn::boss_encounter::{
+    BOSS_REWARD_EXPIRY_MS, BossRewardChestEntry, COMMAND_TYPE_BOSS_REWARD_OPEN, encode_reward_chest,
 };
 use oteryn_protocol_oteryn::boss_rewards::{
     BossRewardStatus, BrowseReply, BrowseRequest, CAPABILITY_BOSS_REWARDS_V1,
@@ -17,6 +21,11 @@ use oteryn_protocol_oteryn::boss_rewards::{
 use oteryn_session::test_support::wire::{DomainSnapshot, item_view};
 
 const DEATH: [u8; 16] = id(9);
+/// The lists of the bosses and of their rewards.
+const BOSSES: usize = 0;
+const REWARDS: usize = 1;
+/// The rewards expire on 15 January 2027.
+const EXPIRES: u64 = 1_800_000_000_000;
 /// Boss rewards need the item views (4, 6) and the boss encounter (117).
 const CAPABILITIES: [u32; 4] = [4, 6, 117, CAPABILITY_BOSS_REWARDS_V1];
 
@@ -48,7 +57,7 @@ fn answer(
         COMMAND_TYPE_BOSS_REWARD_BROWSE => encode_browse_reply(&BrowseReply {
             status: BossRewardStatus::Ok,
             death: DEATH,
-            expires_at_unix_ms: 1_800_000_000_000,
+            expires_at_unix_ms: EXPIRES,
             rows: chest.iter().copied().map(reward).collect(),
             more: false,
         })
@@ -71,12 +80,23 @@ fn answer(
             chest.remove(0);
             collected(BossRewardStatus::Ok, 1, chest.len())
         }
+        COMMAND_TYPE_BOSS_REWARD_OPEN => encode_reward_chest(
+            EXPIRES - 1,
+            &[BossRewardChestEntry {
+                death: DEATH,
+                boss_key: "oteryn:boss.dragon_lord".into(),
+                minted_at_unix_ms: EXPIRES - BOSS_REWARD_EXPIRY_MS,
+                expires_at_unix_ms: EXPIRES,
+                item_count: 9,
+            }],
+        )
+        .map_err(fault),
         _ => Err("no boss reward command".into()),
     };
     reply.map(Answer::accept)
 }
 
-/// The window with the three rewards of the typed death.
+/// The window with the three rewards of the only boss in its list.
 fn browsed(size: [u32; 2], room: u16) -> TestResult<Played> {
     let inventory =
         item_view::encode_character_inventory(&item_view::CharacterInventory::default())
@@ -102,19 +122,31 @@ fn browsed(size: [u32; 2], room: u16) -> TestResult<Played> {
         Live::play(app).is_some_and(|play| play.link.boss_rewards_panel().selected)
     })?;
     client.press_chord("Ctrl+Shift+1")?;
-    reads(client, "Enter the server death id, then browse")?;
-    fill(client, 0, &typed(DEATH))?;
-    browse(&mut played, &[1, 2, 3])?;
+    reads(client, "Choose a boss, or type the death id and browse")?;
+    reads(client, "9 items")?;
+    // The click on the boss reads its rewards.
+    row(client, BOSSES, "Dragon Lord")?;
+    browse_sent(&mut played)?;
+    listed(&mut played.client, &[1, 2, 3])?;
+    reads(&mut played.client, "Dragon Lord\nExpires: 2027-01-15")?;
     Ok(played)
 }
 
-/// The rewards as the window lists them, from the expiry to the last line.
-fn listed(ordinals: &[u16]) -> String {
-    let rows: String = ordinals
+/// Waits until the window lists these rewards and no other.
+fn listed(client: &mut Client, ordinals: &[u16]) -> TestResult {
+    let wanted: Vec<String> = ordinals
         .iter()
-        .map(|ordinal| format!("#{ordinal}: item 200{ordinal} x3 (name unavailable)\n"))
+        .map(|ordinal| format!("#{ordinal}: item 200{ordinal} x3 (name unavailable)"))
         .collect();
-    format!("Expires: 1800000000000\n{rows}")
+    client.wait(&wanted.join(", "), |app| {
+        let Some(root) = window(app) else {
+            return false;
+        };
+        let text = texts(app.world(), root);
+        let mut rows: Vec<&str> = text.lines().filter(|line| line.starts_with('#')).collect();
+        rows.sort_unstable();
+        rows == wanted
+    })
 }
 
 fn browse_sent(played: &mut Played) -> TestResult {
@@ -130,12 +162,16 @@ fn browse_sent(played: &mut Played) -> TestResult {
 fn browse(played: &mut Played, ordinals: &[u16]) -> TestResult {
     press(&mut played.client, "Browse")?;
     browse_sent(played)?;
-    reads(&mut played.client, &listed(ordinals))
+    listed(&mut played.client, ordinals)
 }
 
-/// Types the number of the second reward and takes it.
+/// Chooses the second reward and takes it.
 fn take_the_second(played: &mut Played) -> TestResult {
-    fill(&mut played.client, 1, "2")?;
+    row(
+        &mut played.client,
+        REWARDS,
+        "#2: item 2002 x3 (name unavailable)",
+    )?;
     press(&mut played.client, "Take item")?;
     let expected = encode_take_request(&TakeRequest {
         death: DEATH,
@@ -161,17 +197,21 @@ fn the_second_reward_is_taken_and_a_full_backpack_keeps_the_list() -> TestResult
             take_the_second(&mut played)?;
             reads(&mut played.client, "Moved 1. 0 remaining.")?;
             // The others stay on the list without another Browse, and the server agrees.
-            reads(&mut played.client, &listed(&[1, 3]))?;
+            listed(&mut played.client, &[1, 3])?;
             assert!(
                 played.unread(COMMAND_TYPE_BOSS_REWARD_BROWSE).is_empty(),
                 "the list was read again"
             );
             browse(&mut played, &[1, 3])?;
-            fill(&mut played.client, 1, "3")?;
+            row(
+                &mut played.client,
+                REWARDS,
+                "#3: item 2003 x3 (name unavailable)",
+            )?;
             press(&mut played.client, "Take item")?;
             played.sent(COMMAND_TYPE_BOSS_REWARD_TAKE)?;
-            let kept = format!("{}There is no room in your backpack", listed(&[1, 3]));
-            reads(&mut played.client, &kept)?;
+            reads(&mut played.client, "There is no room in your backpack")?;
+            listed(&mut played.client, &[1, 3])?;
             assert!(played.unread(COMMAND_TYPE_BOSS_REWARD_TAKE).is_empty());
         }
         Ok(())
@@ -187,10 +227,10 @@ fn collect_all_with_a_partly_full_backpack_lists_the_rest() -> TestResult {
             // The rest of the browsed death is read again.
             browse_sent(&mut played)?;
             reads(&mut played.client, "Moved 1. 2 remaining.")?;
-            reads(&mut played.client, &listed(&[2, 3]))?;
+            listed(&mut played.client, &[2, 3])?;
             collect_all(&mut played)?;
-            let kept = format!("{}There is no room in your backpack", listed(&[2, 3]));
-            reads(&mut played.client, &kept)?;
+            reads(&mut played.client, "There is no room in your backpack")?;
+            listed(&mut played.client, &[2, 3])?;
             assert!(played.unread(COMMAND_TYPE_BOSS_REWARD_BROWSE).is_empty());
         }
         Ok(())

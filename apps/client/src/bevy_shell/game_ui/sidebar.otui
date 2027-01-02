@@ -126,18 +126,16 @@ PhantomMiniWindow
         cell-spacing: 2
 
 // Native OTClient 4.2 window extents, before player overrides.
-NewMainWindow
-  id: quickLoot
-  size: 700 425
+// The imbuing, prey and reward wall windows have the extents of the original client instead.
 NewMainWindow
   id: rewardWall
-  size: 538 522
+  size: 832 331
   Panel
     id: dailyRewardsPanel
-    size: 506 133
+    size: 800 133
     Panel
       id: reward1
-      size: 72 96
+      size: 71 84
       Button
         id: rewardButton1
         size: 66 66
@@ -145,14 +143,11 @@ NewMainWindow
   id: ruleViolation
   size: 400 445
 NewMainWindow
-  id: stash
-  size: 789 544
-NewMainWindow
   id: channels
-  size: 250 285
+  size: 248 288
 NewMainWindow
   id: communication
-  size: 515 410
+  size: 568 400
 NewMainWindow
   id: wheel
   size: 1000 645
@@ -161,19 +156,16 @@ NewMainWindow
   size: 780 537
 NewMainWindow
   id: cyclopedia
-  size: 700 560
+  size: 700 538
 NewMainWindow
   id: market
   size: 1000 645
 NewMainWindow
   id: highscores
-  size: 698 590
-NewMainWindow
-  id: proficiency
-  size: 1000 572
+  size: 700 566
 NewMainWindow
   id: imbuing
-  size: 740 640
+  size: 740 506
 
 // game_battle/battle.otui and the common miniwindow vertical scrollbar.
 VerticalScrollBar < UIScrollBar
@@ -227,7 +219,7 @@ NewMainWindow
   size: 735 575
 NewMainWindow
   id: prey
-  size: 688 520
+  size: 698 563
 
 MiniWindow
   id: analyserSelector
@@ -253,10 +245,10 @@ UIWidget
       anchors.centerIn: parent
 MainWindow
   id: bossWindow
-  size: 700 560
+  size: 700 538
   UIWidget
     id: bossCard
-    size: 163 151
+    size: 159 151
 MiniWindow
   id: analyserWindow
   height: 225
@@ -273,40 +265,10 @@ MiniWindow
     id: gauge
     height: 11
 
-// game_analyser target dialogs, logical sizes after loading the OTUI definitions.
-NewMainWindow
-  id: impactTarget
-  size: 360 134
-NewMainWindow
-  id: lootTarget
-  size: 360 147
-NewMainWindow
-  id: supplyTarget
-  size: 360 147
-NewMainWindow
-  id: xpTarget
-  size: 360 147
-NewMainWindow
-  id: dropTarget
-  size: 360 199
-
 // game_console / console.otui. Minimum sizes, longer translated captions may expand.
-Panel
-  id: cooldownWindow
-  size: 220 28
-  Panel
-    id: contentsPanel2
-    margin-left: 5
-    SpellGroupIcon
-      id: groupIconAttack
-      margin-left: 2
-    SpellGroupIcon
-      id: groupIconHealing
-      margin-left: 3
 UIWidget
   id: SpellGroupIcon
   size: 22 22
-  margin-top: 3
 Panel
   id: consolePanel
   ConsoleTabBarButton
@@ -320,5 +282,5 @@ Panel
     size: 16 16
   TextEdit
     id: consoleTextEdit
-    height: 18
+    height: 16
     margin-bottom: 3

@@ -1,4 +1,4 @@
-//! Server-owned world-event query panel (Ctrl+N).
+//! Server-owned world-event query panel.
 mod input;
 mod protocol;
 mod state;

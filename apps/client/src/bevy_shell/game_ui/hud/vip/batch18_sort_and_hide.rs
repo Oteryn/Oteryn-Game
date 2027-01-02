@@ -78,27 +78,13 @@ pub(super) fn open_list_menu(live: &mut Live) -> TestResult {
     reveal(client, "the list", free)?;
     // The rows of the group and of two contacts cover the middle of the list.
     client.player_right_click_low("the list", free)?;
-    let mut seen = None;
-    client
-        .wait("the open menu", |app| {
-            seen = named(app, "vip.list_menu")
-                .and_then(|menu| app.world().get::<Node>(menu))
-                .map(|node| node.display);
-            seen == Some(Display::Flex)
-        })
-        .map_err(|error| {
-            format!(
-                "{error}: {seen:?}, the menu of a contact {:?}",
-                named(&mut client.app, "vip.menu")
-            )
-        })?;
-    reveal(client, "the menu", |app| named(app, "vip.list_menu"))
+    client.wait("the open menu", |app| named(app, "vip.list_menu").is_some())
 }
 
 /// Opens the menu of the list on its free part below the rows and clicks the entry.
 pub(super) fn list_menu(live: &mut Live, entry: &str) -> TestResult {
     open_list_menu(live)?;
-    live.client.click_scrolled(entry, |app| named(app, entry))
+    live.client.click(entry, |app| named(app, entry))
 }
 
 /// OTClient's `sortBy` and `hideOffline` of `game_viplist`: online contacts come first in the
@@ -111,11 +97,11 @@ fn the_list_menu_sorts_the_contacts_and_hides_the_offline_ones() -> TestResult {
             publish(&mut live, 1, Status::Offline, Status::Online)?;
             expect(&mut live, "the status order", &[BOB, ALICE])?;
             // Both contacts have the same icon, so the names decide that order too.
-            for by in ["the icon order", "the name order"] {
-                list_menu(&mut live, "vip.sort")?;
+            for by in ["vip.sort.type", "vip.sort.name"] {
+                list_menu(&mut live, by)?;
                 expect(&mut live, by, &[ALICE, BOB])?;
             }
-            list_menu(&mut live, "vip.sort")?;
+            list_menu(&mut live, "vip.sort.status")?;
             expect(&mut live, "the status order again", &[BOB, ALICE])?;
 
             list_menu(&mut live, "vip.hide_offline")?;

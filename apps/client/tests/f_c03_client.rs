@@ -5,7 +5,7 @@ use oteryn_session::{read_frame, write_frame};
 use wire::cyclopedia_character::CharacterTab;
 use wire::presentation::{self, PresentationSource};
 
-#[path = "../src/features/0086-house-transfer/tests/refusal_peer.rs"]
+#[path = "../../../crates/client-play/src/features/0086-house-transfer/tests/refusal_peer.rs"]
 mod peer_fixture;
 
 // Captured by the native PostgreSQL swing test using OTERYN_C03_CAPTURE_DIR.
