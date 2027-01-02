@@ -52,11 +52,18 @@ pub(super) fn world(
             region: (7, 130, 122),
             bounds: (33296, 31386, 33300, 31390),
             start: (33155, 31298),
-            expected: vec![ExpectedTile {
-                position: (33298, 31388),
-                ids: vec![9707, 1004, 9996],
-                counted_entry: None,
-            }],
+            expected: vec![
+                ExpectedTile {
+                    position: (33298, 31387),
+                    ids: vec![9700, 2696],
+                    counted_entry: None,
+                },
+                ExpectedTile {
+                    position: (33298, 31388),
+                    ids: vec![9707, 1004, 9996],
+                    counted_entry: None,
+                },
+            ],
         });
         crops.push(NativeCrop {
             bytes: include_bytes!(concat!(
@@ -148,34 +155,6 @@ pub(super) fn world(
         });
     }
     let appearances: &[u16] = if curos {
-        crops.push(NativeCrop {
-            bytes: include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../content/world/placements/region-z07-x130-y122.b3"
-            )),
-            region: (7, 130, 122),
-            bounds: (33296, 31386, 33300, 31390),
-            start: (33155, 31298),
-            expected: vec![ExpectedTile {
-                position: (33298, 31388),
-                ids: vec![9707, 1004, 9996],
-                counted_entry: None,
-            }],
-        });
-        crops.push(NativeCrop {
-            bytes: include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../content/world/placements/region-z07-x129-y122.b3"
-            )),
-            region: (7, 129, 122),
-            bounds: (33137, 31274, 33141, 31278),
-            start: (33155, 31298),
-            expected: vec![ExpectedTile {
-                position: (33139, 31276),
-                ids: vec![231],
-                counted_entry: None,
-            }],
-        });
         &[10187, 6259, 3145, 3146]
     } else {
         &[10187]
@@ -601,10 +580,25 @@ pub(super) async fn exercise_curos(
     );
     assert_eq!(stage(h, QUESTLINE).await?, Some(5));
     assert_eq!(carried(h, 10217).await?, 1);
+    // At stage five "mission" opens Curos' daily offer, without a second tome.
+    let (offer, _) = grant(owner, admitted, curos, "l2-alliance-finish").await?;
+    assert_eq!(offer, NpcIntentDisposition::Ok);
+    let transitions: Vec<String> = sqlx::query_scalar(
+        "SELECT transition_key FROM game_character_quest_receipts
+         WHERE transition_key IN ('oteryn:quest-reward/l2-alliance-finish',
+                                  'oteryn:quest-reward/alliance-offer')
+         ORDER BY committed_character_revision",
+    )
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(
-        grant(owner, admitted, curos, "l2-alliance-finish").await?.0,
-        NpcIntentDisposition::Rejected
+        transitions,
+        [
+            "oteryn:quest-reward/l2-alliance-finish",
+            "oteryn:quest-reward/alliance-offer"
+        ]
     );
+    assert_eq!(stage(h, QUESTLINE).await?, Some(5));
     assert_eq!(carried(h, 10217).await?, 1);
     let completed: bool = sqlx::query_scalar(
         "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1",

@@ -430,9 +430,9 @@ pub(super) async fn exercise(
         );
     }
     assert_eq!(state(pool, letter).await?, carried);
-    // A move onto the far mailbox is out of reach; an unknown addressee keeps the letter.
+    // A move sixteen tiles or more away is out of reach; an unknown addressee keeps the letter.
     assert_eq!(
-        owner.move_loop_item(actor, command(503), to(10)).await,
+        owner.move_loop_item(actor, command(503), to(30)).await,
         LoopMoveResult::TooFar
     );
     set_text(pool, letter, "Nobody Of That Name").await?;

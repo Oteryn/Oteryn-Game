@@ -1830,9 +1830,14 @@ class QuestRewards(unittest.TestCase):
             revision = (
                 "201189f871d23597b82caf88fd611454a2ddefb8" if new_source else q.PIN
             )
-            self.assertTrue(
-                callback["sources"][0].startswith(f"crystal:{revision}:"), key
-            )
+            sources = callback["sources"]
+            if key in {"deepling-helmet", "m36-rock-steady-weapon"}:
+                self.assertEqual(sources[0], "https://tibia.fandom.com/wiki/Spolium_Profundis")
+                self.assertEqual(callback["achievement"], "oteryn:achievement/spolium_profundis")
+                self.assertTrue(callback["achievement_requires_full_outfit"])
+                self.assertEqual(callback["forbids_addons"], [callback["outfit"]])
+                sources = sources[1:]
+            self.assertTrue(sources[0].startswith(f"crystal:{revision}:"), key)
 
     def test_l1_handins_take_the_crest_and_keep_exclusive_sides(self):
         callbacks = {c["key"].split("/")[-1]: c for c in self.callbacks["callbacks"]}

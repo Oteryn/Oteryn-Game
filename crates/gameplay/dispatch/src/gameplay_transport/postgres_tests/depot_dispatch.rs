@@ -1052,7 +1052,7 @@ fn scenario_with_premium(
                 });
             let bag = ordinal == 0
                 || (ground_container && ordinal <= 2)
-                || (contents && ordinal == 2)
+                || ((contents || mode == Mode::StashStackMaximum) && ordinal == 2)
                 || (batch && ordinal == 1)
                 || (mode == Mode::MailPostCapacity && ordinal == 4)
                 || (managed && ordinal == 2);

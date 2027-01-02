@@ -1,0 +1,17 @@
+{
+  "id": 806,
+  "name": "NPC_SALE_STOCK_V1",
+  "constant": "trade_details::CAPABILITY_NPC_SALE_STOCK_V1",
+  "requires": [
+    501
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

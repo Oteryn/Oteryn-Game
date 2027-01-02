@@ -2,7 +2,21 @@ use super::*;
 
 #[test]
 fn layer_knob_moves_with_every_floor() -> TestResult {
+    knob_follows(false, |floor| px(f32::from(floor) * (TRACK - 5.) / 15.))?;
+    // Beside the original floor strip the pointer moves four pixels a floor along the scale.
+    knob_follows(true, |floor| px(44. + 4. * f32::from(floor)))
+}
+
+fn knob_follows(strip: bool, knob: fn(i16) -> Val) -> TestResult {
     let mut app = fixture()?;
+    if strip {
+        app.insert_resource(art::MapStrips {
+            time: Some(default()),
+            floors: Some(default()),
+        });
+        app.world_mut().resource_mut::<State>().generation = None;
+        app.update();
+    }
     let mut shown = |step: Option<&str>| -> Result<(i16, Val), Box<dyn std::error::Error>> {
         if let Some(step) = step {
             activate(&mut app, step)?;
@@ -17,7 +31,6 @@ fn layer_knob_moves_with_every_floor() -> TestResult {
             .top;
         Ok((floor, top))
     };
-    let knob = |floor: i16| px(f32::from(floor) * (TRACK - 5.) / 15.);
     let (floor, top) = shown(None)?;
     assert_eq!(top, knob(floor));
     let (deeper, top) = shown(Some("Floor down"))?;
@@ -71,5 +84,25 @@ fn atlas_tracks_selected_floor_and_clock() -> TestResult {
                 .any(|(s, _, n)| matches!(s, Strip::Day(true)) && n.width == px(width))
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_floor_below_zero_has_its_own_place_on_the_scale() -> TestResult {
+    let mut app = fixture()?;
+    let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), -7, &[])?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view = view;
+    app.update();
+    let world = app.world_mut();
+    let top = world
+        .query_filtered::<&Node, With<LayerKnob>>()
+        .single(world)?
+        .top;
+    assert_eq!(top, px(7. * (TRACK - 5.) / 15.));
     Ok(())
 }

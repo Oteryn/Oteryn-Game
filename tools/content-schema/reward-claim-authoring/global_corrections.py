@@ -56,14 +56,6 @@ BY_PILOT = {pilot: (unique, position, source, target)
 # https://tibia.fandom.com/wiki/Giant_Smithhammer (itemid 3208).
 BY_PILOT['canary:reward-claim/quest/u7_6/explorer_society/giant_smith_hammer/hammer'] = (
     6078, {'x': 32776, 'y': 32253, 'z': 8}, [[12510, 1]], [[3208, 1]])
-# Crystal UID -> (project position, donor reward, Global reward) of chests whose two claims
-# Global fills the other way round: https://tibia.fandom.com/wiki/Crystal_Wand_Quest/Spoiler
-# puts the wand in the right chest and the bag with the damaged wand and the letter in the
-# left one. The canonical claims already hold these rewards.
-PLACED = {
-    6124: ({'x': 32479, 'y': 31611, 'z': 15}, [[3068, 1]], [[11609, 1], [2835, 1]]),
-    6125: ({'x': 32481, 'y': 31611, 'z': 15}, [[11609, 1]], [[3068, 1]]),
-}
 # Canonical container contents (charges already normalized to one instance).
 CANONICAL = {
     'canary:reward-claim/quest/key/id4502': (
@@ -132,12 +124,9 @@ def correct_written_text(pilot, reward):
 
 def source_reward(unique, position, pairs):
     """Global reward of one Crystal chest table entry; other entries pass through."""
-    if unique in PLACED:
-        expected_position, source, target = PLACED[unique]
-    elif unique in CORRECTIONS:
-        _, expected_position, source, target = CORRECTIONS[unique]
-    else:
+    if unique not in CORRECTIONS:
         return pairs
+    _, expected_position, source, target = CORRECTIONS[unique]
     if position != expected_position or [list(pair) for pair in pairs] != source:
         raise ValueError(f'GLOBAL_CORRECTION_SOURCE_DRIFT {unique}')
     return copy.deepcopy(target)

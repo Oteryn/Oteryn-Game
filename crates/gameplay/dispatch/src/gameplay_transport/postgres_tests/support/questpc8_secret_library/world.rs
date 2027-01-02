@@ -8,21 +8,21 @@ pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
     data.manifest.palette.clear();
-    for (index, appearance) in [351, 4527, 23881, 25051].into_iter().enumerate() {
-        let ground = appearance != 25051;
+    for (index, appearance) in [351, 4527, 23881, 25051, 13692].into_iter().enumerate() {
+        let kind = match appearance {
+            25051 => bundle::TerrainKind::Common,
+            13692 => bundle::TerrainKind::Field,
+            _ => bundle::TerrainKind::Ground,
+        };
         data.manifest.palette.push(bundle::PaletteEntry {
             key: format!("oteryn:terrain.tibia.i{appearance}"),
             family: bundle::Family::Terrain,
             id: u32::try_from(index)?,
             terrain: Some(bundle::Terrain {
                 blocks_projectile: None,
-                kind: if ground {
-                    bundle::TerrainKind::Ground
-                } else {
-                    bundle::TerrainKind::Common
-                },
-                walkable: ground.then_some(true),
-                ground_speed: ground.then_some(150),
+                walkable: (kind != bundle::TerrainKind::Common).then_some(true),
+                ground_speed: (kind == bundle::TerrainKind::Ground).then_some(150),
+                kind,
             }),
         });
     }
@@ -58,9 +58,15 @@ pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
                     depth: 0,
                     attrs: Default::default(),
                 }];
-                if (floor, x, y) == (-10, 32808, 32765) {
+                // The fiddle and temple selectors both target ordinal one above the ground.
+                let object = match (floor, x, y) {
+                    (-10, 32808, 32765) => Some(3),
+                    (-14, 33525, 31464) => Some(4),
+                    _ => None,
+                };
+                if let Some(palette) = object {
                     items.push(sector::Item {
-                        palette: 3,
+                        palette,
                         depth: 0,
                         attrs: Default::default(),
                     });

@@ -1,4 +1,4 @@
-//! Vertical synchronisation and the frame limit of a window in the background.
+//! Vertical synchronisation and the frame limit of a minimised window.
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     owner::HostOwner,
@@ -20,7 +20,7 @@ fn window(app: &mut App) -> TestResult<Mut<'_, Window>> {
 }
 
 #[test]
-fn the_background_limit_paces_the_client_once_its_window_loses_the_focus() -> TestResult {
+fn the_background_limit_paces_only_a_minimised_window() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         client.open_options(&GRAPHICS)?;
@@ -32,7 +32,17 @@ fn the_background_limit_paces_the_client_once_its_window_loses_the_focus() -> Te
         assert_eq!(limits.background_fps, 1);
         assert_ne!(limits.foreground_fps, 1);
 
+        // The player still looks at the map behind another window.
         window(&mut client.app)?.focused = false;
+        let start = Instant::now();
+        for _ in 0..3 {
+            client.app.update();
+        }
+        assert!(start.elapsed() < Duration::from_secs(1));
+
+        window(&mut client.app)?
+            .resolution
+            .set_physical_resolution(0, 0);
         let start = Instant::now();
         for _ in 0..3 {
             client.app.update();

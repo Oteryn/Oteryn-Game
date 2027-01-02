@@ -128,8 +128,8 @@ async fn scenario() -> TestResult {
     })
     .await?;
     let unlock_feedback = link.appearance_panel().feedback;
-    assert!(unlock_feedback.contains("Unlocked addon:"));
-    assert!(unlock_feedback.contains(MOUNT));
+    assert!(unlock_feedback.contains("(Addon "));
+    assert!(unlock_feedback.contains("You have unlocked 'War Bear'"));
 
     for (field, value) in [
         (0, selection.outfit_key.clone()),

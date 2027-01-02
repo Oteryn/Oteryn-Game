@@ -215,6 +215,9 @@ fn campaign(soul: bool, name: &'static str) -> TestResult {
                 .ok_or("campaign capabilities")?;
         prepare_player(&h, &owner, &mut admitted, 1999).await?;
         grant_access(&h, &owner, &mut admitted, soul).await?;
+        if !soul {
+            import_area_charges(&h, fights.first().ok_or("first fight")?.boss).await?;
+        }
 
         let mut panel = BossEncounterPanel {
             selected: true,

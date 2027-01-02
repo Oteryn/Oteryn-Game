@@ -142,6 +142,35 @@ pub fn loot_bonus_percent(points: u32, mastered: bool) -> u16 {
     };
     base.min(u32::from(u16::MAX - 25)) as u16 + if mastered { 25 } else { 0 }
 }
+pub const BOOSTED_EQUIPMENT_BONUS: u16 = 250;
+
+/// Find the first attainable increase using the same rounding as the reward.
+pub fn next_loot_bonus(base: u16) -> Option<(u32, u16)> {
+    let (mut low, mut high) = (0, u32::MAX);
+    if loot_bonus_percent(high, false) <= base {
+        return None;
+    }
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if loot_bonus_percent(mid, false) <= base {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    Some((low, loot_bonus_percent(low, false)))
+}
+
+#[test]
+fn next_bonus_follows_all_three_reward_bands() {
+    for (points, threshold) in [(0, 10), (250, 270), (1250, 1275)] {
+        let base = loot_bonus_percent(points, false);
+        assert_eq!(next_loot_bonus(base), Some((threshold, base + 1)));
+        assert_eq!(loot_bonus_percent(threshold - 1, false), base);
+    }
+    assert_eq!(next_loot_bonus(loot_bonus_percent(u32::MAX, false)), None);
+}
+
 /// Crystal io_bosstiary.cpp:311-315, player.hpp:1881: initial removal counter is one.
 pub const fn remove_fee(removals: u8) -> u64 {
     if removals < 2 {

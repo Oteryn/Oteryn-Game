@@ -4,7 +4,7 @@ use crate::bevy_shell::click_harness::{Client, SIZES, options_page::named, scena
 use oteryn_client_ui::chat::ComposerMode;
 
 fn hidden(app: &mut App) -> bool {
-    named(app, "diagnostics.overlay")
+    named(app, "diagnostics.overlay_panel")
         .and_then(|overlay| app.world().get::<Node>(overlay))
         .is_some_and(|node| node.display == Display::None)
 }

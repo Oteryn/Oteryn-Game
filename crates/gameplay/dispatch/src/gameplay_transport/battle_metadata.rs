@@ -11,8 +11,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         refs: &[EntityRef],
+        include_summons: bool,
     ) -> Option<Vec<u8>> {
-        self.combat().battle_metadata_page(admitted, refs).await
+        self.combat()
+            .battle_metadata_page(admitted, refs, include_summons)
+            .await
     }
 }
 macro_rules! authority_methods {
@@ -21,6 +24,7 @@ macro_rules! authority_methods {
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
             _refs: &[oteryn_protocol_oteryn::world_spatial_entities::EntityRef],
+            _include_summons: bool,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { None }
         }
@@ -33,8 +37,10 @@ macro_rules! composed_methods {
             &self,
             admitted: connection::AdmittedSession,
             refs: &[oteryn_protocol_oteryn::world_spatial_entities::EntityRef],
+            include_summons: bool,
         ) -> Option<Vec<u8>> {
-            self.battle_metadata_page(admitted, refs).await
+            self.battle_metadata_page(admitted, refs, include_summons)
+                .await
         }
     };
 }

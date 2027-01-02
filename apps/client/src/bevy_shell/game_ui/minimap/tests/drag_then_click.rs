@@ -24,9 +24,12 @@ fn move_to(app: &mut App, window: Entity, point: Vec2) -> TestResult {
     Ok(())
 }
 fn left(app: &mut App, window: Entity, state: ButtonState) {
+    button(app, window, MouseButton::Left, state);
+}
+fn button(app: &mut App, window: Entity, button: MouseButton, state: ButtonState) {
     app.world_mut()
         .write_message(WindowEvent::MouseButtonInput(MouseButtonInput {
-            button: MouseButton::Left,
+            button,
             state,
             window,
         }));
@@ -93,10 +96,15 @@ fn a_click_after_a_minimap_drag_walks_to_the_tile_now_under_the_pointer() -> Tes
     move_to(&mut app, window, centre)?;
     left(&mut app, window, ButtonState::Pressed);
     move_to(&mut app, window, dragged)?;
+    // The other button in the middle of the pan does not make a click of it.
+    button(&mut app, window, MouseButton::Right, ButtonState::Pressed);
     left(&mut app, window, ButtonState::Released);
     let early = sent(&mut app, &mut commands)?;
     assert!(early.is_empty(), "the drag walked: {early:?}");
     assert_eq!(camera(&app)?, (110, 200, 7, 1, false));
+    // Released beside the map, so its menu stays closed.
+    move_to(&mut app, window, Vec2::splat(5.))?;
+    button(&mut app, window, MouseButton::Right, ButtonState::Released);
 
     move_to(&mut app, window, centre)?;
     left(&mut app, window, ButtonState::Pressed);

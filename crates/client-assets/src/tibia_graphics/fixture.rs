@@ -49,6 +49,30 @@ pub fn write(dir: &Path) -> std::io::Result<GraphicsPins> {
     Ok(pins)
 }
 
+/// Writes the entries of the generated bundle into `dir` as files and returns their pins.
+pub fn write_folder(dir: &Path) -> std::io::Result<GraphicsPins> {
+    let (_, pins) = bundle()?;
+    let (fonts, flags) = (dir.join("fonts"), dir.join("images/creatures/hud/flags"));
+    std::fs::create_dir_all(&fonts)?;
+    std::fs::create_dir_all(&flags)?;
+    std::fs::write(fonts.join("Verdana10px.fnt"), font_metrics())?;
+    std::fs::write(fonts.join("Verdana10px.png"), font_page()?)?;
+    for (name, strip) in [
+        (
+            "playerkiller.png",
+            strip(|index| icon_color(true, index), SKULL_ICONS)?,
+        ),
+        (
+            "party.png",
+            strip(|index| icon_color(false, index), SHIELD_ICONS)?,
+        ),
+        ("guild.png", strip(guild_color, GUILD_ICONS)?),
+    ] {
+        std::fs::write(flags.join(name), strip)?;
+    }
+    Ok(pins)
+}
+
 /// The generated bundle and its entry pins.
 pub fn bundle() -> std::io::Result<(Vec<u8>, GraphicsPins)> {
     let metrics = font_metrics();

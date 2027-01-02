@@ -315,6 +315,8 @@ class QuestPc7QuestRewards(unittest.TestCase):
             if r["quest"] == programme.QUEST
         }
 
+        questline = "oteryn:quest-progress/quest/u12_20/grave_danger/questline"
+
         def matching(position, tracks):
             return [
                 name
@@ -364,14 +366,15 @@ class QuestPc7QuestRewards(unittest.TestCase):
                     tracks = {
                         programme.TRACK: 1,
                         programme.VISITS: 12,
-                        # An absent questline reads its declared start.
-                        "oteryn:quest-progress/quest/u12_20/grave_danger/questline": 0,
                         programme.PASSAGES: stage,
+                        questline: 0 if stage < 5 else 2,
                         **{programme.counter(i): d for i, d in zip(members, dead)},
                     }
                     found = matching(site, tracks)
                     self.assertEqual(len(found), 1, found)
                     row = rows[found[0]]
+                    if stage < 5:
+                        self.assertFalse(matching(site, {**tracks, questline: 2}))
                     if all(dead):
                         passage = rows[left[stage]]
                         self.assertEqual(found[0], f"onward-{stage}")
@@ -393,11 +396,8 @@ class QuestPc7QuestRewards(unittest.TestCase):
                         self.assertNotIn("state_ops", row)
                         self.assertFalse(row.get("completes"))
         for index, (_, grave, *_) in enumerate(programme.GRAVES):
-            tracks = {
-                programme.TRACK: 1,
-                programme.VISITS: index,
-                "oteryn:quest-progress/quest/u12_20/grave_danger/questline": 0,
-            }
+            tracks = {programme.TRACK: 1, programme.VISITS: index, questline: 0}
+            self.assertFalse(matching(grave, {**tracks, questline: 2}))
             self.assertEqual(matching(grave, tracks), [f"survey-{index}"])
 
     def test_hero_selected_bindings_exist_in_unchanged_source_map(self):
@@ -453,7 +453,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
             (construct["counter"], construct["required"]),
         )
 
-    def test_maxxen_chest_hands_out_one_filled_bag(self):
+    def test_maxxen_chest_mints_one_bag_with_separate_crystal_rewards(self):
         callbacks = json.loads(
             self.outputs["content/quests/questpc7-world-callbacks.json"]
         )["callbacks"]
@@ -462,8 +462,9 @@ class QuestPc7QuestRewards(unittest.TestCase):
             for row in callbacks
             if row["key"] == "oteryn:quest-callback/questpc7-hero-reward"
         )
+        # The final authored correction matches questpc7_hero_fixtures::reward_quantities.
+        self.assertEqual((reward["item"], reward["count"]), ("oteryn:item.tibia.i2853", 1))
         self.assertNotIn("backpack_outputs", reward)
-        self.assertEqual(reward["item"], "oteryn:item.tibia.i2853")
         outputs = [(row["item"], row["count"]) for row in reward["contents"]]
         self.assertEqual(
             outputs,
@@ -471,10 +472,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
                 (f"oteryn:item.tibia.i{item}", count)
                 for item, count in [
                     (21897, 1),
-                    (21203, 1),
-                    (21203, 1),
-                    (21203, 1),
-                    (21203, 1),
+                    *[(21203, 1)] * 4,
                     (3035, 5),
                     (836, 1),
                 ]
@@ -755,18 +753,21 @@ class QuestPc7QuestRewards(unittest.TestCase):
             (q.ROOT / "content/world/placements/index.json").read_bytes()
         )["palette"]
         for floor in [9, 10, 11]:
-            region = codec.decode_region(
-                (
-                    q.ROOT / f"content/world/placements/region-z{floor:02}-x125-y121.b3"
-                ).read_bytes()
-            )
+            regions = {(125, 121)}
+            for callback in rows:
+                position = callback["selector"]["position"]
+                if position["floor"] == -floor:
+                    regions.add((position["x"] // 256, position["y"] // 256))
             tiles = {
                 (x, y): [
                     (palette[p]["source_item_id"], attrs)
                     for p, depth, attrs in entries
                     if not depth
                 ]
-                for _, cells in region[3]
+                for rx, ry in regions
+                for _, cells in codec.decode_region(
+                    (q.ROOT / f"content/world/placements/region-z{floor:02}-x{rx}-y{ry}.b3").read_bytes()
+                )[3]
                 for x, y, _, _, _, entries in cells
             }
             self.assertEqual(sum(i == 5770 for i, _ in tiles[(32157, 31125)]), 1)
@@ -778,10 +779,6 @@ class QuestPc7QuestRewards(unittest.TestCase):
             )
             for callback in rows:
                 position = callback["selector"]["position"]
-                # The bone pile of the hoist plan lies one region further south.
-                if position["y"] >> 8 != 121:
-                    self.assertEqual(callback["selector"]["appearance"], 4285)
-                    continue
                 if position["floor"] == -floor:
                     self.assertIn(
                         callback["selector"]["appearance"],

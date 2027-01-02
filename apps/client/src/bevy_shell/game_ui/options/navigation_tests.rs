@@ -181,6 +181,20 @@ fn a_hotkey_options_request_turns_the_open_options_to_the_hotkey_page()
 }
 
 #[test]
+fn a_key_the_closed_options_waited_for_is_not_waited_for_again()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = options_page(Page::GeneralHotkeys)?;
+    app.world_mut().resource_mut::<OptionsState>().binding = Some("0165-hireling-open");
+    app.update();
+    app.world_mut().non_send_mut::<HostOwner>().cancel();
+    app.update();
+    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    app.update();
+    assert_eq!(app.world().resource::<OptionsState>().binding, None);
+    Ok(())
+}
+
+#[test]
 fn typing_an_action_name_filters_the_general_hotkey_list() -> Result<(), Box<dyn std::error::Error>>
 {
     let mut app = options_page(Page::GeneralHotkeys)?;
@@ -207,6 +221,35 @@ fn typing_an_action_name_filters_the_general_hotkey_list() -> Result<(), Box<dyn
         .collect::<Vec<_>>();
     assert!(visible.contains(&"0165-hireling-open"));
     assert!(visible.iter().all(|id| id.contains("hireling")));
+    Ok(())
+}
+
+/// "What is on F10?" finds the action of that key.
+#[test]
+fn typing_a_key_filters_the_general_hotkey_list() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = options_page(Page::GeneralHotkeys)?;
+    let search = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(e, name)| (name.as_str() == "hotkeys.binding.search").then_some(e))
+        .ok_or("search field missing")?;
+    app.world_mut()
+        .get_mut::<bevy::text::EditableText>(search)
+        .ok_or("search text")?
+        .editor_mut()
+        .set_text("ctrl+shift+s");
+    app.update();
+    let visible = app
+        .world_mut()
+        .query::<(&keys::Action, &Node)>()
+        .iter(app.world())
+        .filter_map(|(action, node)| match action {
+            keys::Action::Pick(id) if node.display != Display::None => Some(*id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(visible, ["0154-store-open"]);
     Ok(())
 }
 
@@ -479,7 +522,7 @@ fn every_option_is_reachable_through_the_navigation() -> Result<(), Box<dyn std:
                 .world_mut()
                 .query::<&Text>()
                 .iter(app.world())
-                .any(|text| text.0 == "Hotkeys — key | action | text");
+                .any(|text| text.0 == "Current hotkeys:");
         }
     }
     // Every row table, whether or not the navigation still lists its page.
@@ -511,10 +554,8 @@ fn every_option_is_reachable_through_the_navigation() -> Result<(), Box<dyn std:
         }
     }
     assert!(custom_editor, "the custom hotkey editor is on no page");
-    let mut listed = crate::play::preference_bindings()
-        .map_err(|error| error.to_string())?
+    let mut listed = keys::keyboard_bindings()
         .into_iter()
-        .filter(|binding| !binding.default_chord.starts_with("MOUSE"))
         .map(|binding| binding.id)
         .collect::<Vec<_>>();
     listed.sort_unstable();
@@ -600,7 +641,8 @@ fn a_line_separates_the_footer_from_the_page() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn cancel_keeps_the_saved_checkbox_and_drops_the_edit() -> Result<(), Box<dyn std::error::Error>> {
+fn a_checkbox_takes_effect_at_once_and_stays_after_cancel() -> Result<(), Box<dyn std::error::Error>>
+{
     fn find(
         app: &mut App,
         wanted: fn(&Control) -> bool,
@@ -637,14 +679,14 @@ fn cancel_keeps_the_saved_checkbox_and_drops_the_edit() -> Result<(), Box<dyn st
     app.update();
     assert_eq!(dialog(&mut app)?, Display::None);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    assert!(owner.settings.preferences.console.visible[0]);
+    assert!(!owner.settings.preferences.console.visible[0]);
     owner.open_graphics();
     app.update();
     app.update();
     assert_eq!(dialog(&mut app)?, Display::Flex);
     assert!(
-        find(&mut app, local_speech)?.1,
-        "the saved choice is shown again"
+        !find(&mut app, local_speech)?.1,
+        "the new choice is shown again"
     );
     Ok(())
 }

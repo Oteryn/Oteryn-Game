@@ -55,6 +55,10 @@ pub(crate) fn apply_page_result(p: &mut AchievementsPanel, wanted: u32, response
             } else {
                 None
             };
+            if p.error.is_some() {
+                // Previous and Next ask the server again unless a full list is shown.
+                p.catalog.enabled = false;
+            }
             p.page = Some(page.clone());
             return;
         }

@@ -51,6 +51,7 @@ pub struct HighscoresQuery {
     pub world: Option<crate::WorldId>,
     /// Opt in to the World echo and stored own-page metadata (legacy replies stay unchanged).
     pub details: bool,
+    pub page_count: bool,
     pub category: u32,
     /// 0 all, 1 knight, 2 paladin, 3 sorcerer, 4 druid, 5 monk (base vocation).
     pub vocation: u32,
@@ -76,6 +77,7 @@ pub struct HighscoresResult {
     pub world: Option<crate::WorldId>,
     /// Page of the asking character in the selected stored list, independent of global rank.
     pub own_page: Option<u32>,
+    pub total_pages: Option<u32>,
     pub category: u32,
     pub snapshot_id: u64,
     /// Unix milliseconds from the persisted snapshot cut, not client time or authority.
@@ -148,6 +150,15 @@ fn check_result(result: &HighscoresResult) -> WireResult<()> {
     {
         return malformed();
     }
+    if let Some(total) = result.total_pages
+        && (!(1..=MAX_LIST_PAGE).contains(&total)
+            || result.has_more != (result.page < total)
+            || result.own_page.is_some_and(|page| page > total)
+            || (result.page > total && !result.rows.is_empty())
+            || (total > 1 && result.page == total && result.rows.is_empty()))
+    {
+        return malformed();
+    }
     result.rows.iter().try_for_each(check_row)?;
     if let Some(own_row) = &result.own_row {
         check_row(own_row)?;
@@ -166,6 +177,7 @@ pub fn encode_highscores_query(query: HighscoresQuery) -> WireResult<Vec<u8>> {
         push_message_field(&mut output, 5, world.as_bytes());
     }
     push_nonzero_varint_field(&mut output, 6, u64::from(query.details));
+    push_nonzero_varint_field(&mut output, 7, u64::from(query.page_count));
     Ok(output)
 }
 
@@ -175,6 +187,7 @@ pub fn decode_highscores_query(payload: &[u8]) -> WireResult<HighscoresQuery> {
     }
     let mut cursor = 0;
     let (mut category, mut vocation, mut page, mut snapshot_id) = (None, None, None, None);
+    let mut page_count = None;
     let (mut world, mut details) = (None, None);
     while cursor < payload.len() {
         match read_varint(payload, &mut cursor)? {
@@ -187,6 +200,13 @@ pub fn decode_highscores_query(payload: &[u8]) -> WireResult<HighscoresQuery> {
                 crate::WorldId::decode(read_bytes(payload, &mut cursor)?)
                     .map_err(|_| HighscoresWireError::Malformed)?,
             )?,
+            0x38 => {
+                let value = read_varint(payload, &mut cursor)?;
+                if value > 1 {
+                    return malformed();
+                }
+                set_once(&mut page_count, value == 1)?;
+            }
             0x30 => {
                 let value = read_varint(payload, &mut cursor)?;
                 if value > 1 {
@@ -200,6 +220,7 @@ pub fn decode_highscores_query(payload: &[u8]) -> WireResult<HighscoresQuery> {
     let query = HighscoresQuery {
         world,
         details: details.unwrap_or(false),
+        page_count: page_count.unwrap_or(false),
         category: category.unwrap_or(0),
         vocation: vocation.unwrap_or(0),
         page: page.unwrap_or(0),
@@ -238,6 +259,9 @@ pub fn encode_highscores_result(result: &HighscoresResult) -> WireResult<Vec<u8>
     }
     if let Some(world) = result.world {
         push_message_field(&mut output, 9, world.as_bytes());
+    }
+    if let Some(total) = result.total_pages {
+        push_nonzero_varint_field(&mut output, 10, u64::from(total));
     }
     Ok(output)
 }
@@ -294,6 +318,7 @@ pub fn decode_highscores_result(payload: &[u8]) -> WireResult<HighscoresResult> 
         (None, None, None, None, None);
     let mut rows = Vec::new();
     let mut own_row = None;
+    let mut total_pages = None;
     let (mut own_page, mut world) = (None, None);
     while cursor < payload.len() {
         match read_varint(payload, &mut cursor)? {
@@ -316,6 +341,7 @@ pub fn decode_highscores_result(payload: &[u8]) -> WireResult<HighscoresResult> 
                 rows.push(decode_row(read_bytes(payload, &mut cursor)?)?);
             }
             0x3a => set_once(&mut own_row, decode_row(read_bytes(payload, &mut cursor)?)?)?,
+            0x50 => set_once(&mut total_pages, read_uint32(payload, &mut cursor)?)?,
             0x40 => set_once(&mut own_page, read_uint32(payload, &mut cursor)?)?,
             0x4a => set_once(
                 &mut world,
@@ -327,6 +353,7 @@ pub fn decode_highscores_result(payload: &[u8]) -> WireResult<HighscoresResult> 
     }
     let result = HighscoresResult {
         world,
+        total_pages,
         own_page,
         category: category.unwrap_or(0),
         snapshot_id: snapshot_id.unwrap_or(0),

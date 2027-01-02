@@ -33,7 +33,7 @@
 //!   ([`QualifiedSpellTile::source_step`] is `None`).
 //!
 //! A tile is **unknown** (`SpellTileLookupError::Unknown`, so a cast or attack on it is refused)
-//! when one of its top-level entries has no source id, when it holds a pickupable entry or a
+//! when one of its top-level entries has no source id, when it holds a removable pickup or a
 //! usable door (state the Channel changes at runtime, as mutable placements of the source world
 //! are unknown), or when the boot did not visit it. A position without a bundle tile is absent.
 //!
@@ -232,7 +232,9 @@ impl SpellTilesBuilder {
                     known = false;
                     break;
                 };
-                if facts.pickupable {
+                // A unique placement cannot be picked up or pushed, even when
+                // its underlying Item type is portable (overlay::pickup).
+                if facts.pickupable && entry.attrs.unique.unwrap_or_default() == 0 {
                     known = false;
                     break;
                 }
@@ -324,6 +326,7 @@ pub mod tests {
     use crate::map::boot::{BootPins, BundleWorld, boot};
     use std::num::NonZeroU32;
 
+    mod bound_pickup;
     pub mod movement_arena;
     pub mod vertical_movement;
     mod admit_cap_2 {

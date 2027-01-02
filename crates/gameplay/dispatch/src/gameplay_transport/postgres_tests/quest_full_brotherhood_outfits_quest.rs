@@ -269,6 +269,13 @@ async fn exercise(h: &Harness) -> TestResult {
     }
     let mut parent = Parent { owner, admitted };
     Box::pin(parent.puzzles(h)).await?;
+    // The sacrifice teleport lands on the Dream Master's published cell.
+    parent.arrived(dream).await?;
+    let pickup = Position {
+        y: dream.y + 1,
+        ..dream
+    };
+    parent.walk(pickup, 0).await?;
     let Parent {
         mut owner,
         mut admitted,
@@ -290,10 +297,11 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .await?;
     assert_eq!(accepted, NpcIntentDisposition::Ok);
-    let pickup = Position {
-        y: dream.y + 1,
-        ..dream
-    };
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("essence pickup fence")?;
     input_item(
         &owner,
         fence.item_fence(),
@@ -344,7 +352,8 @@ async fn exercise(h: &Harness) -> TestResult {
         1,
         "unpledged player retains the original document"
     );
-    earn_level(&owner, &admitted, &authority, 60).await?;
+    // Match Nightmare's capacity for the same final hand-in of 1,500 essences.
+    earn_level(&owner, &admitted, &authority, 150).await?;
     let mut bags = vec![];
     let mut ordinal = 700;
     let outfit = "oteryn:outfit.brotherhood";

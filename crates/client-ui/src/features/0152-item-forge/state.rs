@@ -22,6 +22,8 @@ pub struct ItemForgePanel {
     pub response: Vec<u8>,
     pub decoded: Option<super::reply::Reply>,
     pub feedback: Option<String>,
+    /// The feedback tells how a paid attempt ended: reading the history does not erase it.
+    pub paid_feedback: bool,
 }
 impl Default for ItemForgePanel {
     fn default() -> Self {
@@ -46,6 +48,7 @@ impl Default for ItemForgePanel {
             response: vec![],
             decoded: None,
             feedback: None,
+            paid_feedback: false,
         }
     }
 }

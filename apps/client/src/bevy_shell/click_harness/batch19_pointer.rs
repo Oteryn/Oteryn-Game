@@ -3,7 +3,7 @@ use super::{Client, TestResult};
 use crate::{
     bevy_shell::{
         game_ui::modal::ModalGuard,
-        input::{ChatComposer, route_keyboard},
+        input::{ChatComposer, belongs_to_window, route_keyboard},
         owner::HostOwner,
     },
     play::feature_local_reference_preferences::settings::parse_action_chord,
@@ -25,7 +25,10 @@ fn route_held(
         .get()
         .and_then(|entity| editors.get(entity).ok())
         .map(|composer| composer.is_some());
-    route_keyboard(&mut owner, event, !guard.allows_focus(None), editor);
+    if belongs_to_window(&guard, &event, editor) {
+        return;
+    }
+    route_keyboard(&mut owner, event, guard.locks_input(), editor);
 }
 
 impl Client {

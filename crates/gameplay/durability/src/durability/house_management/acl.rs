@@ -9,10 +9,10 @@ pub(super) async fn replace(
     owner: bool,
     ownership_generation: &str,
     (list, expected, revision): (HouseManagementList, u64, u64),
-    members: &[[u8; 16]],
+    (members, names): (&[[u8; 16]], &[String]),
 ) -> Result<u64> {
     let key = list.key().ok_or(HouseManagementError::Rejected)?;
-    if members.len() > HOUSE_ACL_MEMBERS_MAX
+    if members.len().saturating_add(names.len()) > HOUSE_ACL_MEMBERS_MAX
         || members.iter().copied().collect::<BTreeSet<_>>().len() != members.len()
         || members
             .iter()
@@ -31,10 +31,36 @@ pub(super) async fn replace(
         (list, expected, revision),
     )
     .await?;
-    let members: Vec<String> = members
+    let mut members: Vec<String> = members
         .iter()
         .map(|id| id.iter().map(|b| format!("{b:02x}")).collect())
         .collect();
+    if !names.is_empty() {
+        use oteryn_gameplay_housing::house_spell_acl::{HouseListLine, parse_list_line};
+        let keys = names
+            .iter()
+            .map(|line| match parse_list_line(line) {
+                Ok(HouseListLine::Member(name)) => Ok(name.comparison_key()),
+                _ => Err(HouseManagementError::Rejected),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT encode(uuid_send(character_id),'hex') FROM game_character_roots
+             WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 AND name_key=ANY($2::text[])",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(&keys)
+        .fetch_all(&mut **tx)
+        .await?;
+        // A missing or duplicate name (including case aliases) refuses the entire replacement.
+        if ids.len() != names.len() {
+            return Err(HouseManagementError::Rejected);
+        }
+        members.extend(ids);
+        if members.iter().collect::<BTreeSet<_>>().len() != members.len() {
+            return Err(HouseManagementError::Rejected);
+        }
+    }
     let valid:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM unnest($1::text[]) m WHERE NOT EXISTS(SELECT 1 FROM game_character_roots r WHERE r.character_id=m::uuid AND r.world_id=encode($2,'hex')::uuid AND r.lifecycle=1))")
         .bind(&members).bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     if !valid {

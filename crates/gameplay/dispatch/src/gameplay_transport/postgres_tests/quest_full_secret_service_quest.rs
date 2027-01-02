@@ -376,9 +376,9 @@ async fn journey(h: &Harness, traded: bool) -> TestResult {
         &mut owner,
         &mut admitted,
         binding,
-        [chester, elathriel],
-        (start, &loot),
+        ([chester, elathriel], start),
         h,
+        &loot,
         traded,
     )
     .await
@@ -388,9 +388,9 @@ async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     binding: &BoundQuest,
-    [chester, elathriel]: [EntityRef; 2],
-    (start, loot): (Position, &[(Position, u16)]),
+    ([chester, elathriel], start): ([EntityRef; 2], Position),
     h: &Harness,
+    loot: &[(Position, u16)],
     traded: bool,
 ) -> TestResult {
     let doors = mission_doors(&binding.quest)?;

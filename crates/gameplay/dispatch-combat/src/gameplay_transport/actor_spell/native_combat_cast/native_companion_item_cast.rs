@@ -133,6 +133,11 @@ pub async fn read_current_direct_restrictions(
     })
 }
 
+/// The interaction view of a far-use rune (`Actions::canUseFar`): 15 by 11 tiles of one floor.
+fn corpse_in_reach(caster: (i32, i32, i32), corpse: (i32, i32, i32)) -> bool {
+    caster.2 == corpse.2 && caster.0.abs_diff(corpse.0) <= 7 && caster.1.abs_diff(corpse.1) <= 5
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_corpse_spawn(
     runtime: &ChannelRuntimeV1,
@@ -150,11 +155,14 @@ pub fn prepare_corpse_spawn(
         .position();
     let target = corpse
         .cell(&runtime.content_pin().map_revision_digest())
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    if i32::from(caster.floor) != target.z
-        || caster.x.abs_diff(target.x).max(caster.y.abs_diff(target.y)) != 1
-    {
-        return Err(SpellCastDisposition::TargetIllegal);
+        .map_err(|e| refused("corpse_cell", SpellCastDisposition::TargetIllegal)(&e))?;
+    // The rune allows far use (animate_dead_rune.lua:42). The cast admission has checked the
+    // sight line and the solid or occupied tile before this.
+    if !corpse_in_reach(
+        (caster.x, caster.y, i32::from(caster.floor)),
+        (target.x, target.y, target.z),
+    ) {
+        return Err(refused("corpse_reach", SpellCastDisposition::TargetIllegal)(&"out_of_reach"));
     }
     let spawn = crate::spell::companion_lifecycle::prepare_animate_dead(
         runtime,
@@ -166,7 +174,7 @@ pub fn prepare_corpse_spawn(
         corpse,
         current,
     )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    .map_err(|e| refused("corpse_spawn", SpellCastDisposition::TargetIllegal)(&e))?;
     if !spawn.consume_rune_charge() {
         return reject();
     }
@@ -939,4 +947,16 @@ pub async fn prepare(
         presentation: Some(presentation),
         installation: None,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn animate_dead_reaches_every_corpse_of_the_far_use_view() {
+    let caster = (100, 200, 7);
+    for (dx, dy) in [(0, 0), (1, 1), (2, 0), (-7, 5), (7, -5)] {
+        assert!(corpse_in_reach(caster, (100 + dx, 200 + dy, 7)));
+    }
+    for corpse in [(108, 200, 7), (100, 206, 7), (101, 200, 6)] {
+        assert!(!corpse_in_reach(caster, corpse));
+    }
 }

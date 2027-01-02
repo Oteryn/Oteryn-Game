@@ -1,6 +1,7 @@
 use super::*;
 pub fn request(panel: &mut BattlePanel, action: Action) -> Option<CombatCommand> {
-    let state = panel.combat.filter(|_| !panel.shutdown && !panel.pending)?;
+    // Every click goes out; the server answers them in order.
+    let state = panel.shown().filter(|_| !panel.shutdown)?;
     let command = match action {
         Action::Attack(target) => panel
             .rows
@@ -17,12 +18,15 @@ pub fn request(panel: &mut BattlePanel, action: Action) -> Option<CombatCommand>
             ..state.modes
         })),
     };
-    panel.pending = command.is_some();
-    panel.pending_command = command;
+    if let Some(command) = command {
+        panel.pending = true;
+        panel.pending_command = Some(command);
+        panel.sending(command);
+    }
     command
 }
 
-/// Alt+B toggles the battle panel; Ctrl+I remains available to inventory.
+/// Ctrl+B toggles the battle panel; Ctrl+I remains available to inventory.
 pub fn toggle_key(events: &[NormalizedInputEvent]) -> bool {
     crate::registered_key::pressed("0017-battle-toggle", events)
 }

@@ -95,6 +95,7 @@ fn the_inbox_button_opens_the_received_mail_and_a_refusal_keeps_the_depot_open()
 
             let id = inbox(&mut live)?;
             let mail = window(5, 300, single(&[31, 32])?)?;
+            let mail_handle = mail.container_handle;
             let views = container_tree::encode_container_views(&ContainerViews {
                 views: vec![backpack, mail],
             })
@@ -110,8 +111,30 @@ fn the_inbox_button_opens_the_received_mail_and_a_refusal_keeps_the_depot_open()
             live.client.wait("the received mail alone", |app| {
                 shown(app, 5) == [31, 32]
                     && shown(app, 4) == [11]
-                    && Live::play(app).is_some_and(|play| !play.link.depot_panel().open)
+                    && Live::play(app).is_some_and(|play| {
+                        !play.link.depot_panel().open
+                            && play.link.container_panel().insertion_locked(mail_handle)
+                    })
             })?;
+            let world = live.client.app.world_mut();
+            let mut count = 0;
+            for (slot, border) in world
+                .query::<(&super::super::Slot, &bevy::prelude::BorderColor)>()
+                .iter(world)
+            {
+                if matches!(
+                    slot.location,
+                    super::super::Location::Container { view: 5, .. }
+                ) {
+                    count += 1;
+                    assert!(slot.destination.is_none());
+                    assert_eq!(
+                        *border,
+                        bevy::prelude::BorderColor::all(super::super::view::LOCKED_BORDER)
+                    );
+                }
+            }
+            assert!(count >= 2);
         }
         Ok(())
     })

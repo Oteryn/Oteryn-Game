@@ -2,7 +2,10 @@ use oteryn_client::play::{AudioSettings, BattleClass, SoundChannel};
 use oteryn_session::PresentationSource;
 #[test]
 fn battle_filters_separate_source_and_spell_class() {
-    let mut settings = AudioSettings::default();
+    let mut settings = AudioSettings {
+        master_volume: 100,
+        ..AudioSettings::default()
+    };
     settings.battle_filters[0][1] = false;
     assert_eq!(
         settings.classified_gain(
@@ -142,7 +145,10 @@ fn official_numeric_types_route_confirmed_cues_through_subchannel_gains()
     let catalog = SoundCatalog::open(root, &path, &text_sha256(&manifest))?;
     std::fs::write(root.join("cue.wav"), wav)?;
     assert_eq!(catalog.read_title()?, Some(wav.to_vec()));
-    let mut settings = AudioSettings::default();
+    let mut settings = AudioSettings {
+        master_volume: 100,
+        ..AudioSettings::default()
+    };
     let gain = |settings: AudioSettings, source, id| {
         settings.classified_gain(source, catalog.channel(id), catalog.battle_class(id))
     };

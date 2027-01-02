@@ -23,6 +23,8 @@ pub struct ChatPanel {
     pub room: ChatRoom,
     pub text: String,
     pub pending: bool,
+    /// The room that the server last refused for good, as after a lost role.
+    pub refused_open: Option<ChatRoom>,
     pub feedback: Option<String>,
 }
 
@@ -46,6 +48,7 @@ impl Default for ChatPanel {
             room: ChatRoom::World,
             text: String::new(),
             pending: false,
+            refused_open: None,
             feedback: None,
         }
     }

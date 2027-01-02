@@ -4,8 +4,6 @@ import argparse
 import json
 from pathlib import Path
 
-import callback_amendments
-
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = "content/quests/world-callbacks/qready1-clocks.json"
 LANDMARK = "tools/content-schema/world-authoring/samples/qready1-clock-landmarks.json"
@@ -31,6 +29,8 @@ QUEST = "oteryn:quest.authored.bewitched"
 FAVOUR = "oteryn:quest-progress/bewitched/favour"
 CONTRIBUTED = "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution"
 SOURCE = "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+ACHIEVEMENTS = "https://tibia.fandom.com/wiki/Bewitched/Spoiler#Achievements"
+COUNTERS = ("oteryn:quest-progress/bewitched/ingredients", "oteryn:quest-progress/bewitched/wood")
 ROUNDS = "content/encounters/world-quests/bewitched-rounds.json"
 REWARDS = "content/quests/npc-callbacks/bewitched.json"
 
@@ -55,6 +55,10 @@ def contribution(item, points, selector):
             "track": CONTRIBUTED,
             "from": {"kind": "any"},
             "effect": {"kind": "set_now"},
+        }, {
+            "track": COUNTERS[1] if item == FIREWOOD else COUNTERS[0],
+            "from": {"kind": "any"},
+            "effect": {"kind": "add", "value": 1},
         }],
         "item_on_target": {
             "item": f"oteryn:item.tibia.i{item}",
@@ -63,7 +67,7 @@ def contribution(item, points, selector):
         },
         "return_on_failure": False,
         "failure_message": "There is no need for that ingredient right now.",
-        "sources": [SOURCE],
+        "sources": [SOURCE, ACHIEVEMENTS],
     }
 
 
@@ -111,7 +115,10 @@ def rewards():
                 "from": {"kind": "any"},
                 "effect": {"kind": "set_now"},
             })
-            callbacks[-1]["failure_reply"].append("You can claim each raven kit once a year.")
+            callbacks[-1]["failure_reply"].append("You can claim only one raven kit per year.")
+    tracks.extend({"key": key, "quest": QUEST, "initial": 0, "min": 0,
+                   "max": 2**63 - 1, "writable": True, "sources": [ACHIEVEMENTS]}
+                  for key in COUNTERS)
     return {"schema": 1, "tracks": tracks, "callbacks": callbacks}
 
 
@@ -277,10 +284,19 @@ def build(root=ROOT):
                      for item, name, _ in INGREDIENTS],
         "bonus_seconds": 10 * 24 * 60 * 60,
         "experience_percent": 50,
+        "raid": {
+            "key": "oteryn:raid.bewitched",
+            "boss": "oteryn:creature.bane_lord",
+            "interval_seconds": 1500,
+            "tick_sample": [30, 232],
+            "boss_sample": [16, 30],
+            "sources": ["https://tibia.fandom.com/wiki/Bewitched/Spoiler",
+                        "https://tibia.fandom.com/wiki/Bewitched/Statistics"],
+        },
     }
     offers = [contribution(item, points, cauldron["selector"])
               for item, _, points in [*INGREDIENTS, (FIREWOOD, "firewood", 1)]]
-    documents = {
+    return {
         OUTPUT: {
             "schema": 1,
             "callbacks": [captain, cauldron, herb, *offers],
@@ -289,10 +305,6 @@ def build(root=ROOT):
         LANDMARK: landmark,
         REWARDS: rewards(),
         ROUNDS: rounds,
-    }
-    return {
-        path: callback_amendments.amend(path, document, root)
-        for path, document in documents.items()
     }
 
 

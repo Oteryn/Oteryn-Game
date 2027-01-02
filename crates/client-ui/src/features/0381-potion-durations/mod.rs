@@ -7,7 +7,7 @@ mod view;
 pub use input::open_key;
 pub use protocol::request;
 pub use state::PotionDurationsPanel;
-pub use view::{panel_text, panel_text_at};
+pub use view::{panel_text, panel_text_at, potion_name};
 #[cfg(test)]
 mod tests {
     use super::*;

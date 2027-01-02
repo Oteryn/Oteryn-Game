@@ -258,6 +258,17 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
         .collect()
 }
 
+/// Only a matching gated fight may admit the terminal settlement for this room.
+#[must_use]
+pub fn boss_settlement(room: &super::world_callbacks::boss_room::BossRoom) -> Option<&'static str> {
+    let gate = room.gate.as_ref()?;
+    let fight = room.current()?;
+    phase_settlements::counters()
+        .iter()
+        .find(|row| row.creature == fight.boss && row.quest == gate.quest && row.gate == gate.track)
+        .map(|row| row.transition)
+}
+
 /// Only the shared encounter admission may capture terminal phase settlement.
 #[must_use]
 pub fn active_encounter(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {

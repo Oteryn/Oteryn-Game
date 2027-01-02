@@ -291,6 +291,27 @@ fn scenario() -> TestResult {
             assert_eq!(custody(&harness).await?, before);
         }
 
+        // Exercise the one-time waiver before the paid reset scenario.
+        let unlocked = reply(
+            &owner,
+            &mut admitted,
+            CharmProgressionAction::Unlock {
+                charm: first,
+                expected_stage: 0,
+            },
+        )
+        .await?;
+        assert_eq!(
+            unlocked.outcome,
+            CharmProgressionOutcome::Unlock(CharmUnlockDisposition::Unlocked)
+        );
+        let free = reply(&owner, &mut admitted, CharmProgressionAction::ResetAll).await?;
+        assert_eq!(
+            free.outcome,
+            CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed)
+        );
+        assert_eq!(free.fee_gold, 0);
+        assert_eq!(free.charms, initial.charms);
         for charm in [first, second, third] {
             let unlocked = reply(
                 &owner,

@@ -1,6 +1,8 @@
 //! The `survey` step: opens and closes every toolbar window, attacks the nearest monster, speaks,
-//! casts, moves an item, trades with an NPC and watches the actors around, then says for each check whether it works. Buttons are activated
-//! like in the other steps, so a check does not prove that the mouse reaches the button.
+//! casts, moves an item, trades with an NPC, uses what is around and carried, presses the action
+//! bar, the buttons of the windows and every shortcut, and watches the actors and the screen. Then it says for
+//! each check whether it works. Buttons are activated like in the other steps, so a check does not
+//! prove that the mouse reaches the button.
 use super::{Controls, HostOwner};
 use crate::{
     automation::survey::{Finding, Motion, Verdict, distance, health, nearest_monster},
@@ -17,10 +19,15 @@ use bevy::{
 use oteryn_session::EntityRef;
 use std::time::{Duration, Instant};
 
+mod contents;
 mod deeds;
+mod probes;
 mod screen;
+mod shortcuts;
+mod sights;
 pub(super) use screen::Screen;
 use screen::{Shown, id};
+pub(super) use sights::Sights;
 
 /// How long a window gets to appear or to go away.
 pub(super) const SETTLE: Duration = Duration::from_millis(1_500);
@@ -58,10 +65,30 @@ enum Stage {
         health: Option<u8>,
     },
     Deeds,
+    Probes,
+    Contents,
+    Shortcuts,
     Watch {
         since: Instant,
     },
     Done,
+}
+
+impl Stage {
+    /// What the survey did when the screen showed a fault.
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Press | Self::Covered { .. } | Self::Opening { .. } | Self::Closing { .. } => {
+                "the windows"
+            }
+            Self::Attack { .. } | Self::Fight { .. } => "the fight",
+            Self::Deeds => "the deeds",
+            Self::Probes => "the uses, buttons and menus",
+            Self::Contents => "the buttons of the windows",
+            Self::Shortcuts => "the shortcuts",
+            Self::Watch { .. } | Self::Done => "the watching",
+        }
+    }
 }
 
 pub(super) struct Survey {
@@ -70,13 +97,21 @@ pub(super) struct Survey {
     /// What was open before the current button was pressed, and what the press changed.
     base: Shown,
     opened: Option<String>,
+    /// A window opened, so the nodes that other panels got meanwhile do not count.
+    by_window: bool,
+    /// The texts of the opened window.
+    said: String,
     stage: Stage,
     /// The attack was tried, so the survey looks for no other monster.
     fought: bool,
-    /// The deeds are over; only the watching is left.
+    /// The deeds, the probes and the window buttons are over; only the watching is left.
     deeds_over: bool,
     motion: Motion,
     deeds: deeds::Deeds,
+    probes: probes::Probes,
+    contents: contents::Contents,
+    shortcuts: shortcuts::Shortcuts,
+    watch: sights::Watch,
     findings: Vec<Finding>,
 }
 
@@ -96,6 +131,26 @@ pub(super) fn press_escape(controls: &mut Controls<'_, '_>) {
     }
 }
 
+/// The toolbar button of the window with this id.
+fn toolbar_button(wanted: &str, controls: &Controls<'_, '_>) -> Option<Entity> {
+    let named = |name: &str| {
+        controls
+            .toolbar
+            .iter()
+            .filter(|(_, button)| id(**button) == Some(name))
+            .map(|(entity, _)| entity)
+            .collect::<Vec<_>>()
+    };
+    let buttons = named(wanted);
+    controls.available(buttons.iter().copied()).or_else(|| {
+        // The player may leave a button out of the toolbar; its window must work anyway.
+        controls.available(named(id(ControlButton::Options)?).into_iter())?;
+        buttons
+            .into_iter()
+            .find(|&entity| !controls.screen.drawn(entity))
+    })
+}
+
 impl Survey {
     pub fn new(controls: &Controls<'_, '_>) -> Self {
         let mut windows = controls
@@ -106,32 +161,27 @@ impl Survey {
         windows.sort_unstable();
         windows.dedup();
         Self {
+            contents: contents::Contents::new(&windows),
             windows,
             next: 0,
             base: Shown::default(),
             opened: None,
+            by_window: false,
+            said: String::new(),
             stage: Stage::Press,
             fought: false,
             deeds_over: false,
             motion: Motion::default(),
             deeds: deeds::Deeds::default(),
+            probes: probes::Probes::default(),
+            shortcuts: shortcuts::Shortcuts::default(),
+            watch: sights::Watch::default(),
             findings: Vec::new(),
         }
     }
 
     fn button(&self, controls: &Controls<'_, '_>) -> Option<Entity> {
-        let wanted = self.windows.get(self.next)?;
-        let named = |name| {
-            controls
-                .toolbar
-                .iter()
-                .filter_map(move |(entity, button)| (id(*button) == Some(name)).then_some(entity))
-        };
-        controls.available(named(*wanted)).or_else(|| {
-            // The player may leave a button out of the toolbar; its window must work anyway.
-            controls.available(named(id(ControlButton::Options)?))?;
-            named(*wanted).find(|&entity| !controls.screen.drawn(entity))
-        })
+        toolbar_button(self.windows.get(self.next)?, controls)
     }
 
     fn window(&mut self, result: Verdict, detail: impl Into<String>) {
@@ -146,7 +196,7 @@ impl Survey {
     pub fn advance(
         &mut self,
         now: Instant,
-        owner: &HostOwner,
+        owner: &mut HostOwner,
         controls: &mut Controls<'_, '_>,
         commands: &mut Commands<'_, '_>,
     ) {
@@ -154,7 +204,14 @@ impl Survey {
             return;
         };
         let entities = play.view.visible_entities();
-        self.motion.observe(entities);
+        self.motion.observe(entities, now);
+        self.watch.look(
+            now,
+            self.stage.name(),
+            play,
+            &controls.screen,
+            &controls.sights,
+        );
         // Monsters come and go, so the first one in view is attacked between two windows.
         if !self.fought
             && matches!(self.stage, Stage::Press | Stage::Watch { .. })
@@ -172,6 +229,23 @@ impl Survey {
             }
             Stage::Deeds => {
                 if self.deeds.advance(now, play) {
+                    self.stage = Stage::Probes;
+                }
+            }
+            Stage::Probes => {
+                let watch = &mut self.watch;
+                if self.probes.advance(now, owner, controls, commands, watch) {
+                    self.stage = Stage::Contents;
+                }
+            }
+            Stage::Contents => {
+                if self.contents.advance(now, controls, commands) {
+                    self.stage = Stage::Shortcuts;
+                }
+            }
+            Stage::Shortcuts => {
+                let shortcuts = &mut self.shortcuts;
+                if shortcuts.advance(now, owner, controls, &self.probes) {
                     self.deeds_over = true;
                     self.stage = Stage::Watch { since: now };
                 }
@@ -199,7 +273,10 @@ impl Survey {
             Stage::Opening { since } => {
                 // A panel that was already open closes on the first press.
                 if now.duration_since(since) >= SETTLE {
-                    self.opened = controls.screen.shown().change(&self.base);
+                    let shown = controls.screen.shown();
+                    self.opened = shown.change(&self.base);
+                    self.by_window = !shown.same_windows(&self.base);
+                    self.said = controls.screen.read(&self.base);
                     if let Some(entity) = self.button(controls) {
                         commands.trigger(Activate { entity });
                     } else {
@@ -215,7 +292,10 @@ impl Survey {
                 if now.duration_since(since) < SETTLE {
                     return;
                 }
-                let left = controls.screen.shown().change(&self.base);
+                let shown = controls.screen.shown();
+                let left = shown
+                    .change(&self.base)
+                    .filter(|_| !(self.by_window && shown.same_windows(&self.base)));
                 if left.is_some() && !escaped {
                     press_escape(controls);
                     self.stage = Stage::Closing {
@@ -227,15 +307,21 @@ impl Survey {
                         (None, _) => self.window(Verdict::Broken, "nothing opened"),
                         (Some(opened), Some(left)) => self.window(
                             Verdict::Broken,
-                            format!("{opened} after the first press, stays: {left}"),
+                            format!(
+                                "{opened} after the first press, stays: {left}: {}",
+                                self.said
+                            ),
                         ),
-                        (Some(opened), None) => self.window(Verdict::Works, opened),
+                        (Some(opened), None) => {
+                            let said = std::mem::take(&mut self.said);
+                            self.window(Verdict::Works, format!("{opened}: {said}"));
+                        }
                     }
                 }
             }
             Stage::Attack { since, target } => {
                 match play.view.row_attack_target(target, &play.link) {
-                    Some((_, true)) => {
+                    Some(_) if play.link.attack_confirmed(target) => {
                         self.findings.push(Finding::new(
                             "attack_target",
                             Verdict::Works,
@@ -253,7 +339,7 @@ impl Survey {
                         self.fought = false;
                         self.stage = Stage::Press;
                     }
-                    Some((_, false)) if now.duration_since(since) >= TARGET => {
+                    Some(_) if now.duration_since(since) >= TARGET => {
                         self.findings.push(Finding::new(
                             "attack_target",
                             Verdict::Broken,
@@ -279,10 +365,10 @@ impl Survey {
                 };
                 let current = health(row);
                 let first = first.or(current);
-                let hurt = current < first;
-                if distance(row.position, play.view.own_position()) <= 1 {
-                    adjacent.get_or_insert(now);
-                }
+                let hurt = lost_health(first, current);
+                let own = play.view.own_position();
+                let beside = row.position.floor == own.floor && distance(row.position, own) <= 1;
+                adjacent = next_to(adjacent, beside, now);
                 let unhurt = adjacent.is_some_and(|since| now.duration_since(since) >= HURT);
                 let unreached = adjacent.is_none() && now.duration_since(since) >= REACH;
                 if hurt || unhurt || unreached {
@@ -338,9 +424,14 @@ impl Survey {
         matches!(self.stage, Stage::Done)
     }
 
-    /// An item is off its slot until the server confirms it back on.
+    /// An item is off its slot until the server confirms it back on, or a probe has something open.
     pub fn restoring(&self) -> bool {
-        matches!(self.stage, Stage::Deeds) && self.deeds.restoring()
+        match self.stage {
+            Stage::Deeds => self.deeds.restoring(),
+            Stage::Probes => self.probes.restoring(),
+            Stage::Shortcuts => self.shortcuts.restoring(),
+            _ => false,
+        }
     }
 
     /// Every check with its result; a check that the step had no time for is `not_tested`.
@@ -358,7 +449,42 @@ impl Survey {
             }
         }
         self.findings.extend(self.deeds.finish());
+        self.findings.extend(self.probes.finish());
+        self.findings.extend(self.contents.finish());
+        self.findings.extend(self.shortcuts.finish());
+        self.findings.extend(self.watch.finish());
         self.findings.extend(self.motion.findings());
         self.findings
+    }
+}
+
+/// Since when the character has stood next to the monster without a break.
+fn next_to(since: Option<Instant>, beside: bool, now: Instant) -> Option<Instant> {
+    beside.then(|| since.unwrap_or(now))
+}
+
+/// Two known readings, the later one lower. Health that is no longer shown is no hit.
+fn lost_health<T: PartialOrd>(first: Option<T>, now: Option<T>) -> bool {
+    first.zip(now).is_some_and(|(first, now)| now < first)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_monster_that_stepped_away_has_to_be_reached_again() {
+        let start = std::time::Instant::now();
+        let later = start + super::HURT;
+        assert_eq!(super::next_to(None, true, start), Some(start));
+        assert_eq!(super::next_to(Some(start), true, later), Some(start));
+        assert_eq!(super::next_to(Some(start), false, later), None);
+        assert_eq!(super::next_to(None, true, later), Some(later));
+    }
+
+    #[test]
+    fn hidden_health_is_not_damage() {
+        assert!(super::lost_health(Some(100), Some(90)));
+        assert!(!super::lost_health(Some(100), Some(100)));
+        assert!(!super::lost_health(Some(100), None));
+        assert!(!super::lost_health(None, Some(90)));
     }
 }

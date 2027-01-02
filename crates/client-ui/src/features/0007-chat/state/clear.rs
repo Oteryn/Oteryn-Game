@@ -8,20 +8,21 @@ pub(super) struct Cutoff {
     received: u64,
     notices: u64,
     channel_notice: Option<u64>,
-    npc: u64,
     feedback: Option<String>,
     motd: Option<String>,
 }
 
 impl ChatPanel {
     pub fn clear_current_transcript(&mut self) {
+        if self.console.current == Some(ChannelTab::Npc) {
+            self.console.npc_log.clear();
+        }
         let cut = Cutoff {
             tab: self.console.tab,
             channel: self.console.current.clone(),
             received: self.received,
             notices: self.console.notices.serial(),
             channel_notice: self.console.channel_notices.last().map(|line| line.serial),
-            npc: self.console.npc_serial,
             feedback: self.feedback.clone(),
             motd: self.guild_motd_notice.clone(),
         };
@@ -58,10 +59,6 @@ impl ChatPanel {
                 .channel_notices
                 .retain(|line| line.serial > serial);
         }
-        let skip = panel.console.npc_lines.len().saturating_sub(
-            usize::try_from(self.console.npc_serial.saturating_sub(cut.npc)).unwrap_or(usize::MAX),
-        );
-        panel.console.npc_lines.drain(..skip);
         if panel.feedback == cut.feedback {
             panel.feedback = None;
         }

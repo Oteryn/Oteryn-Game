@@ -76,7 +76,7 @@ fn frame_node(app: &mut App, widget: Widget) -> Result<Node, Box<dyn std::error:
     let entity = entity_with::<WidgetFrame>(app, |frame| frame.0 == widget)?;
     Ok(app.world().get::<Node>(entity).ok_or("frame node")?.clone())
 }
-/// The widgets of a pane in display order, with whether each is shown.
+/// The fixed widgets of a pane in display order, with whether each is shown.
 fn pane(app: &mut App, pane: Entity) -> Result<Vec<(Widget, bool)>, Box<dyn std::error::Error>> {
     let children: Vec<Entity> = app
         .world()
@@ -88,6 +88,9 @@ fn pane(app: &mut App, pane: Entity) -> Result<Vec<(Widget, bool)>, Box<dyn std:
         .into_iter()
         .filter_map(|child| {
             let frame = app.world().get::<WidgetFrame>(child)?;
+            if matches!(frame.0, Widget::Container(_) | Widget::BattleExtra(_)) {
+                return None;
+            }
             let node = app.world().get::<Node>(child)?;
             Some((frame.0, node.display == Display::Flex))
         })
@@ -367,15 +370,22 @@ fn module_zoom_scales_the_content_and_the_title_within_bounds() -> TestResult {
     );
     let body = entity_with::<Body>(&mut app, |body| body.0 == Widget::Skills)?;
     let bar = entity_with::<TitleBar>(&mut app, |bar| bar.widget == Widget::Skills)?;
+    // The title stands in a place of its own, which ends before the buttons.
     let title = app
-        .world()
-        .get::<Children>(bar)
-        .and_then(|children| {
-            children.iter().find(|&child| {
-                app.world()
-                    .get::<Text>(child)
-                    .is_some_and(|text| text.0 == Widget::Skills.title())
-            })
+        .world_mut()
+        .query_filtered::<Entity, With<Children>>()
+        .iter(app.world())
+        .filter(|place| {
+            app.world()
+                .get::<ChildOf>(*place)
+                .is_some_and(|up| up.parent() == bar)
+        })
+        .filter_map(|place| app.world().get::<Children>(place))
+        .flat_map(|children| children.iter())
+        .find(|child| {
+            app.world()
+                .get::<Text>(*child)
+                .is_some_and(|text| text.0 == Widget::Skills.title())
         })
         .ok_or("title")?;
     let base = match app.world().get::<TextFont>(title).ok_or("font")?.font_size {
@@ -520,6 +530,12 @@ fn every_module_fits_without_overlap_from_1020x650_to_4k() -> TestResult {
                 }
             }
         }
+        // A character has at most four battle lists.
+        battle_windows::lists(&mut app, 4);
+        // Every window number of a session holds a container, and a corpse is open.
+        app.world_mut().resource_mut::<ContainerPanes>().views = (0..=containers::CORPSE)
+            .map(|view| (view, containers::Shape { filled: 1, rows: 5 }))
+            .collect();
         {
             let mut state = app.world_mut().resource_mut::<SidebarWidgets>();
             state.set_sidebar(Side::Left, true);
@@ -575,6 +591,8 @@ fn every_module_fits_without_overlap_from_1020x650_to_4k() -> TestResult {
     Ok(())
 }
 
+#[path = "hud_panes_battle_tests.rs"]
+mod battle_windows;
 #[path = "hud_panes_float_tests.rs"]
 mod floating;
 
@@ -665,9 +683,7 @@ fn c2d_dock_reset_completes_after_frame_releases_lock() -> TestResult {
     Ok(())
 }
 
-use crate::play::feature_0276_condition_status::protocol::test_support::{
-    Error as StatusTestError, StatusWindowTest, scenario,
-};
+use crate::window_tests::status_support::{Error as StatusTestError, StatusWindowTest, scenario};
 
 impl StatusWindowTest {
     pub(crate) fn app(link: crate::play::PlayLink, compact: bool) -> Result<App, StatusTestError> {
@@ -727,6 +743,14 @@ impl StatusWindowTest {
             .query::<&Text>()
             .iter(app.world())
             .any(|text| fragments.iter().all(|fragment| text.0.contains(fragment)))
+    }
+
+    /// Whether the open window tells all of these lines; a bar stands between a row's cells.
+    pub(crate) fn tells(app: &App, lines: &[&str]) -> bool {
+        let shown = super::super::feature_forms::shown_lines(app.world());
+        lines
+            .iter()
+            .all(|line| shown.iter().any(|found| found == line))
     }
 
     pub(crate) fn click(&mut self, caption: &str) -> Result<(), StatusTestError> {

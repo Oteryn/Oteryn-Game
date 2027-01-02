@@ -83,6 +83,7 @@ const REQUEST_BINDING_VERSION: u8 = 1;
 mod hireling;
 pub(super) mod item_currency;
 mod quest_access;
+mod shop_kit;
 pub(super) mod sell_hireling;
 pub(super) mod shop_options;
 pub use shop_options::SHOPPING_BAG_KEY;
@@ -99,6 +100,8 @@ struct TradeCommitOptions<'a> {
     yasir_position: Option<(u16, u16, i8)>,
     yeo_position: Option<(u16, u16, i8)>,
     shop_premium: Option<&'a dyn super::bed_regen::BedPremiumGate>,
+    /// The furniture inside every bought decoration kit of an ordinary shop.
+    kit_target: Option<TypedDefinitionRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -916,7 +919,8 @@ impl DurabilityRoot {
         .await
     }
 
-    /// Commit a live shop purchase with the active content's carry-weight lookup.
+    /// Commit a live shop purchase with the active content's carry-weight lookup. With a
+    /// `kit_target`, `request.item` is the decoration kit and the shop's offer is the target.
     #[allow(clippy::too_many_arguments, reason = "shop writes take separate item, placement and Premium proofs")]
     pub async fn commit_npc_shop_buy(
         &self,
@@ -927,6 +931,7 @@ impl DurabilityRoot {
         weights: &dyn super::item_transfer::ItemWeightLookup,
         yasir_position: Option<(u16, u16, i8)>,
         shop_premium: Option<&dyn super::bed_regen::BedPremiumGate>,
+        kit_target: Option<TypedDefinitionRef>,
     ) -> Result<NpcTradeOutcome> {
         if request.cause.side != NpcTradeSide::Buy
             || yasir_position.is_some_and(|source| {
@@ -944,6 +949,7 @@ impl DurabilityRoot {
                 weights: Some(weights),
                 yasir_position,
                 shop_premium,
+                kit_target,
                 ..TradeCommitOptions::default()
             },
         )
@@ -1142,6 +1148,7 @@ impl DurabilityRoot {
             yasir_position,
             yeo_position,
             shop_premium,
+            kit_target,
         } = options;
         let (world_id, channel_id) = if let Some(source) = &hireling {
             source.validate(&request, sell_all)?;
@@ -1154,6 +1161,9 @@ impl DurabilityRoot {
             || (hireling.is_some() && (request.shopping_bag.is_some() || request.include_equipped))
         {
             return Err(NpcTradeError::InvalidInput);
+        }
+        if let Some(target) = &kit_target {
+            shop_kit::validate(&request, target)?;
         }
         let priced = if hireling_sell {
             sell_hireling::validate(&request, sell_all)?
@@ -1171,6 +1181,10 @@ impl DurabilityRoot {
         if let Some(source) = &hireling {
             binding = source.bind(binding);
         }
+        if let Some(target) = &kit_target {
+            binding = shop_kit::bind(binding, target);
+        }
+        let offered = shop_kit::offered(&request, kit_target.as_ref());
         let recovery = authority
             .record_for(self)
             .map_err(|_| NpcTradeError::AuthorityRejected)?;
@@ -1270,11 +1284,12 @@ impl DurabilityRoot {
                     }
                     let house_key=if hireling.is_some() {Some(super::house_hireling::audit::read_key(&mut tx,&fence).await?)} else {None};
 
-                    if !grizzly::permitted(&mut tx, fence.character_id, &request).await?
-                        || !quest_shop::permitted(&mut tx, fence.character_id, &request).await? {
+                    let offer = offered.as_ref().unwrap_or(&request);
+                    if !grizzly::permitted(&mut tx, fence.character_id, offer).await?
+                        || !quest_shop::permitted(&mut tx, fence.character_id, offer).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
-                    if !quest_access::permitted(&mut tx, fence.character_id, &request).await? {
+                    if !quest_access::permitted(&mut tx, fence.character_id, offer).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
                     let backpack = sqlx::query(
@@ -1472,6 +1487,7 @@ impl DurabilityRoot {
                     message.hireling_package=hireling.as_ref().and_then(|source|source.package_audit(world_id,plan.item_instance_id));
                     message.house_key=house_key.clone();
                     message.house_furniture_kit=hireling.as_ref().and_then(|source|source.kit_audit(plan.item_instance_id));
+                    message.shop_kit_target=kit_target.as_ref().map(audit_definition);
                     let envelope = match encode_npc_trade_event(
                         NpcTradeEventIdentity {
                             event_id: request.event_id,
@@ -1504,6 +1520,11 @@ impl DurabilityRoot {
                     }
                     if let Some(source)=&hireling
                         && let Err(error)=source.apply_materialized(&mut tx,world_id,&request,plan.item_instance_id).await {return Ok(Err(error));}
+                    if let Some(target) = &kit_target {
+                        let kits = plan.lines.iter().filter(|line| line.kind == NpcTradeLineKind::ItemMint)
+                            .map(|line| line.item_instance_id);
+                        super::house_wrap::record_shop_kits(&mut tx, request.transaction_id, kits, target).await?;
+                    }
                     grant_missing(
                         &mut tx,
                         fence.character_id,
@@ -1695,6 +1716,7 @@ fn trade_message(
         shopping_bag: shop.bag_ids.first().map(|id| id.to_vec()),
         hireling_package: None,
         house_furniture_kit: None,
+        shop_kit_target: None,
         house_key: None,
         lines: plan
             .lines
@@ -2054,6 +2076,75 @@ use rules::NPC_TRADE_BUY_GOLD_UNITS_MAX;
 mod tests;
 
 impl DurabilityRoot {
+    /// One bounded snapshot for every sell quote. The sale itself locks and checks the tree again.
+    pub async fn read_npc_nested_sale_stock(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<crate::foundation::ChannelId>,
+    ) -> std::result::Result<std::collections::BTreeMap<(String, String, i16), u32>, DurabilityError>
+    {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                if !super::weapon_proficiency_state::command_receipt_fence(
+                    &mut tx, &node, &fence, house_origin,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let rows: Vec<(String, String, i16, i64)> = sqlx::query_as(
+                    "WITH RECURSIVE carried AS (
+           SELECT e.item_instance_id,NULL::uuid AS bag,e.placement_ordinal,1 AS depth,
+                  ARRAY[e.placement_ordinal]::numeric[] AS path
+             FROM game_item_container_slots s
+             JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+                                               AND e.character_id=s.character_id
+            WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+              AND e.world_id=s.world_id
+           UNION ALL
+           SELECT n.item_instance_id,n.parent_item_instance_id,n.placement_ordinal,c.depth+1,
+                  c.path||n.placement_ordinal
+             FROM carried c JOIN game_item_nested_entries n
+               ON n.parent_item_instance_id=c.item_instance_id
+              AND n.world_id=encode($2,'hex')::uuid
+            WHERE c.depth<8
+         ), bounded AS MATERIALIZED (
+           SELECT * FROM carried LIMIT $3
+         )
+             SELECT i.definition_production_key, i.definition_revision_ref,
+                    COALESCE(f.fluid_subtype,0)::smallint, SUM(i.quantity)::bigint
+               FROM bounded c JOIN game_item_instances i USING(item_instance_id)
+               LEFT JOIN game_item_fluid_states f USING(item_instance_id)
+              WHERE (SELECT COUNT(*) FROM bounded)<$3 AND c.bag IS NOT NULL
+                AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.definition_family='Item'
+                AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_bindings o WHERE o.item_instance_id=i.item_instance_id)
+              GROUP BY 1,2,3",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .bind(510_i64)
+                .fetch_all(&mut *tx).await?;
+                commit_semantic_read(tx, deadline).await?;
+                rows.into_iter().map(|(key, revision, subtype, units)| {
+                    let units = u32::try_from(units).ok().filter(|n| *n <= 50_000)
+                        .ok_or(DurabilityError::InvalidStoredState)?;
+                    Ok(((key, revision, subtype), units))
+                }).collect()
+            })).await
+    }
+
     /// Recover the value paid by a committed SELL_ALL without reopening a shop.
     pub async fn read_npc_sell_all_receipt(
         &self,

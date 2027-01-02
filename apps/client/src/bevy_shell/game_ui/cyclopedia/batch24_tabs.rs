@@ -1,5 +1,5 @@
 //! Every tab of the character window shows its own answer, in the whole client.
-use super::*;
+use super::{cyclopedia::Group, *};
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
 use oteryn_client_runtime::{
     account_achievements::{AccountAchievementRow, AccountAchievementsResult},
@@ -23,21 +23,22 @@ fn tabs() -> impl Iterator<Item = Tab> {
 /// A line that only this tab's answer gives.
 fn line(tab: Tab) -> &'static str {
     match tab {
-        Tab::General => "Experience: 987654",
-        Tab::Character(CharacterTab::Offence) => "Critical Chance: 12.3000%",
-        Tab::Character(CharacterTab::Defence) => "Armor: 37 ",
-        Tab::Character(CharacterTab::Misc) => "Momentum: 4.5600%",
+        Tab::General => "Experience: 987,654",
+        Tab::Character(CharacterTab::Offence) => "Chance: + 12.3%",
+        Tab::Character(CharacterTab::Defence) => "Armor Value: 37",
+        Tab::Character(CharacterTab::Misc) => "Momentum: + 4.56%",
         Tab::Character(CharacterTab::RecentDeaths) => "Died at Level 41 by Dragon",
-        Tab::Character(CharacterTab::RecentPvpKills) => "Unjustified | Fallen Rival",
-        Tab::Character(CharacterTab::Achievements) => "First Discovery | Grade 1",
-        Tab::Items => "oteryn:item/sword | Inventory: 2",
-        Tab::Character(CharacterTab::Appearances) => "Mount: Armoured War Horse",
-        Tab::Familiars => "Familiar: Skullfrost",
+        Tab::Character(CharacterTab::RecentPvpKills) => "Fallen Rival",
+        Tab::Character(CharacterTab::Achievements) => "First Discovery",
+        Tab::Items => "sword: 2",
+        Tab::Character(CharacterTab::Appearances) => "Shining Nobleman",
+        Tab::Mounts => "Armoured War Horse",
+        Tab::Familiars => "Skullfrost",
         Tab::Character(CharacterTab::StoreSummary) => "Prey wildcards: 3",
-        Tab::Character(CharacterTab::Inspection) => "Slot 5 | oteryn:item/shield",
+        Tab::Character(CharacterTab::Inspection) => "You are inspecting: Explorer",
         Tab::Badges => "Fledgeling Hero — Earned",
-        Tab::Titles => ". Admirer of the Crown — Earned",
-        Tab::KillCredits => "Victim 51515151515151515151515151515151",
+        Tab::Titles => "Admirer of the Crown | Earned",
+        Tab::KillCredits => "Victim 51515151",
         Tab::Character(CharacterTab::GeneralStats) => "Level: 42",
     }
 }
@@ -47,13 +48,13 @@ fn read(tab: Tab) -> (u32, u32, &'static [u8]) {
     let bytes: &[u8] = match tab {
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => &[1, 0, 0, 20],
         Tab::Character(CharacterTab::Offence) => &[8, 0, 0, 20],
-        Tab::Character(CharacterTab::Defence) => &[9, 0, 0, 20],
+        Tab::Character(CharacterTab::Defence) => &[9, 0, 0, 148],
         Tab::Character(CharacterTab::Misc) => &[10, 0, 0, 20],
         Tab::Character(CharacterTab::RecentDeaths) => &[2, 0, 0, 20],
         Tab::Character(CharacterTab::RecentPvpKills) => &[3, 0, 0, 20],
         Tab::Character(CharacterTab::Achievements) => &[128, 0],
         Tab::Items => &[130, 0, 0],
-        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => &[129, 0, 0],
+        Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => &[129, 0, 0],
         Tab::Character(CharacterTab::StoreSummary) => &[6, 0, 0, 20],
         Tab::Character(CharacterTab::Inspection) => &[132],
         Tab::Badges => return (199, 387, &[0xf0, 0]),
@@ -157,11 +158,16 @@ fn answer(tab: Tab) -> TestResult<Vec<u8>> {
             }
             .encode(),
         ),
-        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => wire(
+        Tab::Character(CharacterTab::Appearances) | Tab::Mounts | Tab::Familiars => wire(
             gallery::Page {
                 offset: 0,
-                total: 2,
+                total: 3,
                 entries: vec![
+                    gallery::Entry {
+                        kind: gallery::Kind::Outfit,
+                        key: "oteryn:content.outfit.shining_nobleman".into(),
+                        look_type: 132,
+                    },
                     gallery::Entry {
                         kind: gallery::Kind::Mount,
                         key: "oteryn:content.mount.armoured_war_horse".into(),
@@ -182,6 +188,7 @@ fn answer(tab: Tab) -> TestResult<Vec<u8>> {
                 permanent_prey_slots: 1,
                 prey_wildcards: 3,
                 hirelings: 0,
+                purchased_furniture: None,
             })
             .encode(),
         ),
@@ -246,8 +253,17 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
     let sent = client.wait(&format!("the read of {tab:?}"), |_| {
         while let Ok(command) = outbox.poll_cyclopedia_command(&mut commands) {
             if let PlayCommand::Feature(command) = command
-                && command.capability == capability
+                && (command.capability, command.kind) == (capability, kind)
             {
+                let store = Tab::Character(CharacterTab::StoreSummary);
+                if tab != store && command.payload == read(store).2 {
+                    // The Blessings button of the side panel reads on its own.
+                    if let Ok(payload) = answer(store) {
+                        outbox.bevy_cyclopedia_result(&result(CommandStatus::Accepted, payload));
+                    }
+                    continue;
+                }
+                // The tab before may still ask again; its command has another kind.
                 found = Some(command);
                 return true;
             }
@@ -285,6 +301,13 @@ fn serve(client: &mut Client, tab: Tab) -> TestResult {
     } else {
         client.outbox.bevy_cyclopedia_result(&accepted);
     }
+    if tab == Tab::Character(CharacterTab::StoreSummary)
+        && client.link()?.cyclopedia_request_waiting()
+    {
+        // The Blessings button asked with the same bytes before or after the page.
+        requested(client, tab)?;
+        client.outbox.bevy_cyclopedia_result(&accepted);
+    }
     if tab == Tab::Character(CharacterTab::Misc) {
         // The stamina and training of this page come from a second read.
         requested(client, Tab::General)?;
@@ -305,7 +328,7 @@ fn control(app: &mut App, kind: Kind) -> Option<Entity> {
 /// The one tab that is marked, and the lines of the page under the tabs.
 fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
     let world = app.world_mut();
-    let marked = world
+    let marked: Vec<Tab> = world
         .query_filtered::<&Control, With<bevy::ui::Checked>>()
         .iter(world)
         .filter_map(|control| match control.kind {
@@ -314,8 +337,18 @@ fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
         })
         .collect();
     let mut lines = Vec::new();
-    let mut texts = world.query::<(Entity, &Text)>();
-    for (entity, text) in texts.iter(world) {
+    let mut texts = world.query::<(Entity, Option<&Text>, Option<&Children>)>();
+    for (entity, text, children) in texts.iter(world) {
+        // A label and its value stand in one line.
+        let mut cells = children
+            .into_iter()
+            .flatten()
+            .filter_map(|child| world.get::<Text>(*child));
+        let line = match (text, cells.next(), cells.next()) {
+            (Some(text), ..) => text.0.clone(),
+            (None, Some(label), Some(value)) => format!("{}: {}", label.0, value.0),
+            _ => continue,
+        };
         let mut parents = std::iter::successors(Some(entity), |entity| {
             world.get::<ChildOf>(*entity).map(ChildOf::parent)
         });
@@ -324,10 +357,26 @@ fn shown(app: &mut App) -> (Vec<Tab>, Vec<String>) {
                 .get::<Name>(entity)
                 .is_some_and(|name| name.as_str() == "cyclopedia.page")
         }) {
-            lines.push(text.0.clone());
+            lines.push(line);
         }
     }
+    if marked == [Tab::Titles] {
+        // The list draws only the titles in its view.
+        lines.extend(super::super::feature_forms::shown_lines(app.world()));
+    }
     (marked, lines)
+}
+
+/// Whether the line of the tab can be seen, so its group is open.
+fn group_open(app: &mut App, tab: Tab) -> bool {
+    control(app, Kind::Tab(tab)).is_some_and(|line| {
+        std::iter::successors(Some(line), |entity| {
+            app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+        })
+        .all(|entity| {
+            (app.world().get::<Node>(entity)).is_none_or(|node| node.display != Display::None)
+        })
+    })
 }
 
 fn has(lines: &[String], line: &str) -> bool {
@@ -339,10 +388,6 @@ fn only_own_lines(app: &mut App, tab: Tab) {
     let (marked, lines) = shown(app);
     assert_eq!(marked, [tab]);
     for other in tabs().filter(|other| *other != tab) {
-        // The list of all appearances holds the familiars too.
-        if tab == Tab::Character(CharacterTab::Appearances) && other == Tab::Familiars {
-            continue;
-        }
         assert!(
             !has(&lines, line(other)),
             "{tab:?} shows {other:?}: {lines:?}"
@@ -369,6 +414,12 @@ fn every_tab_shows_its_own_rows_and_none_of_the_tab_before() -> TestResult {
                     serve(&mut client, tab)?;
                 }
                 if tab != Tab::General {
+                    // A tab in a closed group takes a click on the group first.
+                    let group = Group::of(tab);
+                    if group != Group::Closed && !group_open(&mut client.app, tab) {
+                        client.click_scrolled("group", |app| control(app, Kind::Group(group)))?;
+                        client.wait("the opened group", |app| group_open(app, tab))?;
+                    }
                     client.click_scrolled("tab", |app| control(app, Kind::Tab(tab)))?;
                     client.wait("the clicked tab marked", |app| shown(app).0 == [tab])?;
                     only_own_lines(&mut client.app, tab);
@@ -390,5 +441,43 @@ fn every_tab_shows_its_own_rows_and_none_of_the_tab_before() -> TestResult {
             }
         }
         Ok(())
+    })
+}
+
+#[test]
+fn an_answer_during_a_press_does_not_take_the_button_from_under_the_pointer() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, outbox| {
+            outbox.bevy_cyclopedia_initialize(true, true, true);
+            Ok(())
+        })?;
+        client.drain();
+        open_cyclopedia(&mut client.app)?;
+        serve(&mut client, Tab::General)?;
+        let general = line(Tab::General);
+        client.wait(general, |app| has(&shown(app).1, general))?;
+        for _ in 0..3 {
+            client.app.update();
+        }
+        let items = |app: &mut App| control(app, Kind::Tab(Tab::Items));
+        let pressed = items(&mut client.app).ok_or("the tab")?;
+        let mouse = |app: &mut App, down: bool| {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            if down {
+                mouse.press(MouseButton::Left);
+            } else {
+                mouse.release(MouseButton::Left);
+            }
+        };
+        mouse(&mut client.app, true);
+        // The Blessings button of the side panel learns something in the meantime.
+        client.outbox.bevy_blessings_details_initialize();
+        client.app.update();
+        client.app.update();
+        assert_eq!(items(&mut client.app), Some(pressed), "drawn again");
+        mouse(&mut client.app, false);
+        client.wait("the page drawn again", |app| {
+            items(app).is_some_and(|tab| tab != pressed)
+        })
     })
 }

@@ -1,0 +1,219 @@
+== Major Updates | Winter Update
+= Daily rewards
+After the Winter Update, collecting at a reward shrine grants the day's rewards in one step. Open Daily Rewards to inspect each day's free and Premium rewards and your recent collections.
+@control-daily-rewards
+The longer you collect without a break, the more you get while you rest in a town.
+# Keep the streak
+- Collect at least once between two server saves.
+- Collecting at a reward shrine costs nothing. Collecting from anywhere else uses one Instant Reward Access.
+
+== Major Updates | Summer Update
+= Weapon Proficiency
+The Summer Update 2025 introduced weapon proficiency. Choose Weapon Proficiency from the control buttons to inspect progress with your weapons.
+A weapon gathers experience of its own while you hunt with it. Each level it reaches opens another perk to choose from.
+- The progress belongs to the kind of weapon. A new copy of the same weapon continues where the old one stopped.
+- Perks can be chosen anew at any time outside of combat.
+
+== Player Guide | First steps
+= Movement
+Use arrow keys or click a reachable map tile to move. Right-click a creature or object to see available actions.
+- Hold an arrow key to keep walking.
+- A click on the minimap walks there as well, over ground you have already seen.
+- Ladders, holes and doors are used with a right click.
+= Vocations
+Your vocation decides how you fight and which spells and weapons you can use.
+- Knights stand in front. They hit hard with swords, axes and clubs and take the most damage.
+- Paladins fight from a distance with bows, crossbows and thrown weapons, and heal themselves well.
+- Sorcerers strike with the strongest attack magic.
+- Druids heal their friends and command ice and earth.
+- Monks fight with their fists and build up harmony for their strongest blows.
+At level 20 a character with Premium time can be promoted. A promotion raises the regeneration and lowers the losses of a death.
+= Levels and skills
+@control-skills
+Experience from kills raises your level. A level brings more hit points, mana, capacity and speed.
+A skill rises by using it: every hit with a sword trains sword fighting, every blocked blow trains shielding, every spell trains the magic level.
+The Skills window shows how much is missing to the next level of each.
+= Stamina
+You have at most 42 hours of stamina. It goes down while you gain experience from hunting and comes back while you are logged out.
+- The last three hours are the happy hour: with Premium time you gain half as much experience again.
+- Below 14 hours you gain only half of the experience, and there is no loot.
+= Death and blessings
+When you die you lose a part of your experience and skills and may drop items. You wake up in the temple of your home town.
+# How to lose less
+- Each of the seven blessings lowers what you lose. They are used up by a death.
+- An amulet of loss keeps your items for one death.
+- The Blessings window tells which blessings you have and what a death would cost now.
+
+== Player Guide | Fighting
+= Combat
+Select a creature in Battle to attack. Choose attack, balanced or defensive stance and stand or chase. Monitor health, mana and conditions, and keep healing supplies ready.
+# Fight modes
+- Offensive deals the most damage and defends the least.
+- Balanced lies between the two.
+- Defensive hits weaker and blocks better.
+= Spells and runes
+@control-spell-list
+Spells are learned from the teachers of your vocation. Say the words or put the spell on an action bar.
+- Spells of one group share a cooldown: after an attack spell wait for the next attack spell, while you can still heal.
+- Runes need no mana when they are used, only the magic level written on them.
+= Conditions
+Small pictures beside your health show what affects you.
+- Poison, fire, energy and bleeding hurt you again and again until they are cured or run out.
+- Paralysis makes you slow. A healing spell removes it.
+- With the crossed swords you cannot log out. Stop fighting and wait until they are gone.
+= Fighting other players
+@control-unjustified-points
+The expert modes beside the fight modes decide whom your attacks may hit. Keep the peaceful one while you hunt.
+- Killing an innocent player is unjustified and gives a white skull.
+- Too many such kills give a red skull for 30 days, and then a black one for 45 days.
+- The window Unjustified Points shows how many kills are left.
+
+== Player Guide | Hunting
+= Bestiary and charms
+@control-cyclopedia
+The Cyclopedia counts your kills of every creature. Each step of an entry tells more: first the name, then health and loot, then weaknesses and places.
+A finished entry pays charm points. Buy a charm with them and assign it to a finished creature: it then works by itself in every fight with that creature.
+- A creature can be followed in the tracker beside the game.
+- Removing a charm costs gold, which grows with your level.
+= Bosstiary and boss slots
+@control-bosstiary
+Bosses have a book of their own. Every kill brings boss points, and these raise the chance of better equipment from the bosses you put into the slots.
+One boss a day is boosted. It gives more loot and its kills count more.
+= Prey
+A prey slot gives you a bonus against one kind of creature for two hours of hunting: more damage, less damage taken, more experience or more loot.
+# How it works
+- Choose one of the nine offered creatures. The bonus is drawn by lot and has up to ten stars.
+- A new list is free every 20 hours. Before that it costs gold by your level.
+- One prey wildcard draws a better bonus, five let you choose any creature.
+= Task Board
+The Task Board offers hunts for a reward. Choose a bounty by difficulty, from Beginner to Master, and kill the number it asks for.
+- Weekly tasks ask for kills and deliveries and start anew each week.
+- Reroll Tokens exchange an offer. One is free each day, and you can keep up to ten.
+= Hunting in a party
+@control-party
+Invite a player with a right click. The leader can turn on shared experience, and every member then gets a part of each kill.
+# Shared experience needs
+- levels close together: the lowest at least two thirds of the highest,
+- all members near each other,
+- everyone fighting or healing within the last two minutes.
+The more different vocations hunt together, the larger the bonus.
+
+== Player Guide | Items and trade
+= Inventory
+Select an equipment or container item to inspect its actions. Drag items to move them; choose an amount for stacks. Inventory changes require server confirmation.
+= Depot, stash and inbox
+Every town has a depot. What you put there is safe and can be taken out in each town.
+- The supply stash keeps stackable goods in great numbers and takes no room in the depot.
+- Parcels and goods bought on the Market arrive in the inbox.
+- The depot search finds an item in all of them at once.
+= The Market
+The Market beside the depot joins buyers and sellers of the whole world. Look at the offers of an item or place your own.
+- An offer stays for 30 days. Nobody sees your name if you make it anonymous.
+- A fee is taken when the offer is placed and is not given back.
+- The average price on the Details page helps to find a fair price.
+= Imbuing
+An imbuing shrine gives equipment with free slots a magic for 20 hours of use, such as life leech, more capacity or protection from an element.
+- There are three strengths: basic, intricate and powerful. The stronger, the more creature products it takes.
+- Most imbuements lose time only while you fight. Equipment in the backpack keeps its time.
+- The Imbuement Tracker shows the time left on what you wear.
+= Exaltation Forge
+@control-forge
+The forge raises the tier of weapons, helmets, armours, legs and boots. A higher tier gives a chance of a strong effect in battle.
+- Fusion joins two equal items into one of the next tier. Without an exalted core you may lose one of them.
+- Transfer moves a tier to another item of the same class.
+- Dust comes from influenced and fiendish creatures.
+= Houses
+Houses are won by auction. Open Houses in the Cyclopedia, choose a town and place a bid. Your bid is a limit: you pay only as much as is needed to win.
+The rent is taken from your bank account every month. Keep enough gold there, or the house goes back to auction.
+
+== Player Guide | Playing together
+= Talking to others
+Type a text and press Enter to speak to everyone near you. The tabs over the chat are channels, and a double click on a name opens a private talk.
+- Say hi to a character of the town to begin a talk, and use the highlighted words as answers.
+- Names on the ignore list stay silent.
+= Friends and guilds
+@control-vip
+The VIP list shows which of your friends are online. Give them a picture, a note and groups, and choose whether you hear of their login.
+A guild has ranks, a channel of its own and a common bank account. Its leader can declare war on another guild.
+
+== Client Features | Your character
+= Outfit editor
+Choose Outfit in the control buttons to change your appearance. Select a look, choose its available addons and colours, then press OK to apply it.
+= Wheel of Destiny
+From level 51 every level of a promoted character gives a point for the wheel. Points make a slice stronger, and a full slice opens the next ones and its perk.
+- Gems and their modifiers add more to your build.
+- Points can be moved in a temple. Save your builds as presets to change between them.
+= Cyclopedia
+@control-cyclopedia
+- Items: what an item does, who buys it and what it is worth to you.
+- Bestiary, Bosstiary and Charms: your hunts.
+- Map: the places you have discovered.
+- Houses: free houses and auctions.
+- Character: everything about your own character, from combat values to achievements.
+
+== Client Features | Controls
+= Battle List
+The Battle List shows nearby creatures. Use its filters to narrow the list and select a creature to attack.
+@control-battle
+= Action bars and hotkeys
+An action bar holds spells, items, texts and equipment. Right click an empty button to assign something, or drag an item onto it.
+- Each button can have its own key. It works while the chat is off or the key writes no letter.
+- Options, Controls lists every key of the game. Presets keep one set for each of your characters.
+= Quick looting
+One click takes everything you want from a corpse. Choose a container for each category, and a list of items to take or to leave.
+The key for looting can be changed in the options, and nearby corpses are looted with it as well.
+
+== Client Features | Helpful windows
+= Analysers
+@control-analysers
+The analysers measure a hunt while it goes on.
+- Hunting: experience, loot, supplies and balance of the session.
+- Loot and Supplies: each item with its value.
+- Impact and Input: damage and healing you deal and receive.
+- Party: who earned and who spent, with the amounts to even out.
+- Drop tracker: the items you wait for.
+= Minimap and marks
+The minimap remembers where you have been. Turn the wheel to zoom and use the buttons to see other floors.
+A right click sets a mark with a picture and a text. The large map in the Cyclopedia shows the same marks.
+= Quests and help
+Open Journal with Ctrl+J to browse quests and missions. Use Spellbook to browse spells. Open Options to configure the client. Ctrl+Z opens a bug report; include steps to reproduce the problem.
+@control-quest-log
+
+== Useful Info |
+= Event calendar
+Open News on the login screen and choose Calendar. Previous month and Next month browse the events published by the operator.
+= The Store
+Open Store in the sidebar to see the current catalogue and prices. Select a product to inspect its offer before confirming a purchase.
+Everything in the Store is paid with Tibia Coins. Your purchases are listed in the history of the Store.
+> CoinHistory | Open coin history
+> CoinTransfer | Open coin transfer
+= Premium time
+Premium time opens more of the game: promotions, more outfits and mounts, more room in the depot, houses and faster ways to travel.
+When it ends your character stays as it is. What needs Premium waits until you have it again.
+= Server save
+Once a day the world is saved and everyone is logged out. The game warns you several times before.
+- Go to a safe place and log out in time.
+- After the save there are a new boosted creature, a new boosted boss and a new daily reward.
+= Your return to the game
+Welcome back! These steps bring you up to date after a long break.
+- Your stamina is full, so the first hours of hunting are worth the most.
+- Look into your inbox and depot, and check what your blessings are.
+- Read Major Updates to see what has changed.
+- If a reward for returning players is offered to you, the Daily Rewards window shows it.
+= Notices
+!
+
+== Support |
+= Support tickets
+Open the support tickets page to contact the operator about an account or game issue. For an in-game bug report, use Ctrl+Z and describe how to reproduce the issue.
+> SupportTickets | Open support tickets
+= Bug Reporting
+Press Ctrl+Z to report a bug. Include the action you took, what happened, and what you expected to happen.
+= Reporting a player
+Right click the name or the message and choose the report. Pick the reason and describe what happened. Report only what breaks the rules.
+A player who only annoys you can be put on the ignore list.
+= Keeping your account safe
+- Nobody from the game asks for your password.
+- Sign in only through the page that the client opens.
+- Be careful with offers that sound too good, and check every trade before you accept it.
+> CookiePolicy | Open cookie policy

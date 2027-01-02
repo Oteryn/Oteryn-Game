@@ -34,7 +34,7 @@ pub fn panel_text(p: &BossDifficultyPanel) -> String {
         ),
         Some(Reply::Closed { .. }) => tr!("Difficulty window closed by server").into(),
         Some(Reply::Refused { reason, .. }) => refusal_text(*reason).into(),
-        None => tr!("Enter a boss id and open its server window").into(),
+        None => tr!("Choose a boss and open its difficulty").into(),
     };
     let state = match &p.pity {
         Some(pity) => format!(

@@ -58,7 +58,9 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("character_equipment.rs", SLOTS, 5),
     ("character_equipment.rs", NESTED, 2),
     ("character_equipment.rs", INSTANCES, 3),
-    ("character_stash.rs", NESTED, 1),
+    // Stow removes and withdrawal inserts nested entries. DropOwnerCopies clears
+    // the session's worn and quiver copies on both command paths.
+    ("character_stash.rs", NESTED, 2),
     ("character_stash.rs", INSTANCES, 2),
     ("coin_exchange.rs", TIMED, 2),
     ("coin_exchange.rs", NESTED, 2),

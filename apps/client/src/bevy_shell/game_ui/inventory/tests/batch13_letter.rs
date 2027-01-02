@@ -147,3 +147,40 @@ fn a_letter_of_two_lines_is_read_and_written_back_to_the_same_item() -> TestResu
         Ok(())
     })
 }
+
+/// OTClient opens the text window with the text of the server, so nothing typed can be lost.
+#[test]
+fn a_letter_takes_no_keys_until_its_text_arrives() -> TestResult {
+    scenario(|| {
+        let mut live = join(SIZES[0])?;
+        live.client.scroll_sidebar_to("the letter", letter)?;
+        live.client.player_right_click("the letter", letter)?;
+        live.client
+            .click("Write ...", |app| button_captioned(app, "Write ..."))?;
+        let request = Request {
+            item_handle: LETTER,
+        };
+        live.server.command(
+            1,
+            COMMAND_TYPE_ITEM_INSCRIPTION_READ,
+            &request.encode().ok_or("request")?,
+        )?;
+        let (_, place) = live.client.shown("the text", text_field)?;
+        live.client.player_click_at(place.center().round())?;
+        live.client.type_text(&[(KeyCode::KeyX, "x")])?;
+        live.client.app.update();
+        assert_eq!(written(&mut live.client.app).as_deref(), Some(""));
+        // An item without a text rebuilds nothing; the same field takes the keys now.
+        let reply = LegacyReply {
+            text: String::new(),
+            max_length: 1999,
+            writable: true,
+        };
+        live.server.accept(1, &reply.encode().ok_or("reply")?)?;
+        live.client.option_type("the text", text_field, LINES[0])?;
+        live.client.wait("the typed line", |app| {
+            written(app).as_deref() == Some(LINES[0])
+        })?;
+        Ok(())
+    })
+}

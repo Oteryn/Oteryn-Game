@@ -283,6 +283,7 @@ type Slots = Vec<(EquipmentSlot, ViewItem)>;
 struct MoveAuthority {
     replay: Replay,
     take: RefCell<Option<Result<ItemTransferOutcome, CorpsePickupError>>>,
+    splits: RefCell<Vec<(u64, ItemKey, ItemKey)>>,
     takes: RefCell<Vec<(u64, ItemKey, ItemKey)>>,
     replays: Cell<u32>,
     inventory: RefCell<Option<InventoryItems>>,
@@ -318,6 +319,7 @@ impl MoveAuthority {
         Self {
             replay,
             take: RefCell::new(None),
+            splits: RefCell::new(Vec::new()),
             takes: RefCell::new(Vec::new()),
             replays: Cell::new(0),
             inventory: RefCell::new(Some(inventory(&[1]))),
@@ -592,6 +594,20 @@ impl FreshAdmissionAuthority for MoveAuthority {
             }
             Replay::Conflicting => Err(ItemTransferError::ConflictingCause),
         }
+    }
+
+    async fn split_corpse_entry(
+        &self,
+        _actor: ExactActorRef,
+        command: UseCommand,
+        corpse: ItemKey,
+        entry: ItemKey,
+    ) -> Result<Result<(), LoopMoveRefusal>, CorpsePickupError> {
+        self.splits
+            .borrow_mut()
+            .push((command.command_id, corpse, entry));
+        *self.inventory.borrow_mut() = Some(inventory(&[1, 8]));
+        Ok(Ok(()))
     }
 
     async fn take_corpse_entry(
@@ -2576,7 +2592,7 @@ fn map_base_and_map_added_pickup_route_to_the_real_loop_owner() -> TestResult {
 }
 
 #[test]
-fn stack_quantity_refuses_equipment_and_part_of_a_corpse_stack_before_a_write() -> TestResult {
+fn stack_quantity_refuses_equipment_destination_and_oversized_corpse_count() -> TestResult {
     run(async {
         let authority =
             MoveAuthority::new(Replay::Nothing, vec![Some(observe(HERE, NEAR, &[5, 6]))]);
@@ -2616,6 +2632,51 @@ fn stack_quantity_refuses_equipment_and_part_of_a_corpse_stack_before_a_write() 
         assert!(authority.takes.borrow().is_empty());
         assert!(authority.equip_moves.borrow().is_empty());
         assert!(authority.loop_moves.borrow().is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn shift_drag_takes_one_unit_and_keeps_corpse_stack_handle() -> TestResult {
+    run(async {
+        let stack = |amount| {
+            let mut shown = observe(HERE, NEAR, &[5, 6]);
+            if let UseItemTarget::Corpse { contents, .. } = &mut shown.target {
+                contents[0].count = NonZeroU32::new(amount).expect("positive stack");
+            }
+            shown
+        };
+        let mut view = opened();
+        view.open_corpse_committed(Some(stack(7))).map_err(fault)?;
+        let source = entry(&view, 5);
+        let mut payload = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+            TREE,
+        )
+        .map_err(fault)?;
+        payload.extend([0x30, 1]);
+        let authority = MoveAuthority::new(Replay::Nothing, vec![Some(stack(7)), Some(stack(6))]);
+        let result = item_move(
+            &authority,
+            actor(),
+            use_command(1),
+            &payload,
+            TREE,
+            true,
+            &mut view,
+        )
+        .await;
+        assert!(
+            matches!(result,ItemMoveStep::Result(ItemMoveOutcome::Moved,ref deltas) if deltas.len()==2),
+            "{result:?}"
+        );
+        assert_eq!(*authority.splits.borrow(), [(1, corpse(7), instance(5))]);
+        assert!(authority.takes.borrow().is_empty());
+        assert_eq!(view.table().resolve(source), Some(instance(5)));
+        assert!(view.table().handle(&instance(8)).is_some());
         Ok(())
     })
 }

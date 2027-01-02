@@ -67,7 +67,7 @@ fn collect_quest_items(
             .extension()
             .is_some_and(|extension| extension == "json")
         {
-            let value = serde_json::from_reader(std::fs::File::open(&path)?)
+            let value = serde_json::from_slice(&std::fs::read(&path)?)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
             collect_item_keys(&value, keys);
         }

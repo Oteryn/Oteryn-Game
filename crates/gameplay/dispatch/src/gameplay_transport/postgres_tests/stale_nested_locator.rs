@@ -190,6 +190,7 @@ fn exercise(mutation: Mutation) -> TestResult {
                     view: 0,
                     key: protocol::container_sort::SortKey::StackSize,
                     descending: false,
+                    containers_first: true,
                     recursive: false,
                 };
                 assert_eq!(

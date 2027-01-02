@@ -23,12 +23,8 @@ const ALDO: wire::world_spatial_entities::EntityRef = wire::world_spatial_entiti
     generation: 17,
 };
 const ACTIVE: u32 = 6529;
-const WORN: u32 = 6530;
-// Domain 9 replay payloads. Both carry backpack 1 and a
-// single boots item under the connection's current handle.
-const EXPIRED_INVENTORY: &[u8] = &[
-    10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 7, 16, 130, 51, 24, 1,
-];
+// Domain 9 replay payload: backpack 1 and a single boots item under the connection's current
+// handle.
 const REPAIRED_INVENTORY: &[u8] = &[
     10, 7, 8, 1, 16, 166, 22, 24, 1, 18, 7, 8, 8, 16, 129, 51, 24, 1,
 ];
@@ -38,6 +34,20 @@ const fn id(value: u8) -> [u8; 16] {
     result[6] = 0x70;
     result[8] = 0x80;
     result
+}
+
+/// The worn soft boots (item 6530) as the server names them: by their place in the catalogue.
+fn worn_boots() -> Result<u32, Error> {
+    let keys: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tools/content-schema/native-gameplay/item-keys.json"
+    ))?;
+    let index = keys["records"]
+        .as_array()
+        .ok_or("item keys")?
+        .iter()
+        .position(|record| record[0] == "oteryn:item.tibia.i6530")
+        .ok_or("worn soft boots")?;
+    Ok(u32::try_from(index + 1)?)
 }
 
 fn inventory(handle: u64, definition: u32) -> Result<Vec<u8>, Error> {
@@ -286,6 +296,7 @@ fn f_i05_expiry_and_repair_wire_replay_converge_after_reconnect() -> Result<(), 
 }
 
 async fn exercise() -> Result<(), Error> {
+    let worn = worn_boots()?;
     let (client, mut server) = tokio::io::duplex(64 << 10);
     let (joined, session) = tokio::join!(join(&mut server, 1, 7, ACTIVE), admit(client));
     joined?;
@@ -298,11 +309,11 @@ async fn exercise() -> Result<(), Error> {
         value: session.inventory().ok_or("joined inventory")?.clone(),
     })]);
     assert!(shows(&link, 7, ACTIVE));
-    inventory_delta(&mut server, 1, 2, EXPIRED_INVENTORY).await?;
+    inventory_delta(&mut server, 1, 2, &inventory(7, worn)?).await?;
     let events = session.wait_for_events(DEADLINE).await?;
     outbox.push(events);
     assert!(
-        shows(&link, 7, WORN),
+        shows(&link, 7, worn),
         "unsolicited expiry did not transform inventory"
     );
     assert_eq!(session.last_server_sequence(), 2);
@@ -311,7 +322,7 @@ async fn exercise() -> Result<(), Error> {
 
     let (client, mut server) = tokio::io::duplex(64 << 10);
     let (joined, session) = tokio::join!(
-        join(&mut server, 2, 8, WORN),
+        join(&mut server, 2, 8, worn),
         Session::resume(
             client,
             recovery,
@@ -328,7 +339,7 @@ async fn exercise() -> Result<(), Error> {
     let (link, commands, outbox) = play_channel();
     let serving = tokio::spawn(run_session(session?, commands, outbox));
     until(
-        || shows(&link, 8, WORN) && link.timed_item_panel().selected,
+        || shows(&link, 8, worn) && link.timed_item_panel().selected,
         "rejoined worn boots missing",
     )
     .await?;

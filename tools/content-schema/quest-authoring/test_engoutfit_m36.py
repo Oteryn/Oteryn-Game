@@ -34,10 +34,16 @@ class RockSteady(unittest.TestCase):
             self.assertEqual((state['minimum'], state['set']), (before, after))
             self.assertEqual(row['topic'], topic)
             self.assertEqual(row['take'], [] if item is None else [{'item': f'oteryn:item.tibia.i{item}', 'count': 1}])
-            self.assertTrue(all(
-                'rock_steady.lua' in s or s == 'https://tibia.fandom.com/wiki/Spolium_Profundis'
-                for s in row['sources']
-            ))
+            sources = row['sources']
+            if suffix == 'weapon':
+                self.assertEqual(sources[0], 'https://tibia.fandom.com/wiki/Spolium_Profundis')
+                self.assertEqual(row['achievement'], 'oteryn:achievement/spolium_profundis')
+                self.assertTrue(row['achievement_requires_full_outfit'])
+                self.assertEqual(row['forbids_addons'], [row['outfit']])
+                sources = sources[1:]
+            self.assertTrue(sources)
+            self.assertTrue(sources[0].startswith(f'crystal:{q.PIN}:data-global/npc/rock_steady.lua:'))
+            self.assertTrue(all('rock_steady.lua' in source for source in sources))
         self.assertEqual(rows['m36-rock-steady-weapon']['outfit'], {'outfit': 'oteryn:outfit.deepling', 'addons': 1})
         declared = [r for r in document['tracks'] if r['key'] == rows['m36-rock-steady-start']['storage'][0]['track']]
         self.assertEqual(len(declared), 1)

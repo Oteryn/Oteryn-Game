@@ -29,6 +29,7 @@ fn a_click_during_the_periodic_progress_read_is_sent_once() -> Result {
         assert_eq!(command(&outbox, &mut commands)?.kind, 732);
         reply(&outbox, 2, shaping_state(9)?);
         app.update();
+        show_shaping(&mut app)?;
 
         app.world()
             .non_send::<HostOwner>()
@@ -137,10 +138,9 @@ fn an_apply_during_the_progress_read_survives_new_experience_and_nothing_else() 
     click(&mut app, |kind| matches!(kind, Kind::Apply))?;
     assert!(commands.try_recv().is_err(), "a changed build was sent");
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text == "Server state changed; reset and review the draft again.")
-    );
+    assert!(says(
+        &mut app,
+        "The weapon changed on the server. Choose the perks again."
+    ));
     Ok(())
 }

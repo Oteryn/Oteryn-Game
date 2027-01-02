@@ -31,6 +31,15 @@ impl AdmissionOwners<'_, '_, '_> {
         admitted: AdmittedSession,
         report: bool,
     ) -> Option<Vec<u8>> {
+        self.death_details_page(admitted, report, false).await
+    }
+
+    pub async fn death_details_page(
+        &self,
+        admitted: AdmittedSession,
+        report: bool,
+        details: bool,
+    ) -> Option<Vec<u8>> {
         if !admitted
             .continuity
             .selected_capabilities
@@ -69,11 +78,13 @@ impl AdmissionOwners<'_, '_, '_> {
             receipt: death,
             pvp,
             lost_items,
+            reduction,
             ..
         }) = death
         else {
             return Some(vec![0]);
         };
+        let blessed = !death.blessings_before.is_empty();
         let protection = DeathProtection {
             occurrence: *death.occurrence.as_bytes(),
             consumed: death
@@ -101,10 +112,18 @@ impl AdmissionOwners<'_, '_, '_> {
                     .build_loss
                     .as_ref()
                     .map_or_else(Vec::new, |loss| committed_skill_losses(loss, formula));
-                reply.encode_with_outcome(&DeathOutcome {
+                let bytes = reply.encode_with_outcome(&DeathOutcome {
                     skills,
                     items: lost_items,
-                })
+                })?;
+                if details {
+                    let reduction = reduction.map_or(255, |value| value as u8);
+                    let mut extended = vec![2, u8::from(blessed), reduction];
+                    extended.extend(bytes);
+                    Some(extended)
+                } else {
+                    Some(bytes)
+                }
             } else {
                 reply.encode()
             }

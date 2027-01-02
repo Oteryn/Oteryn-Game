@@ -19,7 +19,10 @@ class CompletionImportTests(unittest.TestCase):
         state = json.loads(outputs[tool.OUTPUT])
         plan = json.loads(outputs[tool.PLAN])
         transitions = {t['key']: t for q in state['quests'] for t in q['transitions']}
+        # Rotten Blood now has four chosen stages instead of eight historical stages.
         self.assertEqual(plan['counts'], {'quests': 304, 'stages': 1883})
+        rotten = next(q for q in plan['records'] if q['quest'] == 'oteryn:quest.rotten_blood_quest')
+        self.assertEqual([s['stage_key'] for s in rotten['stages']], ['s1', 's2', 's3', 's4'])
         native = {}
         bound = {(q['quest'], s['stage_key']) for q in plan['records'] for s in q['stages'] if s['native_dispatch_binding'] is not None}
         self.assertEqual(REGISTERED_TALK_STAGES | {('oteryn:quest.adventures_of_galthen_quest', 's5'), ('oteryn:quest.adventures_of_galthen_quest', 's8')}, bound)

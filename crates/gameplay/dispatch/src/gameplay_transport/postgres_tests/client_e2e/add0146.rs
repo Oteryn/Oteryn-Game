@@ -40,6 +40,7 @@ pub(super) async fn exercise(
                 view: 0,
                 key: SortKey::StackSize,
                 descending: false,
+                containers_first: true,
                 recursive: false,
             }
             .encode()

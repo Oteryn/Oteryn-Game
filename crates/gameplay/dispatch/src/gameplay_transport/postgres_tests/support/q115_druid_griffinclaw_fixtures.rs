@@ -109,18 +109,7 @@ pub(super) async fn exercise(
     assert_eq!(map.facts.expire_movement_items(end + interval), 0);
     assert!(matches(map, callback, key));
 
-    // The plant only gives the flower to a druid on the Druid Hat errand.
-    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h,
-        owner,
-        admitted,
-        &[(
-            "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon".into(),
-            1,
-        )],
-        91,
-    )
-    .await?;
+    // Carry the container before Ceiron assigns the Druid Hat errand.
     super::quest_world_callbacks_fixtures::input_item(
         owner,
         fence.item_fence(),
@@ -173,8 +162,13 @@ pub(super) async fn exercise(
         "Ceiron has not assigned the task"
     );
     assert!(matches(map, callback, key));
-    let task = callback.storage.get(1).ok_or("Ceiron task")?;
-    super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(&task.track, 1)]).await?;
+    let task = callback
+        .storage
+        .iter()
+        .find(|state| state.preserve && state.track.ends_with("/druid_hat_addon"))
+        .ok_or("Ceiron task")?;
+    super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(&task.track, task.minimum)])
+        .await?;
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(1))

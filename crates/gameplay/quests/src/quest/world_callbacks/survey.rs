@@ -66,6 +66,20 @@ pub struct SurveyTool {
 
 /// Ground activation keeps the issued instance and its mint provenance.
 pub fn deployable(item: &str) -> Option<&'static SurveyTool> {
+    static CANDIDATES: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
+    let candidates = CANDIDATES.get_or_init(|| {
+        serde_json::from_slice(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/survey-items.json"
+        )))
+        .ok()
+    });
+    if candidates
+        .as_ref()
+        .is_some_and(|keys| keys.binary_search_by(|key| key.as_str().cmp(item)).is_err())
+    {
+        return None;
+    }
     static TOOLS: std::sync::OnceLock<std::collections::BTreeMap<&str, &SurveyTool>> =
         std::sync::OnceLock::new();
     TOOLS
@@ -174,6 +188,23 @@ pub(super) fn valid(callback: &Callback, tool: &SurveyTool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn survey_candidates_cover_every_embedded_deployable() -> Result<(), String> {
+        let mut probes = 0;
+        for tool in super::super::embedded_callbacks()?
+            .iter()
+            .filter_map(|row| row.effects.survey.as_ref())
+        {
+            if tool.role == SurveyRole::Probe && tool.active_item.is_some() {
+                assert_eq!(deployable(&tool.item), Some(tool));
+                probes += 1;
+            }
+        }
+        assert!(probes > 0);
+        assert!(deployable("ordinary-ground-item").is_none());
+        Ok(())
+    }
 
     #[test]
     fn survey_doubleday_issues_tools_and_credits_vote_after_report() -> Result<(), String> {

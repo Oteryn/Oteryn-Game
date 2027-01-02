@@ -41,6 +41,13 @@ fn guardian_reward_needs_all_orbs_and_cannot_be_claimed_twice() -> Result<(), St
     assert!(catalogue.evaluate(transition, &stored, 0).is_err());
     // A later awake event can still consume fresh energies for world credit.
     let repeat = catalogue.transition(COMPLETE).ok_or("repeat report")?;
+    crate::quest::admission_binding::validate(repeat, false)?;
+    let mut renamed = repeat.clone();
+    renamed.key.push_str("-alias");
+    assert!(crate::quest::admission_binding::validate(&renamed, false).is_err());
+    let mut stripped = repeat.clone();
+    stripped.effects.pop();
+    assert!(crate::quest::admission_binding::validate(&stripped, false).is_err());
     let credit = catalogue
         .evaluate(repeat, &stored, 0)
         .map_err(|e| format!("{e:?}"))?;

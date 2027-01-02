@@ -54,4 +54,6 @@ pub struct BugDraft {
     pub fields: [String; 3],
     pub reviewed: Option<Vec<u8>>,
     pub preview: String,
+    /// The server refused this report after its window closed; the next opening shows it again.
+    pub refused: bool,
 }

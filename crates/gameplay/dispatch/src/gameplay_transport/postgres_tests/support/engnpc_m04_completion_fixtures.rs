@@ -465,15 +465,34 @@ async fn real_terminal_commands(
         };
         super::classic_quests_fixtures::talk(owner, admitted, actor, command, greeting).await?;
         if !prompt.is_empty() {
-            super::classic_quests_fixtures::talk(owner, admitted, actor, command + 1, prompt).await?;
+            super::classic_quests_fixtures::talk(owner, admitted, actor, command + 1, prompt)
+                .await?;
         }
         let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completes")
             .bind(character).bind(&quest).fetch_one(&h.pool).await?;
         assert_eq!(before, 0, "prompt must not complete {quest}");
         let text = if npc == "tereban" { "mission" } else { "yes" };
-        let reply = super::classic_quests_fixtures::talk(owner, admitted, actor, command + 2, text).await?;
+        let reply =
+            super::classic_quests_fixtures::talk(owner, admitted, actor, command + 2, text).await?;
         assert!(!reply.is_empty(), "final source reply for {quest}");
-        let canonical: (i64, bool, bool) = sqlx::query_as("SELECT count(*),bool_and(s.completed_character_revision=q.committed_character_revision),bool_and(q.completes AND n.completes AND s.xmin=q.xmin AND q.xmin=n.xmin) FROM game_character_quest_states s JOIN game_character_quest_receipts q USING(character_id,quest_key) JOIN game_quest_npc_program_receipts n ON n.character_id=q.character_id AND n.game_session_id=q.cause_id::uuid AND n.command_id=q.cause_ordinal WHERE s.character_id=encode($1,'hex')::uuid AND s.quest_key=$2")
+        if npc == "costello" {
+            // The hand-in grants the Ankh. Only the subsequent diary acknowledgement completes.
+            let hand_in: (i64, i64) = sqlx::query_as(
+                "SELECT count(*), count(*) FILTER (WHERE completes)
+                 FROM game_character_quest_receipts
+                 WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+            )
+            .bind(character)
+            .bind(&quest)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(hand_in, (1, 0), "diary hand-in precedes completion");
+            let thanks =
+                super::classic_quests_fixtures::talk(owner, admitted, actor, command + 3, "diary")
+                    .await?;
+            assert!(!thanks.is_empty(), "diary acknowledgement");
+        }
+        let canonical: (i64, bool, bool) = sqlx::query_as("SELECT count(*),bool_and(s.completed_character_revision=q.committed_character_revision),bool_and(q.completes AND n.completes AND s.xmin=q.xmin AND q.xmin=n.xmin) FROM game_character_quest_states s JOIN game_character_quest_receipts q USING(character_id,quest_key) JOIN game_quest_npc_program_receipts n ON n.character_id=q.character_id AND n.game_session_id=q.cause_id::uuid AND n.command_id=q.cause_ordinal WHERE s.character_id=encode($1,'hex')::uuid AND s.quest_key=$2 AND q.completes")
             .bind(character).bind(&quest).fetch_one(&h.pool).await?;
         assert_eq!(
             canonical,

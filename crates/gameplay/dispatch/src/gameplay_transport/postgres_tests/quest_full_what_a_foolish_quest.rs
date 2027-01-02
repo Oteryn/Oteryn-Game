@@ -199,8 +199,8 @@ fn world(
             ),
         ],
         &[],
-        // One decoration on these tiles has no admitted definition.
-        &[15012],
+        // Four unbound scenery entries east and south of the crystal exit.
+        &[15004, 15008, 15012],
     )
 }
 
@@ -237,11 +237,13 @@ async fn journey(h: &Harness) -> TestResult {
             },
         )
         .ok_or("journey room")?;
+    // Player, 17 NPCs, three earlier creatures and two waves of seven at the Orc King.
+    const ACTORS: usize = 1 + 17 + 3 + 2 * 7;
     let mut deps = Dependencies::with_content_and_capacity(
         pin.into_channel_pin(),
         crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        32,
+        ACTORS,
     )?;
     let channel_pin = ChannelContentPin::from_activation(
         world_id,
@@ -264,7 +266,7 @@ async fn journey(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        32,
+        ACTORS,
         channel_pin,
     )
     .map_err(debug)?;

@@ -4,7 +4,7 @@ use crate::{
     combat_input::PlayCommand,
     play::{PlayView, play_channel},
 };
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::ui_widgets::Activate;
 use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
     weapon_proficiency::{
@@ -14,20 +14,33 @@ use oteryn_client_runtime::{
 };
 use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_session::CommandStatus;
+#[path = "art_tests.rs"]
+mod art_tests;
 #[path = "batch17_perk.rs"]
 mod batch17_perk;
 #[path = "batch26_shape.rs"]
 mod batch26_shape;
 #[path = "batch30_filters.rs"]
 mod batch30_filters;
+#[path = "press_tests.rs"]
+mod press;
+use press::{bars, chosen, click, control, says, show_shaping};
+#[path = "kept_draft_tests.rs"]
+mod kept_draft;
+#[path = "layout_tests.rs"]
+mod layout;
 #[path = "options_forget_tests.rs"]
 mod options_forget;
+#[path = "paged_refresh_tests.rs"]
+mod paged_refresh;
 #[path = "poll_click_tests.rs"]
 mod poll_click;
 #[path = "rank_max_tests.rs"]
 mod rank_max;
 #[path = "recovery_controls_tests.rs"]
 mod recovery_controls;
+#[path = "window_clicks.rs"]
+mod window_clicks;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
@@ -140,19 +153,9 @@ fn shell_with_preferences(
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
+    parts::install(&mut app);
     install(&mut app);
     Ok(app)
-}
-fn click(app: &mut App, kind: impl Fn(Kind) -> bool) -> Result {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find(|(_, control)| kind(control.kind))
-        .map(|(entity, _)| entity)
-        .ok_or("control")?;
-    app.world_mut().trigger(Activate { entity });
-    Ok(())
 }
 fn texts(app: &mut App) -> Vec<String> {
     app.world_mut()
@@ -161,8 +164,8 @@ fn texts(app: &mut App) -> Vec<String> {
         .map(|text| text.0.clone())
         .collect()
 }
-impl crate::play::PlayLink {
-    pub(crate) fn test_proficiency_open_text(self) -> std::result::Result<Vec<String>, String> {
+impl crate::window_tests::ProficiencyTextFixture for crate::play::PlayLink {
+    fn test_proficiency_open_text(self) -> std::result::Result<Vec<String>, String> {
         let mut app = shell(self).map_err(|error| error.to_string())?;
         app.update();
         {
@@ -181,28 +184,31 @@ impl crate::play::PlayLink {
 #[test]
 fn proficiency_weapon_list() -> Result {
     let (mut app, mut commands, _) = app()?;
-    let labels = texts(&mut app);
-    assert!(labels.iter().any(|label| label.contains("Sword")
-        && label.contains("Level 1")
-        && label.contains("150 / 400 XP")));
-    assert!(labels.iter().any(|label| label.contains("Axe")
-        && label.contains("Level 0")
-        && label.contains("0 / 300 XP")));
-    let bars: Vec<_> = app
-        .world_mut()
-        .query_filtered::<&Node, With<Progress>>()
-        .iter(app.world())
-        .map(|node| node.width)
-        .collect();
-    assert!(bars.contains(&Val::Percent(37.)));
-    assert!(bars.contains(&Val::Percent(0.)));
+    // The list has the weapon with the most experience first, and the window opens with it.
+    assert_eq!(app.world().resource::<State>().order, [0, 1]);
+    for line in [
+        "Sword",
+        "150 / 200",
+        "50 XP for next level",
+        "Critical hit +1%",
+    ] {
+        assert!(says(&mut app, line), "{line}");
+    }
+    let shown = bars(&mut app);
+    // One bar for each level, in percent, and one for the way to mastery.
+    assert_eq!(shown.len(), 3);
+    for bar in [(100, 100), (50, 100), (150, 400)] {
+        assert!(shown.contains(&bar), "{bar:?} in {shown:?}");
+    }
+    click(&mut app, |kind| matches!(kind, Kind::Weapon(1)))?;
+    app.update();
+    for line in ["Axe", "0 / 100", "100 XP for next level"] {
+        assert!(says(&mut app, line), "{line}");
+    }
+    assert!(bars(&mut app).contains(&(0, 300)));
     click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|label| label.contains("Critical hit +1%"))
-    );
+    assert!(says(&mut app, "Critical hit +1%"));
     assert!(
         commands.try_recv().is_err(),
         "selection must not invent a shaping query without capability 448"
@@ -315,7 +321,7 @@ fn proficiency_reopen_restarts_catalogue_after_all_pages() -> Result {
     last.entries[0].name = "Club".into();
     publish(&outbox, &last)?;
     app.update();
-    assert!(texts(&mut app).iter().any(|text| text.contains("Club")));
+    assert!(app.world().resource::<State>().order.contains(&2), "Club");
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
     app.update();
     let key = oteryn_input_actions::NormalizedInputEvent::Key {
@@ -353,11 +359,12 @@ fn proficiency_poll_preserves_panes_scroll_and_focused_control() -> Result {
         .iter(app.world())
         .collect();
     let weapon = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find_map(|(id, c)| matches!(c.kind, Kind::Weapon(0)).then_some(id))
-        .ok_or("weapon")?;
+        .world()
+        .resource::<State>()
+        .window
+        .as_ref()
+        .ok_or("window")?
+        .list();
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(weapon, FocusCause::Navigated);
@@ -379,15 +386,11 @@ fn proficiency_poll_preserves_panes_scroll_and_focused_control() -> Result {
         );
     }
     assert!(
-        app.world().get::<Control>(weapon).is_some(),
+        app.world().get::<List>(weapon).is_some(),
         "focused control replaced"
     );
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(weapon));
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text.contains("175 / 400 XP"))
-    );
+    assert!(bars(&mut app).contains(&(175, 400)));
     Ok(())
 }
 
@@ -401,14 +404,8 @@ fn proficiency_preview_does_not_commit_and_close_offers_discard() -> Result {
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
     app.update();
-    let label = app
-        .world_mut()
-        .query::<(Entity, &Text)>()
-        .iter(app.world())
-        .find_map(|(e, t)| (t.0 == "Discard draft and close").then_some(e))
-        .ok_or("discard action missing")?;
-    let entity = app.world().get::<ChildOf>(label).ok_or("parent")?.parent();
-    app.world_mut().trigger(Activate { entity });
+    assert!(says(&mut app, "Would you like to save your perks?"));
+    click(&mut app, |kind| matches!(kind, Kind::DiscardClose))?;
     app.update();
     assert!(commands.try_recv().is_err());
     assert!(
@@ -469,12 +466,7 @@ fn proficiency_applies_a_reviewed_build_only_after_each_server_confirmation() ->
         }
         assert!(commands.try_recv().is_err());
     }
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0 == "Draft confirmed by the server.")
-    );
+    assert!(says(&mut app, draft::SAVED));
     Ok(())
 }
 
@@ -523,18 +515,29 @@ fn reply(outbox: &crate::play::Outbox, sequence: u64, payload: Vec<u8>) {
     });
 }
 fn shaping_state(revision: u64) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+    first_slot(revision, Some(true))
+}
+/// The first slot shapes level 1, with an offer to answer or without; `None` is an empty slot.
+fn first_slot(
+    revision: u64,
+    offered: Option<bool>,
+) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
     use oteryn_client_runtime::weapon_proficiency_state::{Slot, State};
     Ok(State {
         definition: 258,
         revision,
         slots: [
-            Some(Slot {
+            offered.map(|offered| Slot {
                 level: 0,
                 rank: 1,
                 current: "Attack +1".into(),
                 next: "Attack +2".into(),
                 maximum: "Attack +10".into(),
-                offers: vec!["Defence +2".into(), "Skill +2".into(), "Health +2".into()],
+                offers: if offered {
+                    vec!["Defence +2".into(), "Skill +2".into(), "Health +2".into()]
+                } else {
+                    Vec::new()
+                },
             }),
             None,
         ],
@@ -609,9 +612,7 @@ fn proficiency_recovery_notice_survives_redraws(
     app.update();
     assert!(visible(&mut app), "after the progress reply (641)");
 
-    let mut search = app
-        .world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<Search>>();
+    let mut search = app.world_mut().query::<&mut bevy::text::EditableText>();
     *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("sword");
     app.update();
     assert_eq!(app.world().resource::<State>().search, "sword");
@@ -665,61 +666,71 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
     let mut revision = 9;
     reply(&outbox, 2, shaping_state(revision)?);
     app.update();
-    let shown = texts(&mut app);
-    assert!(shown.iter().any(|text| text == "Shaping (revision 9)"));
-    assert!(
-        shown
-            .iter()
-            .any(|text| text.contains("Slot 1: level 1, rank 1") && text.contains("Attack +10"))
-    );
-    assert!(shown.iter().any(|text| text.contains("Orbs: 2")));
+    show_shaping(&mut app)?;
+    for line in [
+        "Shapes level 1",
+        "Rank 1 of 10",
+        "Now: Attack +1",
+        "Highest rank: Attack +10",
+        "You carry 2 orbs.",
+    ] {
+        assert!(says(&mut app, line), "{line}");
+    }
+    assert!(chosen(&mut app, |kind| kind == Kind::Slot(1)));
     click(&mut app, |kind| matches!(kind, Kind::Slot(2)))?;
     assert!(commands.try_recv().is_err(), "selecting a slot is local");
     app.update();
-    assert!(texts(&mut app).iter().any(|text| text == "> Slot 2: empty"));
+    assert!(chosen(&mut app, |kind| kind == Kind::Slot(2)));
+    assert!(says(&mut app, "Empty"));
     click(&mut app, |kind| matches!(kind, Kind::Slot(1)))?;
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Offer(2)))?;
     assert!(commands.try_recv().is_err(), "choosing an offer is local");
     app.update();
-    assert!(
-        texts(&mut app)
-            .iter()
-            .any(|text| text == "Chosen: Offer 3: Health +2")
-    );
+    assert!(chosen(&mut app, |kind| kind == Kind::Offer(2)));
+    assert!(control(&mut app, |kind| kind == Kind::Offer(3)).is_none());
     type Matcher = fn(Kind) -> bool;
-    let steps: [(Matcher, ModificationOperation); 7] = [
+    // Each step with the slot it needs: the server refuses it for any other.
+    let steps: [(Option<bool>, Matcher, ModificationOperation); 7] = [
         (
-            |kind| matches!(kind, Kind::Modify(0)),
-            ModificationOperation::Modify { level: 0 },
-        ),
-        (
-            |kind| matches!(kind, Kind::Shape(Intent::RankUp)),
-            ModificationOperation::RankUp,
-        ),
-        (
-            |kind| matches!(kind, Kind::Shape(Intent::OrbRank)),
-            ModificationOperation::OrbRank,
-        ),
-        (
-            |kind| matches!(kind, Kind::Shape(Intent::ReshapeOffer)),
-            ModificationOperation::ReshapeOffer,
-        ),
-        (
+            Some(true),
             |kind| matches!(kind, Kind::Shape(Intent::ReshapeChoose)),
             ModificationOperation::ReshapeChoose { choice: Some(2) },
         ),
         (
+            Some(true),
             |kind| matches!(kind, Kind::Shape(Intent::DeclineOffer)),
             ModificationOperation::ReshapeChoose { choice: None },
         ),
         (
+            Some(false),
             |kind| matches!(kind, Kind::Shape(Intent::ConfirmClear)),
             ModificationOperation::Clear,
         ),
+        (
+            None,
+            |kind| matches!(kind, Kind::Modify(0)),
+            ModificationOperation::Modify { level: 0 },
+        ),
+        (
+            Some(false),
+            |kind| matches!(kind, Kind::Shape(Intent::RankUp)),
+            ModificationOperation::RankUp,
+        ),
+        (
+            Some(false),
+            |kind| matches!(kind, Kind::Shape(Intent::OrbRank)),
+            ModificationOperation::OrbRank,
+        ),
+        (
+            Some(false),
+            |kind| matches!(kind, Kind::Shape(Intent::ReshapeOffer)),
+            ModificationOperation::ReshapeOffer,
+        ),
     ];
     let mut sequence = 3;
-    for (target, operation) in steps {
+    let needed = steps.map(|(slot, ..)| slot);
+    for (step, (_, target, operation)) in steps.into_iter().enumerate() {
         if operation == ModificationOperation::Clear {
             click(&mut app, |kind| matches!(kind, Kind::Shape(Intent::Clear)))?;
             assert!(
@@ -727,11 +738,10 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
                 "Clear first asks for confirmation"
             );
             app.update();
-            assert!(
-                texts(&mut app)
-                    .iter()
-                    .any(|text| text == "Confirm clear (40 clear dust)")
-            );
+            assert!(says(
+                &mut app,
+                "Do you want to clear slot 1? This costs 40 dust."
+            ));
         }
         click(&mut app, target)?;
         let sent = command(&outbox, &mut commands)?;
@@ -761,23 +771,18 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
             .encode(),
         );
         app.update();
-        assert!(
-            texts(&mut app)
-                .iter()
-                .any(|text| text.contains("Modification: Accepted"))
-        );
+        assert!(says(&mut app, wording::ACCEPTED));
         // The accepted change invalidates the projection; the window re-reads committed state.
         let refresh = command(&outbox, &mut commands)?;
         assert_eq!(refresh.kind, 732);
         revision += 1;
-        reply(&outbox, sequence + 1, shaping_state(revision)?);
+        let next = needed.get(step + 1).copied().unwrap_or(Some(true));
+        reply(&outbox, sequence + 1, first_slot(revision, next)?);
         sequence += 2;
         app.update();
-        assert!(
-            texts(&mut app)
-                .iter()
-                .any(|text| *text == format!("Shaping (revision {revision})"))
-        );
+        let shown = app.world().resource::<State>().snapshot.as_ref();
+        let shaping = shown.and_then(|panel| panel.shaping.as_ref());
+        assert_eq!(shaping.map(|shaping| shaping.revision), Some(revision));
     }
     Ok(())
 }
@@ -965,7 +970,7 @@ fn close_feedback_is_localized(refresh: bool) -> Result {
     let source = "Waiting for the server";
     let german = translate(Language::De, source);
     assert_ne!(german, source);
-    assert!(texts(&mut app).iter().any(|text| text == german));
+    assert!(says(&mut app, german));
     Ok(())
 }
 
@@ -977,6 +982,9 @@ mod houses_world_tests;
 
 #[path = "notice_handoff_tests.rs"]
 mod notice_handoff_tests;
+
+#[path = "perk_marks_tests.rs"]
+mod perk_marks_tests;
 
 #[path = "recovery_locale_tests.rs"]
 mod recovery_locale_tests;

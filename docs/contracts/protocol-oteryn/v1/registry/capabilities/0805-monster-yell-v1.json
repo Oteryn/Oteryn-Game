@@ -1,0 +1,14 @@
+{
+  "id": 805,
+  "name": "MONSTER_YELL_V1",
+  "owner_decision": "Oteryn-Game #4212, point 46: distinguish monster yells from barks",
+  "owner": "native monster voice and local chat transport",
+  "requires": [
+    7,
+    288
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES offers server-only local mode 5 with chat and ambient sound. Without selection the server preserves legacy speech modes."
+}

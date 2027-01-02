@@ -1,0 +1,13 @@
+{
+  "id": 808,
+  "name": "CYCLOPEDIA_STORE_FURNITURE_V1",
+  "owner_decision": "Oteryn-Game #4212 point 45, delivered house items",
+  "owner": "Cyclopedia Character",
+  "requires": [
+    199
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES includes the owner-only Store summary furniture count on command 388 when Cyclopedia Character is selected."
+}

@@ -62,6 +62,9 @@ class ChosenSourceBindingPlanTest(unittest.TestCase):
 
     def test_population(self):
         self.assertEqual({"quests": 304, "stages": 1883}, self.plan["counts"])
+        rotten = self.by_quest["oteryn:quest.rotten_blood_quest"]
+        self.assertEqual(4, len(rotten["stages"]))
+        self.assertEqual(2, len(rotten["reward_identity_associations"]))
         self.assertEqual(236, len(self.source_keys))
         self.assertTrue(self.source_keys <= set(self.by_quest))
         source_rows = [self.by_quest[key] for key in self.source_keys]

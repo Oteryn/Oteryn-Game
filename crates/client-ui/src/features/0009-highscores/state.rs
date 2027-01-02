@@ -60,6 +60,21 @@ impl Default for HighscoresPanel {
     }
 }
 impl HighscoresPanel {
+    /// What the window shows, for comparison: a request on its way and the cut of the list change
+    /// nothing in a table that is already there.
+    pub fn displayed(&self) -> Self {
+        let mut shown = self.clone();
+        if let Some(reply) = &mut shown.reply {
+            reply.snapshot_id = 0;
+            reply.computed_at = 0;
+            shown.pending = false;
+            shown.catalogue_pending = false;
+            shown.busy_retry = None;
+            shown.query = None;
+            shown.refresh_expired_snapshot = false;
+        }
+        shown
+    }
     // submit_query already committed the filters and world. Retry the
     // requested page against its retained snapshot via a new exchange.
     pub(super) fn retry_action(&self) -> Option<Action> {
@@ -76,16 +91,20 @@ impl HighscoresPanel {
         }
         if self.own_page() == Some(query.page) {
             Some(Action::ShowMe)
+        } else if reply.total_pages == Some(query.page) && query.page > reply.page {
+            Some(Action::Last)
         } else if query.page == reply.page.saturating_add(1) {
             Some(Action::Next)
         } else if query.page == reply.page.saturating_sub(1) {
             Some(Action::Previous)
+        } else if query.page == 1 {
+            Some(Action::First)
         } else {
             None
         }
     }
 
-    fn page_limit(&self) -> u32 {
+    pub(super) fn page_limit(&self) -> u32 {
         if super::loyalty_v2::is_active(self) {
             6
         } else {
@@ -112,7 +131,19 @@ pub enum Action {
     Refresh,
     World(Option<oteryn_client_runtime::highscores::wire::WorldId>),
     ShowMe,
+    Last,
     Next,
     Previous,
-    Filter { category: u32, vocation: u32 },
+    First,
+    Filter {
+        category: u32,
+        vocation: u32,
+    },
+    /// Every filter of the window at once: the first page of a new list.
+    Submit {
+        world: Option<WorldId>,
+        world_type: Option<oteryn_client_runtime::highscores::catalogue::WorldType>,
+        category: u32,
+        vocation: u32,
+    },
 }

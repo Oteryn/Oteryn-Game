@@ -248,6 +248,7 @@ async fn run(h: &fixture::Harness) -> fixture::TestResult {
         "counter_stages",
         "counter_generations",
         "counter_quest_occurrences",
+        "counter_age",
         "counter_progress",
         "shared_used_sources_mask",
     ] {
@@ -260,6 +261,7 @@ async fn run(h: &fixture::Harness) -> fixture::TestResult {
     immutable_next.counter_stages = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
     immutable_next.counter_generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
     immutable_next.counter_quest_occurrences = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+    immutable_next.counter_age = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
     immutable_next.counter_progress = [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
     immutable_next.shared_used_sources_mask = 0;
     assert_eq!(

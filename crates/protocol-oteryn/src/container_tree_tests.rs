@@ -310,6 +310,14 @@ fn view_intents_round_trip_within_15_bytes_and_fail_closed() {
             handle: handle(1),
             replace_view: Some(0),
         },
+        ContainerViewIntent::OpenDestination {
+            obtain: false,
+            category: 0,
+        },
+        ContainerViewIntent::OpenDestination {
+            obtain: true,
+            category: 27,
+        },
         ContainerViewIntent::Close { view_id: 0 },
         ContainerViewIntent::Close {
             view_id: MAX_CONTAINER_VIEW_ID,
@@ -373,6 +381,9 @@ fn view_intents_round_trip_within_15_bytes_and_fail_closed() {
         // No action, or two.
         &[][..],
         &[0x12, 0x00, 0x1a, 0x00],
+        &[0x20, 0, 0x28, 1],
+        &[0x28, 28],
+        &[0x20, 0x80, 2],
         &[0x12, 0x00, 0x12, 0x00],
         // An open without a handle, with a zero handle, or with a repeated handle.
         &[0x0a, 0x00],

@@ -161,7 +161,19 @@ pub(in super::super) async fn white_raven(
         }).map_err(debug)?;
         commands.push((first + u64::try_from(offset)?, 7, payload));
     }
-    super::super::questl2_fixture::wire_sequence(owner, admitted, commands).await?;
+    // Start the follow-up conversation outside the hand-in's NPC rate window.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("Costello dialogue clock")?;
+    let replies = super::super::questl2_fixture::wire_sequence(owner, admitted, commands).await?;
+    assert_eq!(replies.len(), 2);
+    for reply in replies {
+        assert_eq!(
+            oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&reply).map_err(debug)?,
+            NpcIntentDisposition::Ok
+        );
+    }
     let completions: Vec<String> = sqlx::query_scalar(
         "SELECT transition_key FROM game_character_quest_receipts \
          WHERE quest_key='oteryn:quest.the_white_raven_monastery_quest' AND completes",

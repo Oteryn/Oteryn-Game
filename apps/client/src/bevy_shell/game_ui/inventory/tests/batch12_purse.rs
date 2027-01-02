@@ -66,9 +66,15 @@ fn the_store_inbox_button_asks_for_the_items_and_shows_the_ones_in_the_inbox() -
             client.wait("the window", |app| {
                 texts(app).iter().any(|text| text == "Store Inbox")
             })?;
-            let asked = client
-                .outbox
-                .poll_cyclopedia_command(&mut client.commands)?;
+            // The combat statistics are asked for at login, before the click.
+            let asked = loop {
+                let command = client
+                    .outbox
+                    .poll_cyclopedia_command(&mut client.commands)?;
+                if !matches!(command, PlayCommand::SkillsCombat(_)) {
+                    break command;
+                }
+            };
             let PlayCommand::Feature(asked) = asked else {
                 return Err(format!("{size:?}: not a request for the items: {asked:?}").into());
             };

@@ -17,9 +17,6 @@ import xml.etree.ElementTree as ET
 from copy import deepcopy
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
-
-import callback_amendments
 import earned_outfit_catalogue
 import engoutfit_m36
 import lua_tables
@@ -35,6 +32,7 @@ import shaman_outfits
 import taming_cosmetics
 import token_exchanges
 import wizard_cosmetics
+from jsonschema import Draft202012Validator
 from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -57,11 +55,11 @@ REWARD_GREETING_OWNERS = {
 }
 
 
-# Preserve native dialogue keywords for Elathriel, Maeryn's own dialogue definition
+# Preserve native dialogue keywords for Elathriel and Maeryn (r4_maeryn.json)
 # and conditional greetings for Sven.
-NATIVE_DIALOGUE_GREETING_NPCS = frozenset(
-    {"oteryn:npc.elathriel", "oteryn:npc.maeryn", "oteryn:npc.sven"}
-)
+NATIVE_DIALOGUE_GREETING_NPCS = frozenset({
+    "oteryn:npc.elathriel", "oteryn:npc.maeryn", "oteryn:npc.sven",
+})
 
 
 def assassin_dialogue():
@@ -585,6 +583,46 @@ def correction_key(row):
     return json.dumps([row.get(field) for field in fields])
 
 
+def apply_grave_danger_handoffs(generated):
+    """Keep the original questline in sync with Grave Danger's authored route."""
+    path = "content/quests/questpc7-world-callbacks.json"
+    document = json.loads(generated[path])
+    for row in document["callbacks"]:
+        stage = row["key"].removeprefix("oteryn:quest-callback/questpc7-grave-")
+        if not re.fullmatch(r"survey-(?:[0-9]|1[01])|(?:knight-passage|onward)-[0-4]|return-(?:[0-3]|4[ab])", stage):
+            continue
+        if stage in ("survey-11", "return-0"):
+            row["teleport"] = {"x": 33455, "y": 31413, "floor": -13}
+        gate = {"track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+                "minimum": 0, "maximum": 0, "set": 0}
+        if stage in ("knight-passage-4", "onward-4"):
+            # Finish the knight route before the King Zelos door is unlocked by the report.
+            prior = row["storage"].pop()
+            if prior["track"] != "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door":
+                raise ValueError("unexpected Grave Danger passage guard: " + stage)
+            gate["set"] = 2
+            row["sources"].append(
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
+                "data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+            )
+        else:
+            gate["read_only" if stage.startswith("return-") else "preserve"] = True
+        row["storage"].append(gate)
+    generated[path] = encoded(document)
+
+    path = "content/quests/npc-callbacks/questpc7-programmes.json"
+    document = json.loads(generated[path])
+    for row in document["callbacks"]:
+        if row["key"].startswith("oteryn:quest-reward/questpc7-inquisition-commission"):
+            for index, participant in enumerate(row["participants"]):
+                if participant["quest"] == "oteryn:quest.grave_danger_quest":
+                    row["participants"][index] = {
+                        "quest": participant["quest"], "completes": True,
+                        **participant,
+                    }
+    generated[path] = encoded(document)
+
+
 def apply_corrections(generated):
     """Apply the authored rows of reward-corrections.json, replacing rows by key."""
     corrections = json.loads(
@@ -604,12 +642,16 @@ def apply_corrections(generated):
                     target.append(row)
                 else:
                     target[position] = row
+            if path == "content/quests/npc-callbacks/questpc7-programmes.json" and name == "callbacks":
+                target.sort(key=correction_key)
+            if path == "content/quests/questpc7-death-objectives.json" and name == "objectives":
+                # Keep the two credit routes for each Grave Danger boss together.
+                for child, parent in (("reported-king_zelos", "king_zelos"), ("cobra-scarlett", "scarlett_etzel")):
+                    prefix = "oteryn:quest-death/questpc7-grave-"
+                    by_key = {entry["key"]: entry for entry in target}
+                    target.remove(by_key[prefix + child])
+                    target.insert(target.index(by_key[prefix + parent]) + 1, by_key[prefix + child])
         generated[path] = encoded(document)
-    for path in callback_amendments.recorded_paths(ROOT):
-        if path in generated:
-            generated[path] = encoded(
-                callback_amendments.amend(path, json.loads(generated[path]), ROOT)
-            )
     return generated
 
 
@@ -3580,11 +3622,19 @@ def build():
             "effect": {"kind": "add", "value": 1},
         }
     ]
-    # The final yes checks Premium with the durable owner. The menu's
-    # in-memory view may still be cold on the first conversation.
+    # The menu explains the premium gate. The final yes still checks the durable owner.
     knight_reply("gregor", 142, 75)
-    source_offer("gregor", ["task"], 0, 1, states)
-    offers[-1]["reply"] = knight_lines("gregor", 80)
+    offers.append({
+        "npc": "oteryn:npc.gregor", "keywords": ["task"], "topic": 0,
+        "any_topic": True, "next_topic": 0, "requires_premium": False,
+        "storage": [], "requires": [{"track": ape, "minimum": 16, "maximum": 18}],
+        "reply": knight_lines("gregor", 75),
+    })
+    offers.append({
+        "npc": "oteryn:npc.gregor", "keywords": ["task"], "topic": 0,
+        "next_topic": 1, "requires_premium": True, "storage": states,
+        "reply": knight_lines("gregor", 80),
+    })
     source_offer("gregor", ["yes"], 1, 2, states)
     offers[-1]["reply"] = knight_lines("gregor", 126, 127, 128, 129, 130)
     for name, words, item, count, before, topic, prompt, reply in [
@@ -6906,6 +6956,7 @@ def build():
         relocation["occupants"] = "top"
     authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
+    apply_grave_danger_handoffs(generated)
     return apply_corrections(generated)
 
 

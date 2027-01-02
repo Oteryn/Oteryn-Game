@@ -38,7 +38,7 @@ fn mark_offset(client: &mut Client) -> TestResult<f32> {
 
 /// The floor of the title, and whether the map shows the player and the mark.
 fn floor(client: &mut Client, floor: i16, own: bool) -> TestResult {
-    let title = format!("Satellite — floor {floor} — arrows pan");
+    let title = format!("Satellite — floor {floor} — Alt+arrows pan");
     client.wait(&title, |app| {
         drawn(app, &title).is_some()
             && drawn(app, "@").is_some() == own

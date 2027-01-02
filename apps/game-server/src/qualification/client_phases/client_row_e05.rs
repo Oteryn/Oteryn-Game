@@ -106,6 +106,9 @@ fn row(offer: [u8; 16], definition: u32, state: u8) -> MarketRow {
         amount: AMOUNT,
         price: PRICE,
         state,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     }
 }

@@ -84,3 +84,13 @@ Empty lists mean there were no recorded losses of that kind. The total reply
 is at most 65,378 bytes, within the command result limit of 65,536 bytes.
 Payloads with trailing bytes, unordered or duplicate entries, or out-of-bounds
 fields are rejected.
+
+### Optional mitigation summary
+
+With 584 and 692 selected, command 6331 accepts a single request byte 1.
+For a present report the server prepends three bytes to the existing outcome
+reply: version 2, whether any blessing was held before settlement (0 or 1),
+and the whole percentage reduction for unfair combat (0 through 80, or 255
+when the immutable receipt predates the measurement). The reduction records
+the level ratio used at settlement. It does not include other protections.
+Absence stays [0]. Empty requests and older clients retain their prior layout.

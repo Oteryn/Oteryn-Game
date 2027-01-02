@@ -89,17 +89,21 @@ impl<S: SessionStream> Session<S> {
         self.first_command_id = 1;
         self.last_probe_id = 0;
         self.duplicates.clear();
+        self.unanswered.clear();
         self.delivered_npc_purchases.clear();
         // Deltas received while waiting for the ACK belong to the source.
         self.events.clear();
         self.replay = Default::default();
         self.admission_snapshots = None;
         self.join_snapshot.game_session_id = GameSessionId::decode(&ack.session)?;
-        // Each destination starts its stash view and revision in a new namespace.
+        // Each destination starts its stash view, its spell catalogue and their revisions in a
+        // new namespace.
         let source_domain = |domain| {
             matches!(
                 domain,
-                wire::STATE_DOMAIN_HOUSE_SCOPE | oteryn_protocol_oteryn::stash::DOMAIN_STASH
+                wire::STATE_DOMAIN_HOUSE_SCOPE
+                    | oteryn_protocol_oteryn::stash::DOMAIN_STASH
+                    | oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG
             )
         };
         self.gated_snapshots

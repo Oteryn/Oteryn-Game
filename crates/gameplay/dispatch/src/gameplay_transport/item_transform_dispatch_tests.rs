@@ -55,11 +55,19 @@ impl FreshAdmissionAuthority for Furniture<'_> {
             return Some(UseDisposition::NothingToUse);
         };
         let result = crate::gameplay_transport::item_transform::explicit_rotation_plan(
-            self.map, self.native, [1; 32], 0, self.actor.get(), &target,
+            self.map,
+            self.native,
+            [1; 32],
+            0,
+            self.actor.get(),
+            &target,
         );
         Some(match result {
             Ok(rotation) => self.map.facts.rotate_base(
-                rotation.key, target.expected_revision, rotation.before, rotation.after,
+                rotation.key,
+                target.expected_revision,
+                rotation.before,
+                rotation.after,
             ),
             Err(refused) => refused,
         })
@@ -113,16 +121,7 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                         },
                         world_id,
                         channel_id,
-                        |key| {
-                            let policy = native.item_policy(key, "definition-r1")?.record();
-                            Some(crate::map::facts::ItemDefinition {
-                                reference: reference(key).ok()?,
-                                solid: policy.attributes.blocks_movement,
-                                blocks_projectile: policy.attributes.blocks_projectile?,
-                                pickupable: false,
-                                door: false,
-                            })
-                        },
+                        |key| crate::map::boot::native_item_definition(Some(native), key),
                     )
                     .map_err(|e| format!("{e:?}"))
                 };
@@ -157,12 +156,13 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                     |revision, placement: &[u8]| use_command(1, 1, 2, placement, revision);
                 // Every request traverses serve_admitted -> command registry -> USE decoder ->
                 // use_object -> the same Content/BundleFacts executor as ComposedFreshAdmission.
-                let execute = async |revision,
+                let execute = async |authority: &Furniture<'_>,
+                                     revision,
                                      placement: &[u8],
                                      expected|
                        -> Result<(), Box<dyn Error>> {
                     let (_, frames) =
-                        drive_session(&authority, positioned()?, &[use_frame(revision, placement)])
+                        drive_session(authority, positioned()?, &[use_frame(revision, placement)])
                             .await?;
                     let result = frames
                         .iter()
@@ -188,7 +188,48 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                     assert_eq!(result, expected);
                     Ok(())
                 };
-                execute(0, &placement, UseDisposition::Committed).await?;
+                execute(&authority, 0, &placement, UseDisposition::NothingToUse).await?;
+                assert_eq!(map.facts.object_revision(key), 0);
+                let generic_session = || -> Result<AdmittedSession, Box<dyn Error>> {
+                    let mut admitted = positioned()?;
+                    let offer = crate::gameplay_transport::capabilities::OfferedCapability {
+                        id: oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+                        requires: &[],
+                    };
+                    admitted.continuity.selected_capabilities =
+                        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                            &[offer],
+                            &[offer.id],
+                        )
+                        .ok_or("rotate capability")?;
+                    Ok(admitted)
+                };
+                let explicit = async |authority: &Furniture<'_>,
+                                      placement: &[u8],
+                                      revision,
+                                      expected|
+                       -> Result<(), Box<dyn Error>> {
+                    let frame = use_command(
+                        1,
+                        1,
+                        oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE.into(),
+                        placement,
+                        revision,
+                    );
+                    let (_, frames) =
+                        drive_session(authority, generic_session()?, &[frame]).await?;
+                    let payload =
+                        encode_use_result(expected).map_err(|error| format!("{error:?}"))?;
+                    assert!(
+                        (0..64).any(|sequence| {
+                            encode_command_result(1, 1, sequence, CommandStatus::Accepted, &payload)
+                                .is_ok_and(|result| frames.contains(&result))
+                        }),
+                        "command 6466 must return {expected:?}"
+                    );
+                    Ok(())
+                };
+                explicit(&authority, &placement, 0, UseDisposition::Committed).await?;
                 assert_eq!(map.facts.object_revision(key), 1);
                 let current = map
                     .facts
@@ -254,18 +295,18 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                         .appearance_id,
                     2358
                 );
-                execute(0, &placement, UseDisposition::StaleState).await?;
-                execute(2, &placement, UseDisposition::StaleState).await?;
+                explicit(&authority, &placement, 0, UseDisposition::StaleState).await?;
+                explicit(&authority, &placement, 2, UseDisposition::StaleState).await?;
                 authority.actor.set(TilePos { x: 9, ..pos });
-                execute(1, &placement, UseDisposition::TooFar).await?;
+                explicit(&authority, &placement, 1, UseDisposition::TooFar).await?;
                 authority.actor.set(TilePos { floor: -6, ..pos });
-                execute(1, &placement, UseDisposition::TooFar).await?;
+                explicit(&authority, &placement, 1, UseDisposition::TooFar).await?;
                 authority.actor.set(pos);
                 let mut foreign = placement.clone();
                 foreign[0] ^= 1;
-                execute(1, &foreign, UseDisposition::StaleState).await?;
+                explicit(&authority, &foreign, 1, UseDisposition::StaleState).await?;
                 for revision in 1..4 {
-                    execute(revision, &placement, UseDisposition::Committed).await?;
+                    explicit(&authority, &placement, revision, UseDisposition::Committed).await?;
                 }
                 assert_eq!(map.facts.object_revision(key), 4);
                 assert_eq!(
@@ -275,34 +316,53 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                         .appearance_id,
                     2358
                 );
-                let generic_session = || -> Result<AdmittedSession, Box<dyn Error>> {
-                    let mut admitted = positioned()?;
-                    let offer = crate::gameplay_transport::capabilities::OfferedCapability {
-                        id: oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
-                        requires: &[],
-                    };
-                    admitted.continuity.selected_capabilities =
-                        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                            &[offer], &[offer.id],
-                        ).ok_or("rotate capability")?;
-                    Ok(admitted)
-                };
-                let explicit = async |authority: &Furniture<'_>, placement: &[u8], revision, expected| -> Result<(), Box<dyn Error>> {
-                    let frame = use_command(1, 1, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE.into(), placement, revision);
-                    let (_, frames) = drive_session(authority, generic_session()?, &[frame]).await?;
-                    let payload = encode_use_result(expected).map_err(|error| format!("{error:?}"))?;
-                    assert!((0..64).any(|sequence| {
-                        encode_command_result(1, 1, sequence, CommandStatus::Accepted, &payload)
-                            .is_ok_and(|result| frames.contains(&result))
-                    }), "command 6466 must return {expected:?}");
-                    Ok(())
-                };
                 authority.actor.set(TilePos { x: 9, ..pos });
                 explicit(&authority, &placement, 4, UseDisposition::TooFar).await?;
                 authority.actor.set(pos);
                 let mut no_rotation = map.overlay.base().digest().to_vec();
-                no_rotation.extend_from_slice(&placement_key(pos, 0).ok_or("ground key")?.to_be_bytes());
+                no_rotation
+                    .extend_from_slice(&placement_key(pos, 0).ok_or("ground key")?.to_be_bytes());
                 explicit(&authority, &no_rotation, 0, UseDisposition::NothingToUse).await?;
+                // A fixed wall lamp switches both ways on USE, with the same revision fence.
+                let lamp = "oteryn:item.tibia.i2907";
+                let lit = "oteryn:item.tibia.i2908";
+                let (lamp_bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+                    (lamp, reference(lamp)?.get() - 1),
+                    (lit, reference(lit)?.get() - 1),
+                );
+                let lamp_world = boot(&lamp_bytes, pins)?;
+                let lamp_cells = lamp_world
+                    .movement_cells(room.movement_cells())
+                    .map_err(|e| format!("{e:?}"))?;
+                let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(
+                    lamp_index,
+                ) = lamp_cells.index()
+                else {
+                    return Err("lamp bundle".into());
+                };
+                let lamp_map = lamp_index.map();
+                let mut lamp_key = lamp_map.overlay.base().digest().to_vec();
+                lamp_key.extend_from_slice(&key.to_be_bytes());
+                let lamp_authority = Furniture {
+                    map: lamp_map,
+                    native,
+                    actor: Cell::new(TilePos { x: 7, ..pos }),
+                };
+                for (revision, expected, appearance) in [
+                    (0, UseDisposition::Committed, 2908),
+                    (0, UseDisposition::StaleState, 2908),
+                    (1, UseDisposition::Committed, 2907),
+                ] {
+                    execute(&lamp_authority, revision, &lamp_key, expected).await?;
+                    assert_eq!(
+                        lamp_map
+                            .facts
+                            .base_entry(pos, 1, reference(lamp)?.get() - 1)
+                            .ok_or("lamp")?
+                            .appearance_id,
+                        appearance
+                    );
+                }
                 // House custody and source bindings are refused through the same dispatch too.
                 for mode in 0..3 {
                     let mut bundle =
@@ -356,13 +416,20 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                     }));
                     assert_eq!(map.facts.object_revision(key), 0);
                     explicit(
-                        &authority, &placement, 0,
-                        if mode == 0 { UseDisposition::Locked } else { UseDisposition::NothingToUse },
-                    ).await?;
+                        &authority,
+                        &placement,
+                        0,
+                        if mode == 0 {
+                            UseDisposition::Locked
+                        } else {
+                            UseDisposition::NothingToUse
+                        },
+                    )
+                    .await?;
                     assert_eq!(map.facts.object_revision(key), 0);
                 }
                 // The explicit generic command uses the same authored map placement and
-                // optimistic revision as the preceding USE commands.
+                // optimistic revision across the full rotation cycle.
                 explicit(&authority, &placement, 4, UseDisposition::Committed).await?;
                 assert_eq!(map.facts.object_revision(key), 5);
                 Ok(())

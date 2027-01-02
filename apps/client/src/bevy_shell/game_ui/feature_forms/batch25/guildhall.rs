@@ -1,6 +1,7 @@
 //! The Guildhall window: who becomes the leader, and that nothing goes out before the roster of
 //! the current guild revision is known.
 use super::{
+    super::services::picks::{row, row_of},
     guild::{BERENIKE, GUILD, Guild, REVISION},
     press, reads,
 };
@@ -80,12 +81,18 @@ fn opened(size: [u32; 2]) -> TestResult<Played> {
 /// Chooses the second of the two vice leaders and presses Transfer.
 fn transfer_to_the_second(played: &mut Played) -> TestResult {
     let client = &mut played.client;
-    reads(client, "Eligible successors: Aurelia, Berenike")?;
+    reads(client, "Aurelia\nVice\nBerenike\nVice")?;
     reads(client, "Successor: Choose a vice leader")?;
     press(client, "Next successor")?;
     reads(client, "Successor: Aurelia")?;
     press(client, "Next successor")?;
     reads(client, "Successor: Berenike")?;
+    // The first press takes the next one after the last; a row is chosen at once.
+    press(client, "Next successor")?;
+    reads(client, "Successor: Aurelia")?;
+    row(client, 0, "Berenike")?;
+    reads(client, "Successor: Berenike")?;
+    assert!(row_of(&mut client.app, 0, "Knight").is_none());
     assert!(
         played.unread(COMMAND_TYPE_GUILDHALL_LEADERSHIP).is_empty(),
         "choosing is not a transfer"
@@ -123,6 +130,14 @@ fn the_transfer_names_the_chosen_vice_leader_of_the_confirmed_roster() -> TestRe
                 &mut played.client,
                 "The server refused the transfer: successor is junior",
             )?;
+            // The refused transfer dropped the choice; the same row takes it again.
+            reads(&mut played.client, "Successor: Choose a vice leader")?;
+            row(&mut played.client, 0, "Berenike")?;
+            reads(&mut played.client, "Successor: Berenike")?;
+            played.client.wait("the refreshed roster", |app| {
+                Live::play(app).is_some_and(|play| !play.link.guild_panel().pending)
+            })?;
+            press(&mut played.client, "Refresh guild")?;
             transfer_to_the_second(&mut played)?;
             let revision = REVISION + 1;
             reads(

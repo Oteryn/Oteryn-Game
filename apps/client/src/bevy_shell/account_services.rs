@@ -1,22 +1,21 @@
 //! Pre-admission account menu and Premium overview over the authenticated controllers.
 #[cfg(test)]
 mod batch26_mouse;
-mod bridge;
 mod commerce;
 #[cfg(test)]
 mod tests;
+use super::account_bridge::{Action, Screen};
 use super::{
     game_ui::{GameModal, modal::ModalGuard},
     owner::HostOwner,
     ui::Skins,
 };
+use crate::bevy_shell::ui::sheet;
 use bevy::{
     input_focus::{FocusCause, InputFocus, tab_navigation::TabGroup},
     prelude::*,
     ui_widgets::{Activate, ScrollArea},
 };
-pub(super) use bridge::Services;
-use bridge::{Action, Screen};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Component)]
@@ -40,15 +39,18 @@ fn setup(mut commands: Commands) {
         Root(None),
         GameModal,
         GlobalZIndex(210),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100.),
-            height: percent(100.),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            display: Display::None,
-            ..default()
-        },
+        sheet::styled(
+            "account_services.overlay",
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                display: Display::None,
+                ..default()
+            },
+        ),
         BackgroundColor(Color::srgba(0., 0., 0., 0.7)),
     ));
 }
@@ -106,20 +108,15 @@ fn project(
                     modal: true,
                 },
                 source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
-                Node {
-                    width: px(620.),
-                    max_width: percent(95.),
-                    max_height: percent(90.),
-                    padding: UiRect {
-                        top: px(29.),
-                        bottom: px(16.),
-                        left: px(16.),
-                        right: px(16.),
+                sheet::styled(
+                    "account_services.panel",
+                    Node {
+                        max_width: percent(95.),
+                        max_height: percent(90.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
                     },
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(8.),
-                    ..default()
-                },
+                ),
             ))
             .id();
         commands.entity(root).add_child(panel);
@@ -132,13 +129,15 @@ fn project(
         let scroll = commands
             .spawn((
                 ScrollArea,
-                Node {
-                    min_height: px(0.),
-                    flex_shrink: 1.,
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+                sheet::styled(
+                    "account_services.scroll",
+                    Node {
+                        flex_shrink: 1.,
+                        overflow: Overflow::scroll_y(),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let body = commands
@@ -151,11 +150,13 @@ fn project(
         commerce::build(&mut commands, &skin, scroll, request);
         commands.entity(panel).add_child(scroll);
         let footer = commands
-            .spawn(Node {
-                column_gap: px(8.),
-                justify_content: JustifyContent::End,
-                ..default()
-            })
+            .spawn(sheet::styled(
+                "account_services.footer",
+                Node {
+                    justify_content: JustifyContent::End,
+                    ..default()
+                },
+            ))
             .id();
         for (action, label) in primary.into_iter().chain([(Action::Back, "Back")]) {
             let button = commands

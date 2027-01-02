@@ -5,6 +5,6 @@
   "capability": 605,
   "payload_schema": "docs/contracts/protocol-oteryn/v1/actor_spell_v1.proto#MANA_SHIELD_REMAINING",
   "result_schema": "docs/contracts/protocol-oteryn/v1/actor_spell_v1.proto#MANA_SHIELD_REMAINING",
-  "max_payload_bytes": 0,
-  "max_result_payload_bytes": 4
+  "max_payload_bytes": 1,
+  "max_result_payload_bytes": 8
 }

@@ -1642,7 +1642,16 @@ mod tests {
         }) {
             for storage in &callback.storage {
                 if callback.key.starts_with("oteryn:quest-callback/authored-") {
+                    // Older flat callback keys use a dash before the action.
                     let (group, _) = callback.key.rsplit_once('/').ok_or("callback group")?;
+                    let group = if group == "oteryn:quest-callback" {
+                        callback
+                            .key
+                            .rsplit_once('-')
+                            .map_or(group, |(prefix, _)| prefix)
+                    } else {
+                        group
+                    };
                     let expected_source = if let Some(witness) = witnesses.get(group) {
                         assert_eq!(callback.quest, witness.quest);
                         let source = witness.tracks.get(&storage.track).ok_or_else(|| {

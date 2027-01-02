@@ -1,10 +1,10 @@
 //! The Wheel of Destiny opened over a real session: points added, removed, saved and reset.
 mod batch33_inspect;
 
-use super::super::{Control, Kind};
+use super::super::{Control, Kind, Round, Step, WheelChange, round};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::Live,
+    click_harness::{Client, SIZES, TestResult, scenario},
+    game_ui::live_client_tests::{Live, batch23_answers::text_where},
 };
 use bevy::{prelude::*, ui::InteractionDisabled};
 use oteryn_client_runtime::{
@@ -12,13 +12,13 @@ use oteryn_client_runtime::{
     wheel_presentation::{self as preview, Node, Reply, Request, Revelation, Stage},
 };
 
-const WHEEL: u32 = wheel::COMMAND_TYPE_WHEEL_ALLOCATION;
+pub(super) const WHEEL: u32 = wheel::COMMAND_TYPE_WHEEL_ALLOCATION;
 /// The points of a knight of level 130.
 const AVAILABLE: u32 = 80;
 /// The green centre slice; it is full, so the slices next to it are open.
-const CENTRE: usize = 14;
+pub(super) const CENTRE: usize = 14;
 /// A green slice beside the centre.
-const MASTERY: usize = 8;
+pub(super) const MASTERY: usize = 8;
 
 /// The slices of `rulesets/progression/wheel-of-destiny/wheel.json` for a knight.
 fn nodes() -> Vec<Node> {
@@ -81,11 +81,30 @@ fn nodes() -> Vec<Node> {
                 minimum_points,
                 unlock_from: unlock_from.to_vec(),
                 name: name.into(),
-                per_point: Vec::new(),
-                full_slot: Vec::new(),
+                per_point: gives(name, "Mitigation multiplier: +0.03 percentage points"),
+                full_slot: gives(name, "+0.75% life leech"),
             },
         )
         .collect()
+}
+
+/// Only this slice tells what it gives.
+fn gives(name: &str, gain: &str) -> Vec<String> {
+    (name == "Life Leech")
+        .then(|| gain.to_owned())
+        .into_iter()
+        .collect()
+}
+
+#[test]
+fn a_pointed_slice_tells_what_it_gives() -> TestResult {
+    scenario(|| {
+        let mut live = open(SIZES[0])?;
+        slice_says(&mut live, 34, "0 / 150", "Life Leech")?;
+        reads(&mut live, "+0% Mitigation Multiplier")?;
+        reads(&mut live, "Each point: +0.03% Mitigation Multiplier")?;
+        reads(&mut live, "+0.75% life leech")
+    })
 }
 
 fn revelations() -> Vec<Revelation> {
@@ -111,7 +130,7 @@ fn revelations() -> Vec<Revelation> {
 }
 
 /// The full centre and these points beside it.
-fn spread(mastery: u16) -> [u16; 36] {
+pub(super) fn spread(mastery: u16) -> [u16; 36] {
     let mut points = [0; 36];
     points[CENTRE] = 50;
     points[MASTERY] = mastery;
@@ -120,7 +139,7 @@ fn spread(mastery: u16) -> [u16; 36] {
 
 /// `dispatch-progression`, `gameplay_transport/wheel_allocation.rs`, answers a read, a save and
 /// a reset with this frame; a refusal by the rules is part of it.
-fn allocation(
+pub(super) fn allocation(
     refused: bool,
     revision: u64,
     points: [u16; 36],
@@ -137,7 +156,13 @@ fn allocation(
 
 /// Serves the reads that follow every change: the allocation and the Atelier, here without gems,
 /// and then the preview of `dispatch-progression`, `gameplay_transport/wheel_presentation.rs`.
-fn current(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
+pub(super) fn current(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
+    reread(live, revision, points)?;
+    changeable(live)
+}
+
+/// The same reads for a window that closes with the answer.
+pub(super) fn reread(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
     let id = live.asks_for("the current points", WHEEL, &[8, 0])?;
     let read = allocation(false, revision, points, None)?;
     live.server.accept(id, &read)?;
@@ -152,11 +177,24 @@ fn current(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
     .map_err(|error| format!("{error:?}"))?;
     let id = live.asks_for("the gems", atelier::COMMAND_TYPE_ATELIER_QUERY, &[])?;
     live.server.accept(id, &atelier)?;
-    previewed(live, revision, points)
+    preview_answered(live, revision, points)
 }
 
 /// The client asks what these points give; the server finds them valid.
-fn previewed(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
+pub(super) fn previewed(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
+    preview_answered(live, revision, points)?;
+    changeable(live)
+}
+
+fn changeable(live: &mut Live) -> TestResult {
+    // Reset is enabled only while the points can be changed.
+    live.client.wait("the wheel can be changed", |app| {
+        control(app, &Kind::Reset)
+            .is_some_and(|reset| app.world().get::<InteractionDisabled>(reset).is_none())
+    })
+}
+
+pub(super) fn preview_answered(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
     // The revision of the Atelier follows that of the wheel.
     let mut wanted = [revision, 3].map(u64::to_le_bytes).concat();
     for slice in points {
@@ -183,61 +221,83 @@ fn previewed(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
         draft: Vec::new(),
     };
     live.server
-        .accept(id, &reply.encode().ok_or("the preview")?)?;
-    // Reset is enabled only while the points can be changed.
-    live.client.wait("the wheel can be changed", |app| {
-        control(app, &Kind::Reset)
-            .is_some_and(|reset| app.world().get::<InteractionDisabled>(reset).is_none())
-    })
+        .accept(id, &reply.encode().ok_or("the preview")?)
 }
 
 /// The server's wheel with the full centre slice, opened with its toolbar button.
-fn open(size: [u32; 2]) -> TestResult<Live> {
+pub(super) fn open(size: [u32; 2]) -> TestResult<Live> {
     let capability = wheel::CAPABILITY_WHEEL_ALLOCATION_V1;
     let mut live = Live::opened_by(size, "wheel", &[capability], &[])?;
     let id = live.asks_for("the wheel", WHEEL, &[8, 0])?;
     live.server
         .accept(id, &allocation(false, 7, spread(0), None)?)?;
     current(&mut live, 7, spread(0))?;
-    totals(&mut live, 50, 30)?;
+    left(&mut live, 30)?;
     Ok(live)
 }
 
-fn control(app: &mut App, kind: &Kind) -> Option<Entity> {
+pub(super) fn control(app: &mut App, kind: &Kind) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &Control)>()
         .iter(world)
-        .find_map(|(entity, control)| (control.kind == *kind).then_some(entity))
+        .find_map(|(entity, control)| (control.0 == *kind).then_some(entity))
 }
 
-fn press(live: &mut Live, what: &str, kind: &Kind) -> TestResult {
-    live.client.click_scrolled(what, |app| control(app, kind))
+pub(super) fn press(live: &mut Live, what: &str, kind: &Kind) -> TestResult {
+    live.client.click(what, |app| control(app, kind))
 }
 
-/// What the slice at this place says.
-fn slice_says(live: &mut Live, index: usize, text: &str) -> TestResult {
-    let app = &mut live.client.app;
-    let slice = control(app, &Kind::Node(index)).ok_or("the slice")?;
-    let world = app.world();
-    let children = world.get::<Children>(slice).ok_or("the slice's text")?;
-    let said: Vec<&str> = children
-        .iter()
-        .filter_map(|child| Some(world.get::<Text>(child)?.0.as_str()))
-        .collect();
-    assert_eq!(said, [text]);
+/// The pixel in the middle of a slice of the round picture.
+pub(super) fn slice_point(client: &mut Client, index: usize) -> TestResult<Vec2> {
+    let (_, place) = client.shown("the round picture", |app| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<Round>>()
+            .single(world)
+            .ok()
+    })?;
+    Ok(place.min + round::slice_centre(index) / round::SIZE as f32 * place.size())
+}
+
+/// Clicks one of the four buttons below the perks of the chosen slice.
+pub(super) fn step(client: &mut Client, change: WheelChange) -> TestResult {
+    client.click(&format!("{change:?}"), |app| step_button(app, change))
+}
+
+pub(super) fn step_button(app: &mut App, change: WheelChange) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Step)>()
+        .iter(world)
+        .find_map(|(entity, step)| (step.0 == change).then_some(entity))
+}
+
+/// Points at the slice and reads its points and name in the information box.
+pub(super) fn slice_says(live: &mut Live, index: usize, points: &str, name: &str) -> TestResult {
+    let point = slice_point(&mut live.client, index)?;
+    live.client.point_at(point)?;
+    for wanted in [points, name] {
+        reads(live, wanted)?;
+    }
     Ok(())
 }
 
-fn totals(live: &mut Live, allocated: u32, remaining: u32) -> TestResult {
-    live.shows(&format!(
-        "Promotion points: 80   Allocated: {allocated}   Remaining: {remaining}"
-    ))
+/// Waits for exactly this text.
+pub(super) fn reads(live: &mut Live, wanted: &str) -> TestResult {
+    live.client.wait(wanted, |app| {
+        text_where(app, |text| text == wanted).is_some()
+    })
+}
+
+/// The points that are left, of the 80 of this knight.
+pub(super) fn left(live: &mut Live, points: u32) -> TestResult {
+    reads(live, &format!("{points} / {AVAILABLE}"))
 }
 
 /// The request of a save (1) or a reset (2), written out byte by byte around the number that the
 /// client gives to every change.
-fn change(
+pub(super) fn change(
     action: u8,
     revision: u8,
     points: [u16; 36],
@@ -257,37 +317,51 @@ fn change(
     Ok(bytes)
 }
 
+/// The neighbours of the round picture are the slices that open each other, so a slice lies where
+/// OTClient draws it and not only in the right ring.
 #[test]
-fn points_are_added_to_the_clicked_slice_taken_back_and_saved() -> TestResult {
+fn a_slice_lies_beside_the_slices_that_open_it() {
+    for (index, node) in nodes().iter().enumerate() {
+        let near = |other: &u8| {
+            let other = round::slice_centre(usize::from(*other));
+            round::slice_centre(index).distance(other)
+        };
+        for other in &node.unlock_from {
+            assert!(near(other) < 150., "slice {index} is far from {other}");
+        }
+    }
+}
+
+#[test]
+fn points_are_added_to_the_chosen_slice_taken_back_and_applied() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = open(size)?;
+            let point = slice_point(&mut live.client, MASTERY)?;
+            live.client.player_click_at(point)?;
+            live.shows("Dedication Perk")?;
             for points in [1, 2] {
-                press(&mut live, "Revelation Mastery", &Kind::Node(MASTERY))?;
+                step(&mut live.client, WheelChange::Add(1))?;
                 previewed(&mut live, 7, spread(points))?;
             }
-            slice_says(&mut live, MASTERY, "Revelation Mastery\n2 / 75")?;
-            totals(&mut live, 52, 28)?;
+            slice_says(&mut live, MASTERY, "2 / 75", "Revelation Mastery")?;
+            left(&mut live, 28)?;
 
-            // The right button takes one point back.
-            live.client
-                .player_right_click("Revelation Mastery", |app| {
-                    control(app, &Kind::Node(MASTERY))
-                })?;
+            step(&mut live.client, WheelChange::Remove(1))?;
             previewed(&mut live, 7, spread(1))?;
-            slice_says(&mut live, MASTERY, "Revelation Mastery\n1 / 75")?;
-            totals(&mut live, 51, 29)?;
+            slice_says(&mut live, MASTERY, "1 / 75", "Revelation Mastery")?;
+            left(&mut live, 29)?;
 
-            press(&mut live, "Save", &Kind::Save)?;
+            press(&mut live, "Apply", &Kind::Apply)?;
             let (id, asked) = live.asks("the save", WHEEL)?;
             assert_eq!(asked, change(1, 7, spread(1), &asked, true)?);
             let saved = allocation(false, 8, spread(1), Some([None; 4]))?;
             live.server.accept(id, &saved)?;
             current(&mut live, 8, spread(1))?;
             live.shows("The server confirmed the request")?;
-            slice_says(&mut live, MASTERY, "Revelation Mastery\n1 / 75")?;
-            slice_says(&mut live, CENTRE, "Gem Vessel\n50 / 50")?;
-            totals(&mut live, 51, 29)?;
+            slice_says(&mut live, MASTERY, "1 / 75", "Revelation Mastery")?;
+            slice_says(&mut live, CENTRE, "50 / 50", "Gem Vessel")?;
+            left(&mut live, 29)?;
         }
         Ok(())
     })
@@ -301,32 +375,54 @@ fn a_refused_reset_brings_the_points_back_and_an_accepted_one_empties_the_wheel(
             let mut live = open(size)?;
             press(&mut live, "Reset", &Kind::Reset)?;
             previewed(&mut live, 7, NONE)?;
-            slice_says(&mut live, CENTRE, "Gem Vessel\n0 / 50")?;
-            totals(&mut live, 0, 80)?;
+            slice_says(&mut live, CENTRE, "0 / 50", "Gem Vessel")?;
+            left(&mut live, 80)?;
 
             // A fight has begun since the preview.
-            press(&mut live, "Save", &Kind::Save)?;
+            press(&mut live, "Apply", &Kind::Apply)?;
             let (id, asked) = live.asks("the reset", WHEEL)?;
             assert_eq!(asked, change(2, 7, NONE, &asked, false)?);
             live.server
                 .accept(id, &allocation(true, 7, spread(0), None)?)?;
             current(&mut live, 7, spread(0))?;
             live.shows("The server refused the change")?;
-            slice_says(&mut live, CENTRE, "Gem Vessel\n50 / 50")?;
-            totals(&mut live, 50, 30)?;
+            slice_says(&mut live, CENTRE, "50 / 50", "Gem Vessel")?;
+            left(&mut live, 30)?;
 
             press(&mut live, "Reset", &Kind::Reset)?;
             previewed(&mut live, 7, NONE)?;
-            press(&mut live, "Save", &Kind::Save)?;
+            press(&mut live, "Apply", &Kind::Apply)?;
             let (id, again) = live.asks("the second reset", WHEEL)?;
             assert_eq!(again, change(2, 7, NONE, &again, false)?);
             assert_ne!(again, asked, "a new reset has its own number");
             live.server.accept(id, &allocation(false, 8, NONE, None)?)?;
             current(&mut live, 8, NONE)?;
             live.shows("The server confirmed the request")?;
-            slice_says(&mut live, CENTRE, "Gem Vessel\n0 / 50")?;
-            totals(&mut live, 0, 80)?;
+            slice_says(&mut live, CENTRE, "0 / 50", "Gem Vessel")?;
+            left(&mut live, 80)?;
         }
         Ok(())
+    })
+}
+
+#[test]
+fn a_polish_player_reads_and_uses_the_wheel_in_polish() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        with_language(Language::Pl, || {
+            for size in SIZES {
+                let mut live = open(size)?;
+                for caption in ["Dostępne punkty awansu", "Pracownia klejnotów"] {
+                    live.shows(caption)?;
+                }
+                live.shows("Atuty oddania")?;
+                press(&mut live, "the summary", &Kind::Fold)?;
+                live.shows("Podsumowanie")?;
+                for english in ["Promotion Points", "Gem Atelier", "Dedication Perks"] {
+                    assert!(!live.says(english), "{size:?} {english}");
+                }
+            }
+            Ok(())
+        })
     })
 }

@@ -6,7 +6,7 @@ use crate::{
     },
     play::{PlayView, play_channel},
 };
-use bevy::{asset::AssetPlugin, prelude::*, ui_widgets::Activate};
+use bevy::{asset::AssetPlugin, ui_widgets::Activate};
 use oteryn_client_ui::analyser::Tool;
 use oteryn_session::{AppliedDelta, SessionEvent, analyser_transport::AnalyserFact};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -63,6 +63,7 @@ fn app_at(
     app.insert_non_send(host);
     app.add_systems(Startup, (ui::setup, super::super::setup).chain());
     super::super::hud::install(&mut app);
+    crate::bevy_shell::pending_text::install(&mut app);
     install(&mut app);
     app.update();
     // The full shell admission projection normally reveals this root.
@@ -118,6 +119,35 @@ fn report(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
         })
         .ok_or("selected analyser report".into())
 }
+/// The boss rows from top to bottom: the name and what stands behind it.
+fn bosses(app: &mut App) -> Vec<(String, String)> {
+    let world = app.world_mut();
+    let Some(list) = world
+        .query_filtered::<&ChildOf, With<boss_rows::BossLink>>()
+        .iter(world)
+        .next()
+        .map(ChildOf::parent)
+    else {
+        return Vec::new();
+    };
+    let children = |entity| {
+        world
+            .get::<Children>(entity)
+            .into_iter()
+            .flat_map(|children| children.iter())
+    };
+    children(list)
+        .map(|row| {
+            let mut texts = children(row)
+                .filter_map(|text| world.get::<Text>(text))
+                .map(|text| text.0.clone());
+            (
+                texts.next().unwrap_or_default(),
+                texts.next().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
 fn fields(tool: Tool, expected: &[&str]) -> TestResult {
     let (mut app, _outbox) = app()?;
     select(&mut app, tool)?;
@@ -171,7 +201,7 @@ tool_test!(
     "Valued loot: 77",
     "Loot value/h:",
     "Unpriced items: 3",
-    "Item 202: 3"
+    "Item #202: 3"
 );
 tool_test!(
     analyser_supply_fields,
@@ -179,7 +209,7 @@ tool_test!(
     "Supplies used: 2",
     "Supply cost:",
     "Supply cost/h:",
-    "Item 203: 2"
+    "Item #203: 2"
 );
 tool_test!(
     analyser_damage_fields,
@@ -290,7 +320,7 @@ fn analyser_live_damage_sources() -> TestResult {
     })]);
     app.update();
     let text = report(&mut app)?;
-    assert!(text.contains("Creature race #42: 120"));
+    assert!(text.ends_with("Sources"), "{text}");
     assert!(text.contains("Fire: 120"));
     assert!(text.contains("Damage received: 120"));
     // Select through the retained owner while the modal fences the background selector.
@@ -351,6 +381,16 @@ fn click_caption(app: &mut App, caption: &str) -> TestResult {
     app.world_mut().trigger(Activate { entity });
     app.update();
     Ok(())
+}
+/// Opens the menu of the only open analyser and chooses the entry with this caption.
+fn choose_from_menu(app: &mut App, caption: &str) -> TestResult {
+    let trigger = app
+        .world_mut()
+        .query_filtered::<Entity, With<menu::Trigger>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: trigger });
+    app.update();
+    click_caption(app, caption)
 }
 fn tracker_item(app: &mut App, value: &str) -> TestResult {
     let mut field = app
@@ -475,6 +515,33 @@ fn analyser_tracker_waits_for_pending_text_edits() -> TestResult {
 }
 
 #[test]
+fn a_failed_paste_tracks_no_item() -> TestResult {
+    let (mut app, _outbox) = app()?;
+    select(&mut app, Tool::LootTracker)?;
+    tracker_item(&mut app, "202")?;
+    let paste = |app: &mut App, read| -> TestResult {
+        app.world_mut()
+            .query::<&mut bevy::text::EditableText>()
+            .single_mut(app.world_mut())?
+            .pending_paste = read;
+        Ok(())
+    };
+    let refused = Err(bevy::clipboard::ClipboardError::ContentNotAvailable);
+    paste(
+        &mut app,
+        Some(bevy::clipboard::ClipboardRead::Ready(refused)),
+    )?;
+    click_caption(&mut app, "Track item")?;
+    // Bevy drops the refused paste and leaves the old number in the field.
+    paste(&mut app, None)?;
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(!report(&mut app)?.contains("(tracked)"));
+    Ok(())
+}
+
+#[test]
 fn analyser_window_does_not_fence_gameplay() -> TestResult {
     let (mut app, _) = app()?;
     select(&mut app, Tool::Loot)?;
@@ -565,6 +632,12 @@ fn boss_tracker_query_controls_reach_retained_owner() -> TestResult {
 mod batch17_hour;
 #[path = "batch24_cooldown.rs"]
 mod batch24_cooldown;
+#[path = "menu_tests.rs"]
+mod menu_clicks;
+#[path = "remembered_tests.rs"]
+mod remembered;
+#[path = "row_tests.rs"]
+mod rows;
 
 #[path = "boss_presentation_tests.rs"]
 mod boss_presentation;
@@ -652,7 +725,7 @@ fn expanded_report_navigation_is_visible_only_when_expanded() -> TestResult {
 }
 
 #[test]
-fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -> TestResult {
+fn target_dialog_applies_whole_rates_zero_removes_and_cancel_keeps_previous_value() -> TestResult {
     let (mut app, _) = app()?;
     select(&mut app, Tool::Loot)?;
     let open = |app: &mut App| -> Result<Entity, Box<dyn std::error::Error>> {
@@ -722,7 +795,7 @@ fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -
     };
     let previous = read(&app);
     let input = open(&mut app)?;
-    app.world_mut().entity_mut(input).insert(entered("0"));
+    app.world_mut().entity_mut(input).insert(entered("x"));
     answer(&mut app, "OK")?;
     assert_eq!(read(&app), previous);
     assert!(app.world().get_entity(input).is_ok());
@@ -737,5 +810,10 @@ fn target_dialog_applies_only_positive_rates_and_cancel_keeps_previous_value() -
     app.update();
     assert_eq!(read(&app), Some(725));
     assert!(app.world().get_entity(input).is_err());
+    let input = open(&mut app)?;
+    app.world_mut().entity_mut(input).insert(entered("0"));
+    answer(&mut app, "OK")?;
+    app.update();
+    assert_eq!(read(&app), None);
     Ok(())
 }

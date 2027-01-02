@@ -7,12 +7,20 @@ pub struct Panel {
     pub permission_requests: Option<Vec<oteryn_client_runtime::combat::EntityRef>>,
     /// Outbound grants acknowledged during this session.
     pub confirmed_grants: std::collections::BTreeSet<oteryn_client_runtime::combat::EntityRef>,
+    /// Separate, individually acknowledged grants to inspect allocated wheel points.
+    pub wheel_grants: std::collections::BTreeSet<oteryn_client_runtime::combat::EntityRef>,
     pub permission_retry_at: Option<(bool, std::time::Instant)>,
+    /// How often in a row the server left this change unanswered.
+    pub permission_tries: u8,
     pub equipment_details: std::collections::BTreeMap<u32, Option<InspectedItem>>,
     pub equipment_pending: Option<u32>,
     pub catalogue_open: bool,
+    /// The item another window opened the catalogue for.
+    pub catalogue_item: Option<u32>,
     pub catalogue_loaded: bool,
     pub catalogue_next: Option<u32>,
+    /// The browse ended at the most items this client keeps; the server has more.
+    pub catalogue_cut: bool,
     pub catalogue_drop_next: Option<u16>,
     pub catalogue_query_categories: Vec<String>,
     pub catalogue_market: Option<u32>,
@@ -34,8 +42,32 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub last_request: Option<Request>,
+    /// The trade item to look at once the answer on its way is here.
+    pub wished_trade_look: Option<Request>,
     pub reply: Option<Reply>,
+    pub player_description: Option<String>,
     pub feedback: String,
+}
+impl Panel {
+    /// A permission change got no answer. It is tried again only a few times, but the player's
+    /// opposite choice goes out at once.
+    pub fn permission_unanswered(&mut self, allow: bool, now: std::time::Instant) {
+        const TRIES: u8 = 3;
+        let again = self
+            .permission_retry_at
+            .is_some_and(|(previous, _)| previous == allow);
+        self.permission_tries = if again {
+            self.permission_tries.saturating_add(1)
+        } else {
+            1
+        };
+        let wait = if self.permission_tries < TRIES {
+            std::time::Duration::from_secs(5)
+        } else {
+            std::time::Duration::from_secs(24 * 60 * 60)
+        };
+        self.permission_retry_at = Some((allow, now + wait));
+    }
 }
 
 pub(super) fn item_categories(item: &InspectedItem) -> impl Iterator<Item = &str> {
@@ -90,11 +122,27 @@ impl Panel {
         self.catalogue_source_next = None;
         self.catalogue_source_definition = 0;
     }
+    pub fn ordered_items(&self) -> impl Iterator<Item = &InspectedItem> {
+        let mut rows: Vec<_> = self.catalogue.values().collect();
+        if matches!(
+            self.catalogue_items_query,
+            Some(catalogue::Query::Items {
+                alphabetical: true,
+                ..
+            })
+        ) {
+            rows.sort_by_cached_key(|row| (row.name.to_lowercase(), row.definition_ref));
+        }
+        rows.into_iter()
+    }
     pub fn select_item(&mut self, previous: bool) -> bool {
         if !self.selected || self.pending || self.catalogue.is_empty() {
             return false;
         }
-        let ids: Vec<_> = self.catalogue.keys().copied().collect();
+        let ids: Vec<_> = self
+            .ordered_items()
+            .map(|item| item.definition_ref)
+            .collect();
         let selected = self.catalogue_definition.parse::<u32>().ok();
         let index = ids
             .iter()
@@ -121,6 +169,7 @@ impl Panel {
         self.inspected_items.clear();
         self.catalogue_query_categories.clear();
         self.catalogue_next = None;
+        self.catalogue_cut = false;
         self.catalogue_drop_next = None;
         self.catalogue_market = None;
         self.catalogue_loaded = false;

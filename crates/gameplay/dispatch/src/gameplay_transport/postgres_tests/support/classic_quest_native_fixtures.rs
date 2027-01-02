@@ -2455,6 +2455,14 @@ async fn devil(
     keyed_door(owner, admitted, h, p(32592, 32102, 14), 3667).await?;
     let cache = p(32589, 32100, 14);
     walk_to(owner, admitted, cache, 1).await?;
+    // The source tile places a fire field above the cache containing key 3610.
+    assert!(has(owner, cache, 2123)?);
+    assert_eq!(
+        use_object(owner, admitted, cache, 0).await?,
+        UseDisposition::NothingToUse,
+        "the covered cache must not grant a key"
+    );
+    q6::remove_field(owner, cache)?;
     reward(owner, admitted, cache, 0).await?;
 
     // The plate and grate are on different branches. Admit the player holding

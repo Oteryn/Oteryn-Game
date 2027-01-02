@@ -1553,6 +1553,9 @@ fn scenario_case(
                 .await?;
                 continue_command_stream(&owner, &admitted)?;
                 phase("owner_admission");
+                if !cold_replay && pinned_source {
+                    expose_reward(&owner, &admitted, &target).await?;
+                }
                 if matches!(case, Case::TreasureOccurrence) {
                     use super::cyclopedia_fixtures::support::exchange;
                     use crate::gameplay_transport::capabilities::{
@@ -1613,6 +1616,9 @@ fn scenario_case(
                     continue;
                 }
                 let outfox = claim == super::source_quest_rewards_fixtures::OUTFOX_CLAIM;
+                if !cold_replay {
+                    super::nightmare_teddy_hunt::qualify(&owner, &admitted, claim).await?;
+                }
                 if hunter && !cold_replay {
                     enter_crossbow_room(&mut owner, &mut admitted).await?;
                 }
@@ -1931,6 +1937,49 @@ fn scenario_case(
         phase("cleanup");
         cleaned
     })
+}
+
+/// The catalogue cases exercise rewards, while the full journeys cast Destroy Field.
+/// Check the covered USE through the owner before arranging an exposed source tile.
+pub(super) async fn expose_reward(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+    target: &WorldObjectTarget,
+) -> TestResult {
+    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+    let key = u64::from_be_bytes(*target.placement.last_chunk().ok_or("claim placement")?);
+    let (pos, ordinal) = crate::map::view::placement_of(key).ok_or("claim position")?;
+    let map = owner.bundle_map().ok_or("claim map")?;
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("claim gameplay")?;
+    let Some(field) = BaseField::visible_above(map, native, pos, Some(ordinal)).map_err(debug)?
+    else {
+        return Ok(());
+    };
+    assert!(
+        matches!(
+            field.fact.item.key.as_str(),
+            "candidate:item/2123" | "oteryn:item.tibia.i2123"
+        ),
+        "unexpected field at {pos:?}"
+    );
+    let outcome = owner
+        .use_object(
+            admitted.runtime_actor.ok_or("claim actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 9100 + admitted.continuity.next_command_id,
+                item_fence: admitted.item_fence,
+            },
+            target.clone(),
+        )
+        .await;
+    assert_eq!(outcome.disposition, UseDisposition::NothingToUse, "covered reward at {pos:?}");
+    let instance = field.fact.instance_key.clone();
+    field.reserve(&instance).ok_or("unbound source fire")?.publish();
+    Ok(())
 }
 
 // Crystal 201189f8 storages.lua:722 maps door action 40793 to HunterHatAddon.

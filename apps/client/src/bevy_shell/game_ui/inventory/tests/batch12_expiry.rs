@@ -1,4 +1,5 @@
 //! The remaining time on a worn item, over the whole client on a real session.
+use super::super::expiry::Expiry;
 use super::*;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
@@ -54,16 +55,22 @@ fn worn(app: &mut App) -> bool {
     })
 }
 
-/// The remaining time on the slot of the ring.
-fn remaining(app: &mut App) -> Option<String> {
+/// This label on the slot of the ring.
+fn label(app: &mut App, wanted: Expiry) -> Option<(String, Node)> {
     let world = app.world_mut();
     world
-        .query_filtered::<(&Text, &ChildOf), With<super::super::expiry::Expiry>>()
+        .query::<(&Text, &Node, &ChildOf, &Expiry)>()
         .iter(world)
-        .find_map(|(text, parent)| {
+        .find_map(|(text, node, parent, part)| {
             let slot = world.get::<Slot>(parent.parent())?;
-            (slot.location == Location::Equipment(EquipmentSlot::Ring)).then(|| text.0.clone())
+            (*part == wanted && slot.location == Location::Equipment(EquipmentSlot::Ring))
+                .then(|| (text.0.clone(), node.clone()))
         })
+}
+
+/// The remaining time on the slot of the ring.
+fn remaining(app: &mut App) -> Option<String> {
+    label(app, Expiry::Time).map(|(text, _)| text)
 }
 
 fn reads(app: &mut App, text: &str) -> bool {
@@ -118,9 +125,7 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
         for size in SIZES {
             let mut live = join(size)?;
             live.client.wait("the ring", worn)?;
-            assert_eq!(remaining(&mut live.client.app), None, "the option is off");
-
-            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
+            // OTClient has the option on from the start.
             inspected(&mut live, None, 90_000)?;
             live.client.wait("90 seconds", |app| reads(app, "1m30"))?;
             for (time, text) in [(30, "1m00"), (1, "59s")] {
@@ -133,8 +138,7 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
                 .insert_resource(TimeUpdateStrategy::Automatic);
             live.client.app.update();
             assert!(remaining(&mut live.client.app).is_some());
-            // The window opens again on the page it was closed on.
-            click_the_option(&mut live, &[])?;
+            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
             live.client
                 .wait("no time on the ring", |app| remaining(app).is_none())?;
             assert!(worn(&mut live.client.app));
@@ -143,19 +147,27 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
     })
 }
 
-/// OTClient draws a duration only above 0 seconds and the charges as a bare number (`uiitem.cpp`).
+/// OTClient draws a duration only above 0 seconds at the bottom left and the charges as a bare
+/// number at the top left (`uiitem.cpp`). The bottom right corner is for the stack count.
 #[test]
-fn a_ring_without_time_left_shows_its_charges_or_nothing() -> TestResult {
+fn a_ring_shows_its_charges_beside_the_time() -> TestResult {
     scenario(|| {
-        for (size, charges, left) in [(SIZES[0], Some(5), Some("5")), (SIZES[1], None, None)] {
+        for (size, charges) in [(SIZES[0], Some(5)), (SIZES[1], None)] {
             let mut live = join(size)?;
             live.client.wait("the ring", worn)?;
-            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
             inspected(&mut live, charges, 2_000)?;
             live.client.wait("2 seconds", |app| reads(app, "2s"))?;
-            for text in [Some("1s"), left] {
+            let (_, time) = label(&mut live.client.app, Expiry::Time).ok_or("no time")?;
+            assert_eq!((time.top, time.right), (Val::Auto, Val::Auto));
+            for text in [Some("1s"), None] {
                 pass(&mut live, Duration::from_secs(1));
                 assert_eq!(remaining(&mut live.client.app).as_deref(), text);
+                let shown = label(&mut live.client.app, Expiry::Charges);
+                assert_eq!(shown.is_some(), charges.is_some());
+                if let Some((text, node)) = shown {
+                    assert_eq!(text, "5");
+                    assert_eq!((node.bottom, node.right), (Val::Auto, Val::Auto));
+                }
             }
             assert!(worn(&mut live.client.app));
         }

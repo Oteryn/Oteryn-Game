@@ -1,23 +1,37 @@
 //! The House podium window: the display it loads, a draft, its artwork, and saving it.
-use super::{fill, id, press, reads, typed};
+use super::{fits, id, pick, press, press_own, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::{
-        Live,
-        batch17_script::{Answer, Played},
+    game_ui::{
+        feature_forms::native::State,
+        live_client_tests::{
+            Live,
+            batch17_script::{Answer, Played},
+        },
     },
 };
-use oteryn_protocol_oteryn::house_podium::{
-    CAPABILITY_HOUSE_PODIUM_FLAGS_V1, CAPABILITY_HOUSE_PODIUM_V1, COMMAND_PROJECTION,
-    COMMAND_QUERY, COMMAND_SET, DisplayFlags, Projection, SetRefusal, SetRequest, SetResult,
-    preview::{Artwork, COMMAND_PREVIEW, Request},
+use oteryn_protocol_oteryn::{
+    house_podium::{
+        CAPABILITY_HOUSE_PODIUM_FLAGS_V1, CAPABILITY_HOUSE_PODIUM_V1, COMMAND_PROJECTION,
+        COMMAND_QUERY, COMMAND_SET, DisplayFlags, Projection, SetRefusal, SetRequest, SetResult,
+        preview::{Artwork, COMMAND_PREVIEW, Request},
+    },
+    house_wrap::{
+        Action, CAPABILITY_HOUSE_FURNITURE_WRAP_V1, COMMAND_WRAP, Catalogue, CatalogueEntry,
+        decode_catalogue_query,
+    },
 };
 
-/// Capability 150 requires capability 49.
-const PLAIN: &[u32] = &[49, CAPABILITY_HOUSE_PODIUM_V1];
+/// Capability 150 requires capability 49; the podiums are named by the furniture list.
+const PLAIN: &[u32] = &[
+    49,
+    CAPABILITY_HOUSE_PODIUM_V1,
+    CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+];
 const FLAGGED: &[u32] = &[
     49,
     CAPABILITY_HOUSE_PODIUM_V1,
+    CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
     CAPABILITY_HOUSE_PODIUM_FLAGS_V1,
 ];
 const PODIUM: [u8; 16] = id(9);
@@ -42,6 +56,7 @@ struct Podium {
 impl Podium {
     fn answer(&mut self, kind: u32, payload: &[u8]) -> Option<Vec<u8>> {
         match kind {
+            COMMAND_WRAP => furniture(payload),
             COMMAND_QUERY | COMMAND_PROJECTION if payload == PODIUM => {
                 if self.flagged {
                     Projection::encode_flagged(Some((&self.display, self.flags)))
@@ -77,6 +92,29 @@ impl Podium {
     }
 }
 
+/// The furniture of the house: a chair on the first page and the podium on the second.
+fn furniture(payload: &[u8]) -> Option<Vec<u8>> {
+    let page = decode_catalogue_query(payload)?;
+    let (item, name) = if page == 0 {
+        (id(20), "wooden chair")
+    } else {
+        (PODIUM, "podium of renown")
+    };
+    Catalogue {
+        page,
+        more: page == 0,
+        acl_revision: 3,
+        position: [32_360, 31_780, 7],
+        entries: vec![CatalogueEntry {
+            item,
+            revision: 2,
+            action: Action::Wrap,
+            name: name.into(),
+        }],
+    }
+    .encode()
+}
+
 fn set(key: &str, flagged: bool) -> TestResult<Vec<u8>> {
     let request = SetRequest {
         item: PODIUM,
@@ -105,6 +143,11 @@ fn draft(played: &mut Played, key: &str, flagged: bool) -> TestResult {
     reads(client, &format!("{turned} south (unsaved)"))?;
     press(client, "Turn clockwise")?;
     reads(client, &format!("{turned} west (unsaved)"))?;
+    // The way back is only chosen; the next button of the form takes it along.
+    press_own(client, "<")?;
+    reads(client, "Facing: south")?;
+    press(client, "Turn clockwise")?;
+    reads(client, "Facing: west")?;
     if flagged {
         reads(client, "Platform shown | outfit shown | mount shown")?;
         press(client, "Toggle mount")?;
@@ -112,7 +155,8 @@ fn draft(played: &mut Played, key: &str, flagged: bool) -> TestResult {
     }
     // The draft leaves what the server holds as it is.
     reads(client, &confirmed)?;
-    fill(client, 3, key)?;
+    // What the character owns is not in this session; the row of the list would fill this.
+    client.app.world_mut().resource_mut::<State>().draft(3, key);
     assert_eq!(played.sent(COMMAND_QUERY)?, PODIUM);
     Ok(())
 }
@@ -143,7 +187,13 @@ fn a_podium_display_is_drafted_refused_and_saved_from_the_window() -> TestResult
             })?;
             played.client.press_chord("Ctrl+Alt+P")?;
             reads(&mut played.client, "House podium")?;
-            fill(&mut played.client, 0, &typed(PODIUM))?;
+            fits(&mut played.client, 754.)?;
+            reads(&mut played.client, "Podiums in this house")?;
+            pick(&mut played.client, "podium of renown")?;
+            assert!(
+                super::row(&mut played.client.app, "wooden chair").is_none(),
+                "only podiums are offered"
+            );
             press(&mut played.client, "Set")?;
             let unloaded = "Refresh this podium before editing";
             reads(&mut played.client, unloaded)?;

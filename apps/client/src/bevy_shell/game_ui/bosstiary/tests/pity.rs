@@ -244,6 +244,7 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
         install(&mut app);
+        tab(&mut app, BossTab::Encounter).map_err(|e| e.to_string())?;
         tokio::time::timeout(deadline, async {
             while !window_text(&mut app).contains("Selected boss: Ferumbras") {
                 advance(session.as_mut());
@@ -252,8 +253,7 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
         })
         .await
         .map_err(|_| "catalogue did not reach the Bosstiary")?;
-        tab(&mut app, BossTab::Encounter).map_err(|e| e.to_string())?;
-        click(&mut app, Kind::Boss(false)).map_err(|e| e.to_string())?;
+        pick(&mut app, SLOT_LISTS, "Mimar Haffar").map_err(|e| e.to_string())?;
         assert!(window_text(&mut app).contains("Selected boss: Mimar Haffar"));
         tokio::time::timeout(deadline + deadline, async {
             loop {
@@ -327,7 +327,7 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
             .ok_or("play link")?
             .feature_form_close(form);
         app.update();
-        click(&mut app, Kind::Boss(true)).map_err(|e| e.to_string())?;
+        pick(&mut app, SLOT_LISTS, "Ferumbras").map_err(|e| e.to_string())?;
         let text = window_text(&mut app);
         assert!(text.contains("Selected boss: Ferumbras"));
         assert!(!text.contains("Bad luck"));

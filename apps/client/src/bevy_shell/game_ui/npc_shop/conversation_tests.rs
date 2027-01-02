@@ -17,6 +17,34 @@ fn reply(outbox: &crate::play::Outbox, lines: &[&str]) {
         },
     })]);
 }
+/// What the player reads in the conversation.
+pub(super) fn transcript_text(world: &World, transcript: Entity) -> String {
+    world
+        .get::<Children>(transcript)
+        .into_iter()
+        .flatten()
+        .filter_map(|child| world.get::<TextSpan>(*child))
+        .map(|span| span.0.as_str())
+        .collect()
+}
+/// Presses Enter in the text field.
+pub(super) fn enter(app: &mut App, field: Entity) {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(field, bevy::input_focus::FocusCause::Navigated);
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Enter,
+        logical_key: Key::Enter,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+}
 #[test]
 fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_modal() -> Result {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
@@ -52,10 +80,15 @@ fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_moda
     };
     host.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     host.route_input(std::slice::from_ref(&key), false);
     assert!(commands.try_recv().is_err());
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the shortcut works beside them.
+    host.open_graphics();
     host.route_input(&[key], false);
     let PlayCommand::NpcTalk(intent) = commands.try_recv()? else {
         return Err("NPC greeting missing".into());
@@ -75,7 +108,7 @@ fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_moda
     Ok(())
 }
 #[test]
-fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop() -> Result {
+fn the_trade_opens_in_the_window_of_the_conversation() -> Result {
     let (host, mut commands, outbox) = fixture()?;
     outbox.bevy_npc_dialogue_supported();
     host.play.as_ref().ok_or("play")?.link.npc_shop_close();
@@ -102,14 +135,6 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
     super::super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query_filtered::<Entity, With<Panel>>()
-            .iter(app.world())
-            .count(),
-        1,
-        "canonical NPC conversation must open the existing shared window"
-    );
     let panel = app
         .world_mut()
         .query_filtered::<Entity, With<Panel>>()
@@ -120,15 +145,23 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
             .get::<Node>(widgets.trade)
             .ok_or("trade region")?
             .display,
-        Display::None
+        Display::None,
+        "plain talk shows no goods"
     );
+    publish(&outbox, 8, 12);
+    app.update();
     assert_eq!(
         app.world()
-            .get::<Text>(widgets.conversation.transcript)
-            .ok_or("transcript")?
-            .0,
-        "Welcome. Ask for {trade}."
+            .get::<Node>(widgets.trade)
+            .ok_or("trade region")?
+            .display,
+        Display::Flex
     );
+    // The keyword is shown without its braces, below the header of the conversation.
+    let transcript = transcript_text(app.world(), widgets.conversation.transcript);
+    let (header, words) = transcript.split_once('\n').ok_or("header")?;
+    assert!(header.ends_with("Talking to NPC"), "{header}");
+    assert_eq!(words, "NPC says: Welcome. Ask for trade.");
     let mode = app
         .world_mut()
         .query::<(Entity, &conversation::Control)>()
@@ -158,7 +191,6 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
             .mode,
         before.next()
     );
-    app.world_mut().trigger(Activate { entity: mode });
     app.update();
     assert!(
         app.world()
@@ -168,9 +200,7 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
     app.world_mut()
         .entity_mut(widgets.conversation.message)
         .insert(EditableText::new("hi"));
-    app.world_mut().trigger(Activate {
-        entity: widgets.conversation.send,
-    });
+    enter(&mut app, widgets.conversation.message);
     app.update();
     assert!(commands.try_recv().is_err());
     app.world_mut().trigger(Activate { entity: mode });
@@ -189,7 +219,7 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
     };
     assert_eq!(intent.npc_actor, npc());
     assert_eq!(intent.text, "trade");
-    publish(&outbox, 8, 12);
+    publish(&outbox, 9, 12);
     reply(&outbox, &["Here are my goods."]);
     app.update();
     assert_eq!(
@@ -246,6 +276,51 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
 mod text_tests;
 
 #[test]
+fn a_trade_or_a_look_clears_why_the_last_words_were_not_said() -> Result {
+    const REFUSED: &str = "This message cannot be sent in the current conversation.";
+    let status = |app: &App| -> std::result::Result<String, Box<dyn std::error::Error>> {
+        let widgets = app.world().resource::<State>().widgets.ok_or("widgets")?;
+        let text = app.world().get::<Text>(widgets.status).ok_or("status")?;
+        Ok(text.0.clone())
+    };
+    for look in [false, true] {
+        let (host, mut commands, outbox) = fixture()?;
+        outbox.bevy_npc_dialogue_supported();
+        reply(&outbox, &["Here are my goods."]);
+        let mut app = open_trade(host)?;
+        let widgets = app.world().resource::<State>().widgets.ok_or("widgets")?;
+        // Enter in an empty field: nothing can be said.
+        enter(&mut app, widgets.conversation.message);
+        app.update();
+        app.update();
+        assert!(status(&app)?.starts_with(REFUSED));
+        assert!(commands.try_recv().is_err());
+        let button = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| {
+                let wanted = match action.kind {
+                    Kind::Look => look,
+                    Kind::Trade => !look,
+                    _ => false,
+                };
+                wanted.then_some(entity)
+            })
+            .ok_or("button")?;
+        app.world_mut().trigger(Activate { entity: button });
+        assert!(match commands.try_recv()? {
+            PlayCommand::NpcShop(_) => look,
+            PlayCommand::NpcTrade(_) => !look,
+            _ => false,
+        });
+        app.update();
+        assert!(!status(&app)?.contains(REFUSED));
+    }
+    Ok(())
+}
+
+#[test]
 fn retained_reply_boundary_rejects_changed_actor_or_server_context_before_mutating() -> Result {
     let (host, mut commands, outbox) = fixture()?;
     outbox.bevy_npc_dialogue_supported();
@@ -274,9 +349,9 @@ fn retained_reply_boundary_rejects_changed_actor_or_server_context_before_mutati
     Ok(())
 }
 
-impl crate::play::PlayLink {
+impl crate::window_tests::AldoRepairFixture for crate::play::PlayLink {
     /// Runs both native clicks against the link owned by the wire-backed repair scenario.
-    pub(crate) fn click_bevy_aldo_repair(self) -> Result {
+    fn click_bevy_aldo_repair(self) -> Result {
         let mut host = HostOwner::new(None)?;
         self.use_shared_frontend();
         let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;

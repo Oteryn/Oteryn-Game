@@ -12,6 +12,8 @@ pub struct Panel {
     pub handles_selected: bool,
     pub handles: Vec<Option<oteryn_client_runtime::inventory::ItemHandle>>,
     pub clicked: Option<oteryn_client_runtime::inventory::ItemHandle>,
+    /// The clicked item is wrapped at once, without the window.
+    pub direct: bool,
     pub open: bool,
     pub pending: bool,
     pub pending_payload: Vec<u8>,

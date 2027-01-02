@@ -15,6 +15,9 @@ pub enum Selection {
     Browse {
         after: u64,
     },
+    BrowseSlots {
+        after: u64,
+    },
     Pair {
         operation: Operation,
         first: ItemHandle,
@@ -135,6 +138,7 @@ pub enum Payload {
     Effects(Effects),
     Resource(ResourceQuote),
     Page(Page),
+    SlotPage(Page, Vec<u8>),
     Quote(Quote),
     Refused,
 }
@@ -189,6 +193,10 @@ impl Request {
                 out.push(0);
                 out.extend(after.to_le_bytes());
             }
+            Selection::BrowseSlots { after } => {
+                out.push(4);
+                out.extend(after.to_le_bytes());
+            }
             pair => {
                 out.push(1);
                 out.extend(pair.canonical([0; 16])?.encode()?);
@@ -214,6 +222,9 @@ impl Request {
                 7 => Operation::DustLimit,
                 _ => return None,
             }),
+            4 if bytes.len() == 17 => Selection::BrowseSlots {
+                after: u64::from_le_bytes(bytes[9..].try_into().ok()?),
+            },
             0 if bytes.len() == 17 => Selection::Browse {
                 after: u64::from_le_bytes(bytes[9..].try_into().ok()?),
             },

@@ -133,6 +133,10 @@ impl DurabilityRoot {
         let Admission { permit, recovery, node, fence, command, allowed } = admission;
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
+        if allowed && matches!(request, Request::Confirm { quote: Some(_), .. }) {
+            // Moving carried items into bags checks fragile rewards. Parse before the DB pass.
+            let _ = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks();
+        }
         let mut context = (permit, content);
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
             let (permit, content) = *ctx;

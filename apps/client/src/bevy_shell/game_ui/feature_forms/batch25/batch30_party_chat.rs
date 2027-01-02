@@ -1,5 +1,5 @@
 //! The Party chat window: one typed line goes to the party's room, once.
-use super::{field, fill, press, reads};
+use super::{field, fill, fits, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
@@ -87,7 +87,8 @@ fn one_line_goes_to_the_party_once_and_a_refused_one_stays_typed() -> TestResult
             let expected = chat::encode_chat_intent(&ChatIntent::Party { text: line.into() })
                 .map_err(fault)?;
             played.client.press_chord("Ctrl+Shift+R")?;
-            reads(&mut played.client, "Party chat")?;
+            reads(&mut played.client, "Party Chat")?;
+            fits(&mut played.client, 420.)?;
 
             press(&mut played.client, "Send")?;
             reads(&mut played.client, "Enter a message of at most 1,020 bytes")?;

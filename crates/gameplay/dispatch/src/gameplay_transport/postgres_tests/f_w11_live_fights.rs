@@ -7,6 +7,7 @@ use super::soul_war_fixtures::current;
 use super::srx3_activity_source_fixture::{
     SourceScene, drive_native_cycle, install_scene, prepare_player,
 };
+use super::srx3_rotten_area_think_fixtures::import_area_charges;
 use super::{ComposedFreshAdmission, TestResult, reset};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, captured_boss_levers,
@@ -168,6 +169,9 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
                 .await?;
         }
     }
+    if !malice {
+        import_area_charges(&h, fight.boss).await?;
+    }
     let origin = current(&owner, admitted.game_session_id).await?;
     admitted.item_fence = Some(origin.item_fence());
     owner
@@ -181,6 +185,9 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
     };
     panel.fields[0] = fight.boss.into();
     let entry = activity_reply(&owner, &mut admitted, &mut panel, Intent::Enter).await?;
+    if !malice {
+        super::srx3_rotten_area_think_fixtures::assert_spent(&h, fight.boss).await?;
+    }
     assert_eq!(
         admitted.item_fence.ok_or("instance fence")?.runtime_scope,
         instance

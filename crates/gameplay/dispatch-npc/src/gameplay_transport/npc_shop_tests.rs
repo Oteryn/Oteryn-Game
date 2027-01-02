@@ -67,3 +67,18 @@ fn every_step_encodes_its_result() {
         NpcIntentDisposition::Rejected
     );
 }
+
+#[test]
+fn a_plain_trade_quotes_twenty_single_items_or_stacks() {
+    // Single items: one line each. A bundle of single items has no plain trade.
+    assert_eq!(plain_maximum(1, false, 1, PLAIN_TRADE_STACKS_MAX), 20);
+    assert_eq!(plain_maximum(1, false, 1, 1), 1);
+    assert_eq!(plain_maximum(1, false, 2, PLAIN_TRADE_STACKS_MAX), 0);
+    // Stackable units: whole stacks, counted in offers.
+    assert_eq!(plain_maximum(100, true, 1, PLAIN_TRADE_STACKS_MAX), 2_000);
+    assert_eq!(plain_maximum(100, true, 25, PLAIN_TRADE_STACKS_MAX), 80);
+    assert_eq!(plain_maximum(100, true, 1, 1), 100);
+    // An unknown stack class quotes nothing.
+    assert_eq!(plain_maximum(0, false, 1, PLAIN_TRADE_STACKS_MAX), 0);
+    assert_eq!(plain_maximum(0, true, 1, PLAIN_TRADE_STACKS_MAX), 0);
+}

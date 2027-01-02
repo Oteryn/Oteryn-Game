@@ -1,14 +1,14 @@
 //! The settings of the Account Friends window: the group of a friend, who sees the main
 //! character, and whose invitations are blocked. The window shows what the server says it kept.
-use super::{fill, press, reads, window};
+use super::{fill, pick, press, reads, row, row_reads, window};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
-        texts,
     },
 };
+use bevy::prelude::{Entity, Name};
 use oteryn_protocol_oteryn::vip::{
     CAPABILITY_VIP_V1, COMMAND_TYPE_VIP_QUERY, Operation, Request, decode_request, encode_request,
     encode_result,
@@ -92,6 +92,19 @@ impl Settings {
     }
 }
 
+const EVERY_GROUP: &str = "Main character shown to: Close Friends, Friends, Contacts";
+
+/// Clicks the choice of this name.
+fn choose(client: &mut Client, name: &str) -> TestResult {
+    client.option_press(name, |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Name)>()
+            .iter(world)
+            .find_map(|(entity, found)| (found.as_str() == name).then_some(entity))
+    })
+}
+
 fn opened(size: [u32; 2], limited: u8) -> TestResult<Played> {
     let mut settings = Settings {
         group: 2,
@@ -111,8 +124,8 @@ fn opened(size: [u32; 2], limited: u8) -> TestResult<Played> {
         })
     })?;
     client.link()?.account_friends_open();
-    reads(client, "Disclosure: Groups [1,2,3]")?;
-    reads(client, "#5 Carol — friend (group 2)")?;
+    reads(client, EVERY_GROUP)?;
+    row_reads(client, "Carol", &["Friend\nFriends"])?;
     Ok(played)
 }
 
@@ -156,27 +169,33 @@ fn groups_and_the_public_main_character_change_when_the_server_agrees() -> TestR
             // The first change meets the rate limit and changes nothing on the window.
             press(&mut played.client, "Share publicly")?;
             sent(&mut played, Operation::FriendDisclosure, 1, "", &[1, 2, 3])?;
-            reads(&mut played.client, "VIP request rate limited. Wait 3 s")?;
-            reads(&mut played.client, "Disclosure: Groups [1,2,3]")?;
+            reads(&mut played.client, "You are exhausted. Wait 3 s")?;
+            reads(&mut played.client, EVERY_GROUP)?;
             press(&mut played.client, "Share publicly")?;
             sent(&mut played, Operation::FriendDisclosure, 1, "", &[1, 2, 3])?;
-            reads(&mut played.client, "Disclosure: Public")?;
+            reads(&mut played.client, "Main character shown to: everyone")?;
 
-            fill(&mut played.client, 2, "1, 3")?;
+            // The check of the second group goes out.
+            choose(&mut played.client, "friends.share.2")?;
             press(&mut played.client, "Share with groups")?;
             sent(&mut played, Operation::FriendDisclosure, 0, "", &[1, 3])?;
-            reads(&mut played.client, "Disclosure: Groups [1,3]")?;
+            reads(
+                &mut played.client,
+                "Main character shown to: Close Friends, Contacts",
+            )?;
 
-            fill(&mut played.client, 1, "9")?;
-            fill(&mut played.client, 2, "1")?;
+            // An invitation is no friendship yet, so it has no group to change.
+            pick(&mut played.client, "Bob")?;
+            choose(&mut played.client, "friends.group.3")?;
             press(&mut played.client, "Set friend group")?;
-            sent(&mut played, Operation::FriendGroup, 9, "", &[1])?;
-            reads(&mut played.client, "VIP entry was not found")?;
-            reads(&mut played.client, "#5 Carol — friend (group 2)")?;
-            fill(&mut played.client, 1, "5")?;
+            sent(&mut played, Operation::FriendGroup, 4, "", &[3])?;
+            reads(&mut played.client, "This player is not in your list.")?;
+            row_reads(&mut played.client, "Carol", &["Friend\nFriends"])?;
+            pick(&mut played.client, "Carol")?;
+            choose(&mut played.client, "friends.group.1")?;
             press(&mut played.client, "Set friend group")?;
             sent(&mut played, Operation::FriendGroup, 5, "", &[1])?;
-            reads(&mut played.client, "#5 Carol — friend (group 1)")?;
+            row_reads(&mut played.client, "Carol", &["Friend\nClose Friends"])?;
         }
         Ok(())
     })
@@ -190,14 +209,17 @@ fn a_block_names_the_typed_character_and_takes_its_invitation_away() -> TestResu
             fill(&mut played.client, 0, "Bbo")?;
             press(&mut played.client, "Block invitations")?;
             sent(&mut played, Operation::FriendInvitationBlock, 1, "Bbo", &[])?;
-            reads(&mut played.client, "Unknown character name")?;
-            reads(&mut played.client, "#4 Bob — incoming")?;
+            reads(
+                &mut played.client,
+                "A player with this name does not exist.",
+            )?;
+            row_reads(&mut played.client, "Bob", &["Invites you"])?;
 
             fill(&mut played.client, 0, "Bob")?;
             press(&mut played.client, "Block invitations")?;
             sent(&mut played, Operation::FriendInvitationBlock, 1, "Bob", &[])?;
             played.client.wait("Bob gone from the window", |app| {
-                window(app).is_some_and(|root| !texts(app.world(), root).contains("#4 Bob"))
+                window(app).is_some() && row(app, "Bob").is_none()
             })?;
             press(&mut played.client, "Unblock invitations")?;
             sent(&mut played, Operation::FriendInvitationBlock, 0, "Bob", &[])?;

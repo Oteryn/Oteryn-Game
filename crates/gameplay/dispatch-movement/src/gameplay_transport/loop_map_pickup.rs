@@ -3,6 +3,9 @@
 //! an existing MINT receipt for the exact command under the same spell permit.
 
 use super::*;
+
+#[path = "loop_map_food.rs"]
+pub mod food;
 use crate::durability::item_loop_move::MapItemLoopDropError;
 use crate::durability::map_item_mint::{
     FlatMapCrateProof, MapItemMintError, MapItemMintOutcome, MapItemMintRequest,
@@ -237,6 +240,18 @@ pub async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
+    if let (LoopTarget::Ground(to), None, None) = (request.target, source_origin, &committed_mint) {
+        let definition = &mint.item.definition;
+        if is_heavy(native, &definition.production_key, &definition.revision_ref)
+            && !within_heavy_throw(actor_at, to)
+        {
+            return LoopMoveResult::TooFar;
+        }
+        let from = (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor));
+        if !throw_clear(&ground, at.map, from, to) {
+            return refused(LoopMoveRefusal::Blocked);
+        }
+    }
     let weights = NativeItemWeights(native).for_pickup(&admission.0, fence.game_session_id);
     if committed_mint.is_none() {
         match admission
@@ -332,7 +347,11 @@ pub async fn move_map_item(
             hops: teleport_hops.as_deref(),
             script: source_origin,
             control_lost: source.map(|(_, lost, _)| lost),
-            corpse_source: None,
+            source: Some(ground_teleport::DropSource {
+                from: (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)),
+                scene: &ground,
+                floor_only_corpse: false,
+            }),
             bundle: base.digest(),
             frame: placement_context,
         };

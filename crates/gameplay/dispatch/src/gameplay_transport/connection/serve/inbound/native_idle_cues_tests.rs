@@ -293,6 +293,7 @@ impl FreshAdmissionAuthority for CueEncodingOwner {
                     target: self.actor,
                     applied: std::num::NonZeroU64::MIN,
                     element: oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                    race: crate::map::facts::CreatureRace::Blood,
                 },
             )]
         } else if self.emit.get() && after == 0 {

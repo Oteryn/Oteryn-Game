@@ -182,6 +182,9 @@ fn market_page_statistics_keep_items_and_sides_separate() {
             amount,
             price,
             state: 1,
+            expires_at_us: None,
+            occurred_at_us: None,
+            holder_name: None,
             anonymous: false,
         });
     }
@@ -225,6 +228,9 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
         amount: 1,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     let other = market::MarketRow {
@@ -249,6 +255,30 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
 }
 
 #[test]
+fn row_presents_utc_dates_and_only_public_holders() {
+    let mut row = market::MarketRow {
+        offer: [1; 16],
+        definition: 42,
+        side: 2,
+        amount: 1,
+        price: 100,
+        state: 1,
+        expires_at_us: Some(1_704_067_200_000_000),
+        occurred_at_us: None,
+        holder_name: Some("Evo Knight".to_owned()),
+        anonymous: false,
+    };
+    assert!(row_text(&row).contains("2024-01-01 00:00:00 UTC"));
+    assert!(row_text(&row).contains("Evo Knight"));
+    row.anonymous = true;
+    row.expires_at_us = None;
+    row.occurred_at_us = Some(1_704_067_201_000_000);
+    row.state = 2;
+    assert!(!row_text(&row).contains("Evo Knight"));
+    assert!(row_text(&row).contains("2024-01-01 00:00:01 UTC"));
+}
+
+#[test]
 fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<(), &'static str> {
     let mut panel = MarketPanel {
         selected: true,
@@ -262,6 +292,9 @@ fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<()
         amount: 1,
         price: 100,
         state: 2,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     assert!(apply_result(
@@ -412,5 +445,53 @@ fn a_refused_legacy_book_does_not_keep_another_listings_page() -> Result<(), &'s
     assert_eq!(command.0.page, 0);
     apply_result(&mut panel, &market_reply(2, 16));
     assert_eq!(panel.page, 0);
+    Ok(())
+}
+
+/// An offer sold in part between two reads of the book shows what is left of it.
+#[test]
+fn a_later_page_corrects_the_amount_of_a_shown_offer() -> Result<(), String> {
+    use oteryn_client_runtime::market::market_details::encode_reply;
+    let mut offer = [7; 16];
+    offer[6] = 0x70;
+    offer[8] = 0x80;
+    let row = |amount| market::MarketRow {
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
+        offer,
+        definition: 42,
+        side: 2,
+        amount,
+        price: 100,
+        state: 1,
+        anonymous: false,
+    };
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    for (page, amount) in [(0, 9), (1, 4)] {
+        let query = details::Query::Book {
+            definition: 42,
+            page,
+        };
+        let command = details::request(&mut panel, query).ok_or("book request")?;
+        let payload = encode_reply(&details::Reply::Book {
+            definition: 42,
+            page,
+            rows: vec![row(amount)],
+            statistics: details::Statistics {
+                definition: 42,
+                as_of_us: 2_592_000_000_000,
+                ..Default::default()
+            },
+            has_next: page == 0,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        details::apply(&mut panel, &command, CommandStatus::Accepted, &payload);
+    }
+    assert_eq!(panel.page, 1);
+    assert_eq!(panel.rows, vec![row(4)]);
     Ok(())
 }

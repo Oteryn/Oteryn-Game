@@ -47,6 +47,7 @@ fn bestiary_browser_filters_confirmed_stages_and_selects_without_index_entry()
     let mut panel = Panel {
         selected: true,
         reply: Some(CharmProgressionReply {
+            totals: None,
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
             charms: CharmView::default(),
@@ -91,6 +92,7 @@ fn charm_selector_uses_confirmed_costs_and_eligible_races() -> Result<(), &'stat
     let mut panel = Panel {
         selected: true,
         reply: Some(CharmProgressionReply {
+            totals: None,
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
             charms: CharmView {
@@ -140,6 +142,7 @@ fn selected_bestiary_card_shows_confirmed_discovery_goal() -> Result<(), &'stati
     let mut panel = Panel {
         selected: true,
         reply: Some(CharmProgressionReply {
+            totals: None,
             outcome: CharmProgressionOutcome::Query,
             fee_gold: 0,
             charms: Default::default(),
@@ -181,7 +184,7 @@ fn t080_bestiary_illustrations_follow_the_selected_creature_category() {
             selected: true,
             ..Default::default()
         };
-        panel.catalogue.page.cards = cards.clone();
+        panel.catalogue.cards = cards.clone().into();
         panel.fields[1] = selected.race.to_string();
         let text = bestiary_text(&panel);
         assert!(text.contains(&format!("{} — category illustration", selected.name)));
@@ -199,7 +202,7 @@ fn t080_bestiary_illustrations_follow_the_selected_creature_category() {
         selected: true,
         ..Default::default()
     };
-    panel.catalogue.page.cards = cards;
+    panel.catalogue.cards = cards.into();
     panel.fields[1] = "99".into();
     assert!(!bestiary_text(&panel).contains("category illustration"));
 }

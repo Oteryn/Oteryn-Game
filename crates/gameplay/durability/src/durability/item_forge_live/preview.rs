@@ -1,7 +1,7 @@
 //! Read-only advisory view over the exact Forge custody/rule readers; no reservation or rolls.
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::domain::{currency::Coin, item_definition::ItemDefinitionFacts};
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_content::content::{ReferenceItemField, item_ref::ItemDefinitionIndex};
 use oteryn_protocol_oteryn::forge_preview::{Cost, Resources};
 #[derive(Debug, Clone, Copy)]
@@ -19,6 +19,7 @@ pub struct ForgePreviewItem {
     pub tier: u8,
     pub maximum_tier: u8,
     pub container: bool,
+    pub slot: Option<crate::domain::death::EquipmentSlot>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ForgePreviewQuote {
@@ -60,10 +61,8 @@ fn display(
             item.tier.get(),
             item.profile.max_tier,
         )
-    } else if container {
-        (0, 0, 0)
     } else {
-        return None;
+        container.then_some((0, 0, 0))?
     };
     Some(ForgePreviewItem {
         instance: id,
@@ -80,6 +79,7 @@ fn display(
         tier,
         maximum_tier,
         container: forge.is_none() && container,
+        slot: forge.map(|item| item.slot),
     })
 }
 impl DurabilityRoot {

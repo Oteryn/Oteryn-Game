@@ -21,7 +21,14 @@ pub(super) async fn retry(
     say(owner, a, npc, &["hi", "farmine", word], Spoken).await?;
     state(h, 14, (&path, 2), 0).await?;
     assert_eq!(carried(h, gift).await?, 0);
-    say(owner, a, npc, &["hi", "farmine", "yes"], Spoken).await?;
+    say(
+        owner,
+        a,
+        npc,
+        &["hi", "farmine", "yes"],
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     state(h, 14, (&path, 2), 0).await?;
     let fence = owner
         .current_quest_fence(a.game_session_id)

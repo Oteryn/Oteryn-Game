@@ -119,3 +119,34 @@ fn partial_collection_counts_are_localized() {
     });
     assert!(text.contains("Se movieron 2. Quedan 5."), "{text}");
 }
+
+#[test]
+fn a_reward_is_taken_only_from_the_death_whose_rewards_are_shown() {
+    const OTHER: [u8; 16] = [8; 16];
+    let mut panel = BossRewardsPanel {
+        selected: true,
+        death: OTHER,
+        selected_ordinal: 3,
+        browse: Some(boss_rewards::BrowseReply {
+            status: boss_rewards::BossRewardStatus::Ok,
+            death: DEATH,
+            expires_at_unix_ms: 42,
+            rows: Vec::new(),
+            more: false,
+        }),
+        ..Default::default()
+    };
+    for intent in [Intent::Take, Intent::CollectGroup] {
+        assert!(request(&mut panel, intent).is_none());
+        assert!(!panel.pending);
+        assert!(panel.feedback.is_some());
+    }
+    assert!(request(&mut panel, Intent::Browse).is_some());
+    assert_eq!(
+        panel.browse, None,
+        "the rewards of the other death are gone"
+    );
+    panel.pending = false;
+    panel.death = DEATH;
+    assert!(request(&mut panel, Intent::Take).is_some());
+}

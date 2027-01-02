@@ -52,7 +52,8 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("character_equipment.rs", 14, 0, Listed),
     ("character_inbox/reward_claim.rs", 0, 1, Elsewhere),
     ("character_inbox/reward_claim/mint.rs", 0, 1, Elsewhere),
-    ("character_stash.rs", 5, 0, Command),
+    // Nested withdrawals and ground stow share the command's before_stored_items fence.
+    ("character_stash.rs", 7, 0, Command),
     ("coin_exchange.rs", 10, 0, Started(&["coin_use.rs"])),
     ("consume_transform.rs", 10, 1, Command),
     ("consume_transform/cake.rs", 4, 0, Started(&["cake_event.rs"])),
@@ -147,7 +148,7 @@ const CORPSE_WRITERS: &[(&str, &[&str], &str)] = &[
     ("arena_match/pit_reset.rs", &["arena_match/pit_reset.rs"], ""),
     ("item_craft/skinning.rs", &["item_craft/skinning.rs"], ""),
     ("item_decay_retire.rs", &["corpse_decay.rs"], "World reset and Instance end run after the last session"),
-    ("item_loop_move.rs", &["loop_move/item_movement.rs", "loop_move/movement_support.rs", "quick_loot.rs"], ""),
+    ("item_loop_move.rs", &["loop_move/item_movement.rs", "loop_move/movement_support.rs", "quick_loot.rs", "item_ref_admission.rs"], ""),
     ("item_loop_move/altar_arrival.rs", &["loop_move/item_movement.rs"], ""),
     ("item_loop_move/elemental_arrival.rs", &["loop_move/item_movement.rs"], ""),
     ("item_loop_move/elemental_arrival/contents.rs", &["loop_move/item_movement.rs"], ""),

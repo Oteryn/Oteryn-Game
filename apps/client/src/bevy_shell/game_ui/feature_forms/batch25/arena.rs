@@ -1,5 +1,5 @@
 //! The Arenas window: the pits, their rewards by rank, and the Tibiadrome with its reward list.
-use super::{captioned, fill, press, reads, window};
+use super::{super::services::picks::row, captioned, press, reads, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -14,6 +14,9 @@ use oteryn_protocol_oteryn::arena::{
 };
 use oteryn_session::test_support::wire::CommandStatus;
 
+/// The lists of the ranks and of the Drome rewards.
+const RANKS: usize = 0;
+const REWARDS: usize = 1;
 /// This character has won the Scrapper arena and taken no reward of it.
 const IDLE: ArenaState = ArenaState {
     completed_rank: 2,
@@ -118,7 +121,7 @@ fn a_pit_is_entered_with_enough_gold_and_left() -> TestResult {
 }
 
 #[test]
-fn the_axe_of_the_typed_rank_is_claimed_once() -> TestResult {
+fn the_axe_of_the_chosen_rank_is_claimed_once() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = Live::new(size, &[CAPABILITY_ARENA_V1], &[])?;
@@ -128,7 +131,7 @@ fn the_axe_of_the_typed_rank_is_claimed_once() -> TestResult {
             let catalogue = encode_catalogue().map_err(fault)?;
             live.reply(id, CommandStatus::Accepted, &catalogue)?;
 
-            fill(&mut live.client, 0, "2")?;
+            row(&mut live.client, RANKS, "Scrapper")?;
             press(&mut live.client, "Axe")?;
             reads(&mut live.client, "Waiting for the server")?;
             let (_, place) = live.client.shown("Axe", |app| captioned(app, "Axe"))?;
@@ -219,7 +222,7 @@ fn the_drome_takes_the_third_reward_and_shows_its_points_and_cooldown() -> TestR
                     Ok(Answer::accept(drome.encode()))
                 })?;
             open(&mut played.client)?;
-            fill(&mut played.client, 1, "3")?;
+            row(&mut played.client, REWARDS, "Brown Pit Demon")?;
             for (button, action, shown) in [
                 (
                     "Drome status",

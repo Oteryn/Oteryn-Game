@@ -69,7 +69,6 @@ pub(crate) fn release_refused(
         && let Some(defender) =
             runtime.creature_spawn_actor(&monster.creature, local(monster.position))
         && !runtime.actor_spell_reserved(defender)
-        && !callbacks.native_defender_claimed(runtime, defender)
     {
         let _ = runtime.dismiss_visit_defender(defender);
     }

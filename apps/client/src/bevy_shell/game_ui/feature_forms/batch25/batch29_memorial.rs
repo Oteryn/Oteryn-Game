@@ -1,6 +1,6 @@
 //! The Outfit Memorial: the second token offer is asked for by its own words, and only the
 //! player's Yes confirms the quote.
-use super::{press, reads};
+use super::{fits, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -96,6 +96,7 @@ fn the_second_token_offer_is_exchanged_only_after_yes_to_its_quote() -> TestResu
             owner.settings.preferences.toolbar_order = Some(vec!["memorial".into()]);
             played.open("memorial")?;
             reads(&mut played.client, "Golden armour | Male")?;
+            fits(&mut played.client, 500.)?;
             press(&mut played.client, "Token exchange")?;
             press(&mut played.client, "Next")?;
             reads(&mut played.client, "Soil Guardian first addon | Male")?;
@@ -113,7 +114,7 @@ fn the_second_token_offer_is_exchanged_only_after_yes_to_its_quote() -> TestResu
             speaks(&mut played, 4, "Here you are.")?;
 
             says(&mut played, "Ask selected NPC", ADDON)?;
-            reads(&mut played.client, "Talk refused: Move closer to the NPC")?;
+            reads(&mut played.client, "Too far away.")?;
             press(&mut played.client, "Yes (current quote)")?;
             for _ in 0..3 {
                 played.client.app.update();

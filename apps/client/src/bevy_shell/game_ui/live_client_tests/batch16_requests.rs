@@ -26,6 +26,11 @@ impl Server {
     }
 }
 
+/// The open windows do not ask by themselves, so a test sees only what a click sends.
+pub(super) fn quiet_windows(app: &mut App) {
+    app.insert_resource(crate::bevy_shell::game_ui::task_tracker::OpenReads(false));
+}
+
 impl Live {
     /// Joins with this button as the only one of the toolbar's grid and clicks it. The Store
     /// button stands beside the grid.
@@ -42,6 +47,7 @@ impl Live {
                 (button != "store").then(|| vec![button.into()]);
             Ok(())
         })?;
+        quiet_windows(&mut client.app);
         client.click(button, |app| {
             let world = app.world_mut();
             world

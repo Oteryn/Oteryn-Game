@@ -31,6 +31,8 @@ pub(super) async fn supplies(
 ) -> TestResult {
     let session = admitted.game_session_id;
     let fence = admitted.item_fence.ok_or("item fence")?;
+    // The fire rune requires the durable world policy as well as the local combat room.
+    super::full_world_support::publish_pvp_field_policy(h, fence.runtime_scope).await?;
     for (n, item) in [(7201, 3052), (7202, 6299), (7203, 2874), (7204, 3188)] {
         input_item(
             owner,

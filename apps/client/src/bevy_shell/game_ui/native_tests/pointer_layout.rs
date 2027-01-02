@@ -94,9 +94,16 @@ pub(super) fn hit(
         .resource_mut::<Messages<PointerHits>>()
         .drain()
         .flat_map(|hits| hits.picks)
-        .next()
-        .ok_or("pointer missed")?
-        .0;
+        .map(|(entity, _)| entity)
+        .collect::<Vec<_>>()
+        .into_iter()
+        // The pointer goes through what ignores it, as in the real hover map.
+        .find(|entity| {
+            world
+                .get::<Pickable>(*entity)
+                .is_none_or(|pickable| pickable.is_hoverable)
+        })
+        .ok_or("pointer missed")?;
     let mut current = Some(target);
     while let Some(entity) = current {
         if entity == expected {

@@ -1,12 +1,12 @@
 use super::*;
-fn find(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+pub(super) fn find(app: &mut App, name: &str) -> Result<Entity, Box<dyn std::error::Error>> {
     app.world_mut()
         .query::<(Entity, &Name)>()
         .iter(app.world())
         .find_map(|(entity, value)| (value.as_str() == name).then_some(entity))
         .ok_or_else(|| format!("missing {name}").into())
 }
-fn offer() -> oteryn_client_runtime::market::market::MarketRow {
+pub(super) fn offer() -> oteryn_client_runtime::market::market::MarketRow {
     let mut id = [7; 16];
     id[6] = 0x70;
     id[8] = 0x80;
@@ -17,6 +17,9 @@ fn offer() -> oteryn_client_runtime::market::market::MarketRow {
         amount: 5,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: true,
     }
 }
@@ -38,15 +41,9 @@ fn install_book_ui(app: &mut App) {
     app.world_mut().resource_mut::<State>().seen = None;
     app.update();
 }
-fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+pub(super) fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
     install_book_ui(app);
-    let select = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action.kind, Kind::Item(0)).then_some(entity))
-        .ok_or("named catalogue row")?;
-    app.world_mut().trigger(Activate { entity: select });
+    choose_row(app, "market.items", 0)?;
     publish_book(app, commands, outbox, false)
 }
 fn publish_book(
@@ -81,50 +78,54 @@ fn publish_book(
                 .market_finish_open_book(true)
         );
     }
-    super::super::purchase::install(app);
+    super::super::offers::install(app);
     app.update();
     Ok(())
 }
 #[test]
-fn sell_offer_actions_fit_in_a_wrapping_row() -> TestResult {
-    let (mut app, mut commands, outbox, _) = app()?;
+fn the_accept_buttons_lie_inside_a_narrow_window() -> TestResult {
+    let (mut app, mut commands, outbox, root) = app()?;
+    // The node of `setup`, which centres the window.
+    app.world_mut().entity_mut(root).insert(Node {
+        position_type: PositionType::Absolute,
+        width: percent(100.),
+        height: percent(100.),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    });
     use crate::bevy_shell::game_ui::pointer_layout;
     pointer_layout::install(&mut app, UVec2::new(800, 720));
     book(&mut app, &mut commands, &outbox)?;
-    let buy = find(&mut app, "market.purchase.row")?;
-    let actions = app
-        .world()
-        .get::<ChildOf>(buy)
-        .ok_or("action row")?
-        .parent();
-    assert_eq!(
-        app.world().get::<Node>(actions).ok_or("row")?.flex_wrap,
-        FlexWrap::Wrap
-    );
-    assert_eq!(
-        app.world().get::<Children>(actions).ok_or("actions")?.len(),
-        2
-    );
     app.update();
     app.update();
-    let center = pointer_layout::center(&app, buy)?;
-    let size = app
-        .world()
-        .get::<ComputedNode>(buy)
-        .ok_or("buy layout")?
-        .size();
-    assert!(size.min_element() > 0.);
-    assert!(center.x >= size.x / 2. && center.x + size.x / 2. <= 800.);
-    if let Some(clip) = app.world().get::<bevy::ui::CalculatedClip>(buy) {
-        let inset = size / 2. - Vec2::splat(0.5);
-        assert!(clip.contains_point(center - inset) && clip.contains_point(center + inset));
+    for name in ["market.offer.accept.sell", "market.create.confirm"] {
+        let accept = find(&mut app, name)?;
+        let center = pointer_layout::center(&app, accept)?;
+        let size = app
+            .world()
+            .get::<ComputedNode>(accept)
+            .ok_or("accept layout")?
+            .size();
+        assert!(size.min_element() > 0.);
+        let window = find(&mut app, "market.window")?;
+        let frame = (
+            pointer_layout::center(&app, window)?,
+            app.world()
+                .get::<ComputedNode>(window)
+                .map(ComputedNode::size),
+        );
+        assert!(
+            center.x >= size.x / 2. && center.x + size.x / 2. <= 800.,
+            "{name}: {size} at {center}, window {frame:?}"
+        );
+        pointer_layout::hit(&mut app, center, accept)?;
     }
-    pointer_layout::hit(&mut app, center, buy)?;
     Ok(())
 }
 
 #[test]
-fn native_named_sell_row_quantity_confirmation_submits_original_offer_once() -> TestResult {
+fn native_named_sell_row_takes_the_set_amount_of_the_first_offer_once() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     book(&mut app, &mut commands, &outbox)?;
     assert_purchase(&mut app, &mut commands, "Test blade")
@@ -257,33 +258,20 @@ fn native_shortcut_book_without_catalogue_item_submits_original_offer_once() -> 
             .market_open_book(42)
     );
     publish_book(&mut app, &mut commands, &outbox, true)?;
-    assert_purchase(&mut app, &mut commands, "Item 42")
+    assert_purchase(&mut app, &mut commands, "Unknown item")
 }
 
 fn assert_purchase(app: &mut App, commands: &mut CommandsReceiver, item: &str) -> TestResult {
-    let row = find(app, "market.purchase.row")?;
-    app.world_mut().trigger(Activate { entity: row });
+    let title = find(app, "market.selected")?;
+    assert_eq!(app.world().get::<Text>(title).ok_or("title")?.0, item);
+    let amount = find(app, "market.offer.quantity.sell")?;
+    set_amount(app, amount, 2);
     app.update();
-    let amount = find(app, "market.purchase.quantity")?;
-    app.world_mut()
-        .entity_mut(amount)
-        .insert(EditableText::new("2"));
-    let review = find(app, "market.purchase.review")?;
-    app.world_mut().trigger(Activate { entity: review });
-    app.update();
-    let confirmation = find(app, "market.purchase.confirmation")?;
-    assert_eq!(
-        app.world()
-            .get::<Text>(confirmation)
-            .ok_or("confirmation text")?
-            .0,
-        format!("Buy 2 × {item} at 100 gold each (total 200 gold)?")
-    );
     assert!(
         commands.try_recv().is_err(),
-        "reviewing must not settle a purchase"
+        "the slider must not settle a purchase"
     );
-    let confirm = find(app, "market.purchase.confirm")?;
+    let confirm = find(app, "market.offer.accept.sell")?;
     app.world_mut().trigger(Activate { entity: confirm });
     let PlayCommand::Market(command) = commands.try_recv()? else {
         return Err("purchase command missing".into());
@@ -301,20 +289,13 @@ fn assert_purchase(app: &mut App, commands: &mut CommandsReceiver, item: &str) -
     Ok(())
 }
 
-fn ready(amount: &str) -> Result<Fixture, Box<dyn std::error::Error>> {
+fn ready(amount: u32) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (mut app, mut commands, outbox, _) = app()?;
     book(&mut app, &mut commands, &outbox)?;
-    let row = find(&mut app, "market.purchase.row")?;
-    app.world_mut().trigger(Activate { entity: row });
+    let field = find(&mut app, "market.offer.quantity.sell")?;
+    set_amount(&mut app, field, amount);
     app.update();
-    let field = find(&mut app, "market.purchase.quantity")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new(amount));
-    let review = find(&mut app, "market.purchase.review")?;
-    app.world_mut().trigger(Activate { entity: review });
-    app.update();
-    let confirm = find(&mut app, "market.purchase.confirm")?;
+    let confirm = find(&mut app, "market.offer.accept.sell")?;
     Ok((app, commands, outbox, confirm))
 }
 fn panel(app: &App) -> Result<MarketPanel, Box<dyn std::error::Error>> {
@@ -362,9 +343,9 @@ fn replace_book(
     Ok(())
 }
 #[test]
-fn a_funds_reply_keeps_the_purchase_confirmation() -> TestResult {
+fn a_funds_reply_keeps_the_set_amount() -> TestResult {
     use oteryn_client_runtime::npc_shop::resources;
-    let (mut app, mut commands, outbox, _) = ready("2")?;
+    let (mut app, mut commands, outbox, _) = ready(2)?;
     outbox.bevy_market_resources_selected();
     assert!(
         app.world()
@@ -381,11 +362,15 @@ fn a_funds_reply_keeps_the_purchase_confirmation() -> TestResult {
         command_id: 1,
         server_sequence: 1,
         status: CommandStatus::Accepted,
-        payload: resources::encode_reply(&resources::ResourceBalances::default()),
+        // Enough gold for the two pieces that were set.
+        payload: resources::encode_reply(&resources::ResourceBalances {
+            bank_gold: 200,
+            ..Default::default()
+        }),
     });
     app.update();
     app.update();
-    let confirm = find(&mut app, "market.purchase.confirm")?;
+    let confirm = find(&mut app, "market.offer.accept.sell")?;
     app.world_mut().trigger(Activate { entity: confirm });
     let PlayCommand::Market(command) = commands.try_recv()? else {
         return Err("purchase command missing".into());
@@ -406,7 +391,7 @@ fn consent_rejects_removed_replaced_repriced_reduced_or_changed_side_books() -> 
         "side",
         "selected item",
     ] {
-        let (mut app, mut commands, outbox, confirm) = ready("2")?;
+        let (mut app, mut commands, outbox, confirm) = ready(2)?;
         if change == "selected item" {
             assert!(
                 app.world()
@@ -459,7 +444,7 @@ fn recovered_partial_fill_agrees_across_book_own_offers_and_history_observed_def
     // audit row L12-194
     use oteryn_client_runtime::market::{MarketResponse, market};
     use oteryn_client_ui::market::{Intent, MarketView};
-    let (mut app, mut commands, outbox, confirm) = ready("2")?;
+    let (mut app, mut commands, outbox, confirm) = ready(2)?;
     app.world_mut().trigger(Activate { entity: confirm });
     let PlayCommand::Market(purchase) = commands.try_recv()? else {
         return Err("purchase command".into());
@@ -556,7 +541,7 @@ fn consent_rejects_pending_queries_stale_generation_disconnect_and_modal_replace
         "disconnected",
         "modal",
     ] {
-        let (mut app, mut commands, _, confirm) = ready("2")?;
+        let (mut app, mut commands, _, confirm) = ready(2)?;
         match change {
             "details pending" => {
                 assert!(
@@ -624,85 +609,36 @@ fn consent_rejects_pending_queries_stale_generation_disconnect_and_modal_replace
     Ok(())
 }
 #[test]
-fn quantity_rejects_zero_above_remaining_negative_and_overflow_without_settlement() -> TestResult {
-    for amount in [
-        "0",
-        "6",
-        "64001",
-        "-1",
-        "4294967296",
-        "18446744073709551616",
-        "not a number",
-    ] {
-        let (mut app, mut commands, outbox, _) = app()?;
-        book(&mut app, &mut commands, &outbox)?;
-        let row = find(&mut app, "market.purchase.row")?;
-        app.world_mut().trigger(Activate { entity: row });
-        app.update();
-        let field = find(&mut app, "market.purchase.quantity")?;
-        app.world_mut()
-            .entity_mut(field)
-            .insert(EditableText::new(amount));
-        let review = find(&mut app, "market.purchase.review")?;
-        app.world_mut().trigger(Activate { entity: review });
-        app.update();
-        assert!(
-            find(&mut app, "market.purchase.confirm").is_err(),
-            "{amount}: invalid amount must not reach consent"
-        );
-        assert!(find(&mut app, "market.purchase.feedback").is_ok());
+fn an_amount_outside_the_offer_is_limited_before_it_is_sent() -> TestResult {
+    for (set, sent) in [(0, 1), (3, 3), (6, 5), (64_001, 5), (u32::MAX, 5)] {
+        let (mut app, mut commands, _, confirm) = ready(set)?;
+        app.world_mut().trigger(Activate { entity: confirm });
+        assert!(matches!(commands.try_recv()?, PlayCommand::Market(command)
+            if command.0.action == 8 && command.0.amount == sent));
         assert!(commands.try_recv().is_err());
-        assert!(panel(&app)?.pending.is_none());
     }
     Ok(())
 }
 #[test]
-fn quantity_waits_for_pending_paste_and_destructive_edit_and_uses_the_resolved_value() -> TestResult
-{
-    use std::sync::{Arc, Mutex};
-    for mode in ["paste", "edit", "detached"] {
-        let (mut app, mut commands, outbox, _) = app()?;
-        book(&mut app, &mut commands, &outbox)?;
-        let row = find(&mut app, "market.purchase.row")?;
-        app.world_mut().trigger(Activate { entity: row });
-        app.update();
-        let field = find(&mut app, "market.purchase.quantity")?;
-        {
-            let mut text = app
-                .world_mut()
-                .get_mut::<EditableText>(field)
-                .ok_or("quantity")?;
-            if mode == "edit" {
-                text.queue_edit(bevy::text::TextEdit::Insert("3".into()));
-            } else {
-                text.pending_paste = Some(bevy::clipboard::ClipboardRead::Pending(Arc::new(
-                    Mutex::new(None),
-                )));
-            }
+fn another_offer_in_the_place_of_the_chosen_one_starts_at_one_piece() -> TestResult {
+    for change in ["identity", "price", "remaining"] {
+        let (mut app, mut commands, outbox, _) = ready(3)?;
+        let mut row = offer();
+        match change {
+            "identity" => row.offer[0] = 9,
+            "price" => row.price = 101,
+            _ => row.amount = 2,
         }
-        let review = find(&mut app, "market.purchase.review")?;
-        app.world_mut().trigger(Activate { entity: review });
+        replace_book(&app, &mut commands, &outbox, vec![row.clone()])?;
         app.update();
-        assert!(find(&mut app, "market.purchase.confirm").is_err());
-        assert!(commands.try_recv().is_err());
-        if mode == "detached" {
-            app.world_mut().despawn(field);
-            app.update();
-            assert!(find(&mut app, "market.purchase.confirm").is_err());
-            assert!(commands.try_recv().is_err());
-        } else {
-            app.world_mut()
-                .entity_mut(field)
-                .insert(EditableText::new("3"));
-            app.update();
-            app.update();
-            let confirm = find(&mut app, "market.purchase.confirm")?;
-            app.world_mut().trigger(Activate { entity: confirm });
-            assert!(
-                matches!(commands.try_recv()?,PlayCommand::Market(command) if command.0.action==8 && command.0.amount==3)
-            );
-            assert!(commands.try_recv().is_err());
-        }
+        let accept = find(&mut app, "market.offer.accept.sell")?;
+        app.world_mut().trigger(Activate { entity: accept });
+        let sent = if change == "remaining" { 2 } else { 1 };
+        assert!(
+            matches!(commands.try_recv()?, PlayCommand::Market(command)
+                if command.0.offer == row.offer && command.0.amount == sent),
+            "{change}"
+        );
     }
     Ok(())
 }
@@ -714,7 +650,7 @@ fn accepted_and_refused_settlement_replies_release_pending_and_display_actual_fe
         (1, "The server confirmed the market request"),
         (2, "Market refused: insufficient funds"),
     ] {
-        let (mut app, mut commands, outbox, confirm) = ready("2")?;
+        let (mut app, mut commands, outbox, confirm) = ready(2)?;
         let before = panel(&app)?;
         app.world_mut().trigger(Activate { entity: confirm });
         assert!(matches!(commands.try_recv()?,PlayCommand::Market(command) if command.0.action==8));
@@ -746,6 +682,8 @@ fn accepted_and_refused_settlement_replies_release_pending_and_display_actual_fe
                 .query::<&Text>()
                 .iter(app.world())
                 .any(|text| text.0 == feedback)
+                == (code != 1),
+            "only a refusal is told"
         );
         assert!(commands.try_recv().is_err());
     }
@@ -754,7 +692,7 @@ fn accepted_and_refused_settlement_replies_release_pending_and_display_actual_fe
 
 #[test]
 fn atomic_market_purchase_rejects_server_modal_published_after_the_ui_snapshot() -> TestResult {
-    let (app, mut commands, _, _) = ready("2")?;
+    let (app, mut commands, _, _) = ready(2)?;
     let expected = panel(&app)?;
     let link = &app
         .world()
@@ -768,7 +706,7 @@ fn atomic_market_purchase_rejects_server_modal_published_after_the_ui_snapshot()
     let modal = link.bevy_server_modal_fixture();
     assert!(link.server_modal_active());
     assert!(
-        !link.market_buy_bound(&expected, &offer(), 2),
+        !link.market_accept_bound(&expected, &offer(), 2),
         "the atomic owner must recheck the current server modal"
     );
     assert!(commands.try_recv().is_err());
@@ -782,24 +720,27 @@ fn atomic_market_purchase_rejects_server_modal_published_after_the_ui_snapshot()
 }
 
 #[test]
-fn market_rebuild_restores_current_offset() -> TestResult {
-    use crate::bevy_shell::game_ui::install::{RememberScroll, install_scroll_memory};
+fn market_redraw_keeps_the_lists_with_their_offsets_and_the_pressed_buttons() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
-    install_scroll_memory(&mut app);
-    super::super::offers::install(&mut app);
     book(&mut app, &mut commands, &outbox)?;
-    let mut areas = app
-        .world_mut()
-        .query::<(&RememberScroll, &mut ScrollPosition)>();
-    for (key, mut position) in areas.iter_mut(app.world_mut()) {
-        position.y = 13. * (key.1 + 1) as f32;
-    }
-    let select = find(&mut app, "market.offer.select.0")?;
-    app.world_mut().trigger(Activate { entity: select });
+    const KEPT: [&str; 6] = [
+        "market.items",
+        "market.categories",
+        "market.offers.sell",
+        "market.offers.buy",
+        "market.offer.accept.sell",
+        "market.close",
+    ];
+    let kept = |app: &mut App| {
+        KEPT.into_iter()
+            .map(|name| find(app, name))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let before = kept(&mut app)?;
+    let body = app.world().resource::<State>().body;
+    choose_row(&mut app, "market.offers.sell", 0)?;
     app.update();
-    assert!(app.world().get_entity(select).is_err());
-    for (key, position) in areas.iter(app.world()) {
-        assert_eq!(position.y, 13. * (key.1 + 1) as f32);
-    }
+    assert_ne!(app.world().resource::<State>().body, body, "drawn again");
+    assert_eq!(kept(&mut app)?, before);
     Ok(())
 }

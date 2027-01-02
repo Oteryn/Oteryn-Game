@@ -130,9 +130,9 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
+    tab(&mut app, BossTab::Encounter)?;
     assert!(window_text(&mut app).contains("Selected boss: Confirmed boss"));
 
-    tab(&mut app, BossTab::Encounter)?;
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(lever) = commands.try_recv()? else {
         return Err("boss lever command".into());
@@ -170,6 +170,7 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
 
     let slots = |bosses: [&str; 2]| BossSlotReply {
         details: Some(SlotDetails {
+            progress: None,
             base_bonus: 4,
             bonuses: [4, 0],
             boosted: String::new(),
@@ -186,24 +187,17 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
     tab(&mut app, BossTab::Slots)?;
     // The first visit to the slots tab requests the server snapshot.
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode())
+        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode_for_panel())
     );
     outbox.bevy_bosstiary_result(&accepted(slots(["", ""]).encode().ok_or("slots")?));
-    assert!(window_text(&mut app).contains("Slot 1: Empty"));
-    click(&mut app, Kind::Slot)?;
-    app.world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>()
-        .single_mut(app.world_mut())?
-        .editor_mut()
-        .set_text("Confirmed");
+    assert!(window_text(&mut app).contains("Slot 1: Select Boss"));
+    pick(&mut app, 0, "Confirmed boss")?;
+    // A visit to another page keeps the pick.
     tab(&mut app, BossTab::Catalogue)?;
-    click(&mut app, Kind::Search)?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("matched boss")?));
-    app.update();
     tab(&mut app, BossTab::Slots)?;
-    click(&mut app, Kind::SlotBoss(false))?;
-    click(&mut app, Kind::Request(Intent::SlotEquipSelected))?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491));
+    outbox.bevy_bosstiary_result(&accepted(slots(["", ""]).encode().ok_or("slots")?));
+    click(&mut app, Kind::Select(0))?;
     let PlayCommand::Feature(equip) = commands.try_recv()? else {
         return Err("boss slot command".into());
     };
@@ -221,7 +215,9 @@ fn bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee()
             .encode()
             .ok_or("slots")?,
     ));
-    assert!(window_text(&mut app).contains("> Slot 1: Confirmed boss | +4% equipment loot"));
+    let text = window_text(&mut app);
+    assert!(text.contains("Slot 1: Confirmed boss"));
+    assert!(text.contains("Equipment loot bonus: 4%"));
     Ok(())
 }
 

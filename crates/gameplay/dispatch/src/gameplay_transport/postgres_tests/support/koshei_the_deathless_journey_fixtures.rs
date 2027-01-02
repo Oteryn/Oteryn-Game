@@ -879,20 +879,6 @@ pub(super) async fn exercise(
         .ok_or("admitted native point")?;
     expected.mission[2] = 1;
     assert_eq!(State::read(h).await?, expected);
-    let boss = {
-        let runtime = owner.runtime.lock().await;
-        let visible = runtime.visible_entities();
-        let mut matching = visible.creatures.into_iter().filter(|creature| {
-            runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
-        });
-        let boss = matching.next().ok_or(CREATURE)?;
-        assert_eq!(
-            boss.actor, native_boss,
-            "entry must use the live native boss"
-        );
-        assert!(matching.next().is_none(), "entry must keep one live boss");
-        boss
-    };
     let callback = callback()?;
     let encounter = callback
         .effects
@@ -905,24 +891,48 @@ pub(super) async fn exercise(
     let session = admitted.game_session_id;
     let stage = super::quest_world_callbacks_fixtures::local(member.from);
     assert_eq!(owner.home_temple(session).await, Some(stage));
-    move_to(owner, admitted, member.from).await?;
-    let gate = target(owner, TOMB_STATUE, 1)?;
-    assert_eq!(
-        use_next(owner, admitted, &gate).await?,
-        UseDisposition::Occupied,
-        "a live visit still owns the native defender"
-    );
-    let entry_receipts: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
-    )
-    .bind(ENTRY)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(entry_receipts, 1, "a live defender cannot be claimed again");
-    move_to(owner, admitted, member.to).await?;
+    // The spatial case fights during the first visit. Only the re-entry
+    // case probes a second USE from the staging area before player death.
     if !spatial_corpse {
+        move_to(owner, admitted, member.from).await?;
+        let gate = target(owner, TOMB_STATUE, 1)?;
+        assert_eq!(
+            use_next(owner, admitted, &gate).await?,
+            UseDisposition::Occupied,
+            "a live visit still owns the native defender"
+        );
+        let entry_receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind(ENTRY)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(entry_receipts, 1, "a live defender cannot be claimed again");
+        move_to(owner, admitted, member.to).await?;
         die_and_reenter(owner, admitted, h, member.to, native_boss).await?;
     }
+    let active_boss = owner.runtime.lock().await.spawn_point_creatures()[0]
+        .2
+        .ok_or("live defender for the current visit")?;
+    if spatial_corpse {
+        assert_eq!(active_boss, native_boss);
+    } else {
+        assert_ne!(active_boss, native_boss, "a new visit must claim a fresh defender");
+    }
+    let boss = {
+        let runtime = owner.runtime.lock().await;
+        let visible = runtime.visible_entities();
+        let mut matching = visible.creatures.into_iter().filter(|creature| {
+            runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
+        });
+        let boss = matching.next().ok_or(CREATURE)?;
+        assert_eq!(
+            boss.actor, active_boss,
+            "entry must use the live native boss"
+        );
+        assert!(matching.next().is_none(), "entry must keep one live boss");
+        boss
+    };
     assert_eq!(State::read(h).await?, expected);
     super::elvenbane_combat_fixtures::fight_until_lethal(
         owner,
@@ -1346,15 +1356,15 @@ async fn die_and_reenter(
             super::quest_world_callbacks_fixtures::local(STAGING)
         );
         assert!(
-            runtime.contains_live_creature(native_boss),
-            "the ambient boss survives the player's death"
+            !runtime.contains_live_creature(native_boss),
+            "respawn retires the previous Koshei visit"
         );
     }
     let gate = target(owner, TOMB_STATUE, 1)?;
     assert_eq!(
         use_next(owner, admitted, &gate).await?,
         UseDisposition::Committed,
-        "the new life can claim the same native defender through framed USE"
+        "the new life can claim a fresh native defender through framed USE"
     );
     let entry_receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",

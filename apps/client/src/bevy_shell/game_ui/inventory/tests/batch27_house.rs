@@ -59,7 +59,7 @@ fn drop_and_refuse(live: &mut Live, id: u64, detail: Option<RefusalDetail>) -> T
 #[test]
 fn an_item_dropped_in_a_closed_house_stays_and_the_house_is_named() -> TestResult {
     const HOUSE: &str = "You are not invited to move items in this house.";
-    const GENERAL: &str = "Item move refused";
+    const GENERAL: &str = "Sorry, not possible.";
     scenario(|| {
         for size in SIZES {
             let mut live = join(

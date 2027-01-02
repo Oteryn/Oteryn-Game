@@ -309,8 +309,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     if count.is_some()
         && (matches!(intent.destination, ItemMoveDestination::Equipment(_))
             // The owner of a map item takes the whole stack and refuses a part of it.
-            || !matches!(source, ItemKey::Instance(_) | ItemKey::MapBase { .. })
-            || view.equipped_slot(&source).is_some())
+            || !matches!(source, ItemKey::Instance(_) | ItemKey::MapBase { .. }))
     {
         return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new());
     }
@@ -333,11 +332,12 @@ async fn execute_move<A: FreshAdmissionAuthority>(
             EquipmentMove::Equip { item: source, to }
         }
         ItemMoveDestination::MainBackpack => match view.equipped_slot(&source) {
-            Some(from) => EquipmentMove::Unequip { item: source, from },
+            Some(from) if count.is_none() => EquipmentMove::Unequip { item: source, from },
             None if view.open_corpse_of(&source).is_some() => {
-                return take_from_corpse(authority, actor, command, source, count, view).await;
+                return take_from_corpse(authority, actor, command, source, count, selection, view)
+                    .await;
             }
-            None => {
+            _ => {
                 let target = LoopTarget::MainBackpack;
                 return loop_move(
                     authority,
@@ -361,7 +361,8 @@ async fn execute_move<A: FreshAdmissionAuthority>(
             };
             // The slot names a place in the view; the TRANSFER puts the entry first.
             if view.is_main_backpack(&container) && view.open_corpse_of(&source).is_some() {
-                return take_from_corpse(authority, actor, command, source, count, view).await;
+                return take_from_corpse(authority, actor, command, source, count, selection, view)
+                    .await;
             }
             let target = if view.is_main_backpack(&container) {
                 LoopTarget::MainBackpack
@@ -577,6 +578,7 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
     command: UseCommand,
     entry: ItemKey,
     count: Option<u32>,
+    selection: ItemMoveSelection,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let Some(corpse) = view.open_corpse_of(&entry) else {
@@ -597,7 +599,25 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
             if !within_reach(position, at) {
                 return ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new());
             }
-            // The TRANSFER takes the whole stack, never a part of it.
+            // A split has its own durable receipt. Never fall through to a whole
+            // transfer when the original stack changes before the commit.
+            if count == Some(1) && shown.count.get() > 1 {
+                return match authority
+                    .split_corpse_entry(actor, command, corpse, entry)
+                    .await
+                {
+                    Ok(Ok(())) => committed(authority, actor, command, view).await,
+                    Ok(Err(refusal)) => refused_loop_move(refusal, selection),
+                    Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(error))) => {
+                        super::checkout_outcome(&error)
+                            .map_or(ItemMoveStep::IssuedUnknown, ItemMoveStep::HolderBusy)
+                    }
+                    Err(error) => {
+                        let result = Err(error);
+                        refused(outcome_of(&result), detail_of(&result))
+                    }
+                };
+            }
             if count.is_some_and(|count| count != shown.count.get()) {
                 return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new());
             }

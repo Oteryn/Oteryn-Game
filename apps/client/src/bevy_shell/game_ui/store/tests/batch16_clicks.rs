@@ -1,7 +1,11 @@
 //! The Store opened over a real session: its home, a category, a search and a refused category.
 use super::super::{Field, Overlay};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{
+        SIZES, TestResult,
+        player_keys::{PlayerKey, button_captioned},
+        scenario,
+    },
     game_ui::live_client_tests::Live,
 };
 use bevy::{prelude::*, text::EditableText};
@@ -19,7 +23,7 @@ use oteryn_client_runtime::cui3::{
     },
 };
 
-const CAPABILITIES: [u32; 4] = [
+pub(super) const CAPABILITIES: [u32; 4] = [
     CAPABILITY_REFUSAL_DETAIL_V1,
     CAPABILITY_STORE_V1,
     CAPABILITY_HOME_V1,
@@ -28,7 +32,7 @@ const CAPABILITIES: [u32; 4] = [
 
 /// The query of a first page in the order of popularity, written out byte by byte.
 fn query(category: &str, search: &str) -> TestResult<Vec<u8>> {
-    let mut bytes = b"SBQ1".to_vec();
+    let mut bytes = b"SBQ2".to_vec();
     for text in [category, search] {
         bytes.extend(u16::try_from(text.len())?.to_le_bytes());
         bytes.extend(text.as_bytes());
@@ -41,6 +45,7 @@ fn query(category: &str, search: &str) -> TestResult<Vec<u8>> {
 /// An offer of `rulesets/economy/store` with its artwork: an item is of kind 1, a mount of 3.
 fn product(category: &str, key: &str, title: &str, price: u64, artwork: (u8, u32)) -> Product {
     Product {
+        details: None,
         category: category.into(),
         revision: "1".into(),
         offer: StoreOffer {
@@ -126,6 +131,11 @@ fn page(products: Vec<Product>) -> TestResult<Vec<u8>> {
 
 /// The home asks for the recent offers and then for its pictures.
 fn home(live: &mut Live) -> TestResult {
+    home_in(live, "Recently Added", "750 coins")
+}
+
+/// The home with its heading and the price in the player's language.
+pub(super) fn home_in(live: &mut Live, heading: &str, price: &str) -> TestResult {
     let recent = query("featured", "")?;
     let id = live.asks_for("the recent offers", COMMAND_TYPE_RECENT, &recent)?;
     live.server.accept(id, &page(vec![skull()])?)?;
@@ -140,8 +150,9 @@ fn home(live: &mut Live) -> TestResult {
     };
     let banners = banners.encode().map_err(|error| format!("{error:?}"))?;
     live.server.accept(id, &banners)?;
-    live.shows("Recent offers")?;
-    live.shows("Corpsefire Skull — 750 TIBIA_COIN")
+    live.shows(heading)?;
+    live.shows("Corpsefire Skull")?;
+    live.shows(price)
 }
 
 fn press(live: &mut Live, caption: &str) -> TestResult {
@@ -177,7 +188,7 @@ fn search_field(app: &mut App) -> Option<Entity> {
     world
         .query::<(Entity, &Field)>()
         .iter(world)
-        .find_map(|(entity, field)| (field.0 == 3).then_some(entity))
+        .find_map(|(entity, field)| (field.0 == super::super::SEARCH).then_some(entity))
 }
 
 #[test]
@@ -193,29 +204,28 @@ fn a_category_and_a_search_replace_the_rows_and_home_brings_the_recent_offers_ba
             let id = live.asks_for("the consumables", COMMAND_TYPE, &category)?;
             let [axe, rod] = weapons();
             live.server.accept(id, &page(vec![axe, potion(), rod])?)?;
-            live.shows("125x Health Potion — 6 TIBIA_COIN")?;
-            assert!(!live.says("Recent offers"), "the heading of the home");
+            live.shows("Health Potion")?;
+            live.shows("125x  6 coins")?;
+            assert!(!live.says("Recently Added"), "the heading of the home");
             assert!(!live.says("Corpsefire Skull"), "an offer of the home");
 
             live.client
                 .option_type("the search", search_field, "exercise")?;
-            press(&mut live, "Search")?;
-            let found = query("consumables", "exercise")?;
+            // Enter searches, and a search looks through the whole Store.
+            live.client.player_key(PlayerKey::ENTER)?;
+            let found = query("featured", "exercise")?;
             let id = live.asks_for("the found offers", COMMAND_TYPE, &found)?;
             live.server.accept(id, &page(weapons().to_vec())?)?;
             live.client.wait("the potion has gone", |app| {
-                button_captioned(app, "125x Health Potion — 6 TIBIA_COIN").is_none()
+                !window_says(app, "Health Potion")
             })?;
-            live.shows("Lasting Exercise Rod — 720 TIBIA_COIN")?;
-            assert!(
-                !live.says("125x Health Potion"),
-                "an offer not searched for"
-            );
+            live.shows("Lasting Exercise Rod")?;
+            live.shows("720 coins")?;
 
-            // The search stays with the next category.
-            press(&mut live, "  Exercise Weapons")?;
-            let below = query("consumables.exercise-weapons", "exercise")?;
-            let id = live.asks_for("the exercise weapons", COMMAND_TYPE, &below)?;
+            // A category shows all of its products again.
+            press(&mut live, "Boosts")?;
+            let boosts = query("boosts", "")?;
+            let id = live.asks_for("the boosts", COMMAND_TYPE, &boosts)?;
             let mut refusal = Vec::new();
             append_command_refusal_detail(
                 &mut refusal,

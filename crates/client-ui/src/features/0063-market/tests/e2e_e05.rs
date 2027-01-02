@@ -41,6 +41,9 @@ fn row(offer: [u8; 16], state: u8) -> market::MarketRow {
         amount: 1,
         price: 1,
         state,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     }
 }
@@ -66,6 +69,9 @@ fn capture() -> Result<Capture, Error> {
                 amount: 0,
                 price: 0,
                 state: 0,
+                expires_at_us: None,
+                occurred_at_us: None,
+                holder_name: None,
                 anonymous: false,
             }],
         ))?,

@@ -306,6 +306,11 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_CREATURE_HEALTH_HIDDEN_V1,
     // Content revision that an appearance change must name (804, requires 25).
     property_services::appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1,
+    oteryn_protocol_oteryn::chat::CAPABILITY_MONSTER_YELL_V1,
+    oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_SALE_STOCK_V1,
+    oteryn_protocol_oteryn::cyclopedia_character::guide::CAPABILITY_GUIDE_PROGRESS_V1,
+    oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1,
+    oteryn_protocol_oteryn::entity_names::CAPABILITY_NPC_SERVICE_ICON_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

@@ -16,6 +16,15 @@ macro_rules! authority_methods {
             async { None }
         }
 
+        fn npc_sale_stock(
+            &self,
+            admitted: $crate::gameplay_transport::AdmittedSession,
+            window: &mut oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
+        ) -> impl std::future::Future<Output = ()> {
+            let _ = (admitted, window);
+            async {}
+        }
+
         fn npc_quote_window(
             &self,
             session: crate::foundation::GameSessionId,
@@ -55,6 +64,19 @@ macro_rules! composed_methods {
             key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
         ) -> Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply> {
             $crate::gameplay_transport::npc_shop::read_receipt(self, admitted, key).await
+        }
+
+        async fn npc_sale_stock(
+            &self,
+            admitted: $crate::gameplay_transport::AdmittedSession,
+            window: &mut oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
+        ) {
+            let _ = oteryn_gameplay_dispatch_npc::gameplay_transport::npc_shop::add_sale_stock(
+                &self.npc(),
+                admitted,
+                window,
+            )
+            .await;
         }
 
         fn npc_quote_window(

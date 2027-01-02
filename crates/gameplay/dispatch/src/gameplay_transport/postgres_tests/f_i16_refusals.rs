@@ -560,6 +560,12 @@ async fn inspect_player(
             owner.inspection_command(admitted, 1, target, None).await,
             Reply::refused(6)
         );
+        assert_eq!(
+            owner
+                .inspection_described_player(admitted, 2, subject)
+                .await,
+            (Reply::refused(6), None)
+        );
         return Ok(());
     }
     let permission = |action| Request::Permission {
@@ -620,7 +626,7 @@ async fn inspect_player(
     let resume = Arc::new(Notify::new());
     let mut inspection = std::pin::pin!(PAUSE_PUBLICATION.scope(
         Cell::new(Some((entered.clone(), resume.clone()))),
-        owner.inspection_command(admitted, 2, target, None),
+        owner.inspection_described_player(admitted, 2, subject),
     ));
     tokio::time::timeout(Duration::from_secs(5), async {
         tokio::select! {
@@ -629,7 +635,7 @@ async fn inspect_player(
         }
         assert_eq!(owner.inspection_command(peer, 2, permission(3), None).await, Reply::refused(8));
         resume.notify_one();
-        assert_eq!(inspection.await, Reply::refused(6));
+        assert_eq!(inspection.await, (Reply::refused(6), None));
         Ok::<_, Box<dyn std::error::Error>>(())
     }).await??;
     Ok(())

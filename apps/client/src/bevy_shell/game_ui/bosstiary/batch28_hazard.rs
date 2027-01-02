@@ -1,6 +1,6 @@
 //! The hazard level goes up by one step, and the window shows the level the server confirmed.
 use super::{
-    batch24_slot::{open, payload, press},
+    batch24_slot::{open, open_tab, payload, press},
     *,
 };
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
@@ -35,13 +35,7 @@ fn the_hazard_level_rises_by_one_after_the_answer_and_stops_at_the_unlocked_one(
             let mut refused = accepted(Vec::new());
             refused.status = oteryn_session::CommandStatus::Rejected;
             client.outbox.bevy_bosstiary_result(&refused);
-            client.click("the Encounter tab", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &TabButton)>()
-                    .iter(world)
-                    .find_map(|(entity, tab)| (tab.1 == BossTab::Encounter).then_some(entity))
-            })?;
+            open_tab(&mut client, BossTab::Encounter)?;
 
             press(&mut client, "Hazard", Kind::Request(Intent::HazardQuery))?;
             assert!(payload(&mut client, HAZARD)?.is_empty());

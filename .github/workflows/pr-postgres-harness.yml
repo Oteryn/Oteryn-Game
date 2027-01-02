@@ -302,19 +302,17 @@ jobs:
 
           calibrated = os.environ['CALIBRATED'] == 'true'
           if calibrated:
-              # Use the same reviewed allocation as the full matrix. Dropping an
-              # archive removes its workers without renumbering its local shares.
+              # Split the quest-heavy PR lane without changing the merge queue allocation.
               path = Path(os.environ['RUNNER_TEMP']) / 'pg-planner/pg_archive_affinity.py'
               affinity = runpy.run_path(str(path))
               selected = affinity['archives'](os.environ['ARCHIVES'])
-              names = tuple(affinity['SLOTS'])
-              total = affinity['TOTAL']
+              counts = {**affinity['SLOTS'], 'lib-5': 16}
               rows = []
-              for slot in range(total):
-                  archive, index, count = affinity['route'](names, slot, total)
-                  if archive in selected:
-                      rows.append(dict(partition=len(rows) + 1, archive=archive,
-                                       archive_index=index, archive_total=count))
+              for index in range(max(counts.values())):
+                  for archive, count in counts.items():
+                      if archive in selected and index < count:
+                          rows.append(dict(partition=len(rows) + 1, archive=archive,
+                                           archive_index=index, archive_total=count))
           else:
               # Legacy combined libraries have no calibrated per-archive weights.
               rows = [dict(partition=i) for i in range(1, 37)]
@@ -1033,14 +1031,14 @@ jobs:
               raise SystemExit('archive affinity requires multiple selected archives')
 
           workers = {name: [] for name in sorted(set(selected) | {'e2e'})}
-          names, total = tuple(affinity['SLOTS']), affinity['TOTAL']
+          counts = {**affinity['SLOTS'], 'lib-5': 16}
           label = 0
-          for slot in range(total):
-              archive, index, count = affinity['route'](names, slot, total)
-              if archive in selected:
-                  label += 1
-                  workers[archive].append(dict(partition=label, archive=archive,
-                                               archive_index=index, archive_total=count))
+          for index in range(max(counts.values())):
+              for archive, count in counts.items():
+                  if archive in selected and index < count:
+                      label += 1
+                      workers[archive].append(dict(partition=label, archive=archive,
+                                                   archive_index=index, archive_total=count))
           expected = [dict(archive=name, selected=name in selected, partitions={'include': rows})
                       for name, rows in workers.items()]
           if json.loads(os.environ['ARCHIVE_LANES']) != {'include': expected}:

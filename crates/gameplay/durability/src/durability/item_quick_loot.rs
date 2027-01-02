@@ -343,6 +343,10 @@ impl DurabilityRoot {
         if selected_corpse.is_some() != has_corpse {
             return Err(DurabilityError::InvalidStoredState);
         }
+        if request.is_some_and(|request| request.action == QuickLootAction::Distribute) {
+            // Moving carried items into bags checks fragile rewards. Parse before the DB pass.
+            let _ = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks();
+        }
         let mut context = (permit, content);
         self.issue_ready_semantic_pass().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;

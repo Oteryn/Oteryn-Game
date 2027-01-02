@@ -23,7 +23,7 @@ use std::{sync::LazyLock, time::Instant};
 
 const START: TilePos = cell(32356, 32171, -7);
 const CLAIM: &str = "oteryn:reward-claim.kv.sixrubies";
-const RUNE: &str = "oteryn:item.tibia.i3148";
+pub(super) const RUNE: &str = "oteryn:item.tibia.i3148";
 const RUBY: &str = "oteryn:item.tibia.i3030";
 
 #[test]
@@ -78,8 +78,8 @@ fn ancient_temple_to_ruby_hole() -> TestResult {
     result
 }
 
-async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
-    super::destroy_field_fixtures::prepare_caster(&j.owner, &j.admitted, 50).await?;
+pub(super) async fn prepare_field_journey(j: &mut Journey<'_, '_, '_>, level: u32) -> TestResult {
+    super::destroy_field_fixtures::prepare_caster(&j.owner, &j.admitted, level).await?;
     j.admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         j.owner.offered_capabilities(),
         &[
@@ -102,6 +102,11 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
             .selected_capabilities
             .contains(CAPABILITY_FIELD_RUNES_V1)
     );
+    Ok(())
+}
+
+async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    prepare_field_journey(j, 50).await?;
     // Crystal 201189f8 data-global/startup/tables/chest.lua:1798-1804.
     let mut cases = cases_including(|key| key == CLAIM)?
         .into_iter()
@@ -148,7 +153,7 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     // The field blocks the lower ordinal until the rune commits. Relog must preserve both the claim and the charge count.
     j.use_at(hole, 0, UseDisposition::NothingToUse).await?;
     j.checkpoint(false).await?;
-    destroy_field(j, hole).await?;
+    destroy_field(j, hole, START).await?;
     j.expect_tools(&[("oteryn:item.tibia.i3003", 1), (RUNE, 2)]);
     j.checkpoint(false).await?;
     j.use_at(hole, 0, UseDisposition::Committed).await?;
@@ -159,7 +164,11 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.checkpoint(true).await
 }
 
-async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult {
+pub(super) async fn destroy_field(
+    j: &mut Journey<'_, '_, '_>,
+    hole: TilePos,
+    start: TilePos,
+) -> TestResult {
     // The chest harness normally has no combat room and only the v1 spells.
     // Use the same activation frame, source cells and start as its channel pin.
     let native = j
@@ -180,12 +189,12 @@ async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult
             pin.frame_binding().digest(),
             j.world.map_revision_digest(),
             crate::content::NativeEntryStart {
-                x: START.x.into(),
-                y: START.y.into(),
-                floor: -i16::from(START.floor),
+                x: start.x.into(),
+                y: start.y.into(),
+                floor: -i16::from(start.floor),
             },
         )
-        .ok_or("temple combat room")?;
+        .ok_or("field combat room")?;
     j.owner.rooms = crate::gameplay_transport::SeamRooms::owned(std::sync::Arc::new(room), false);
     let rune = native
         .item_index()

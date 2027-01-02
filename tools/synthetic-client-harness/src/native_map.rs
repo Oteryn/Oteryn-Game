@@ -62,6 +62,11 @@ impl Stepper for MapSession {
     }
 }
 
+/// A light cell of the minimap or one of the two bars of the player's cross.
+fn minimap_quad(size: [f32; 2]) -> bool {
+    [[4.0; 2], [6.0, 2.0], [2.0, 6.0]].contains(&size)
+}
+
 #[test]
 fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -111,9 +116,9 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             .sprites()
                             .instances()
                             .iter()
-                            .filter(|q| q.size == [4.0; 2] || q.size == [12.0; 2])
+                            .filter(|q| minimap_quad(q.size))
                             .count(),
-                        31 * 25 + 1 // Light cells and player; the live item has no duplicate target-marker glyph.
+                        31 * 29 + 2 // Light cells and the two bars of the player's cross; the live item has no duplicate target-marker glyph.
                     );
                     let (link, commands, outbox) = play_channel();
                     let (send, incoming) = mpsc::unbounded_channel();
@@ -163,7 +168,7 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                                     .sprites()
                                     .instances()
                                     .iter()
-                                    .filter(|q| q.size != [4.0; 2] && q.size != [12.0; 2])
+                                    .filter(|q| !minimap_quad(q.size))
                                     .count()
                                     == expected
                                 {
@@ -179,16 +184,18 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                                 .sprites()
                                 .instances()
                                 .iter()
-                                .filter(|q| q.size == [4.0; 2] || q.size == [12.0; 2])
+                                .filter(|q| minimap_quad(q.size))
                                 .count(),
-                            31 * 25 + 1
+                            31 * 29 + 2
                         );
                         if revision == 2 {
-                            view.click(TileCoord::new(added_position.x, added_position.y))?;
+                            // A plain click walks there and selects nothing on the ground.
+                            let tile = TileCoord::new(added_position.x, added_position.y);
+                            view.click(tile)?;
+                            assert!(view.scene().target().and_then(|t| t.item).is_none());
                             let item = view
                                 .scene()
-                                .target()
-                                .and_then(|target| target.item)
+                                .item_target_at(tile)
                                 .ok_or("live ground item was not selectable")?;
                             assert_eq!(item.definition(), 1);
                             assert_eq!(item.quantity(), 7);
@@ -204,6 +211,8 @@ fn native_live_map_snapshot_then_delta_changes_the_scene_and_item_selection()
                             ));
                         } else {
                             assert_eq!(view.scene().target(), None);
+                            let tile = TileCoord::new(added_position.x, added_position.y);
+                            assert!(view.scene().item_target_at(tile).is_none());
                         }
                     }
                     drop(link);

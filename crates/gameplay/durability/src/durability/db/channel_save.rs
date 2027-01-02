@@ -332,7 +332,12 @@ impl DurabilityRoot {
         let _foreground = self.foreground_demand()?;
         let _place = self.holder_waiter_by(deadline);
         loop {
-            let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, lane.acquire()).await else {
+            let Ok(Ok(permit)) = tokio::time::timeout_at(
+                deadline,
+                acquire_while_attending(&self.holder_queue, lane.acquire()),
+            )
+            .await
+            else {
                 return Err(DurabilityError::HolderBusy(HolderBusy(())));
             };
             let pass = self
@@ -352,6 +357,36 @@ impl DurabilityRoot {
                 // No connection is open. The worker of the root opens one.
                 self.request_ready();
                 self.wait_holder_retry(now, poll).await;
+            }
+        }
+    }
+}
+
+/// Answer each offer while queued on the lane. Otherwise the ticket lapses after
+/// several returns and a lane owner without a ticket can starve behind the crowd.
+/// Answering leaves the idle clock alone: the lane owner can still take the
+/// connection after the reservation expires. Keep one FIFO lane request throughout.
+async fn acquire_while_attending<F: Future>(
+    queue: &std::sync::Mutex<super::HolderQueue>,
+    acquire: F,
+) -> F::Output {
+    let owner = super::holder_queue::current_owner();
+    let Some(ready) = queue
+        .lock()
+        .ok()
+        .and_then(|queue| queue.notification(owner))
+    else {
+        return acquire.await;
+    };
+    tokio::pin!(acquire);
+    loop {
+        tokio::select! {
+            biased;
+            result = &mut acquire => return result,
+            () = ready.notified() => {
+                if let Ok(mut queue) = queue.lock() {
+                    queue.attending(owner);
+                }
             }
         }
     }
@@ -433,6 +468,35 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::foundation::{ChannelId, WorldId};
+
+    #[test]
+    fn lane_wait_answers_returns_without_extending_the_idle_reservation() {
+        use super::super::holder_queue::{
+            HolderQueue, HolderWaiter, IDLE_RESERVATION, OwnerKey, Turn,
+        };
+        use std::task::{Context, Waker};
+        let queue = Arc::new(std::sync::Mutex::new(HolderQueue::default()));
+        let returned = Arc::new(tokio::sync::Notify::new());
+        let now = Instant::now();
+        let _place =
+            HolderWaiter::enqueue(&queue, &returned, now + Duration::from_secs(10)).unwrap();
+        let other = OwnerKey::Place(42);
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut waiting = std::pin::pin!(acquire_while_attending(
+            &queue,
+            std::future::pending::<()>()
+        ));
+        assert!(waiting.as_mut().poll(&mut cx).is_pending());
+        for i in 0..8 {
+            let at = now + IDLE_RESERVATION * (3 * i);
+            queue.lock().unwrap().returned(at);
+            assert!(waiting.as_mut().poll(&mut cx).is_pending());
+            let mut queue = queue.lock().unwrap();
+            assert_eq!(queue.turn(other, at), Turn::Kept);
+            assert_eq!(queue.turn(other, at + IDLE_RESERVATION * 2), Turn::Free);
+            queue.taken();
+        }
+    }
 
     fn scope() -> RuntimeScopeRefV1 {
         RuntimeScopeRefV1::Channel {

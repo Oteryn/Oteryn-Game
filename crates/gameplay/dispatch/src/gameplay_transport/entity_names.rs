@@ -193,9 +193,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                     EntityKind::Npc => {
-                        let name =
+                        use oteryn_protocol_oteryn::entity_names::NpcServiceIcon;
+                        let (name, service) =
                             if let Some(entry) = hirelings.iter().find(|entry| same(entry.actor)) {
-                                entry.name.as_str()
+                                (entry.name.as_str(), Some(NpcServiceIcon::Hireling))
                             } else {
                                 let near = visible.npcs.iter().find(|entry| same(entry.actor));
                                 let actor = match near {
@@ -209,9 +210,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     }
                                 };
                                 let key = runtime.npc_key(actor)?;
-                                self.states.chat.npc_talk()?.display_name(key)?
+                                let book = self.states.chat.npc_talk()?;
+                                let service = match book.get(key) {
+                                    Some(entry) if !entry.travel_routes.is_empty() => {
+                                        Some(NpcServiceIcon::Travel)
+                                    }
+                                    Some(entry) if !entry.offers().is_empty() => {
+                                        Some(NpcServiceIcon::Trade)
+                                    }
+                                    _ => None,
+                                };
+                                (book.display_name(key)?, service)
                             };
-                        Source::Name(EntityDisplayName::new(name).ok()?)
+                        let mut display = EntityDisplayName::new(name).ok()?;
+                        display.npc_service = service;
+                        Source::Name(display)
                     }
                     EntityKind::Creature | EntityKind::Corpse | EntityKind::GroundItem => continue,
                 };

@@ -167,7 +167,7 @@ fn scenario_case(
         .transpose()?;
     let trigger = document.as_ref().map_or(trigger, |document| document.start);
     let premium_document = document.as_ref().is_some_and(|document| document.premium);
-    let premium_classic_reward = premium_document || matches!(
+    let premium_classic_reward = premium_document || name == "explorer-society-enrollment" || matches!(
         classic_native,
         Some(
             "q6-stealth-ring"
@@ -1675,7 +1675,8 @@ fn scenario_case(
             Harness::create_quest_reward(
                 admin,
                 "quest_rewards",
-                name != "qengine-rewards-l7-druid-story" && !name.ends_with("pirate") && !name.contains("-male-"),
+                // The Druid journey finishes with Warwolf's female hat callback.
+                !name.ends_with("pirate") && !name.contains("-male-"),
             )
             .await
         } else {
@@ -2826,7 +2827,9 @@ fn scenario_case(
                 16
             } else if beregar_journey {
                 11 // Player, nine contacts and Pythius.
-            } else if explorer || demon_oak || document.is_some() {
+            } else if explorer {
+                13 // Player, eight source NPCs, three butterflies and a ghost.
+            } else if demon_oak || document.is_some() {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -2905,8 +2908,8 @@ fn scenario_case(
                 3 // One player, Sven and Dankwart.
             } else if tower_defence {
                 4
-            } else if too_hot_research {
-                3
+            } else if too_hot_research || foolish_basket {
+                3 // The basket requires the player, Bozo and the transient quest cat.
             } else if name == "classic-quests-npc" || twenty_miles {
                 6
             } else if name.starts_with("spring_into_life/") {
@@ -2953,6 +2956,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if custom.is_some_and(|case| case.premium)
+            || name == "annihilator-entry"
             || last_creep
             || pool_entry
             || beregar_journey
@@ -3013,6 +3017,11 @@ fn scenario_case(
             };
             let (consumer, clock, activation, _) =
                 purchase_fixture::current(super::super::fixture::id(40));
+            if name == "annihilator-entry" {
+                for account in 91..=93 {
+                    consumer.prove_for_test(purchase_fixture::current(id(account)).3);
+                }
+            }
             if phosphorus_fight || timira_party {
                 let (_, _, _, teammate) = purchase_fixture::current(id(63));
                 consumer.prove_for_test(teammate);
@@ -3073,6 +3082,7 @@ fn scenario_case(
                     | "qengine-rewards-l6-citizen-rook-story"
                     | "qengine-rewards-l7-assassin-story"
                     | "qengine-rewards-l7-druid-story"
+                    | "qengine-rewards-l7-knight-story"
                     | "qengine-rewards-quest-slice-bloody-tusks"
             )
             || name.starts_with("engoutfit-source")

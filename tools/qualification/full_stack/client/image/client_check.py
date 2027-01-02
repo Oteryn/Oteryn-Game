@@ -100,7 +100,11 @@ class Progress:
 
     def feed(self, event, now):
         name = event.get("event")
-        if name == "step_ok":
+        if name == "step_ok" and self.failure is None:
+            # Every step reports once and in its order; anything else proves no run.
+            if (event.get("index"), event.get("step")) != (len(self.done) + 1, self.pending()):
+                self.failure = (self.pending(), "unexpected_step_event")
+                return
             self.done.append((event["step"], now - self.last))
             self.last = now
         elif name in ("step_failed", "scenario_failed"):

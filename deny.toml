@@ -64,6 +64,15 @@ name = "error-code"
 version = "=3.4.0"
 allow = ["BSL-1.0"]
 
+# Default fonts of egui, pulled in only by the client's `dev-tools` feature
+# (bevy-inspector-egui). Player packages do not enable that feature. Archive and
+# licence texts reviewed in apps/client/dependency-custody.json. No global
+# OFL-1.1 or Ubuntu-font-1.0 allowance.
+[[licenses.exceptions]]
+name = "epaint_default_fonts"
+version = "=0.36.2"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

@@ -522,7 +522,6 @@ def outputs(
         import blood_vestibule_ground
         import classic_quest_ground
         import cradle_arena_ground
-        import quest_transform_ground
         import spawn_ground
         import spawn_map_ground
         from scoped_spawn_ground import catalogue_outputs
@@ -542,9 +541,6 @@ def outputs(
             ).items()
         )
         files[spawn_map_ground.SHARD] = spawn_map_ground.terrain_output()
-        files[quest_transform_ground.SHARD] = quest_transform_ground.outputs()[
-            quest_transform_ground.SHARD
-        ]
         index = json.loads(files[index_path])
         index["notes"] = activity_static.compose_terrain_notes(
             index["notes"]
@@ -558,8 +554,10 @@ def outputs(
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"
         ).encode()
         import alawar_static
+        import quest_route_terrain
 
         files[alawar_static.SHARD] = alawar_static.output()
+        files[quest_route_terrain.SHARD] = quest_route_terrain.output()
     return files, world_objects.census_document_bytes(result)
 
 
@@ -614,7 +612,7 @@ def qualified_shards():
     import crystal_delta_ground
     import crystal_ground
     import feroxa_static
-    import quest_transform_ground
+    import quest_route_terrain
     import spawn_ground
     import spawn_map_ground
     from scoped_spawn_ground import SHARD as SCOPED_SPAWN_GROUND_SHARD
@@ -633,6 +631,7 @@ def qualified_shards():
             "content/world/objects/objects-12917-12931.json",
             *activity_static.SHARDS.values(),
             alawar_static.SHARD,
+            quest_route_terrain.SHARD,
             crystal_delta_ground.SHARD,
             crystal_ground.SHARD,
             *activity_static.TRAVERSAL_SHARDS.values(),
@@ -650,7 +649,6 @@ def qualified_shards():
             SCOPED_SPAWN_GROUND_SHARD,
             classic_quest_ground.SHARD,
             spawn_map_ground.SHARD,
-            quest_transform_ground.SHARD,
         )
         if (path := ROOT / relative).exists()
     }

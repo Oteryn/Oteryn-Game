@@ -147,6 +147,14 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         };
         assert!(visited.insert((spot.x, spot.y, spot.floor)));
         classic::walk_to(owner, admitted, spot, 1).await?;
+        assert!(
+            owner
+                .refresh_source_party_presence(
+                    admitted.runtime_actor.ok_or("hunter")?,
+                    admitted.game_session_id,
+                )
+                .await
+        );
         let target = kills::capture_origin(
             owner,
             admitted,

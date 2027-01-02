@@ -125,8 +125,7 @@ fn framed(app: &mut App, target: EntityRef) -> Result<bool, Box<dyn std::error::
         .query_filtered::<(&ChildOf, &BorderColor), With<battle::TargetFrame>>()
         .iter(app.world())
         .find_map(|(parent, border)| {
-            (parent.parent() == row)
-                .then(|| *border == BorderColor::all(Color::srgb_u8(220, 40, 40)))
+            (parent.parent() == row).then(|| *border == BorderColor::all(Color::srgb_u8(255, 0, 0)))
         })
         .ok_or_else(|| "target frame".into())
 }
@@ -156,7 +155,7 @@ fn clicking_a_battle_row_attacks_it_and_clicking_it_again_disengages() -> TestRe
     primary_battle_click(&mut app, button);
     assert!(matches!(
         commands.try_recv()?,
-        PlayCommand::Battle(CombatCommand::Stop)
+        PlayCommand::StopAttacking(id) if id == target.entity
     ));
     outbox.bevy_hud_fixture(&[other, target], None);
     app.update();

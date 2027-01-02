@@ -81,7 +81,7 @@ fn text_control(app: &mut App, name: &str) -> Result<Entity> {
 fn tool(clicked: bool) -> Result<(Fixture, WorldTilePosition)> {
     let (mut app, commands, outbox) = app()?;
     outbox.bevy_browse_field_supported();
-    crate::bevy_shell::game_ui::install::install_container_tools(&mut app);
+    crate::bevy_shell::game_ui::container_tools::install(&mut app);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     let (x, y, floor) = owner.play.as_ref().ok_or("play")?.view.satellite_player();
     let position = WorldTilePosition {
@@ -306,13 +306,13 @@ fn browse_nested_open_retires_feedback_through_bag_close() -> Result {
     push(&outbox, field.clone());
     app.update();
     assert!(link(&app)?.browse_field_panel().feedback.is_none());
-    assert_eq!(
-        app.world_mut()
+    assert_eq!(link(&app)?.container_panel().feedback, Some("Opened"));
+    assert!(
+        !app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .filter(|t| t.0 == "Opened")
-            .count(),
-        1
+            .any(|t| t.0 == "Opened"),
+        "the inventory shows no status text"
     );
     let close = app
         .world_mut()

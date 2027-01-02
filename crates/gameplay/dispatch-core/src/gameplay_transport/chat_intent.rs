@@ -33,6 +33,8 @@ use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::foundation::MovementFacing;
+use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::AdmissionOwners;
 use host::NpcTalkBook;
 use oteryn_protocol_oteryn::chat::ChatDisposition;
@@ -55,6 +57,22 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
+
+/// The way an NPC at `from` looks at a customer at `to`: a diagonal turns it north or south.
+fn facing_towards(from: MovementLocalPosition, to: MovementLocalPosition) -> MovementFacing {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    if dx.abs() > dy.abs() {
+        if dx > 0 {
+            MovementFacing::East
+        } else {
+            MovementFacing::West
+        }
+    } else if dy < 0 {
+        MovementFacing::North
+    } else {
+        MovementFacing::South
+    }
+}
 
 /// The result of an intent that changes nothing.
 pub const fn result(disposition: ChatDisposition) -> ChatIntentResult {
@@ -595,8 +613,7 @@ impl ChatRuntime {
     }
 
     /// The newest customer of `npc`, the tail of its queue: the one the NPC faces
-    /// (NPC-BEHAVIOUR-0 §7; GAME-AI reads it to turn the NPC).
-    #[allow(dead_code, reason = "GAME-AI reads it to turn the NPC (NPC-ACTOR-1)")]
+    /// (NPC-BEHAVIOUR-0 §7).
     pub fn newest_customer(&self, npc: ExactActorRef) -> Option<GameSessionId> {
         let sessions = self.sessions.lock().ok()?;
         sessions
@@ -604,6 +621,28 @@ impl ChatRuntime {
             .filter(|(_, entry)| entry.focus() == Some(npc))
             .max_by_key(|(_, entry)| entry.joined)
             .map(|(session, _)| *session)
+    }
+
+    /// Turns the NPC towards `session` when that is its newest customer (NPC-BEHAVIOUR-0 §7).
+    /// Cosmetic: a house hireling or a stale position leaves the NPC as it stands.
+    pub fn face_newest_customer(&self, runtime: &mut ChannelRuntimeV1, session: GameSessionId) {
+        let Some(npc) = self.engaged(session) else {
+            return;
+        };
+        if self.newest_customer(npc) != Some(session) {
+            return;
+        }
+        let Ok(Some((_, customer))) = runtime.positioned_player_for_session(session) else {
+            return;
+        };
+        let mut positions = runtime.borrow_movement_position();
+        let Ok(standing) = positions.read(npc) else {
+            return;
+        };
+        let facing = facing_towards(standing.position(), customer.position());
+        if standing.facing() != Some(facing) {
+            let _ = positions.commit_turn(standing, facing);
+        }
     }
 
     /// Reads the actual customer queue while `consume` runs synchronously. `None` means
@@ -916,7 +955,7 @@ pub fn speech_mode(mode: ChatSpeechMode) -> Option<SpeechMode> {
         ChatSpeechMode::Say => SpeechMode::Say,
         ChatSpeechMode::Whisper => SpeechMode::Whisper,
         ChatSpeechMode::Yell => SpeechMode::Yell,
-        ChatSpeechMode::MonsterSay => return None,
+        ChatSpeechMode::MonsterSay | ChatSpeechMode::MonsterYell => return None,
     })
 }
 

@@ -414,6 +414,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .states
                 .admits_door_requirement(session, actor_level, requirement)
             {
+                self.states
+                    .chat
+                    .push_system_feedback(session, map_door::gate_refusal(requirement));
                 return outcome(UseDisposition::Locked);
             }
             let now = self.owner_now();
@@ -434,6 +437,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if used.disposition != UseDisposition::Committed {
                 return used;
             }
+            map_door::play_door_sound(&mut spell_states, &runtime, actor, resolved.pos, true);
             let Ok(snapshot) = runtime.read_actor_position(actor) else {
                 return used;
             };
@@ -471,7 +475,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return outcome(UseDisposition::Committed);
         }
-        map_door::use_door(
+        let door = key.zip(resolve_map_target(&source, target, |_| None::<()>).ok());
+        let used = map_door::use_door(
             &map.overlay,
             &map.facts,
             runtime.content_pin().client_artifact_digest(),
@@ -483,7 +488,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_level.unwrap_or_default(),
             quest_storage_met,
             target,
-        )
+        );
+        if used.disposition == UseDisposition::Committed
+            && let Some((key, door)) = door
+        {
+            let open = doors.open_at(key);
+            map_door::play_door_sound(&mut spell_states, &runtime, actor, door.pos, open);
+        }
+        used
     }
 
     /// C2: one `USE_INTENT` on the entry chest (USE-WIRE-V1 field 1, #162 5914960502). Reach is

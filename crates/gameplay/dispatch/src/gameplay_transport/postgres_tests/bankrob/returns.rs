@@ -633,6 +633,11 @@ impl Bank {
         if h.root.world_change_active(world, "lumberjack").await? {
             expected.push("Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice.");
         }
+        let poachers = oteryn_gameplay_world_change::counter::CounterKind::PoacherCaves;
+        if day.counter_enabled(poachers) {
+            assert_eq!(day.counter_stages[poachers.index()], 1, "fresh December cycle");
+            expected.push("Poachers are ravaging the wildlife north of the Green Claw Swamp. But the animals seem to fight back!");
+        }
         if day.stampede {
             expected.push("Stampede! The Ape God has stirred up Tiquanda's elephants again!");
         }

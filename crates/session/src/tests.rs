@@ -351,6 +351,7 @@ include!("session_tests_items.rs");
 include!("session_tests_item_delta.rs");
 include!("session_tests_refusal_details.rs");
 include!("session_tests_browse_field.rs");
+include!("session_tests_unanswered.rs");
 
 include!("session_tests_player_trade.rs");
 

@@ -6,7 +6,7 @@ use super::*;
 const SPELLS: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(9)];
 const GROUP: Duration = Duration::from_secs(5);
 
-/// The width of the time left on an icon in percent, `None` without the icon.
+/// The dark share of an icon in percent, `None` without the icon.
 fn time_left(app: &mut App, icon: &str) -> Option<f32> {
     let entity = named(app, icon)?;
     app.world()
@@ -14,10 +14,10 @@ fn time_left(app: &mut App, icon: &str) -> Option<f32> {
         .iter()
         .find_map(|child| {
             let name = app.world().get::<Name>(child)?;
-            match app.world().get::<Node>(child)?.width {
-                Val::Percent(width) if name.as_str() == "Cooldown remaining" => Some(width),
-                _ => None,
+            if name.as_str() != "Cooldown remaining" {
+                return None;
             }
+            cooldown::swept(app.world().get::<BackgroundGradient>(child)?)
         })
 }
 
@@ -55,7 +55,7 @@ fn icons_go(client: &mut Client, sent: Instant) -> TestResult {
                 before.duration_since(received)
             );
             assert!(
-                width <= last[index],
+                width <= last[index] + 0.01,
                 "{} grew from {} to {width}",
                 spell(index),
                 last[index]
@@ -127,9 +127,9 @@ fn two_cast_spells_leave_the_cooldown_strip_when_each_one_ends() -> TestResult {
         })?;
         icons_go(&mut live.client, sent)?;
         // The group has its place in the strip for good, now without time on it.
-        assert_eq!(
-            time_left(&mut live.client.app, "Cooldown group 2"),
-            Some(0.)
+        assert!(
+            time_left(&mut live.client.app, "Cooldown group 2")
+                .is_some_and(|share| share.abs() < 0.01)
         );
         Ok(())
     })

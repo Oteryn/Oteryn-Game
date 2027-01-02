@@ -5,6 +5,10 @@
 #[path = "cyclopedia_character/badge_visibility.rs"]
 pub mod badge_visibility;
 pub mod blessings_dialog;
+pub mod guide;
+
+/// An optional u32 LE count follows the hirelings byte on the owner's summary.
+pub const CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1: u32 = 808;
 
 #[path = "cyclopedia_character/achievements.rs"]
 pub mod achievements;
@@ -337,9 +341,15 @@ pub fn decode_tab_request(payload: &[u8]) -> Result<TabRequest, TabWireError> {
     let [tab, a, b, limit] = head else {
         return Err(TabWireError);
     };
+    let tab = CharacterTab::from_id(*tab).ok_or(TabWireError)?;
+    let limit = if tab == CharacterTab::Defence {
+        *limit & !combat::EXTENDED_RESISTANCES
+    } else {
+        *limit
+    };
     Ok(TabRequest {
-        tab: CharacterTab::from_id(*tab).ok_or(TabWireError)?,
-        page: crate::character_info::PageRequest::new(u16::from_le_bytes([*a, *b]), *limit)
+        tab,
+        page: crate::character_info::PageRequest::new(u16::from_le_bytes([*a, *b]), limit)
             .ok_or(TabWireError)?,
         target,
     })
@@ -394,6 +404,7 @@ pub struct StoreSummary {
     pub permanent_prey_slots: u8,
     pub prey_wildcards: u8,
     pub hirelings: u8,
+    pub purchased_furniture: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -494,6 +505,9 @@ impl TabView {
                     summary.prey_wildcards,
                     summary.hirelings,
                 ]);
+                if let Some(count) = summary.purchased_furniture {
+                    bytes.extend_from_slice(&count.to_le_bytes());
+                }
             }
             Self::Inspection(items) => {
                 bytes.push(u8::try_from(items.len()).map_err(|_| TabWireError)?);

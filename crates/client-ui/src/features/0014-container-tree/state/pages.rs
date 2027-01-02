@@ -64,6 +64,11 @@ pub(super) struct PageRequest {
     refresh: Option<PageRefreshAttempt>,
 }
 
+impl PageRequest {
+    /// The most entries one view carries (`MAX_CONTAINER_VIEW_ENTRIES` of the protocol).
+    const WIDEST: u8 = 20;
+}
+
 impl ContainerPanel {
     pub fn same_pages(&self, other: &Self) -> bool {
         self.pages_selected == other.pages_selected && self.pages == other.pages
@@ -117,15 +122,25 @@ impl ContainerPanel {
     }
 
     pub fn has_all_contents(&self, view: &ContainerView) -> bool {
-        self.pages
+        match self
+            .pages
             .get(&view.view_id)
             .filter(|metadata| metadata.handle == view.container_handle)
-            .is_none_or(|metadata| {
+        {
+            Some(metadata) => {
                 metadata.page.offset == 0
                     && !metadata.needs_refresh
                     && metadata.refresh.is_none()
                     && usize::from(metadata.page.total) == view.entries.len()
-            })
+            }
+            // The inbox opens on its first page without saying so; a full view without a parent
+            // may be one.
+            None => {
+                !self.pages_selected
+                    || view.parent_handle.is_some()
+                    || view.entries.len() < usize::from(PageRequest::WIDEST)
+            }
+        }
     }
 
     /// Raw seek metadata, paired with the current rows for the bulk transfer.

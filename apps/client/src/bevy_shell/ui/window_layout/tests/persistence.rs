@@ -416,3 +416,28 @@ fn oversized_window_layout_is_rejected() -> TestResult {
     );
     Ok(())
 }
+
+/// Earlier clients wrote their own initial size for every window. The player who never touched
+/// a window must still get its present size; a size that the player chose stays.
+#[test]
+fn a_size_written_by_an_earlier_client_gives_way_to_the_present_one() -> TestResult {
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let path = fixture.join("windows.json");
+    std::fs::write(
+        &path,
+        r#"{"reward_wall":{"size":[538,522],"zoom":1,"offset":[3,4]},
+            "prey":{"size":[1032,780],"zoom":1.5,"offset":[0,0]},
+            "highscores":{"size":[800,600],"zoom":1,"offset":[0,0]}}"#,
+    )?;
+    let loaded = WindowLayouts::load(&path)?;
+    let fresh = WindowLayouts::default();
+    let wall = loaded.0.get("reward_wall").ok_or("reward_wall")?;
+    assert_eq!(wall.size, fresh.0["reward_wall"].size);
+    assert_eq!(wall.offset, Vec2::new(3., 4.));
+    assert_eq!(
+        loaded.0["prey"].size,
+        fresh.0["prey"].size.map(|size| size * 1.5)
+    );
+    assert_eq!(loaded.0["highscores"].size, Some(Vec2::new(800., 600.)));
+    Ok(())
+}

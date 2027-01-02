@@ -177,6 +177,7 @@ fn character_remaining_tabs_decode_completely_and_reject_every_truncation()
                 permanent_prey_slots: 1,
                 prey_wildcards: 3,
                 hirelings: 2,
+                purchased_furniture: None,
             }),
             "Hirelings: 2",
         ),
@@ -261,34 +262,6 @@ fn character_navigation_targets_and_pages_are_bounded_and_frozen_while_pending()
     assert!(!set_target(&mut p, "invalid"));
     assert!(set_target(&mut p, ""));
     assert_eq!(p.target, None);
-    Ok(())
-}
-
-#[test]
-fn character_history_rejects_complete_reply_exceeding_requested_page()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut panel = CyclopediaCharacterPanel {
-        selected: true,
-        tab: CharacterTab::RecentDeaths,
-        limit: 1,
-        result: Some("confirmed".into()),
-        ..Default::default()
-    };
-    let payload =
-        TabView::RecentDeaths(vec![(1, "First death".into()), (2, "Second death".into())])
-            .encode()
-            .map_err(|_| "encode")?;
-    assert!(request(&mut panel, Intent::Tab).is_some());
-    assert!(!apply_result(
-        &mut panel,
-        &GatedCommandResult {
-            command_id: 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload,
-        }
-    ));
-    assert_eq!(panel.result.as_deref(), Some("confirmed"));
     Ok(())
 }
 

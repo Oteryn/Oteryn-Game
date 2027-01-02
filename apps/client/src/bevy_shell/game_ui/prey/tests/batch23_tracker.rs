@@ -1,7 +1,8 @@
 //! The prey tracker in the sidebar follows the time left that the server reports.
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, options_page::named, scenario},
+    click_harness::{SIZES, TestResult, options_page::named, player_keys::PlayerKey, scenario},
     game_ui::live_client_tests::batch23_answers::{join, toolbar},
+    owner::HostOwner,
 };
 use bevy::prelude::*;
 use oteryn_session::prey::{COMMAND_TYPE_PREY, Reply, Request, Slot, encode_reply, encode_request};
@@ -62,7 +63,7 @@ fn the_opened_prey_tracker_shows_the_time_left_of_each_reply() -> TestResult {
             live.client
                 .scroll_sidebar_to("the prey slot", |app| value(app).map(|(entity, _)| entity))?;
             let shown = value(&mut live.client.app).map(|(_, text)| text);
-            assert_eq!(shown.as_deref(), Some("rat\nExperience +25%\n01:30"));
+            assert_eq!(shown.as_deref(), Some("Rat\nExperience +25%\n01:30"));
             let query = encode_request(&Request::Query).map_err(|error| format!("{error:?}"))?;
             let sent = live.sent(COMMAND_TYPE_PREY);
             assert!(
@@ -73,7 +74,16 @@ fn the_opened_prey_tracker_shows_the_time_left_of_each_reply() -> TestResult {
             // The hunt went on: the next answer reports half an hour.
             left.store(1800, Ordering::Relaxed);
             live.until("the new time left", |app| {
-                value(app).is_some_and(|(_, text)| text == "rat\nExperience +25%\n00:30")
+                value(app).is_some_and(|(_, text)| text == "Rat\nExperience +25%\n00:30")
+            })?;
+
+            // A click on the slot opens the Prey window.
+            live.client
+                .click_scrolled("the prey slot", |app| named(app, "prey.tracker.slot.1"))?;
+            live.until("the Prey window", |app| named(app, "prey.frame").is_some())?;
+            live.client.player_key(PlayerKey::ESCAPE)?;
+            live.until("the closed Prey window", |app| {
+                named(app, "prey.frame").is_none()
             })?;
 
             live.client.click("the prey tracker button", |app| {
@@ -83,4 +93,28 @@ fn the_opened_prey_tracker_shows_the_time_left_of_each_reply() -> TestResult {
         }
         Ok(())
     })
+}
+
+#[test]
+fn the_prey_tracker_comes_back_at_the_next_login_of_its_character() -> TestResult {
+    fn enter(app: &mut App, character: u8) {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.enter_character(Some([character; 16]));
+        for _ in 0..2 {
+            app.update();
+        }
+    }
+    let shown = |app: &mut App| named(app, "prey.tracker").is_some();
+    let (mut app, _commands) = super::fixture()?;
+    enter(&mut app, 1);
+    assert!(!shown(&mut app), "a tracker nobody opened");
+    super::click(&mut app, super::Kind::ToggleTracker)?;
+    app.update();
+    app.update();
+    assert!(shown(&mut app));
+    enter(&mut app, 2);
+    assert!(!shown(&mut app), "the tracker of another character");
+    enter(&mut app, 1);
+    assert!(shown(&mut app));
+    Ok(())
 }

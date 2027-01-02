@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug, id};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -119,7 +119,11 @@ pub(super) async fn exercise(
     } else {
         "oteryn:quest.grave_danger_quest"
     };
-    let parent_revision = completion_revision(h, parent).await?;
+    let initial_revision = completion_revision(h, parent).await?;
+    assert_eq!(
+        initial_revision, None,
+        "the prerequisite starts uncompleted"
+    );
     let [npc] = if fiend {
         super::classic_quests_fixtures::install_above(owner, admitted, [intro.npc.as_str()]).await?
     } else {
@@ -146,14 +150,7 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     assert_eq!(
-        talk(
-            owner,
-            admitted,
-            npc,
-            &mut npc_sequence,
-            intro_word
-        )
-        .await?,
+        talk(owner, admitted, npc, &mut npc_sequence, intro_word).await?,
         NpcIntentDisposition::Rejected,
         "commission requires its prerequisite"
     );
@@ -163,66 +160,97 @@ pub(super) async fn exercise(
             .await?;
     } else {
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-            h, owner, admitted,
-            &[(oteryn_gameplay_quests::quest::grave_danger::QUESTLINE.into(), 4)], 233,
-        ).await?;
-        owner.refresh_quest_session(admitted.game_session_id, false).await;
+            h,
+            owner,
+            admitted,
+            &[(
+                oteryn_gameplay_quests::quest::grave_danger::QUESTLINE.into(),
+                4,
+            )],
+            233,
+        )
+        .await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
     }
     assert_eq!(
         talk(owner, admitted, npc, &mut npc_sequence, "hi").await?,
         NpcIntentDisposition::Ok
     );
-    if fiend {
-    for words in [format!("{slug} commission"), format!("{slug} first token")] {
-        eprintln!("QUESTPC7_OUTFIT_ITEMS requesting {words}");
+    let parent_revision = if fiend {
+        for words in [format!("{slug} commission"), format!("{slug} first token")] {
+            eprintln!("QUESTPC7_OUTFIT_ITEMS requesting {words}");
+            assert_eq!(
+                talk(owner, admitted, npc, &mut npc_sequence, &words).await?,
+                NpcIntentDisposition::Ok
+            );
+        }
+        assert_eq!(quantity(h, items[0]).await?, 1);
         assert_eq!(
-            talk(owner, admitted, npc, &mut npc_sequence, &words).await?,
+            talk(
+                owner,
+                admitted,
+                npc,
+                &mut npc_sequence,
+                &format!("{slug} second token")
+            )
+            .await?,
+            NpcIntentDisposition::Rejected,
+            "owning a token or advancing acquisition is not an earned cosmetic"
+        );
+        assert_eq!(quantity(h, items[1]).await?, 0);
+        use_token(owner, admitted, items[0]).await?;
+        assert_eq!(quantity(h, items[0]).await?, 0);
+        assert_eq!(
+            talk(
+                owner,
+                admitted,
+                npc,
+                &mut npc_sequence,
+                &format!("{slug} second token")
+            )
+            .await?,
             NpcIntentDisposition::Ok
         );
-    }
-    assert_eq!(quantity(h, items[0]).await?, 1);
-    assert_eq!(
-        talk(
-            owner,
-            admitted,
-            npc,
-            &mut npc_sequence,
-            &format!("{slug} second token")
-        )
-        .await?,
-        NpcIntentDisposition::Rejected,
-        "owning a token or advancing acquisition is not an earned cosmetic"
-    );
-    assert_eq!(quantity(h, items[1]).await?, 0);
-    use_token(owner, admitted, items[0]).await?;
-    assert_eq!(quantity(h, items[0]).await?, 0);
-    assert_eq!(
-        talk(
-            owner,
-            admitted,
-            npc,
-            &mut npc_sequence,
-            &format!("{slug} second token")
-        )
-        .await?,
-        NpcIntentDisposition::Ok
-    );
+        initial_revision
     } else {
-        assert_eq!(talk(owner, admitted, npc, &mut npc_sequence, intro_word).await?, NpcIntentDisposition::Ok);
+        assert_eq!(
+            talk(owner, admitted, npc, &mut npc_sequence, intro_word).await?,
+            NpcIntentDisposition::Ok
+        );
+        // Jack's report closes Grave Danger and grants the base outfit.
+        let revision = completion_revision(h, parent).await?;
+        assert!(revision.is_some(), "Jack must record the Zelos report");
         for (index, item) in items.into_iter().enumerate() {
             // Inventory setup for this USE test. Native boss loot admission has its own loader proof.
-            let fence = owner.current_quest_fence(admitted.game_session_id).await.map_err(|()| "fence")?.ok_or("fence")?;
-            super::quest_world_callbacks_fixtures::input_item(owner, fence.item_fence(),
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|()| "fence")?
+                .ok_or("fence")?;
+            super::quest_world_callbacks_fixtures::input_item(
+                owner,
+                fence.item_fence(),
                 &oteryn_gameplay_quests::quest::world_callbacks::Offering {
-                    position: oteryn_gameplay_quests::quest::world_callbacks::Position { x: 33293, y: 31677, floor: -15 },
+                    position: oteryn_gameplay_quests::quest::world_callbacks::Position {
+                        x: 33293,
+                        y: 31677,
+                        floor: -15,
+                    },
                     item: format!("oteryn:item.tibia.i{item}"),
                     count: 1,
-                }, 970 + u64::try_from(index)?, true).await?;
+                },
+                970 + u64::try_from(index)?,
+                true,
+            )
+            .await?;
         }
         assert_eq!(quantity(h, items[0]).await?, 1);
         use_token(owner, admitted, items[0]).await?;
         assert_eq!(quantity(h, items[0]).await?, 0);
-    }
+        revision
+    };
     assert_eq!(quantity(h, items[1]).await?, 1);
     assert_eq!(
         talk(
@@ -254,11 +282,8 @@ pub(super) async fn exercise(
     assert_eq!(
         completion_revision(h, parent).await?,
         parent_revision,
-        "the outfit programme does not complete its prerequisite quest"
+        "the addon tokens must preserve the prerequisite completion revision"
     );
-    if fiend {
-        assert_eq!(parent_revision, None, "the Fiend journey starts uncompleted");
-    }
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let observed = owner
         .appearance_observation(actor, admitted.game_session_id, vec![])

@@ -1,0 +1,59 @@
+[package]
+name = "oteryn-client-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.oteryn]
+category = "client-kit"
+release-role = "production"
+
+[features]
+# On for every Windows build; elsewhere the package is empty without it.
+bevy-shell = ["dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "oteryn-client-play/bevy-shell", "dep:bevy_ecs"]
+live-ui = ["bevy-shell", "oteryn-client-play/live-ui"]
+system-profile = ["bevy-shell", "bevy_ecs/trace", "dep:tracing"]
+# Fixtures for the tests of `oteryn-client`; never on in a player build.
+test-support = ["oteryn-client-play/test-support"]
+
+[dependencies]
+bevy = { version = "=0.20.1", optional = true, default-features = false, features = ["std", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
+bevy_ecs = { version = "=0.20.1", default-features = false, optional = true }
+bevy_tasks = { version = "=0.20.1", optional = true, default-features = false, features = ["multi_threaded"] }
+oteryn-client-assets = { version = "=0.1.0", path = "../client-assets" }
+oteryn-client-domain = { version = "=0.1.0", path = "../client-domain" }
+oteryn-client-play = { version = "=0.1.0", path = "../client-play" }
+oteryn-client-runtime = { version = "=0.1.0", path = "../client-runtime" }
+oteryn-client-ui = { version = "=0.1.0", path = "../client-ui" }
+oteryn-client-ui-bevy = { version = "=0.1.0", path = "../client-ui-bevy", optional = true }
+oteryn-foundation = { version = "=0.1.0", path = "../foundation" }
+oteryn-input-actions = { version = "=0.1.0", path = "../input-actions" }
+oteryn-platform-client = { version = "=0.1.0", path = "../platform-client" }
+oteryn-renderer = { version = "=0.1.0", path = "../renderer" }
+oteryn-session = { version = "=0.1.0", path = "../session" }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile = "=3.27.0"
+tokio = { workspace = true, features = ["macros"] }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_asset", "bevy_winit", "bevy_render", "bevy_core_pipeline", "bevy_sprite_render", "bevy_ui_render", "bevy_ui_widgets", "ui_picking", "png", "x11", "system_clipboard", "bevy_log", "default_font"] }
+bevy_ecs = { version = "=0.20.1", default-features = false }
+bevy_tasks = { version = "=0.20.1", default-features = false, features = ["multi_threaded"] }
+oteryn-client-ui-bevy = { version = "=0.1.0", path = "../client-ui-bevy" }
+
+[dev-dependencies]
+oteryn-client-play = { version = "=0.1.0", path = "../client-play", features = ["test-support"] }
+oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts" }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../protocol-oteryn" }
+rcgen.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

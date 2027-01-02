@@ -171,6 +171,11 @@ pub struct ContainerViews {
 /// `ContainerViewIntentV1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContainerViewIntent {
+    /// Resolve a saved Quick Loot assignment. Category 0 denotes the default row.
+    OpenDestination {
+        obtain: bool,
+        category: u8,
+    },
     /// Open `handle` in a new view, or in place of the open view `replace_view`.
     Open {
         handle: ItemHandle,
@@ -527,6 +532,12 @@ pub fn decode_container_views_with_appearances(
 pub fn encode_container_view_intent(intent: &ContainerViewIntent) -> WireResult<Vec<u8>> {
     let mut output = Vec::with_capacity(MAX_CONTAINER_VIEW_INTENT_BYTES);
     match *intent {
+        ContainerViewIntent::OpenDestination { obtain, category } => {
+            if usize::from(category) > crate::quick_loot::QuickLootCategory::ALL.len() {
+                return malformed();
+            }
+            push_varint_field(&mut output, if obtain { 5 } else { 4 }, u64::from(category));
+        }
         ContainerViewIntent::Open {
             handle,
             replace_view,
@@ -584,6 +595,22 @@ pub fn decode_container_view_intent(payload: &[u8]) -> WireResult<ContainerViewI
     let mut intent = None;
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
+        if matches!(key, 0x20 | 0x28) {
+            let category = u8::try_from(read_uint32(payload, &mut cursor)?)
+                .ok()
+                .filter(|value| {
+                    usize::from(*value) <= crate::quick_loot::QuickLootCategory::ALL.len()
+                })
+                .ok_or(ItemViewWireError::Malformed)?;
+            set_once(
+                &mut intent,
+                ContainerViewIntent::OpenDestination {
+                    obtain: key == 0x28,
+                    category,
+                },
+            )?;
+            continue;
+        }
         let body = match key {
             0x0a | 0x12 | 0x1a => read_bytes(payload, &mut cursor)?,
             _ => return malformed(),

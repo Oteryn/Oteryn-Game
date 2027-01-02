@@ -201,10 +201,14 @@ fn authorize_enters_with_the_typed_character_name() -> TestResult {
     test_thread(|| {
         let stack = Stack::start_training()?;
         let mut owner = sign_in_with_character(&stack, " bo ")?;
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(EXPLICIT_CHARACTER)
+        );
         owner.finish_play(PlayEnd::LoggedOut);
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
-        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        assert_eq!(picker.preselect, "");
         owner.close();
         stack.finish();
         Ok(())
@@ -212,12 +216,52 @@ fn authorize_enters_with_the_typed_character_name() -> TestResult {
 }
 
 #[test]
-fn authorize_post_logout_rejects_different_pick_before_ticket() -> TestResult {
+fn a_logout_opens_the_character_list_and_its_button_the_worlds() -> TestResult {
+    use crate::character_selection::SelectionAction;
+
+    test_thread(|| {
+        let stack = Stack::start_training()?;
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        owner.finish_play(PlayEnd::LoggedOut);
+        let wait = |owner: &mut HostOwner, world_page: bool| -> TestResult {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                owner.selection.poll();
+                owner.poll([800, 600]);
+                let worlds = owner.selection.topology_pending().is_some();
+                let characters = owner.selection.pending().is_some();
+                if worlds || characters {
+                    assert_eq!((worlds, characters), (world_page, !world_page));
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!("no page opened: {}", owner.status).into());
+                }
+                std::thread::yield_now();
+            }
+        };
+        wait(&mut owner, false)?;
+        assert!(
+            owner.selection.chosen_directory,
+            "the list opens on its characters"
+        );
+        let list = owner.selection.pending().ok_or("character list")?.id;
+        assert!(owner.selection.respond(list, SelectionAction::Worlds));
+        wait(&mut owner, true)?;
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+/// The preselection belongs to the login: the list after a logout is for any character.
+#[test]
+fn authorize_post_logout_enters_with_a_different_character() -> TestResult {
     authorize_post_logout(false)
 }
 
 #[test]
-fn authorize_refreshed_roster_refuses_missing_explicit_id_before_ticket() -> TestResult {
+fn authorize_post_logout_enters_when_the_login_character_is_gone() -> TestResult {
     authorize_post_logout(true)
 }
 
@@ -233,7 +277,7 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         owner.finish_play(PlayEnd::LoggedOut);
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
-        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        assert_eq!(picker.preselect, "");
         let characters: Vec<_> = picker
             .rows
             .iter()
@@ -268,19 +312,11 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         assert!(owner.selection.respond(picker.id, different));
         poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
 
-        assert_eq!(ticket_requests(&stack), 1, "ticket issued after logout");
-        assert_eq!(owner.phase, Phase::Offline);
-        let error = if remove_explicit {
-            crate::GameplayEntryError::PreselectedCharacterUnavailable
-        } else {
-            crate::GameplayEntryError::Rejected(
-                oteryn_platform_client::native_login::PublicClass::RetryLogin,
-            )
-        };
-        assert!(
-            owner.status.ends_with(&error_text(error)),
-            "{}",
-            owner.status
+        assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+        assert_eq!(ticket_requests(&stack), 2);
+        assert_eq!(
+            owner.scope.character,
+            oteryn_platform_client::native_login::parse_uuid_v7(ARI)
         );
         owner.close();
         stack.finish();
@@ -429,14 +465,26 @@ fn in_world_training_validates_batch_before_requesting_logout() -> TestResult {
                     characters: batch.clone()
                 }
             ));
+            let generation = |owner: &HostOwner| {
+                let play = owner.play.as_ref().ok_or("active game session")?;
+                Ok::<_, Box<dyn std::error::Error>>(play.link.logout_generation())
+            };
+            let before = generation(&owner)?;
             owner.poll([800, 600]);
+            let asked = generation(&owner)? != before;
             let play = owner.play.as_ref().ok_or("active game session")?;
             let submitted = play.link.take_training_logout_batch();
             if channel == CHANNEL_B {
-                assert!(submitted.is_empty(), "invalid batch requested a logout");
+                assert!(
+                    !asked && submitted.is_empty(),
+                    "invalid batch requested a logout"
+                );
                 assert_eq!(owner.phase, Phase::Playing);
             } else {
-                assert_eq!(submitted, batch, "valid batch did not request a logout");
+                assert!(asked, "valid batch did not request a logout");
+                // The scripted node knows no logout, so the session may have ended and dropped
+                // the batch before this line.
+                assert!(submitted.is_empty() || submitted == batch);
             }
         }
         owner.close();
@@ -454,7 +502,7 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
         stack.set_training_roster(true);
         let mut config = stack.config();
         let confirmed = config.channel_ref.clone();
-        let (mut picker, callback) = crate::bevy_shell::selection::SelectionBridge::new();
+        let (mut picker, callback) = crate::bevy_shell::selection_bridge::SelectionBridge::new();
         config.select_character = callback;
         let queue = config.training_queue.clone();
         let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));

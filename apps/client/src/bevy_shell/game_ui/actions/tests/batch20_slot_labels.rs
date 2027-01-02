@@ -44,10 +44,8 @@ fn labels(app: &mut App) -> Labels {
         .query::<(&SlotCaption, &Text)>()
         .iter(world)
         .any(|(slot, text)| slot.0 == 1 && text.0.lines().any(|line| line == "Alice"));
-    let tooltip = world
-        .query_filtered::<&Text, With<ActionHint>>()
-        .iter(world)
-        .any(|text| text.0.contains("exiva"));
+    let tooltip = crate::bevy_shell::hints::shown_text(app)
+        .is_some_and(|text| text.contains("Formula:  exiva"));
     [hotkey, amount, parameter, tooltip]
 }
 

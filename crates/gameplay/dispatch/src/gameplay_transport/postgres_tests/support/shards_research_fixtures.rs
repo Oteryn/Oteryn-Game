@@ -199,6 +199,7 @@ pub(super) async fn quantity_for(
 /// the next command in which `tool` works.
 pub(super) async fn skip_tool_jam(
     h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     tool: u32,
 ) -> TestResult {
@@ -214,15 +215,30 @@ pub(super) async fn skip_tool_jam(
         .map(|item| <[u8; 16]>::try_from(item.as_slice()))
         .collect::<Result<Vec<_>, _>>()?;
     let session = *admitted.game_session_id.as_bytes();
-    let next = admitted.continuity.next_command_id;
-    admitted.continuity.next_command_id = (next..next + 1_000)
-        .find(|&command| {
-            !items
-                .iter()
-                .any(|&item| oteryn_gameplay_items::secret_agent::jams(session, command, item))
-        })
-        .ok_or("a use without a jam")?;
-    Ok(())
+    use oteryn_protocol_oteryn::quest_log::{
+        COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+        encode_quest_log_query,
+    };
+    // Skipping an id locally would leave the Channel expecting the missing command
+    // and refuse the next connection. Consume each such id with a read-only query.
+    for _ in 0..1_000 {
+        let next = admitted.continuity.next_command_id;
+        if !items
+            .iter()
+            .any(|&item| oteryn_gameplay_items::secret_agent::jams(session, next, item))
+        {
+            return Ok(());
+        }
+        super::alawars_vault_journey_fixtures::wait_for_quest_log_query(admitted).await?;
+        let query = encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?;
+        let reply = wire(owner, admitted, next, COMMAND_TYPE_QUEST_LOG_QUERY, query).await?;
+        assert!(matches!(
+            decode_quest_log(&reply).map_err(debug)?.view,
+            Some(QuestLogView::List(_))
+        ));
+        assert_eq!(admitted.continuity.next_command_id, next + 1);
+    }
+    Err("a use without a jam".into())
 }
 
 async fn travel(
@@ -454,7 +470,7 @@ pub(super) async fn exercise(
     )
     .await?;
     for (plant, ordinal, sample) in [(VEIL, 1, TIDE_VEIL), (REED, 2, WHISPER_REED)] {
-        skip_tool_jam(h, admitted, KNIFE).await?;
+        skip_tool_jam(h, owner, admitted, KNIFE).await?;
         assert_eq!(
             interact(owner, admitted, KNIFE, plant, ordinal).await?,
             UseDisposition::Committed
@@ -611,7 +627,7 @@ async fn open_lower_citadel(
         "knocking reveals Javala without opening her door"
     );
     assert_eq!(quantity(h, owner, CITADEL_KEY).await?, 0);
-    skip_tool_jam(h, admitted, KNIFE).await?;
+    skip_tool_jam(h, owner, admitted, KNIFE).await?;
     assert_eq!(
         interact_from(owner, admitted, KNIFE, DOOR_APPROACH, DOOR, 1).await?,
         UseDisposition::NothingToUse,

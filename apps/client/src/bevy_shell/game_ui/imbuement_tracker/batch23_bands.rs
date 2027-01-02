@@ -1,7 +1,14 @@
 //! The docked imbuement tracker over a real session: the hour mark changes its colour band.
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch23_answers::{join, text_where, toolbar},
+    game_ui::{
+        live_client_tests::{
+            Live,
+            batch23_answers::{join, text_where, toolbar},
+        },
+        parts::probe,
+    },
+    local_art::{Art, LocalArt, tests::write},
 };
 use bevy::prelude::*;
 use oteryn_session::{
@@ -17,6 +24,7 @@ use std::sync::{
 };
 
 const HELMET: u32 = 42;
+const IMBUEMENTS: Art = Art::new("images/imbuing/imbuement-icons.png", 5248, 64);
 
 /// What `gameplay_transport/inspection.rs` of dispatch-items writes for a worn item with one
 /// imbuement of this many minutes.
@@ -54,6 +62,8 @@ fn colour(app: &mut App, readings: &[&str]) -> Option<Srgba> {
 fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult {
     scenario(|| {
         assert!(inspected(61).is_some(), "the inspection does not encode");
+        let pictures = tempfile::tempdir()?;
+        write(pictures.path(), IMBUEMENTS)?;
         for size in SIZES {
             let helmet = ItemEntry {
                 appearance_id: 266,
@@ -101,11 +111,13 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                     .then(|| inspected(served.load(Ordering::Relaxed)))
                     .flatten()
             });
+            live.client
+                .app
+                .insert_resource(LocalArt::at(pictures.path()));
             live.client.click("the imbuement tracker button", |app| {
                 toolbar(app, "tibia.imbuement_tracker")
             })?;
-            // The reference prints 1h01 where the client prints 1:01.
-            let over = ["1:01", "1h01"];
+            let over = ["1h01"];
             live.until("the time over an hour", |app| colour(app, &over).is_some())?;
             live.client.scroll_sidebar_to("the imbuement time", |app| {
                 text_where(app, |text| over.contains(&text))
@@ -115,6 +127,10 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                 yellow.red > 0.9 && yellow.green > 0.8 && yellow.blue < 0.5,
                 "61 minutes are yellow, not {yellow:?}"
             );
+
+            live.until("the picture of Basic Void", |app| {
+                probe::cells(app, IMBUEMENTS).contains(&probe::cell(49, 64))
+            })?;
 
             left.store(59, Ordering::Relaxed);
             live.until("the time under an hour", |app| {
@@ -134,7 +150,48 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                 sent.len() >= 2 && sent.iter().all(|payload| *payload == query),
                 "{sent:?}"
             );
+            keeps_its_place(&mut live.client.app)?;
         }
         Ok(())
     })
+}
+
+/// Draws the tracker again below another window of the sidebar: it does not jump to the top.
+fn keeps_its_place(app: &mut App) -> TestResult {
+    let window = |app: &mut App| {
+        let world = app.world_mut();
+        let found = (world.query::<(Entity, &Name, &ChildOf)>())
+            .iter(world)
+            .find(|(_, name, _)| name.as_str() == "imbuement_tracker.window")
+            .map(|(entity, _, parent)| (entity, parent.parent()))?;
+        let windows = world.get::<Children>(found.1)?;
+        let place = windows.iter().position(|window| window == found.0)?;
+        Some((found.0, found.1, place))
+    };
+    let (_, pane, _) = window(app).ok_or("the docked tracker")?;
+    let above = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .entity_mut(pane)
+        .insert_children(0, &[above]);
+    // The sidebar orders its windows in the same frame: the new window is not lost.
+    let (old, _, _) = window(app).ok_or("the docked tracker")?;
+    Live::play(app)
+        .ok_or("play")?
+        .link
+        .imbue_tracker_toggle_group(0);
+    app.update();
+    let (new, _, _) = window(app).ok_or("the tracker drawn while the sidebar is ordered")?;
+    assert_ne!(old, new, "the window was drawn again");
+    app.update();
+    let (old, _, place) = window(app).ok_or("the docked tracker")?;
+    assert!(place > 0);
+    Live::play(app)
+        .ok_or("play")?
+        .link
+        .imbue_tracker_toggle_group(0);
+    app.update();
+    let (new, _, again) = window(app).ok_or("the tracker drawn again")?;
+    assert_ne!(old, new, "the window was drawn again");
+    assert_eq!(again, place);
+    Ok(())
 }

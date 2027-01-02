@@ -814,6 +814,30 @@ def test_committed_donor_qualification_and_catalogue():
     )
 
 
+def test_quest_route_terrain_preserves_only_the_bound_item_pointer():
+    import quest_route_terrain
+
+    raw = quest_route_terrain.output()
+    check(
+        raw == (build_catalogue.ROOT / quest_route_terrain.SHARD).read_bytes(),
+        "quest terrain drift",
+    )
+    ground, border = json.loads(raw)["records"]
+    check(ground["ground_speed"]["value"] == 150, "quest ground speed")
+    check(
+        ground["provenance"]["item_pointer"]["key"] == "oteryn:item.tibia.i32689",
+        "ground binding",
+    )
+    check("item_pointer" not in border["provenance"], "appearance-only border")
+    for record in (ground, border):
+        check(not world_objects.validate_record(record), record["identity"])
+        altered = copy.deepcopy(record)
+        altered["walkable"]["value"] = False
+        check(
+            world_objects.validate_record(altered), "altered quest walkability accepted"
+        )
+
+
 def test_standalone_cli_validates_appearance_only_terrain():
     terrain = build_catalogue.ROOT / "content/world/terrain"
     with tempfile.TemporaryDirectory() as directory:

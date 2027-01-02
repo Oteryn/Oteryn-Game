@@ -808,6 +808,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
         }
         drop(sequence);
+        if matches!(result, QuestTransitionOutcome::Committed(_)) {
+            self.apply_use_damage(actor, command, &callback.magic_effects)
+                .await;
+        }
         drop(permit);
         let disposition = if matches!(
             result,

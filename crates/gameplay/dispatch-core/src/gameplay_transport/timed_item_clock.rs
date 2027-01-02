@@ -138,9 +138,26 @@ impl ItemClock {
             self.pending_until_ms.clone(),
         ))
     }
+
+    /// How long this worn item still lasts.
+    fn time_left(&self, now_ms: u64) -> Option<u64> {
+        let deadline = self.deadline_ms.filter(|_| !self.retired)?;
+        Some(deadline.saturating_sub(now_ms))
+    }
 }
 
 impl super::AdmissionOwners<'_, '_, '_> {
+    /// The time left of an item that `session` wears. The store has it only since the last save.
+    /// `None` also while a checkpoint has the clocks: a look does not wait for one.
+    pub fn worn_time_left(&self, session: GameSessionId, item: [u8; 16]) -> Option<u64> {
+        let clocks = self.states.timed_items.sessions.try_lock().ok()?;
+        clocks
+            .get(&session)?
+            .items
+            .get(&item)?
+            .time_left(clock_ms(self))
+    }
+
     pub async fn transfer_activity_equipment_clocks(
         &self,
         destination: &Self,
@@ -261,4 +278,17 @@ impl super::AdmissionOwners<'_, '_, '_> {
             .collect();
         Some(wear)
     }
+}
+
+#[test]
+fn a_worn_item_lasts_until_its_deadline() {
+    let mut worn = ItemClock {
+        deadline_ms: Some(1_200_000),
+        ..ItemClock::default()
+    };
+    assert_eq!(worn.time_left(1_000), Some(1_199_000));
+    assert_eq!(worn.time_left(1_200_001), Some(0));
+    worn.retired = true;
+    assert_eq!(worn.time_left(1_000), None);
+    assert_eq!(ItemClock::default().time_left(0), None);
 }

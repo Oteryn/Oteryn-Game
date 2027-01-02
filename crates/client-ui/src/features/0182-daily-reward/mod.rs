@@ -21,7 +21,7 @@ pub use returner::{ReturnerOffer, ReturnerRewardPanel};
 
 #[path = "state/details.rs"]
 mod details;
-pub use details::{apply_details, details_text};
+pub use details::{apply_details, details_text, reset_date};
 
 #[path = "state/returner_wire.rs"]
 mod returner_wire;

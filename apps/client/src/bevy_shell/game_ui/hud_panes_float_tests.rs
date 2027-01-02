@@ -27,7 +27,18 @@ fn floating_app(name: &str) -> Result<App, Box<dyn std::error::Error>> {
         }
     }
     app.update();
-    app.update();
+    // The minimap's float button shows only while the mouse is over the minimap.
+    let panels = app
+        .world_mut()
+        .query_filtered::<Entity, With<bevy::picking::hover::Hovered>>()
+        .iter(app.world())
+        .collect::<Vec<_>>();
+    for panel in panels {
+        app.world_mut()
+            .entity_mut(panel)
+            .insert(bevy::picking::hover::Hovered(true));
+    }
+    settle(&mut app);
     Ok(app)
 }
 fn settle(app: &mut App) {
@@ -115,7 +126,7 @@ fn the_minimap_floats_as_a_window_resizable_from_every_edge_with_its_own_zoom() 
     settle(&mut app);
     assert_eq!(
         app.world().get::<Node>(viewport).ok_or("viewport")?.width,
-        px(115. * 1.5)
+        px(108. * 1.5)
     );
     let mut layouts = app.world_mut().resource_mut::<WindowLayouts>();
     let layout = layouts.0.get_mut("minimap").ok_or("layout")?;
@@ -135,9 +146,29 @@ fn the_minimap_floats_as_a_window_resizable_from_every_edge_with_its_own_zoom() 
     );
     assert_eq!(
         app.world().get::<Node>(viewport).ok_or("viewport")?.width,
-        px(115.),
+        px(108.),
         "the docked minimap is not zoomed"
     );
+    Ok(())
+}
+
+#[test]
+fn the_minimap_docks_back_below_a_part_that_came_before_it() -> TestResult {
+    let mut app = floating_app("float-order")?;
+    let region = app
+        .world()
+        .resource::<super::super::super::GameRegions>()
+        .minimap;
+    let home = parent(&app, region).ok_or("home")?;
+    let bars = app.world_mut().spawn(Node::default()).id();
+    app.world_mut().entity_mut(home).insert_children(0, &[bars]);
+    let place = index_in(&app, home, region);
+    let toggle = entity_with::<float::FloatToggle>(&mut app, |toggle| toggle.0 == float::MINIMAP)?;
+    for docked in [None, place] {
+        activate(&mut app, toggle);
+        settle(&mut app);
+        assert_eq!(index_in(&app, home, region), docked);
+    }
     Ok(())
 }
 
@@ -374,8 +405,10 @@ fn sidebar_toggles_raised_bosstiary_closed() -> TestResult {
             .as_ref()
             .map(|play| play.link.analyser_panel().kills)
     };
-    activate(&mut app, reset);
     assert_eq!(kills(&app), Some(23));
+    // The sidebar works beside the open bestiary.
+    activate(&mut app, reset);
+    assert_eq!(kills(&app), Some(0));
     activate(&mut app, button);
     settle(&mut app);
     assert!(!open(&app));
@@ -392,8 +425,6 @@ fn sidebar_toggles_raised_bosstiary_closed() -> TestResult {
         .ok_or("bestiary close")?;
     activate(&mut app, close);
     assert!(front(&app).is_none());
-    activate(&mut app, reset);
-    assert_eq!(kills(&app), Some(0));
     Ok(())
 }
 
@@ -434,5 +465,28 @@ fn a_closed_floating_module_leaves_window_layouts_unchanged_on_idle_frames() -> 
         before,
         "nothing moved on the idle frames"
     );
+    Ok(())
+}
+
+/// "Lock position" holds the whole window: its caption is no handle for either mouse button.
+#[test]
+fn a_locked_floating_module_has_no_drag_target() -> TestResult {
+    use crate::bevy_shell::window_drag::DraggableDialog;
+    let mut app = floating_app("float-lock")?;
+    let float = entity_with::<TitleButton>(&mut app, |button| {
+        *button == TitleButton::Float(Widget::Skills)
+    })?;
+    activate(&mut app, float);
+    settle(&mut app);
+    let root = float_root(&mut app, Widget::Skills.window_id())?;
+    for locked in [true, false] {
+        app.world_mut()
+            .resource_mut::<SidebarWidgets>()
+            .entry_mut(Widget::Skills)
+            .ok_or("skills")?
+            .locked = locked;
+        settle(&mut app);
+        assert_eq!(app.world().get::<DraggableDialog>(root).is_none(), locked);
+    }
     Ok(())
 }

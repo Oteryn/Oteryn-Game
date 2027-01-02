@@ -37,6 +37,7 @@ fn offer_inserts_capability_67_in_order_only_when_available() {
 fn reply_names_a_fee_only_for_a_completed_remove() {
     let reply = |outcome, fee_gold| {
         wire::encode_charm_progression_reply(&CharmProgressionReply {
+            totals: None,
             outcome,
             fee_gold,
             bestiary: Vec::new(),

@@ -242,9 +242,9 @@ async fn reload(
     Ok(())
 }
 
-fn remove_field(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> TestResult {
+pub(super) fn remove_field(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> TestResult {
     use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
-    let map = owner.bundle_map().ok_or("ruby cave map")?;
+    let map = owner.bundle_map().ok_or("covered reward map")?;
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())

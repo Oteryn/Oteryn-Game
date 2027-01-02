@@ -134,7 +134,8 @@ async fn replay(action: ActionTrace, recorded: &str) -> TestResult {
                 .world_context(door, &link)
                 .ok_or("recorded door context")?;
             assert!(view.world_context_choose(&link, &menu, Action::Use));
-            assert!(view.world_context(door, &link).is_none());
+            // A second click may go out before the answer, so the door keeps its menu.
+            assert_eq!(view.world_context(door, &link), Some(menu));
             wire::world_object::COMMAND_TYPE_USE_INTENT
         }
         ActionTrace::Move => {
@@ -169,7 +170,7 @@ async fn replay(action: ActionTrace, recorded: &str) -> TestResult {
                 link.world_context_feedback().as_deref(),
                 Some("Waiting for server")
             );
-            assert!(view.world_context(door, &link).is_none());
+            assert!(view.world_context(door, &link).is_some());
         }
         ActionTrace::Move => assert!(link.item_movement().pending),
     }

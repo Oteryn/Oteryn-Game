@@ -2370,11 +2370,12 @@ async fn quick_loot_destination_management(
     let (replies, _) =
         super::parameter_spell_fixtures::exchange(owner, admitted, &commands, false, false).await?;
     assert_eq!(replies.len(), commands.len());
-    for ((kind, _), (status, _)) in commands.iter().zip(&replies) {
+    for ((kind, _), (status, payload)) in commands.iter().zip(&replies) {
         assert_eq!(
             *status,
             CommandStatus::Accepted,
-            "quick-loot command {kind}"
+            "quick-loot command {kind}: {:?}",
+            oteryn_protocol_oteryn::quick_loot::decode_quick_loot_refusal(payload)
         );
     }
     let first = decode_quick_loot_destinations(&replies[1].1).map_err(debug)?;
@@ -2390,6 +2391,18 @@ async fn quick_loot_destination_management(
     assert_eq!(after.obtain.len(), 1);
     assert_eq!(after.obtain[0].category, Some(QuickLootCategory::Gold));
     assert_eq!(after.obtain[0].recipient_id, Some(id(71)));
+    // No item handle or client-supplied UUID is needed to find a saved bag.
+    for (obtain, category, expected) in [
+        (false, 0, Some(id(71))),
+        (false, QuickLootCategory::Boots as u8, None),
+        (true, QuickLootCategory::Gold as u8, Some(id(71))),
+        (true, 0, None),
+    ] {
+        assert_eq!(
+            owner.quick_loot_bag(*admitted, obtain, category).await,
+            expected
+        );
+    }
     let distribution = decode_quick_loot_result(&replies[5].1).map_err(debug)?;
     assert!(distribution.items.contains(&QuickLootItemResult {
         item: coin,

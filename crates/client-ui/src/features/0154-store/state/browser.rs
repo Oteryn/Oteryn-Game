@@ -40,6 +40,11 @@ enum Choice {
 }
 
 impl Browser {
+    /// The browser as it is shown: a lookup on its way changes nothing of it.
+    pub fn without_pending(mut self) -> Self {
+        self.pending = None;
+        self
+    }
     /// The filter that issued the displayed page's opaque cursors.
     pub fn page_filter(&self) -> (bool, &str, &str, u8) {
         if let Some((recent, query)) = &self.page_query {
@@ -123,6 +128,7 @@ pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCat
         .offers
         .into_iter()
         .map(|offer| b::Product {
+            details: None,
             category: BLESSINGS_CATEGORY.into(),
             revision: catalogue.catalog_revision.clone(),
             offer,
@@ -228,7 +234,7 @@ fn browse_page(
     let payload = match query.encode() {
         Ok(payload) => payload,
         Err(_) => {
-            panel.feedback = Some("Search must fit within 128 UTF-8 bytes".into());
+            panel.feedback = Some("Search must fit within 128 characters".into());
             return None;
         }
     };
@@ -307,12 +313,16 @@ pub fn reload_page(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     Some(command)
 }
 
-/// Ask for the Character Name Change offer by its stable key; it can sit on any page.
-pub fn open_name_change(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
-    let command = browse(panel, "featured", store::CHARACTER_NAME_CHANGE_OFFER, 0, 0)?;
+/// Open an offer among its category by its stable key; it can sit on any page of the category.
+pub fn open_offer(
+    panel: &mut StorePanel,
+    category: &str,
+    offer: &str,
+) -> Option<ServerMechanicCommand> {
+    let command = browse(panel, category, offer, 0, 0)?;
     if let Some(pending) = &mut panel.browser.pending {
         pending.choice = Choice::Offer {
-            key: store::CHARACTER_NAME_CHANGE_OFFER.into(),
+            key: offer.into(),
             tokens: false,
         };
     }

@@ -55,7 +55,8 @@ fn follow_in_the_menu_of_a_player_row_follows_that_player() -> TestResult {
     })
 }
 
-/// Whether the row of `target` draws the red frame of the attacked creature.
+/// Whether the row of `target` draws the red frame of the attacked creature, which is lighter
+/// under the pointer (`CreatureButtonColors.onTargeted`).
 fn framed(app: &mut App, target: EntityRef) -> bool {
     let row = attack_control(app, target);
     let world = app.world_mut();
@@ -63,7 +64,10 @@ fn framed(app: &mut App, target: EntityRef) -> bool {
         .query_filtered::<(&ChildOf, &BorderColor), With<battle::TargetFrame>>()
         .iter(world)
         .any(|(parent, border)| {
-            Some(parent.parent()) == row && *border == BorderColor::all(Color::srgb_u8(220, 40, 40))
+            Some(parent.parent()) == row
+                && [(255, 0, 0), (255, 136, 136)]
+                    .iter()
+                    .any(|(r, g, b)| *border == BorderColor::all(Color::srgb_u8(*r, *g, *b)))
         })
 }
 
@@ -76,7 +80,7 @@ fn stop_button(app: &mut App) -> Option<Entity> {
 }
 
 #[test]
-fn stop_button_cancels_the_attack_and_the_server_clears_the_red_frame() -> TestResult {
+fn stop_button_cancels_the_attack_and_clears_the_red_frame_at_once() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = meet(EntityKind::Creature, size)?;
@@ -94,10 +98,7 @@ fn stop_button_cancels_the_attack_and_the_server_clears_the_red_frame() -> TestR
             client.command("stop", |command| {
                 matches!(command, PlayCommand::Battle(CombatCommand::Stop)).then_some(())
             })?;
-            assert!(
-                framed(&mut client.app, WANTED),
-                "the target stays until the server ends the attack"
-            );
+            client.wait("the frame to go with the click", |app| !framed(app, WANTED))?;
             client.outbox.bevy_hud_fixture(
                 &[
                     actor(EntityKind::Creature, NEAR, "Near", [101, 100]),
@@ -124,5 +125,47 @@ fn enter_on_a_focused_battle_row_attacks_and_leaves_the_chat_off() -> TestResult
         })?;
         assert_eq!(target, WANTED);
         client.enter_opens_chat()
+    })
+}
+
+#[test]
+fn space_on_a_focused_battle_row_attacks_it_and_runs_no_hotkey() -> TestResult {
+    use crate::{
+        bevy_shell::click_harness::player_keys::PlayerKey,
+        play::{CustomAction, SpecialAction},
+    };
+    scenario(|| {
+        let mut client = meet(EntityKind::Creature, SIZES[0])?;
+        {
+            let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+            let mut preferences = owner.settings.preferences.clone();
+            preferences.assign_custom_hotkey(
+                "SPACE",
+                CustomAction::Special {
+                    action: SpecialAction::AttackNext,
+                },
+            )?;
+            owner.settings.apply(preferences);
+        }
+        client
+            .link()?
+            .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
+        client.wait("the second battle row", |app| {
+            attack_control(app, WANTED).is_some()
+        })?;
+        let row = attack_control(&mut client.app, WANTED).ok_or("row")?;
+        client
+            .app
+            .world_mut()
+            .resource_mut::<bevy::input_focus::InputFocus>()
+            .set(row, bevy::input_focus::FocusCause::Navigated);
+        client.drain();
+        client.player_key(PlayerKey::SPACE)?;
+        let target = client.command("attack", |command| match command {
+            PlayCommand::Battle(CombatCommand::Attack(target)) => Some(target),
+            _ => None,
+        })?;
+        assert_eq!(target, WANTED, "the hotkey attacked the next creature");
+        Ok(())
     })
 }

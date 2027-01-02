@@ -81,10 +81,31 @@ impl LiveShop {
             .filter(|quote| {
                 !self.options.only_owned
                     || quote.side == NpcTradeSide::Buy
-                    || self.sale_owned(quote.item) > 0
+                    || self.quote_sale_owned(*quote) > 0
             })
             .collect()
     }
+    pub fn quote_sale_owned(&self, quote: Quote) -> u64 {
+        let nested = self.nested_units(quote);
+        let worn = self.sale_owned(quote.item) - self.backpack_owned(quote.item);
+        worn + self.stock(quote.item, nested)
+    }
+    /// What an ordinary sale of these goods takes from, closed bags included.
+    pub fn quote_stock(&self, quote: Quote) -> u64 {
+        self.stock(quote.item, self.nested_units(quote))
+    }
+    /// What the server counted in the bags inside the backpack; an old server tells nothing.
+    pub fn nested_units(&self, quote: Quote) -> u32 {
+        self.quote_index(quote)
+            .and_then(|i| self.window.details.get(i))
+            .map_or(0, |row| row.nested_sell_units)
+    }
+    /// The bags that are open here are in the server's count too, so they count once.
+    fn stock(&self, item: u32, nested: u32) -> u64 {
+        self.backpack_owned(item)
+            .max(self.owned(item) + u64::from(nested))
+    }
+
     pub fn owned(&self, item: u32) -> u64 {
         self.inventory.as_ref().map_or(0, |inventory| {
             inventory
@@ -137,7 +158,7 @@ impl LiveShop {
                 || "unknown".into(),
                 |_| {
                     if quote.side == NpcTradeSide::Sell {
-                        self.sale_owned(quote.item)
+                        self.quote_sale_owned(quote)
                     } else {
                         self.owned(quote.item)
                     }
@@ -151,12 +172,8 @@ impl LiveShop {
         use npc_service::NPC_SHOPPING_BAG_PRICE;
         let units = u64::from(quote.count) * u64::from(amount);
         let price = u64::from(quote.price) * u64::from(amount);
-        if self.packs_purchase(quote.side) && units != 0 {
-            let bags = self
-                .quote_index(quote)
-                .and_then(|index| self.window.details.get(index))
-                .and_then(|detail| detail.packed)
-                .map_or(1, |packed| packed.bags(units));
+        let bags = self.purchase_bags(quote, amount);
+        if bags != 0 {
             let fee = bags * NPC_SHOPPING_BAG_PRICE;
             lfmt!(
                 "{} items; {} gold (bags: {}, fee: {} gold)",
@@ -226,11 +243,11 @@ impl LiveShop {
             return None;
         }
         if !self.valid_amount(quote, amount) {
-            self.feedback = tr!("Amount exceeds this offer's server limit").into();
+            self.feedback = tr!("Sorry, not possible.").into();
             return None;
         }
         if !self.can_trade(quote, amount) {
-            self.feedback = "No free backpack slot in the current view; enable Ignore capacity to ask the server".into();
+            self.feedback = tr!("You do not have enough capacity.").into();
             return None;
         }
         let index = self.quote_index(quote)?;
@@ -248,7 +265,7 @@ impl LiveShop {
         self.pending = true;
         self.purchase = (self.attribution_selected && quote.side == NpcTradeSide::Buy)
             .then(|| Purchase::new(quote.npc, self.units_text(quote, amount)));
-        self.feedback = tr!("Trade pending").into();
+        self.feedback.clear();
         Some(intent)
     }
     pub fn finish_trade(&mut self) {
@@ -262,32 +279,10 @@ impl LiveShop {
         }
         self.finish_trade();
         self.feedback = match result {
-            NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
-                crate::npc_dialogue::intent_feedback(result).into()
+            NpcIntentDisposition::Stale => {
+                tr!("The shop quote changed. Check the new price before trading").into()
             }
-            NpcIntentDisposition::Stale => format!(
-                "{}\n{}",
-                tr!("NPC shop refused: stale catalogue or price"),
-                tr!("The shop quote changed. Check the new price before trading")
-            ),
-            NpcIntentDisposition::InsufficientCapacity => {
-                tr!("Trade refused: insufficient backpack space or carrying capacity").into()
-            }
-            _ => {
-                let reason = match result {
-                    NpcIntentDisposition::NotInRange => tr!("NPC shop refused: not in range"),
-                    NpcIntentDisposition::NoConversation => {
-                        tr!("NPC shop refused: no open conversation")
-                    }
-                    NpcIntentDisposition::RateLimited => tr!("NPC shop refused: rate limited"),
-                    _ => tr!("NPC shop request rejected"),
-                };
-                let guidance = lfmt!(
-                    "Trade refused: {}",
-                    crate::npc_dialogue::intent_feedback(result)
-                );
-                format!("{reason}\n{guidance}")
-            }
+            _ => crate::npc_dialogue::intent_feedback(result).into(),
         };
     }
     pub fn text(&self) -> String {
@@ -296,7 +291,7 @@ impl LiveShop {
         } else if self.window.open.is_none() {
             tr!("No open shop. Talk to an NPC and ask for trade.")
         } else {
-            tr!("Live NPC buy/sell quotes")
+            ""
         };
         let gold = if !self.resources_selected {
             tr!("Gold balance: unavailable (capability not selected)").into()

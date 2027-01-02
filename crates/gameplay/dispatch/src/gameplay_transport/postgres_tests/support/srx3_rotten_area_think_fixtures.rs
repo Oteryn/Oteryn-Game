@@ -256,6 +256,16 @@ async fn assert_global_charge_interval(
 
 // Historical balances are prerequisites of the native boss fixture, like the
 // imported access flag. Production charge grants use the station and think cases.
+pub(super) async fn import_area_charges(h: &Harness, boss: &str) -> TestResult {
+    let mut prior = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *prior)
+        .await?;
+    import_balances(&mut prior, boss).await?;
+    prior.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn import_balances(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     creature: &str,

@@ -27,6 +27,20 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         request: &ConsumeTransformRequest,
         permit: &SpellLanePermit,
     ) -> Result<Option<UseOutcome>, ()> {
+        self.use_ground_event_item_at(actor, command, intent, request, permit, None)
+            .await
+    }
+
+    #[allow(clippy::result_unit_err)]
+    pub async fn use_ground_event_item_at(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        request: &ConsumeTransformRequest,
+        permit: &SpellLanePermit,
+        origin: Option<crate::map::overlay::TilePos>,
+    ) -> Result<Option<UseOutcome>, ()> {
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -44,10 +58,19 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         else {
             return Ok(None);
         };
+        if let Some(pos) = origin {
+            let at = source.position();
+            if (at.x, at.y, at.floor) != (i32::from(pos.x), i32::from(pos.y), -i16::from(pos.floor))
+            {
+                return Ok(Some(outcome(UseDisposition::StaleState)));
+            }
+        }
         let crystal = source.definition().production_key
             == crate::durability::consume_transform::CRYSTAL_PACKAGE;
         let watch = is_watch(&source.definition().production_key);
-        if !watch
+        let food = novelty_items::ground_food(native, source.definition()).is_some();
+        if !food
+            && !watch
             && !crystal
             && !novelty_items::is_ground_action(&source.definition().production_key)
         {
@@ -88,6 +111,27 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 Ok(context) => context,
                 Err(_) => return Ok(Some(outcome(UseDisposition::TargetIllegal))),
             };
+            if food {
+                if context.in_house() {
+                    return Ok(Some(outcome(UseDisposition::TargetIllegal)));
+                }
+                let Some(policy) =
+                    native.item_policy(&definition.production_key, &definition.revision_ref)
+                else {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                };
+                if !states
+                    .get(&runtime, actor, command.game_session_id)
+                    .is_some_and(|state| {
+                        crate::gameplay_transport::item_use::requirements_met(
+                            &policy.record().semantics.use_requirements,
+                            state.character_facts(),
+                        )
+                    })
+                {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+            }
             if watch {
                 return self
                     .host

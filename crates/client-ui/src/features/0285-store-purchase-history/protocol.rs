@@ -15,9 +15,11 @@ pub fn request(panel: &mut Panel, next: bool) -> Option<ServerMechanicCommand> {
     } else {
         String::new()
     };
-    let payload = encode_history_request(&StoreHistoryRequest {
-        page_cursor: cursor,
-    })
+    let payload = oteryn_client_runtime::discovery::store::encode_purchase_history_request(
+        &StoreHistoryRequest {
+            page_cursor: cursor,
+        },
+    )
     .ok()?;
     panel.pending = true;
     panel.feedback = tr!("Waiting for the server").into();

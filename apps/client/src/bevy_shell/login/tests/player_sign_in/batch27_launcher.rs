@@ -12,7 +12,7 @@ const RETRY: &str = "Ponów logowanie";
 const REASON: &str = "Browser sign-in failed or expired.";
 
 /// Gives the window the content that it has after `--start-login`, and starts the sign-in.
-fn start_from_the_launcher(client: &mut Client) -> TestResult {
+pub(super) fn start_from_the_launcher(client: &mut Client) -> TestResult {
     let world = client.app.world_mut();
     let dialog = world
         .query_filtered::<Entity, With<LoginDialog>>()

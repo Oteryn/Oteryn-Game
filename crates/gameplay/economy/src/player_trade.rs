@@ -15,6 +15,8 @@ pub enum Refusal {
     Stale,
     TooFar,
     NotTradeable,
+    /// The offered container holds more than [`REFERENCE_ITEM_LIMIT`] items.
+    TooManyItems,
     NoRoom,
     Overweight,
     UnknownWeight,

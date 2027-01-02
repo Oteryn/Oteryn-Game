@@ -15,6 +15,7 @@ fn dark_knowledge_ground_pickup_once_postgres() -> TestResult {
         "oteryn:quest.the_secret_library_quest",
         vec![(32751, 32683)],
         async move |j| {
+            let entry = j.position().await?;
             let at = Position {
                 x: 32751,
                 y: 32683,
@@ -47,7 +48,10 @@ fn dark_knowledge_ground_pickup_once_postgres() -> TestResult {
                 move_item(&j.owner, actor, fence, 6502, body, LoopTarget::MainBackpack).await,
                 LoopMoveResult::Committed
             );
+            // The Dark Knowledge room prohibits logout. Return to the pinned world entry.
+            j.seat(entry).await?;
             j.reconnect().await?;
+            assert_eq!(j.position().await?, entry);
             assert_eq!(
                 j.inventory()
                     .await?

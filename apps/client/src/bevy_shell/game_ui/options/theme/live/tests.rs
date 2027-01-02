@@ -10,6 +10,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// The login screen and the character picker with sample data, without a window.
 fn entry_screens() -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
+    owner.settings.preferences.miscellaneous.interface_theme = InterfaceTheme::Oteryn;
     preview_selection::open(&mut owner);
     let mut app = App::new();
     app.add_plugins((

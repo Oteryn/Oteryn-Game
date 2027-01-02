@@ -1,10 +1,8 @@
 #[cfg(bevy_shell)]
 #[test]
 fn mechanics_shortcut_opens_character_effects()
--> Result<(), crate::play::feature_0276_condition_status::protocol::test_support::Error> {
-    use crate::play::feature_0276_condition_status::protocol::test_support::{
-        StatusWindowTest, scenario,
-    };
+-> Result<(), crate::window_tests::status_support::Error> {
+    use crate::window_tests::status_support::{StatusWindowTest, scenario};
     use oteryn_session::{
         CommandStatus,
         condition_status::ConditionStatus,
@@ -14,8 +12,8 @@ fn mechanics_shortcut_opens_character_effects()
     scenario(|| {
         let mut fixture = StatusWindowTest::new(384, false)?;
         fixture.press(24)?;
-        assert!(StatusWindowTest::shows(
-            &mut fixture.app,
+        assert!(StatusWindowTest::tells(
+            &fixture.app,
             &["Character effects"]
         ));
         let status = MechanicsStatus {
@@ -46,15 +44,15 @@ fn mechanics_shortcut_opens_character_effects()
             &status.encode().ok_or("mechanics payload")?,
         )?;
         fixture.wait_for(|app| {
-            StatusWindowTest::shows(
+            StatusWindowTest::tells(
                 app,
                 &[
-                    "Dust: 75 / 100",
-                    "Twist of Fate: consumed",
-                    "Wealth Duplex: 5s (online time)",
+                    "Dust | 75 / 100",
+                    "Twist of Fate | consumed",
+                    "Wealth Duplex | 5s (online time)",
                     "Ariadne",
-                    "Damage reduction: 6%",
-                    "Protect Party: 3s",
+                    "Damage reduction | 6%",
+                    "Protect Party | 3s",
                 ],
             )
         })

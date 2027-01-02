@@ -153,6 +153,28 @@ fn badges_scenario() -> TestResult {
         assert!(h.root.account_badge_visibility(&authority,&h.node,stale,50,visibility::Request::Set { badge:Badge::TibiaLoyalistGrade1,public:false }).await.is_err(),"mismatched lease cannot edit visibility");
         let (_,current)=exchange(&owner,&mut admitted,15,badges,&query).await?;
         assert!(visibility::Reply::decode(&current).map_err(debug)?.hidden.is_empty());
+
+        use oteryn_protocol_oteryn::cyclopedia_character::guide;
+        let tab = COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB;
+        let query = guide::request(0).ok_or("guide query")?;
+        assert_eq!(exchange(&owner,&mut admitted,16,tab,&query).await?.0,CommandStatus::Rejected);
+        let caps = [OfferedCapability { id: 199, requires: &[] },
+            OfferedCapability {id: guide::CAPABILITY_GUIDE_PROGRESS_V1, requires: &[199]}];
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(&caps,&[199,807]).ok_or("guide selection")?;
+        for (ordinal,mark,expected) in [(17,0,0),(18,1,1),(19,1,1),(20,2,3),(21,0,3)] {
+            let request = guide::request(mark).ok_or("guide request")?;
+            let (status,bytes) = exchange(&owner,&mut admitted,ordinal,tab,&request).await?;
+            assert_eq!(status,CommandStatus::Accepted);
+            let progress = guide::Progress::decode(&bytes).ok_or("guide progress")?;
+            assert_eq!(progress.read,expected);
+            assert_eq!(progress.unlocked,0xcf);
+        }
+        let locked = guide::request(1<<4).ok_or("locked article")?;
+        assert_eq!(exchange(&owner,&mut admitted,22,tab,&locked).await?.0,CommandStatus::Rejected);
+        assert!(h.root.character_guide_progress(&authority,&h.node,stale,guide::ALL,4).await.is_err());
+        let masks: Vec<i32> = sqlx::query_scalar("SELECT read_mask FROM game_character_guide_progress")
+            .fetch_all(&h.pool).await?;
+        assert_eq!(masks,vec![3]);
         drop(owner);
         drop(authority);
         drop(seal);

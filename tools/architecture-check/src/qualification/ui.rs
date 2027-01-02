@@ -5,7 +5,16 @@ use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{Expr, FnArg, Local, Pat, Signature, Type};
 
-const UI: &str = "apps/client/src/bevy_shell/game_ui";
+const UI: &[&str] = &[
+    "apps/client/src/bevy_shell/game_ui",
+    "crates/client-kit/src/bevy_shell/game_ui",
+    "crates/client-character/src/bevy_shell/game_ui",
+    "crates/client-cyclopedia/src/bevy_shell/game_ui",
+    "crates/client-hud/src/bevy_shell/game_ui",
+    "crates/client-items/src/bevy_shell/game_ui",
+    "crates/client-options/src/bevy_shell/game_ui",
+    "crates/client-trade/src/bevy_shell/game_ui",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Receiver {
@@ -155,7 +164,12 @@ impl<'ast> Visit<'ast> for InsertScan {
 
 fn insert_sites(root: &Path) -> Result<BTreeSet<Site>, String> {
     let mut sources = Vec::new();
-    collect_rust_sources(root, &root.join(UI), &mut sources)?;
+    for tree in UI {
+        let tree = root.join(tree);
+        if tree.is_dir() {
+            collect_rust_sources(root, &tree, &mut sources)?;
+        }
+    }
     let mut sites = BTreeSet::new();
     for (path, source) in sources {
         let file = syn::parse_file(&source).map_err(|error| format!("{path}: {error}"))?;

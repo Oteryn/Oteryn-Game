@@ -2728,6 +2728,9 @@
           "set": 1
         }
       ],
+      "required_claims": [
+        "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment"
+      ],
       "take": [],
       "give": null,
       "outfit": null,
@@ -2752,9 +2755,6 @@
             "minimum": 1
           }
         }
-      ],
-      "required_claims": [
-        "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment"
       ]
     },
     {

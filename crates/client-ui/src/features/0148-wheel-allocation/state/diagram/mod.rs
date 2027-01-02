@@ -117,6 +117,33 @@ pub fn apply(p: &mut WheelPanel, c: &FeatureCommand, r: &GatedCommandResult) {
     p.diagram.reply = reply;
     p.diagram.feedback.clear();
 }
+/// The slices that a chain of full slices opens, whatever their own points and minimum are.
+pub fn open(reply: &wire::Reply, points: &[u16; 36]) -> [bool; 36] {
+    let mut open = [false; 36];
+    loop {
+        let mut changed = false;
+        for (index, node) in reply.nodes.iter().enumerate().take(36) {
+            if !open[index]
+                && (node.unlock_from.is_empty()
+                    || node.unlock_from.iter().any(|from| {
+                        let from = usize::from(*from);
+                        from < 36
+                            && open[from]
+                            && reply
+                                .nodes
+                                .get(from)
+                                .is_some_and(|node| points[from] == node.capacity)
+                    }))
+            {
+                open[index] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return open;
+        }
+    }
+}
 pub fn slot(p: &mut WheelPanel, nonce: u64, index: usize) -> bool {
     if index >= 36 || metadata(p).is_none_or(|r| r.request.nonce != nonce) {
         return false;
@@ -126,7 +153,6 @@ pub fn slot(p: &mut WheelPanel, nonce: u64, index: usize) -> bool {
 }
 pub fn points(p: &mut WheelPanel, value: u16) -> bool {
     if !p.ready()
-        || p.diagram.pending.is_some()
         || p.gems.review.is_some()
         || p.gems.pending.is_some()
         || metadata(p)
@@ -140,12 +166,7 @@ pub fn points(p: &mut WheelPanel, value: u16) -> bool {
     true
 }
 pub fn reset_draft(p: &mut WheelPanel) -> bool {
-    if !p.ready()
-        || p.diagram.pending.is_some()
-        || p.gems.review.is_some()
-        || p.gems.pending.is_some()
-        || metadata(p).is_none()
-    {
+    if !p.ready() || p.gems.review.is_some() || p.gems.pending.is_some() || metadata(p).is_none() {
         return false;
     }
     p.vessels = p.confirmed_vessels().unwrap_or([None; 4]);

@@ -1489,7 +1489,12 @@ pub(super) async fn sell_offer(
         assert_eq!(panel.rows.len(), 1);
         let row = &panel.rows[0];
         assert_eq!((row.offer, row.state), (offer, 2));
-        assert_eq!(row_text(row), format!("Item {definition} · sell · amount 1 · price 1 · total 1"));
+        let occurred: i64 = sqlx::query_scalar(
+            "SELECT occurred_at_us FROM game_market_history WHERE offer_id=encode($1,'hex')::uuid",
+        ).bind(offer.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(row.occurred_at_us, Some(occurred));
+        let date = oteryn_client_ui::house::format_ownership_date(occurred / 1000);
+        assert_eq!(row_text(row), format!("Item {definition} · sell · amount 1 · price 1 · total 1 · {date}"));
 
         panel.selected_offer = Some(offer);
         let cancel = request(&mut panel, Intent::CancelOffer).ok_or("closed offer cancellation")?;

@@ -1,3 +1,4 @@
+use crate::bevy_shell::hints::Hint;
 use crate::bevy_shell::owner::HostOwner;
 use bevy::prelude::*;
 use oteryn_client_ui::{
@@ -10,6 +11,8 @@ mod batch14_resting;
 mod pictures;
 #[path = "tests/session.rs"]
 mod session;
+#[path = "tests/shrink.rs"]
+mod shrink;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -94,13 +97,18 @@ fn status_icons_show_only_active_in_order() -> TestResult {
     )?;
     app.update();
     // Tibia strip conditions come first in state-bit order, the rest in catalogue order.
-    assert_eq!(keys(&mut app)?, ["Poison", "Haste", "Agony", "Skill bonus"]);
-    // The row is centred under the status bar over the game window.
+    assert_eq!(keys(&mut app)?, ["Poison", "Haste", "Skill bonus", "Agony"]);
+    // The box of the row is centred under the status bar over the game window.
     let status_row = row(&mut app)?;
-    let parent = app
+    let sunken = app
         .world()
         .get::<ChildOf>(status_row)
         .ok_or("row parent")?
+        .parent();
+    let parent = app
+        .world()
+        .get::<ChildOf>(sunken)
+        .ok_or("box parent")?
         .parent();
     assert_eq!(
         app.world()
@@ -119,6 +127,44 @@ fn status_icons_show_only_active_in_order() -> TestResult {
             .display,
         Display::None
     );
+    Ok(())
+}
+
+#[test]
+fn the_states_stand_below_the_equipment_in_a_box_that_stays() -> TestResult {
+    let (mut app, _commands, _outbox) = super::super::tests::app()?;
+    let boxes = |app: &mut App| {
+        app.world_mut()
+            .query::<(&Name, &Node, &Children)>()
+            .iter(app.world())
+            .filter(|(name, ..)| name.as_str() == "States bar")
+            .map(|(_, node, children)| {
+                let row = children.first().copied();
+                (node.display, node.position_type, row)
+            })
+            .collect::<Vec<_>>()
+    };
+    for shown in [0, 2] {
+        let active: &[(u8, u8)] = if shown == 0 { &[] } else { &[(1, 0), (13, 0)] };
+        publish(&app, conditions(active), default(), default(), default())?;
+        app.update();
+        let boxes = boxes(&mut app);
+        assert_eq!(boxes.len(), 2);
+        assert!(
+            boxes
+                .iter()
+                .any(|(_, place, _)| *place == PositionType::Absolute)
+        );
+        for (display, _, row) in boxes {
+            assert_ne!(display, Display::None);
+            let row = row.ok_or("no row")?;
+            let icons = app
+                .world()
+                .get::<Children>(row)
+                .map_or(0, |icons| icons.len());
+            assert_eq!(icons, shown);
+        }
+    }
     Ok(())
 }
 
@@ -141,7 +187,8 @@ fn art_keys(app: &mut App) -> Result<Vec<String>, Box<dyn std::error::Error>> {
 #[test]
 fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
     let (mut app, _commands, _outbox) = super::super::tests::app()?;
-    // Agony, Feared, Bleeding, Paralysed, Drunk, Poison, Mana Shield, Invisible.
+    // Agony, Feared, Bleeding, Paralysed, Drunk, Poison, Mana Shield, Attributes and Skill
+    // bonus, which are one state; Tibia has no picture for Invisible.
     publish(
         &app,
         conditions(&[
@@ -153,6 +200,8 @@ fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
             (1, 0),
             (17, 0),
             (9, 0),
+            (20, 0),
+            (19, 0),
         ]),
         default(),
         default(),
@@ -165,11 +214,11 @@ fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
             "Poison",
             "Drunk",
             "Paralysed",
+            "Attributes",
             "Bleeding",
             "Feared",
             "Mana Shield",
             "Agony",
-            "Invisible"
         ]
     );
     assert_eq!(
@@ -178,18 +227,18 @@ fn conditions_use_the_tibia_state_flag_cells_in_bit_order() -> TestResult {
             "player-state-flags-0",
             "player-state-flags-3",
             "player-state-flags-5",
+            "player-state-flags-12",
             "player-state-flags-15",
             "player-state-flags-20",
             "player-state-flags-26",
             "player-state-flags-27",
-            "condition-invisible"
         ]
     );
     Ok(())
 }
 
 #[test]
-fn status_icons_include_rest_and_battle_instinct() -> TestResult {
+fn status_icons_include_rest_but_no_state_that_tibia_has_no_picture_of() -> TestResult {
     let (mut app, _commands, _outbox) = super::super::tests::app()?;
     let rest = RestStatusPanel {
         selected: true,
@@ -227,16 +276,7 @@ fn status_icons_include_rest_and_battle_instinct() -> TestResult {
     };
     publish(&app, conditions(&[(1, 0)]), rest, battle, mechanics)?;
     app.update();
-    assert_eq!(
-        keys(&mut app)?,
-        [
-            "Poison",
-            "Resting Area",
-            "Hungry",
-            "Battle Instinct",
-            "wealth_duplex"
-        ]
-    );
+    assert_eq!(keys(&mut app)?, ["Poison", "Resting Area", "Hungry"]);
     publish(&app, conditions(&[]), default(), default(), default())?;
     app.update();
     assert!(keys(&mut app)?.is_empty());
@@ -285,7 +325,8 @@ fn status_icon_badge_only_above_one() -> TestResult {
             .filter(|(name, _)| name.as_str() == "Status count")
             .map(|(_, text)| text.0.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(badges, expected);
+        // The bar at the top and the box below the equipment show the same states.
+        assert_eq!(badges, expected.repeat(2));
     }
     Ok(())
 }
@@ -514,6 +555,17 @@ fn server_in_fight_flag_projects_and_clears_crossed_swords() -> TestResult {
         );
         app.update();
         assert_eq!(art_keys(&mut app)?, expected);
+        // The row of the option page switches it, as `statusiconbar.lua` does.
+        for visible in [false, true] {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            let mut preferences = play.view.preferences().clone();
+            preferences.set_condition_visible("In Fight", false, visible);
+            play.view.set_preferences(preferences)?;
+            app.update();
+            let shown = if visible { expected } else { &[][..] };
+            assert_eq!(art_keys(&mut app)?, shown);
+        }
     }
     Ok(())
 }
@@ -570,5 +622,197 @@ fn rest_icons_follow_the_rest_option() -> TestResult {
     }
     app.update();
     assert!(keys(&mut app)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_state_icon_tells_its_name_beside_the_pointer() -> TestResult {
+    use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    use oteryn_client_ui::localization::{Language, with_language};
+    scenario(|| {
+        for (language, text) in [
+            (Language::En, "You are poisoned"),
+            (Language::Pl, "Trucizna działa na ciebie"),
+        ] {
+            with_language(language, || -> TestResult {
+                let mut client = Client::new(SIZES[1], |owner, _| {
+                    owner.settings.preferences.tooltips_enabled = true;
+                    Ok(())
+                })?;
+                client.link()?.bevy_status_fixture(
+                    conditions(&[(1, 0), (13, 0)]),
+                    default(),
+                    default(),
+                    default(),
+                );
+                let icon = |name: &'static str| {
+                    move |app: &mut App| {
+                        let row = row(app).ok()?;
+                        let world = app.world();
+                        world.get::<Children>(row)?.iter().find(|icon| {
+                            world
+                                .get::<Name>(*icon)
+                                .is_some_and(|shown| shown.as_str() == name)
+                        })
+                    }
+                };
+                client.wait("the icons", |app| icon("Poison")(app).is_some())?;
+                assert_eq!(client.tooltip_of("the poison icon", icon("Poison"))?, text);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })
+}
+
+/// The icons over the map tell their name too, and a click on them still reaches the map.
+#[test]
+fn a_state_icon_over_the_map_tells_its_name_and_lets_clicks_through() -> TestResult {
+    use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            let mut preferences = owner.settings.preferences.clone();
+            preferences.tooltips_enabled = true;
+            preferences.player_hud_enabled = true;
+            preferences.conditions_hud_enabled = true;
+            preferences.resource_hud.conditions = true;
+            owner.settings.apply(preferences.clone());
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view
+                .set_preferences(preferences)
+                .map_err(|_| "the settings are refused")?;
+            Ok(())
+        })?;
+        client
+            .link()?
+            .bevy_status_fixture(conditions(&[(1, 0)]), default(), default(), default());
+        let icon = |app: &mut App| {
+            let strip = app
+                .world_mut()
+                .query_filtered::<Entity, With<super::HudConditions>>()
+                .iter(app.world())
+                .next()?;
+            app.world().get::<Children>(strip)?.iter().next()
+        };
+        client.wait("the icon over the map", |app| icon(app).is_some())?;
+        assert_eq!(
+            client.tooltip_of("the icon over the map", icon)?,
+            "You are poisoned"
+        );
+        let entity = icon(&mut client.app).ok_or("the icon")?;
+        let pickable = client.app.world().get::<Pickable>(entity);
+        assert!(pickable.is_some_and(|pickable| !pickable.should_block_lower));
+        Ok(())
+    })
+}
+
+/// Lost health asks for the conditions again. That took the turns of all the other states.
+#[test]
+fn a_long_fight_leaves_the_other_states_their_turns() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use std::time::Duration;
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(250),
+    ));
+    while commands.try_recv().is_ok() {}
+    let mut asked = Vec::new();
+    for health in (100..160).rev() {
+        outbox.bevy_hud_fixture(
+            &[],
+            Some(oteryn_session::ActorVitals {
+                health,
+                max_health: 200,
+                ..default()
+            }),
+        );
+        // Every read is answered at once.
+        publish(
+            &app,
+            ConditionStatusPanel {
+                selected: true,
+                ..default()
+            },
+            RestStatusPanel {
+                selected: true,
+                ..default()
+            },
+            BattleInstinctStatusPanel {
+                selected: true,
+                ..default()
+            },
+            MechanicsStatusPanel {
+                selected: true,
+                ..default()
+            },
+        )?;
+        app.update();
+        while let Ok(command) = commands.try_recv() {
+            if let PlayCommand::Feature(feature) = command {
+                asked.push(feature.kind);
+            }
+        }
+    }
+    let count = |kind: u32| asked.iter().filter(|asked| **asked == kind).count();
+    assert!(
+        count(492) > 6,
+        "the fight still asks for the conditions: {asked:?}"
+    );
+    assert!(count(493) > 1, "the resting state is read again: {asked:?}");
+    assert!(count(669) > 1, "the mechanics are read again: {asked:?}");
+    // The play tick reads Battle Instinct again.
+    assert_eq!(count(494), 1, "{asked:?}");
+    Ok(())
+}
+
+#[test]
+fn the_own_skull_stands_among_the_states_with_its_words() -> TestResult {
+    use oteryn_client_runtime::party_skull::PartyIcon;
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
+
+    const OWN: [u8; 16] = [7; 16];
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    outbox.bevy_pvp_initialize();
+    outbox.bevy_own_identity(OWN);
+    for (revision, (own, other, told)) in [
+        (3, 4, Some("You have attacked an unmarked player")),
+        (4, 0, Some("You have killed too many unmarked players")),
+        (0, 3, None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let revision = revision as u64;
+        let icon = |identity, skull| PartyIcon {
+            entity: EntityRef {
+                identity,
+                generation: 1,
+            },
+            shield: 0,
+            skull,
+        };
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta {
+            server_sequence: revision + 1,
+            base_revision: revision,
+            new_revision: revision + 1,
+            value: vec![icon([8; 16], other), icon(OWN, own)],
+        })]);
+        {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let play = host.play.as_mut().ok_or("play")?;
+            play.view.tick(&play.link).map_err(|_| "tick")?;
+        }
+        app.update();
+        let world = app.world_mut();
+        // The two boxes of the side panel; the strip over the map lets an old icon shrink away.
+        let mut hints: Vec<_> = world
+            .query_filtered::<(&Name, &Hint), Without<Pickable>>()
+            .iter(world)
+            .filter(|(name, _)| name.as_str().starts_with("Skull "))
+            .map(|(_, hint)| hint.0.clone())
+            .collect();
+        hints.dedup();
+        assert_eq!(hints, told.into_iter().collect::<Vec<_>>());
+    }
     Ok(())
 }

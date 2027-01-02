@@ -1,6 +1,6 @@
 use super::*;
 use oteryn_client_runtime::container_tree::{
-    ContainerView, ContainerViewIntent, ContainerViews, ItemEntry, ItemHandle,
+    ContainerView, ContainerViewIntent, ContainerViewOutcome, ContainerViews, ItemEntry, ItemHandle,
 };
 use oteryn_client_runtime::inventory::{ItemMoveDestination, ItemMoveOutcome, MoveResponse};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -261,4 +261,81 @@ fn container_tree_corpse_dismiss_does_not_close_a_tree_view() {
     panel.apply(None);
     assert!(panel.corpse().is_none());
     assert!(panel.current().is_none());
+}
+
+/// Up and Close name only the view, so they wait while the view is about to show another bag.
+#[test]
+fn up_and_close_wait_for_a_bag_that_replaces_the_view() {
+    let shows = |container: u64, parent: u64| {
+        Some(ContainerViews {
+            views: vec![ContainerView {
+                parent_handle: Some(handle(parent)),
+                ..view(0, container, &[1, 2, 3])
+            }],
+        })
+    };
+    let mut panel = ContainerPanel::default();
+    panel.apply(shows(100, 50));
+    assert!(panel.open(handle(2), Some(0)).is_some());
+    assert_eq!(panel.up(), None, "Up would leave the bag being opened");
+    assert_eq!(
+        panel.close(),
+        None,
+        "Close would close the bag being opened"
+    );
+    // The answer comes before the new content.
+    protocol::apply_result(&mut panel, Some(ContainerViewOutcome::Opened));
+    assert!(panel.view_changes(0));
+    assert_eq!(panel.up(), None);
+    assert_eq!(panel.close(), None);
+    panel.apply(shows(2, 100));
+    assert_eq!(panel.up(), Some(ContainerViewIntent::Up { view_id: 0 }));
+}
+
+#[test]
+fn the_answer_to_one_opening_leaves_the_next_one_waiting() {
+    for first in [ContainerViewOutcome::Opened, ContainerViewOutcome::Stale] {
+        let mut panel = panel();
+        assert!(panel.open(handle(2), None).is_some());
+        assert!(panel.open(handle(3), None).is_some());
+        protocol::apply_result(&mut panel, Some(first));
+        assert!(panel.pending, "{first:?}: the second bag still opens");
+        assert_eq!(
+            panel.open(handle(3), None),
+            None,
+            "{first:?}: it is not opened twice"
+        );
+        protocol::apply_result(&mut panel, Some(ContainerViewOutcome::Opened));
+        assert!(!panel.pending);
+        panel.apply(Some(ContainerViews {
+            views: vec![view(0, 100, &[1, 2, 3]), view(2, 3, &[])],
+        }));
+        assert_eq!(panel.active, Some(2), "{first:?}: the second bag is shown");
+    }
+}
+
+#[test]
+fn a_bag_that_already_opens_is_not_opened_again_after_another_one() {
+    let mut panel = panel();
+    assert!(panel.open(handle(2), None).is_some());
+    assert!(panel.open(handle(3), None).is_some());
+    assert_eq!(panel.open(handle(2), None), None);
+    for _ in 0..2 {
+        protocol::apply_result(&mut panel, Some(ContainerViewOutcome::Opened));
+    }
+    assert!(!panel.pending);
+}
+
+/// The inbox shows its first 20 letters without saying that more follow; a full bag inside
+/// another one has no more to show.
+#[test]
+fn a_full_view_without_a_parent_may_be_a_first_page() {
+    let letters: Vec<u64> = (1..=20).collect();
+    let mut panel = panel();
+    panel.pages_selected = true;
+    let mut full = view(0, 100, &letters);
+    assert!(!panel.has_all_contents(&full));
+    assert!(panel.has_all_contents(&view(0, 100, &letters[..19])));
+    full.parent_handle = Some(handle(300));
+    assert!(panel.has_all_contents(&full));
 }

@@ -71,12 +71,14 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                     capabilities.contains(CAPABILITY_CHAT_SYSTEM_MESSAGE_V1),
                     Some(&candidate),
                 )?;
-                if let ChatLine::Local { mode, .. } = &mut line
-                    && *mode == oteryn_protocol_oteryn::chat::ChatSpeechMode::MonsterSay
-                    && !capabilities
-                        .contains(oteryn_protocol_oteryn::presentation::CAPABILITY_AMBIENT_SOUND_V1)
-                {
-                    *mode = oteryn_protocol_oteryn::chat::ChatSpeechMode::Say;
+                if let ChatLine::Local { mode, .. } = &mut line {
+                    *mode = mode.for_listener(
+                        capabilities.contains(
+                            oteryn_protocol_oteryn::presentation::CAPABILITY_AMBIENT_SOUND_V1,
+                        ),
+                        capabilities
+                            .contains(oteryn_protocol_oteryn::chat::CAPABILITY_MONSTER_YELL_V1),
+                    );
                 }
                 return Some(line);
             };

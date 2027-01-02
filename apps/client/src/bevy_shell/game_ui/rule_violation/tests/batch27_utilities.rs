@@ -161,7 +161,7 @@ fn wanted(action: UtilityAction) -> Option<&'static str> {
         | UtilityAction::ToggleServerMessages
         | UtilityAction::ToggleVipWidget
         | UtilityAction::ToggleSkillsWidget => None,
-        UtilityAction::CloseCurrentChannel => Some("Local Chat, Help, Loot, Server Log, Bryn"),
+        UtilityAction::CloseCurrentChannel => Some("Local Chat, Help, Loot, Server Log, NPC, Bryn"),
         UtilityAction::NextChannel => Some("Local Chat"),
         UtilityAction::PreviousChannel => Some("Bryn"),
         UtilityAction::OpenHelpChannel => Some("Help"),

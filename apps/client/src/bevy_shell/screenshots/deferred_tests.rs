@@ -36,8 +36,8 @@ fn deferred_game_capture_crops_the_viewport_at_dispatch() -> TestResult {
         .next()
         .ok_or("deferred capture missing")??
         .path();
-    let bytes = std::fs::read(path)?;
-    assert_eq!(i32::from_le_bytes(bytes[18..22].try_into()?), 1);
+    let (width, _, _) = crate::play::screenshot::saved_pixels(&std::fs::read(path)?)?;
+    assert_eq!(width, 1);
     Ok(())
 }
 
@@ -276,5 +276,89 @@ fn restored_crop_and_trigger_do_not_reuse_a_cancelled_readback() -> TestResult {
     app.world_mut().despawn(fresh);
     wait_for_writes(&mut app)?;
     assert_eq!(std::fs::read_dir(folder.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_failed_capture_is_told_to_the_player_in_the_game() -> TestResult {
+    let folder = TestDir::new()?;
+    let blocked = folder.join("file");
+    std::fs::write(&blocked, b"occupied")?;
+    for backlog in [0, 1] {
+        let mut app = app(&blocked, false)?;
+        let (link, _, _) = crate::play::play_channel();
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.settings.preferences.screenshots.backlog_frames = backlog;
+            owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+                link,
+                view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?,
+            });
+        }
+        super::tests::capture(&mut app)?;
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        let notice = play.link.chat_panel().feedback.unwrap_or_default();
+        assert!(notice.starts_with("Screenshot failed:"), "{notice}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_death_during_an_older_readback_gets_a_screenshot_of_its_own() -> TestResult {
+    let folder = TestDir::new()?;
+    let mut app = app(folder.path(), false)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .screenshots
+        .on_death = true;
+    let (outbox, low_health) = pending_low_health_capture(&mut app)?;
+    publish_health(&outbox, 3, 0);
+    app.update();
+    let mut entity = low_health;
+    for saved in 1..=2 {
+        app.world_mut().trigger(ScreenshotCaptured {
+            entity,
+            image: frame(),
+        });
+        app.world_mut().despawn(entity);
+        wait_for_writes(&mut app)?;
+        assert_eq!(std::fs::read_dir(folder.path())?.count(), saved);
+        app.update();
+        let next = app
+            .world_mut()
+            .query_filtered::<Entity, With<Screenshot>>()
+            .iter(app.world())
+            .next();
+        if saved == 1 {
+            entity = next.ok_or("the death got no screenshot")?;
+        } else {
+            assert_eq!(next, None);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn f12_with_modifiers_takes_no_screenshot() -> TestResult {
+    let folder = TestDir::new()?;
+    let mut app = app(folder.path(), false)?;
+    for modifier in [KeyCode::ControlLeft, KeyCode::AltRight, KeyCode::ShiftLeft] {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(modifier);
+        keys.press(KeyCode::F12);
+        app.update();
+        let shots = app
+            .world_mut()
+            .query_filtered::<Entity, With<Screenshot>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(shots, 0);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
     Ok(())
 }

@@ -4,6 +4,7 @@ fn store_browser_filters_sorts_before_paging_and_binds_cursor_to_query()
 -> Result<(), Box<dyn std::error::Error>> {
     let products: Vec<_> = (0u32..70)
         .map(|n| Product {
+            details: None,
             category: "consumables.exercise-weapons".into(),
             revision: "catalogue-1".into(),
             offer: wire::StoreOffer {
@@ -69,6 +70,20 @@ fn store_browser_resolves_every_admitted_item_from_active_content()
     let native = active.native_gameplay().ok_or("native")?;
     let catalogue = CATALOGUE.as_ref().ok_or("catalogue")?;
     for offer in catalogue.entries() {
+        let info = details(catalogue, offer, 0);
+        assert_eq!(info.coin_shortfall, offer.price_coins);
+        assert!(!info.description.is_empty());
+        assert_eq!(
+            details(catalogue, offer, offer.price_coins).coin_shortfall,
+            0
+        );
+        if offer.eligibility.reject_if_unlock_owned.is_some() {
+            assert!(
+                info.restrictions
+                    .iter()
+                    .any(|tag| tag.contains("already unlocked"))
+            );
+        }
         let art = artwork(native, catalogue, offer)
             .ok_or_else(|| format!("unresolved artwork {}", offer.key))?;
         if matches!(offer.delivery, rules::DeliveryKind::Item { .. }) {
@@ -92,4 +107,38 @@ fn store_recent_only_matches_donor_marked_mount_bindings() {
         "oteryn:content.mount.magma_skull".into()
     ))));
     assert!(!recently_added(None));
+}
+
+#[test]
+fn browse_distinguishes_committed_unlocks_from_conditional_restrictions() {
+    use crate::durability::store::StoreBrowseUnlocks;
+    let owned = StoreBrowseUnlocks {
+        charm_expansion: true,
+        permanent_prey_slot: true,
+        cosmetics: vec!["outfit-a".into()],
+        ..Default::default()
+    };
+    let reason = |unlock, key| disabled_reason(StorePurchaseMode::Enabled, unlock, key, &owned);
+    assert_eq!(reason(None, "item"), None);
+    assert_eq!(reason(Some(catalogue::PREY_EXPANSION_UNLOCK), "prey"), None);
+    assert_eq!(reason(Some("mount"), "mount-b"), None);
+    for (unlock, key) in [
+        (catalogue::CHARM_EXPANSION_UNLOCK, "charm"),
+        (catalogue::PERMANENT_PREY_SLOT_UNLOCK, "slot"),
+        ("outfit", "outfit-a"),
+    ] {
+        assert_eq!(
+            reason(Some(unlock), key),
+            Some("Unavailable: already unlocked.")
+        );
+    }
+    assert_eq!(
+        disabled_reason(
+            StorePurchaseMode::DisabledRestoredBackup,
+            None,
+            "item",
+            &owned
+        ),
+        Some("Purchases disabled after a backup restore.")
+    );
 }

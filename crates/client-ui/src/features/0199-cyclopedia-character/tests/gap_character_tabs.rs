@@ -68,6 +68,7 @@ fn gap_character_tabs_decode_every_body_and_retain_confirmed_state() {
                 permanent_prey_slots: 1,
                 prey_wildcards: 2,
                 hirelings: 3,
+                purchased_furniture: None,
             }),
             "Blessing: Wisdom\nPermanent prey slots: 1\nPrey wildcards: 2\nHirelings: 3",
         ),

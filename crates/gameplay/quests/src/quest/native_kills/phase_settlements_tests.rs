@@ -1,6 +1,43 @@
 const DRUME: &str = "oteryn:quest-transition/native-kills/drume";
 
 #[test]
+fn brokul_requires_the_gated_fight_and_stage_six() -> Result<(), String> {
+    use crate::quest::world_callbacks::{self, EncounterPhase};
+    let row = world_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/boss-fight-brokul")
+        .ok_or("Brokul lever")?;
+    let Some(EncounterPhase::BossRoom(mut room)) = row
+        .effects
+        .encounter
+        .as_ref()
+        .and_then(|encounter| encounter.phase.clone())
+    else {
+        return Err("Brokul room".into());
+    };
+    let key = super::super::boss_settlement(&room).ok_or("Brokul terminal counter")?;
+    let counter = super::super::counter(key).ok_or("Brokul counter")?;
+    assert_eq!(counter.maximum, 7);
+    for stage in [5, 6, 7] {
+        let tracks = [(counter.track.to_owned(), stage)].into_iter().collect();
+        assert!(!super::super::active(&tracks).contains(&key));
+        assert_eq!(
+            super::super::active_encounter(&tracks).contains(&key),
+            stage == 6
+        );
+    }
+    room.gate
+        .as_mut()
+        .ok_or("Brokul gate")?
+        .track
+        .push_str("-other");
+    assert!(super::super::boss_settlement(&room).is_none());
+    room.gate = None;
+    assert!(super::super::boss_settlement(&room).is_none());
+    Ok(())
+}
+
+#[test]
 fn drume_credit_requires_stage_four_and_the_terminal_encounter() -> Result<(), String> {
     let counter = super::super::counter(DRUME).ok_or("Drume terminal counter")?;
     assert_eq!(counter.gate_bounds(), (4, 4));

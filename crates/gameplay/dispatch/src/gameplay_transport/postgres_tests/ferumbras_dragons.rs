@@ -175,11 +175,11 @@ async fn lava(o: &mut ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSessio
         .checked_sub(std::time::Duration::from_secs(3))
         .ok_or("clock")?;
     step(o, a, StepDirection::East).await?;
-    let mut runtime = o.runtime.lock().await;
-    let states = o.states.spell_states.lock().await;
-    let registry = &states.encounter_phases;
-    registry.step_timed(&mut runtime, player, session, now / 1000 + 3001);
     {
+        let mut runtime = o.runtime.lock().await;
+        let states = o.states.spell_states.lock().await;
+        let registry = &states.encounter_phases;
+        registry.step_timed(&mut runtime, player, session, now / 1000 + 3001);
         let mut active = registry.active.lock().map_err(|_| "registry")?;
         let Fight::BossRoom(fight) = &mut active[0].fight else {
             return Err("fight".into());
@@ -191,8 +191,6 @@ async fn lava(o: &mut ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSessio
         );
         assert_eq!(fight.hits[0].amount, 1500);
     }
-    drop(states);
-    drop(runtime);
     step(o, a, StepDirection::West).await?;
     let mut runtime = o.runtime.lock().await;
     let states = o.states.spell_states.lock().await;

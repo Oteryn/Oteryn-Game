@@ -524,7 +524,7 @@ async fn play(h: &Harness) -> TestResult {
             Position { y: y + 1, ..p }
         };
         relocate(&owner, &admitted, approach).await?;
-        // The axe corpse follows the fire in the retained stack. Its ordinal alone cannot bypass it.
+        // The axe corpse follows the fire in the retained stack, so the fire is below it.
         let tile = world.base().tile(x, y, floor).ok_or("corpse tile")?;
         let ordinal = (0..u8::try_from(tile.depths().len())?)
             .find(|&n| tile.unique(n).is_some_and(|entry| entry.unique == c.unique))
@@ -532,9 +532,19 @@ async fn play(h: &Harness) -> TestResult {
         let corpse = target(p, ordinal)?;
         if c.unique == 6012 {
             assert_eq!(tile.appearance(1), Some(2123));
-            assert_eq!(
-                use_target(&mut owner, &mut admitted, &corpse).await?,
-                UseDisposition::NothingToUse
+            use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+            let pos = TilePos { x, y, floor };
+            assert!(ordinal > 1, "the corpse is above the fire");
+            let map = owner.bundle_map().ok_or("Fibula map")?;
+            assert!(
+                BaseField::visible(map, native, pos)
+                    .map_err(debug)?
+                    .is_some()
+            );
+            assert!(
+                BaseField::visible_above(map, native, pos, Some(ordinal))
+                    .map_err(debug)?
+                    .is_none()
             );
             super::destroy_field_fixtures::prepare_caster(&owner, &admitted, minimum).await?;
             let rune = "oteryn:item.tibia.i3148";
@@ -576,6 +586,12 @@ async fn play(h: &Harness) -> TestResult {
             .await?;
             admitted = next;
             assert_eq!(result, UseDisposition::Committed);
+            let map = owner.bundle_map().ok_or("Fibula map after Destroy Field")?;
+            assert!(
+                BaseField::visible(map, native, pos)
+                    .map_err(debug)?
+                    .is_none()
+            );
             assert_eq!(
                 super::qengine_voucher_stories_fixtures::quantity(h, 3148).await?,
                 0

@@ -64,7 +64,7 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
 
 fn captions(slot: Slot, owner: &HostOwner) -> Vec<String> {
     let more = ItemExtras::of(slot, owner);
-    menu_entries(slot, (false, false, false), None, more)
+    menu_entries(slot, more)
         .into_iter()
         .filter_map(|(item, _)| match item {
             popup::Item::Entry { label, .. } => Some(label),
@@ -148,6 +148,42 @@ fn filters(
 }
 
 #[test]
+fn stow_uncarried_stack_requires_a_live_ground_source() -> TestResult {
+    let (owner, _commands, outbox, slot, _) = fixture()?;
+    let item = entry(7, 3)?;
+    let handle = entry(9, 1)?.handle;
+    let field = ContainerView {
+        view_id: 0,
+        container_handle: handle,
+        parent_handle: None,
+        capacity: 30,
+        entries: vec![item],
+        browse: Some(oteryn_session::browse_field::BrowseFieldPage {
+            position: oteryn_session::item_view::WorldTilePosition {
+                x: 101,
+                y: 200,
+                floor: 7,
+            },
+            index: 0,
+            total: 1,
+        }),
+    };
+    PlayLink::bevy_items_fixture(
+        &outbox,
+        None,
+        Some(ContainerViews { views: vec![field] }),
+        false,
+        true,
+    );
+    outbox.bevy_stash_initialize(true);
+    outbox.bevy_stash_actions_selected();
+    assert_eq!(offered(slot, &owner), ["Stow"]);
+    PlayLink::bevy_items_fixture(&outbox, None, Some(ContainerViews::default()), false, true);
+    assert!(offered(slot, &owner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn item_menu_window_entries_follow_capability_and_item_state() -> TestResult {
     let (owner, mut commands, outbox, item, backpack) = fixture()?;
     assert!(offered(item, &owner).is_empty());
@@ -193,12 +229,12 @@ fn item_menu_window_entries_follow_capability_and_item_state() -> TestResult {
         );
     }
     let more = ItemExtras::of(item, &owner);
-    let rows = menu_entries(item, (false, false, false), None, more).len();
-    assert_eq!(rows, 6 + usize::from(more.count()));
-    let height = |more| menu_height(item, (false, false, false), None, more);
-    assert_eq!(
-        height(more) - height(ItemExtras::default()),
-        f32::from(more.count()) * (popup::ENTRY_HEIGHT + popup::ENTRY_SPACING)
+    // One line and three entries: Inspect, Cyclopedia and Weapon Proficiency, then the Loot List.
+    let gained = menu_height(item, more) - menu_height(item, ItemExtras::default());
+    let entries = 4. * (popup::ENTRY_HEIGHT + popup::ENTRY_SPACING);
+    assert!(
+        (gained - entries - 1. - popup::ENTRY_SPACING).abs() < 0.01,
+        "{gained}"
     );
     Ok(())
 }
@@ -209,7 +245,9 @@ fn item_menu_stow_and_loot_choices_send_the_window_commands() -> TestResult {
     for matching in [false, true] {
         let (owner, mut commands, outbox, item, _) = fixture()?;
         outbox.bevy_stash_initialize(true);
-        outbox.bevy_stash_actions_selected();
+        if matching {
+            outbox.bevy_stash_actions_selected();
+        }
         outbox.bevy_stash_carried(handle, false);
         while commands.try_recv().is_ok() {}
         let control = if matching {
@@ -337,29 +375,19 @@ fn item_menu_admits_only_applicable_primary_actions_and_measures_them() -> TestR
             MenuKind::Container,
             vec!["Look", "Open", "Open in New Window"],
         ),
-        (
-            MenuKind::Targeted,
-            vec!["Look", "Use with ...", "Use rune ..."],
-        ),
+        (MenuKind::Targeted, vec!["Look", "Use with ..."]),
+        (MenuKind::Coin, vec!["Look", "Use", "Use with ..."]),
         (MenuKind::Ordinary, vec!["Look", "Use"]),
         (
             MenuKind::Unknown,
-            vec![
-                "Look",
-                "Use",
-                "Use with ...",
-                "Use rune ...",
-                "Open",
-                "Open in New Window",
-            ],
+            vec!["Look", "Use", "Open", "Open in New Window"],
         ),
     ] {
         let more = ItemExtras {
             kind,
             ..Default::default()
         };
-        let extra = (false, false, false);
-        let entries = menu_entries(slot, extra, None, more);
+        let entries = menu_entries(slot, more);
         let names = entries
             .iter()
             .filter_map(|(row, _)| match row {
@@ -370,7 +398,7 @@ fn item_menu_admits_only_applicable_primary_actions_and_measures_them() -> TestR
         assert_eq!(names, expected);
         let count = names.len() as f32;
         assert_eq!(
-            menu_height(slot, extra, None, more),
+            menu_height(slot, more),
             8. + count * popup::ENTRY_HEIGHT + (count - 1.) * popup::ENTRY_SPACING
         );
     }

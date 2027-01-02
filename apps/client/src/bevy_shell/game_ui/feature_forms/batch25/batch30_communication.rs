@@ -2,7 +2,7 @@
 use super::{super::communication::CommunicationPart, button, fill, reads};
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, options_page::named, scenario},
+        click_harness::{Client, SIZES, TestResult, one_to_one, options_page::named, scenario},
         game_ui::live_client_tests::{
             Live, Server,
             batch17_script::{Answer, Played},
@@ -11,7 +11,7 @@ use crate::{
     },
     play::SettingsState,
 };
-use bevy::prelude::{App, Text};
+use bevy::prelude::{App, Text, Vec2};
 use oteryn_client_ui::chat::NameList;
 use oteryn_session::test_support::wire::{
     DomainSnapshot,
@@ -153,6 +153,7 @@ fn started(size: [u32; 2], path: &Path) -> TestResult<Live> {
     let mut client = Client::new(size, |owner, _| {
         owner.settings = SettingsState::new(Some(path.into()));
         owner.play = Some(play);
+        one_to_one(owner, size);
         Ok(())
     })?;
     client.wait("the chat of the session", |app| {
@@ -299,5 +300,31 @@ fn a_settings_file_from_before_the_saved_lists_still_loads() -> TestResult {
         quit(live)?;
 
         holds(&mut started(SIZES[0], &path)?.client, &now)
+    })
+}
+
+#[test]
+fn the_window_has_two_columns_of_framed_check_rows_as_the_original() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let folder = tempfile::tempdir()?;
+            let mut live = started(size, &folder.path().join("preferences.json"))?;
+            let mut place = |number: usize| {
+                live.client
+                    .shown("a control of the lists", |app| button(app, Some(number)))
+                    .map(|(_, place)| place)
+            };
+            let [ignore, allow] = [place(6)?, place(7)?];
+            assert_eq!(ignore.size(), Vec2::new(264., 22.));
+            assert_eq!(allow.size(), Vec2::new(264., 22.));
+            assert_eq!(allow.min.x - ignore.min.x, 274.);
+            // Yelling comes before the private messages.
+            assert_eq!(place(4)?.min.y - place(5)?.min.y, 27.);
+            for number in [0, 1, 9, 10] {
+                assert_eq!(place(number)?.size(), Vec2::new(43., 20.));
+            }
+            assert_eq!(place(10)?.max.x, allow.max.x);
+        }
+        Ok(())
     })
 }

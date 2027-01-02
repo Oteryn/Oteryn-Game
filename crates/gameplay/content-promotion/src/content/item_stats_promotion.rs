@@ -40,7 +40,7 @@ pub const ITEM_STATS_PROMOTION_V2_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json"
 );
 pub const ITEM_STATS_PROMOTION_V2_PACKET_SHA256: &str =
-    "a315724d487b034d176fd210f1f10f7c9666bdac34587db715945684ee4b671b";
+    "1817b970598e7cd90e4bdc2fdd29e41ba28ed5db6f325c926d2e6b902f37bb8f";
 pub const ITEM_STATS_PROMOTION_V2_FIELD_COUNT: usize = 13_408;
 pub const ITEM_STATS_PROMOTION_V2_ITEM_COUNT: usize = 6_533;
 const SCHEMA: &str = "OTERYN_ITEM_STATS_PROMOTION/v2";

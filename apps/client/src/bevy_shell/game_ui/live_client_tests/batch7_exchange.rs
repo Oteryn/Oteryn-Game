@@ -18,7 +18,8 @@ pub(in crate::bevy_shell) fn texts(world: &World, root: Entity) -> String {
             lines.push(text.0.as_str());
         }
         if let Some(children) = world.get::<Children>(entity) {
-            open.extend(children.iter());
+            // The last one goes in first, so that the texts come from the top.
+            open.extend(children.iter().rev());
         }
     }
     lines.join("\n")

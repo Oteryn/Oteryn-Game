@@ -74,3 +74,30 @@ fn srx3_source_is_walkable_requires_ground_raw_solid_projectile_and_known_facts(
     assert_eq!(map.source_is_walkable(at), None);
     Ok(())
 }
+
+/// A tile whose rows are not loaded yet is no wall: Crystal monster.cpp:1249-1259 passes over an
+/// opponent only when something between the two blocks the shot.
+#[test]
+fn a_shot_over_a_tile_that_is_not_loaded_is_unknown_and_not_blocked() -> TestResult {
+    let (_, mut map, _, _) = super::source_teleport_tests::fixture()?;
+    let at = |x| MovementLocalPosition {
+        x,
+        y: 100,
+        floor: 13,
+    };
+    let mut open = map.tile(at(101)).ok_or("actual retained tile")?;
+    open.projectile = false;
+    let wall = Tile {
+        projectile: true,
+        ..open
+    };
+    for x in 100..=104 {
+        map.tiles.insert((x, 100, 13), Some(open));
+    }
+    assert_eq!(map.known_sight(at(100), at(104)), Some(true));
+    map.tiles.insert((102, 100, 13), Some(wall));
+    assert_eq!(map.known_sight(at(100), at(104)), Some(false));
+    map.tiles.insert((102, 100, 13), None);
+    assert_eq!(map.known_sight(at(100), at(104)), None);
+    Ok(())
+}

@@ -33,9 +33,13 @@ fn shortcut_app(link: crate::play::PlayLink) -> TestResult<App> {
 fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
     let entity = app
         .world_mut()
-        .query::<(Entity, &Text)>()
+        .query::<(Entity, AnyOf<(&Text, &Name)>)>()
         .iter(app.world())
-        .find_map(|(entity, text)| text.0.starts_with(label).then_some(entity))
+        .find_map(|(entity, (text, name))| {
+            let row = text.map(|text| text.0.as_str()).or(name.map(Name::as_str));
+            row.is_some_and(|row| row.starts_with(label))
+                .then_some(entity)
+        })
         .ok_or("Task Board row")?;
     app.world_mut().trigger(PointerClick {
         entity,
@@ -54,7 +58,52 @@ fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
         duration: std::time::Duration::ZERO,
         count: 1,
     });
+    app.world_mut().flush();
+    if button == PointerButton::Secondary && label.starts_with("Item") {
+        // A row without a menu of its own leaves the click to the window.
+        let own = app
+            .world()
+            .get::<window_layout::ContentMenu>(entity)
+            .is_some();
+        assert_eq!(
+            window_menu(app).is_none(),
+            own,
+            "either the row or its window has the menu"
+        );
+        choose(app, "Show in Market")?;
+        // The closed menu fences the window below until its frame ends.
+        app.update();
+    }
     Ok(())
+}
+
+/// The layer with the menu of the window itself, which another part of the window opens.
+fn window_menu(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(&Name, &ChildOf)>()
+        .iter(world)
+        .find_map(|(name, parent)| (name.as_str() == "window.menu").then_some(parent.parent()))
+}
+
+/// Chooses a line of the row's menu.
+fn choose(app: &mut App, caption: &str) -> TestResult {
+    let world = app.world_mut();
+    let text = world
+        .query::<(Entity, &Text)>()
+        .iter(world)
+        .find_map(|(entity, text)| (text.0 == caption).then_some(entity))
+        .ok_or("menu line")?;
+    let mut line = Some(text);
+    while let Some(entity) = line {
+        if world.get::<bevy::ui_widgets::Button>(entity).is_some() {
+            world.trigger(Activate { entity });
+            world.flush();
+            return Ok(());
+        }
+        line = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    Err("menu button".into())
 }
 
 #[test]
@@ -105,6 +154,10 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
 
     click(&mut app, "Item 42:", PointerButton::Primary)?;
     click(&mut app, "Kill XP:", PointerButton::Secondary)?;
+    if let Some(menu) = window_menu(&mut app) {
+        app.world_mut().despawn(menu);
+        app.update();
+    }
     assert!(commands.try_recv().is_err());
 
     let book = market::Reply::Book {
@@ -117,6 +170,9 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
             amount: 3,
             price: 99,
             state: 1,
+            expires_at_us: None,
+            occurred_at_us: None,
+            holder_name: None,
             anonymous: false,
         }],
         statistics: market::Statistics {
@@ -468,7 +524,11 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
     value.daily_bounty_selected = false;
     outbox.bevy_task_board_fixture(value);
     app.update();
-    click(&mut app, "Item 42:", PointerButton::Secondary)?;
+    assert!(
+        click(&mut app, "Item 42:", PointerButton::Secondary)
+            .is_err_and(|error| error.to_string() == "menu line"),
+        "legacy donor IDs offer no menu"
+    );
     assert!(
         commands.try_recv().is_err(),
         "legacy donor IDs cannot open Market books"
@@ -519,6 +579,9 @@ fn taskboard_delivery_shortcut_cancellation_preserves_market() -> TestResult {
         amount: 3,
         price: 99,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     let result = |reply| -> TestResult<GatedCommandResult> {

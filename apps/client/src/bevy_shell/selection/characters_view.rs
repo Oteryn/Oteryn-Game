@@ -1,8 +1,9 @@
 //! Account roster and the selected character's heraldic card. The account API
 //! supplies no vocation or portrait. The same Oteryn crest identifies the game.
-use super::bridge::SelectionRequest;
+use super::super::selection_bridge::SelectionRequest;
 use super::*;
 use crate::bevy_shell::login::EntryArt;
+use crate::bevy_shell::ui::sheet;
 use oteryn_client_ui_bevy as source;
 
 pub(super) fn crest(images: &mut Assets<Image>) -> Handle<Image> {
@@ -89,11 +90,13 @@ fn label(
                 ..default()
             },
             TextLayout::no_wrap(),
-            Node {
-                min_width: px(0.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
+            sheet::styled(
+                "selection.character.text",
+                Node {
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
@@ -102,17 +105,45 @@ fn label(
 
 fn emblem(commands: &mut Commands, parent: Entity, skin: &Skin, width: f32) {
     commands.spawn((
-        Name::new("selection.crest"),
         ImageNode::new(skin.crest.clone()),
-        Node {
-            width: px(width),
-            height: px(width * 0.715),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "selection.crest",
+            Node {
+                width: px(width),
+                height: px(width * 0.715),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         Pickable::IGNORE,
         ChildOf(parent),
     ));
+}
+
+/// A checkbox of the options row, with its caption.
+fn toggle(
+    commands: &mut Commands,
+    (skin, sans): (&Skin, &Handle<Font>),
+    (request_id, id): (u64, &str),
+    caption: &str,
+    on: bool,
+) -> Entity {
+    let toggle = commands
+        .spawn((
+            source::checkbox(source::checkbox_row(false)),
+            PickerControl {
+                request_id,
+                id: id.into(),
+            },
+        ))
+        .id();
+    if on {
+        commands.entity(toggle).insert(Checked);
+    }
+    let picture = if on { &skin.checked } else { &skin.unchecked };
+    commands.spawn((source::checkbox_indicator(picture.clone()), ChildOf(toggle)));
+    label(commands, toggle, sans, caption, 11., Role::SelectionMuted);
+    toggle
 }
 
 #[allow(clippy::too_many_arguments)] // The active request, its interaction state and shared art are separate resources.
@@ -135,15 +166,16 @@ pub(super) fn render(
     let channel = selected.and_then(|r| state.channel.and_then(|index| r.channels.get(index)));
     let summary = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                height: px(42.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                padding: UiRect::horizontal(px(16.)),
-                ..default()
-            },
+            sheet::styled(
+                "selection.summary",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
@@ -178,49 +210,55 @@ pub(super) fn render(
     }
     let compact = state.viewport.x <= 650;
     let padding = if compact { 8. } else { 16. };
-    let height = (state.order.len().clamp(1, 5) as f32) * 64. + 8.;
+    let height = (state.order.len().clamp(1, 5) as f32) * 64. + 38.;
     let body = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_basis: px(height),
-                padding: UiRect::horizontal(px(padding)),
-                column_gap: px(if compact { 10. } else { 22. }),
-                align_items: AlignItems::Stretch,
-                ..default()
-            },
+            sheet::styled(
+                "selection.body",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(height),
+                    padding: UiRect::horizontal(px(padding)),
+                    column_gap: px(if compact { 10. } else { 22. }),
+                    align_items: AlignItems::Stretch,
+                    ..default()
+                },
+            ),
             ChildOf(panel),
         ))
         .id();
     let left = commands
         .spawn((
-            Node {
-                flex_basis: px(0.),
-                flex_grow: 1.58,
-                min_width: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
-                ..default()
-            },
+            sheet::styled(
+                "selection.left",
+                Node {
+                    flex_basis: px(0.),
+                    flex_grow: 1.58,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            ),
             ChildOf(body),
         ))
         .id();
+    if state.pinned.is_some() {
+        sort::header(commands, left, sans, request.id, state.sort);
+    }
     let list = commands
         .spawn((
-            Name::new("selection.list"),
             bevy::ui_widgets::ScrollArea,
             scroll,
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                row_gap: px(8.),
-                ..default()
-            },
+            sheet::styled(
+                "selection.list",
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             ChildOf(left),
         ))
         .id();
@@ -249,25 +287,17 @@ pub(super) fn render(
                     request_id: request.id,
                     id: format!("selection.row.{index}"),
                 },
-                Node {
-                    width: percent(100.),
-                    height: px(height),
-                    flex_shrink: 0.,
-                    min_width: px(0.),
-                    column_gap: px(13.),
-                    align_items: AlignItems::Center,
-                    padding: UiRect {
-                        left: px(9.),
-                        right: px(13.),
+                sheet::styled(
+                    "selection.row",
+                    Node {
+                        width: percent(100.),
+                        height: px(height),
+                        flex_shrink: 0.,
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
                         ..default()
                     },
-                    border: UiRect {
-                        left: px(1.),
-                        ..UiRect::all(px(1.))
-                    },
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                ),
                 ChildOf(list),
             ))
             .observe(activate)
@@ -280,13 +310,13 @@ pub(super) fn render(
         {
             commands.spawn((
                 portrait_image(image.clone(), 1., 0.12),
-                Node {
-                    width: px(36.),
-                    height: px(36.),
-                    border: px(1.).all(),
-                    flex_shrink: 0.,
-                    ..default()
-                },
+                sheet::styled(
+                    "selection.portrait",
+                    Node {
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ),
                 Paint(Role::CharacterPortrait),
                 Pickable::IGNORE,
                 ChildOf(entry),
@@ -296,14 +326,16 @@ pub(super) fn render(
         }
         let copy = commands
             .spawn((
-                Node {
-                    flex_grow: 1.,
-                    min_width: px(0.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::SpaceBetween,
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
+                sheet::styled(
+                    "selection.row.content",
+                    Node {
+                        flex_grow: 1.,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
                 ChildOf(entry),
             ))
@@ -391,70 +423,65 @@ pub(super) fn render(
     }
 
     let options = commands.spawn(ChildOf(panel)).id();
-    commands.entity(options).insert(Node {
-        display: if state.extra_actions || training_only {
-            Display::Flex
-        } else {
-            Display::None
+    commands.entity(options).insert(sheet::styled(
+        "selection.options",
+        Node {
+            display: if state.extra_actions || training_only {
+                Display::Flex
+            } else {
+                Display::None
+            },
+            padding: UiRect::horizontal(px(padding)),
+            align_items: AlignItems::Center,
+            flex_wrap: FlexWrap::Wrap,
+            height: if short { px(35.) } else { Val::Auto },
+            overflow: if short {
+                Overflow::scroll_y()
+            } else {
+                Overflow::visible()
+            },
+            flex_shrink: 0.,
+            ..default()
         },
-        padding: UiRect::horizontal(px(padding)),
-        column_gap: px(5.),
-        row_gap: px(3.),
-        align_items: AlignItems::Center,
-        flex_wrap: FlexWrap::Wrap,
-        height: if short { px(35.) } else { Val::Auto },
-        overflow: if short {
-            Overflow::scroll_y()
-        } else {
-            Overflow::visible()
-        },
-        flex_shrink: 0.,
-        ..default()
-    });
+    ));
     if short {
         commands
             .entity(options)
             .insert((bevy::ui_widgets::ScrollArea, ScrollPosition::default()));
     }
-    let toggle = commands
-        .spawn((
-            source::checkbox(source::checkbox_row(false)),
-            OutfitToggle(request.id),
-            PickerControl {
-                request_id: request.id,
-                id: "selection.show_outfits".into(),
-            },
-            ChildOf(options),
-        ))
-        .observe(toggle_outfits)
-        .id();
-    if state.outfits {
-        commands.entity(toggle).insert(Checked);
-    }
-    let indicator = commands
-        .spawn((
-            source::checkbox_indicator(if state.outfits {
-                skin.checked.clone()
-            } else {
-                skin.unchecked.clone()
-            }),
-            ChildOf(toggle),
-        ))
-        .id();
-    commands.entity(indicator).insert(Pickable::IGNORE);
-    label(
+    let emblems = toggle(
         commands,
-        toggle,
-        sans,
+        (skin, sans),
+        (request.id, "selection.show_outfits"),
         "Pokaż emblematy",
-        11.,
-        Role::SelectionMuted,
+        state.outfits,
     );
+    commands
+        .entity(emblems)
+        .insert(OutfitToggle(request.id))
+        .observe(toggle_outfits);
+    let reconnect = toggle(
+        commands,
+        (skin, sans),
+        (request.id, "selection.auto_reconnect"),
+        "Wracaj do gry po śmierci",
+        state.reconnect,
+    );
+    commands
+        .entity(reconnect)
+        .insert(ReconnectToggle(request.id))
+        .observe(toggle_reconnect);
+    commands.entity(options).add_children(&[emblems, reconnect]);
     if preview {
-        commands.entity(toggle).insert(Node {
-            display: Display::None,
-            ..default()
-        });
+        for toggle in [emblems, reconnect] {
+            commands.entity(toggle).insert(sheet::styled(
+                "selection.option.hidden",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ));
+        }
     }
     let unavailable = selected.is_none_or(|r| !r.available);
     let marked = state
@@ -494,17 +521,17 @@ pub(super) fn render(
     }
     let footer = commands
         .spawn((
-            Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(5.),
-                row_gap: px(3.),
-                align_items: AlignItems::Center,
-                border: UiRect::top(px(1.)),
-                padding: UiRect::axes(px(padding), px(if short { 3. } else { 13. })),
-                ..default()
-            },
+            sheet::styled(
+                "selection.footer",
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::axes(px(padding), px(if short { 3. } else { 13. })),
+                    ..default()
+                },
+            ),
             Paint(Role::CharacterFooter),
             Surface::Panel,
             ChildOf(panel),
@@ -532,11 +559,11 @@ pub(super) fn render(
                 choice,
                 Choice::Create | Choice::Account | Choice::Refresh | Choice::Play
             );
-        if refused || fixed && matches!(choice, Choice::Back) {
+        if refused {
             continue;
         }
         // The options row of a short window shows one line, so its way out sits in the footer,
-        // as it does without a way back to the Worlds.
+        // as it does when going back to the Worlds asks the server again.
         let secondary = matches!(choice, Choice::Create | Choice::Account | Choice::Refresh)
             || matches!(choice, Choice::Cancel) && !short && !fixed;
         let way_out = if fixed {
@@ -556,12 +583,13 @@ pub(super) fn render(
                         request_id: request.id,
                         id: "selection.more".into(),
                     },
-                    Node {
-                        padding: UiRect::horizontal(px(10.)),
-                        height: px(35.),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+                    sheet::styled(
+                        "selection.more.button",
+                        Node {
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
                     ChildOf(footer),
                 ))
                 .observe(options_changed)
@@ -580,10 +608,13 @@ pub(super) fn render(
             );
 
             commands.spawn((
-                Node {
-                    flex_grow: 1.,
-                    ..default()
-                },
+                sheet::styled(
+                    "selection.footer.space",
+                    Node {
+                        flex_grow: 1.,
+                        ..default()
+                    },
+                ),
                 ChildOf(footer),
             ));
         }

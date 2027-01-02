@@ -97,6 +97,7 @@ pub(super) async fn execute(
                 return Err(RefusalDetail::CatalogueUnavailable);
             };
             products.push(Product {
+                details: None,
                 category: offer.category.clone(),
                 revision: catalogue.rules.revision().into(),
                 offer: wire::StoreOffer {
@@ -170,6 +171,172 @@ pub(super) async fn execute(
     }
     Ok(page)
 }
+fn disabled_reason(
+    mode: StorePurchaseMode,
+    unlock: Option<&str>,
+    key: &str,
+    owned: &crate::durability::store::StoreBrowseUnlocks,
+) -> Option<&'static str> {
+    if mode != StorePurchaseMode::Enabled {
+        return Some("Purchases disabled after a backup restore.");
+    }
+    let unlocked = match unlock? {
+        catalogue::CHARM_EXPANSION_UNLOCK => owned.charm_expansion,
+        catalogue::PREY_EXPANSION_UNLOCK => owned.prey_expansion,
+        catalogue::PERMANENT_PREY_SLOT_UNLOCK => owned.permanent_prey_slot,
+        _ => owned.cosmetics.iter().any(|offer| offer == key),
+    };
+    unlocked.then_some("Unavailable: already unlocked.")
+}
+
+pub(super) async fn annotate(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
+    admitted: AdmittedSession,
+    page: &mut Page,
+) -> Result<(), RefusalDetail> {
+    let mode = owner.host.store_purchases();
+    let mut keys = Vec::new();
+    for product in &mut page.products {
+        let key = &product.offer.offer_key;
+        let catalogue = catalogue_for_key(key).ok_or(RefusalDetail::CatalogueUnavailable)?;
+        let offer = catalogue
+            .rules
+            .offer(key)
+            .ok_or(RefusalDetail::CatalogueUnavailable)?;
+        product.details = Some(details(catalogue, offer, page.total));
+        if offer.eligibility.reject_if_unlock_owned.is_some() {
+            keys.push(key.clone());
+        }
+    }
+    let owned = if mode == StorePurchaseMode::Enabled && !keys.is_empty() {
+        owner
+            .root
+            .store_browse_unlocks(
+                owner.character,
+                owner.holder,
+                admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?,
+                keys,
+            )
+            .await
+            .inspect_err(purchase_recovery::flag)
+            .map_err(|_| RefusalDetail::Unavailable)?
+    } else {
+        Default::default()
+    };
+    for product in &mut page.products {
+        let key = &product.offer.offer_key;
+        let offer = catalogue_for_key(key)
+            .and_then(|catalogue| catalogue.rules.offer(key))
+            .ok_or(RefusalDetail::CatalogueUnavailable)?;
+        if let Some(reason) = disabled_reason(
+            mode,
+            offer.eligibility.reject_if_unlock_owned.as_deref(),
+            key,
+            &owned,
+        ) && let Some(info) = &mut product.details
+        {
+            info.restrictions
+                .retain(|tag| tag != "Unavailable if already unlocked");
+            info.restrictions.insert(0, reason.into());
+        }
+    }
+    Ok(())
+}
+
+/// Read-only presentation of the same admitted grant and eligibility used by checkout.
+pub(super) fn details(
+    catalogue: &RuntimeCatalogue,
+    offer: &rules::AdmittedOffer,
+    available: u64,
+) -> wire::browse::ProductDetails {
+    use crate::durability::store::{StorePreyPack, StoreService};
+    let mut restrictions = Vec::new();
+    let eligibility = &offer.eligibility;
+    if eligibility.premium_required {
+        restrictions.push("Premium required".to_owned());
+    }
+    if let Some(level) = eligibility.minimum_level {
+        restrictions.push(format!("Minimum level: {level}"));
+    }
+    if let Some(limit) = eligibility.per_character_limit {
+        restrictions.push(format!("Limit per character: {limit}"));
+    }
+    if eligibility.reject_if_unlock_owned.is_some() {
+        restrictions.push("Unavailable if already unlocked".to_owned());
+    }
+    if !eligibility.vocations.is_empty() {
+        restrictions.push(format!(
+            "Vocations: {}",
+            eligibility
+                .vocations
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    let key = offer.key.as_str();
+    let description = if let Some(service) = catalogue.service(key) {
+        match service {
+            StoreService::PremiumTime { days } => format!("Adds {days} days of Premium Time."),
+            StoreService::XpBoost { tier } => {
+                format!("Activates an experience boost at price tier {tier}.")
+            }
+            StoreService::PreyWildcards { count } => {
+                let quantity = match count {
+                    StorePreyPack::Five => 5,
+                    StorePreyPack::Twenty => 20,
+                };
+                format!("Adds {quantity} Prey Wildcards.")
+            }
+            StoreService::InstantRewardAccess { count } => {
+                format!("Instant Reward Access uses: {count}.")
+            }
+            StoreService::Blessings { count, .. } => {
+                format!("Grants the selected blessing package {count} time(s).")
+            }
+            StoreService::WeeklyTaskExpansion => "Expands the weekly task selection.".into(),
+            StoreService::TempleTeleport => "Teleports this character to the temple.".into(),
+            StoreService::MainCharacterChange => {
+                "Changes the main character on this account.".into()
+            }
+            StoreService::DeathRedemption => "Redeems losses from an eligible death.".into(),
+        }
+    } else if let Some(hireling) = catalogue.hireling(key) {
+        match hireling.effect.as_str() {
+            "hire" => "Delivers a hireling lamp for the named hireling.",
+            "rename" => "Changes the name of an owned hireling.",
+            "sex_change" => "Changes the sex of an owned hireling.",
+            _ => "Unlocks the selected hireling option.",
+        }
+        .into()
+    } else if key == wire::CHARACTER_NAME_CHANGE_OFFER {
+        "Changes this character's name after validation.".into()
+    } else if key == crate::durability::store::CHARACTER_SEX_CHANGE_OFFER {
+        "Changes this character's sex.".into()
+    } else if key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
+        "Grants this blessing to the character.".into()
+    } else if matches!(offer.delivery, rules::DeliveryKind::Item { .. }) {
+        let quantity: u32 = catalogue
+            .item_units(key)
+            .iter()
+            .map(|unit| u32::from(unit.count))
+            .sum();
+        if key.starts_with(catalogue::HOUSE_OFFER_PREFIX) {
+            format!("Decoration kits delivered to the Store Inbox: {quantity}.")
+        } else {
+            format!("Items delivered to the Store Inbox: {quantity}.")
+        }
+    } else {
+        "Unlocks this option for the character.".into()
+    };
+    wire::browse::ProductDetails {
+        description,
+        restrictions,
+        coin_shortfall: offer.price_coins.saturating_sub(available),
+    }
+}
+
 fn artwork(
     native: &NativeGameplayState,
     catalogue: &RuntimeCatalogue,
@@ -338,7 +505,11 @@ fn project_in_view(
     digest.update(cursor_domain);
     let mut bound = q.clone();
     bound.cursor.clear();
-    digest.update(bound.encode().map_err(|_| RefusalDetail::InvalidRequest)?);
+    digest.update(
+        bound
+            .encode_legacy()
+            .map_err(|_| RefusalDetail::InvalidRequest)?,
+    );
     for p in &products {
         digest.update((p.offer.offer_key.len() as u32).to_le_bytes());
         digest.update(p.offer.offer_key.as_bytes());

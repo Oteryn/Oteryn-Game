@@ -205,6 +205,7 @@ const LABELS: &[[&str;6]] = &[
     ["Więcej", "More", "Mehr", "Más", "Mais", "Mer"],
     ["Mniej", "Less", "Weniger", "Menos", "Menos", "Mindre"],
     ["Pokaż emblematy", "Show emblems", "Wappen zeigen", "Ver emblemas", "Mostrar emblemas", "Visa emblem"],
+    ["Wracaj do gry po śmierci", "Return to the game after death", "Nach dem Tod weiterspielen", "Volver al juego al morir", "Voltar ao jogo ao morrer", "Återvänd till spelet efter döden"],
     ["Trening offline", "Offline training", "Offline-Training", "Entrenar", "Treinar", "Offlineträning"],
     ["Zaznacz trening", "Select training", "Auswählen", "Seleccionar", "Selecionar", "Välj träning"],
     ["Odznacz trening", "Deselect", "Abwählen", "Desmarcar", "Desmarcar", "Avmarkera"],
@@ -261,11 +262,53 @@ const LABELS: &[[&str;6]] = &[
     ["Dźwięk niedostępny", "Audio unavailable", "Audio nicht verfügbar", "Audio no disponible", "Áudio indisponível", "Ljudet är inte tillgängligt"],
     ["Włącz muzykę", "Unmute music", "Musik einschalten", "Activar música", "Ativar música", "Slå på musik"],
     ["Wycisz muzykę", "Mute music", "Musik stummschalten", "Silenciar música", "Silenciar música", "Stäng av musik"],
+    ["Stan", "Status", "Status", "Estado", "Estado", "Status"],
+    ["Profesja", "Vocation", "Berufung", "Vocación", "Vocação", "Yrke"],
+    ["Poziom", "Level", "Stufe", "Nivel", "Nível", "Nivå"],
+    ["Świat", "World", "Welt", "Mundo", "Mundo", "Värld"],
+    ["Poz. {}", "Level {}", "Stufe {}", "Nivel {}", "Nível {}", "Nivå {}"],
+    ["Bez profesji", "No vocation", "Keine Berufung", "Sin vocación", "Sem vocação", "Inget yrke"],
+    ["Rycerz", "Knight", "Ritter", "Caballero", "Cavaleiro", "Riddare"],
+    ["Mnich", "Monk", "Mönch", "Monje", "Monge", "Munk"],
+    ["Paladyn", "Paladin", "Paladin", "Paladín", "Paladino", "Paladin"],
+    ["Czarodziej", "Sorcerer", "Zauberer", "Hechicero", "Feiticeiro", "Trollkarl"],
+    ["Niedostępna", "Unavailable", "Nicht verfügbar", "No disponible", "Indisponível", "Inte tillgänglig"],
+    ["Trening", "Training", "Training", "Entrenamiento", "Treino", "Träning"],
+    ["Brak postaci w tym świecie.", "No characters in this world.", "Keine Charaktere auf dieser Welt.", "No hay personajes en este mundo.", "Nenhum personagem neste mundo.", "Inga karaktärer i den här världen."],
+    ["Brak dostępnych światów dla postaci na tym koncie.", "No world is available for the characters of this account.", "Für die Charaktere dieses Kontos ist keine Welt verfügbar.", "No hay mundos disponibles para los personajes de esta cuenta.", "Nenhum mundo disponível para os personagens desta conta.", "Ingen värld är tillgänglig för karaktärerna på det här kontot."],
+    ["Wybrany kanał jest niedostępny", "The chosen channel is unavailable", "Der gewählte Kanal ist nicht verfügbar", "El canal elegido no está disponible", "O canal escolhido está indisponível", "Den valda kanalen är inte tillgänglig"],
+    ["Obłożenie: brak danych", "Population: no data", "Belegung: keine Daten", "Ocupación: sin datos", "Ocupação: sem dados", "Beläggning: inga data"],
+    ["Obłożenie: {}", "Population: {}", "Belegung: {}", "Ocupación: {}", "Ocupação: {}", "Beläggning: {}"],
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The list of characters reads in the chosen language, its columns and its rows alike.
+    #[test]
+    fn the_character_list_has_no_polish_word_in_another_language() {
+        let read = |language, text| LauncherLanguage(language).render(text);
+        for (polish, english) in [
+            ("Stan", "Status"),
+            ("Profesja", "Vocation"),
+            ("Świat", "World"),
+            ("Poz. 42", "Level 42"),
+            ("Czarodziej", "Sorcerer"),
+            ("Niedostępna", "Unavailable"),
+            (
+                "Brak postaci w tym świecie.",
+                "No characters in this world.",
+            ),
+            ("Obłożenie: brak danych", "Population: no data"),
+            ("Obłożenie: 7 / 90", "Population: 7 / 90"),
+        ] {
+            assert_eq!(read(Language::En, polish), english);
+            assert_eq!(read(Language::Pl, polish), polish);
+            for language in [Language::De, Language::Es, Language::Pt, Language::Sv] {
+                assert_ne!(read(language, polish), polish);
+            }
+        }
+    }
     #[test]
     fn language_changes_keep_live_status_values_and_restore_originals() {
         let mut app = App::new();
@@ -300,6 +343,17 @@ mod tests {
                 Some(expected)
             );
         }
+    }
+    #[test]
+    fn the_checkbox_to_return_after_a_death_speaks_the_language_of_the_launcher() {
+        let mut app = App::new();
+        app.insert_resource(LauncherLanguage(Language::En))
+            .add_systems(Update, localize.run_if(refresh_needed));
+        let label = Text::new("Wracaj do gry po śmierci");
+        let entity = app.world_mut().spawn(label).id();
+        app.update();
+        let shown = app.world().get::<Text>(entity).map(|text| text.0.as_str());
+        assert_eq!(shown, Some("Return to the game after death"));
     }
     #[test]
     fn entry_scope_round_trips_without_translating_names_or_chat() {

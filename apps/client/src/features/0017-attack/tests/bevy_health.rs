@@ -49,85 +49,57 @@ fn review_battle_icon_actor_health_draws_and_refreshes_the_same_bar()
     Ok(())
 }
 
+/// `BattleListSubMenu` has no filter or target entries: the filters fold with the header's own
+/// button, and `input::hits::tests::battle_keys` covers the keys for the next and previous target.
 #[test]
-fn battle_menu_cycles_targets_and_collapses_filters() -> Result<(), Box<dyn std::error::Error>> {
+fn battle_menu_holds_the_orders_and_the_header_collapses_filters()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0017_attack::view::BattleSort;
     let (mut app, _, _) = super::super::tests::app()?;
-    let menu = app
-        .world_mut()
-        .query::<(Entity, &HudAction)>()
-        .iter(app.world())
-        .find_map(|(e, a)| matches!(a.command, Command::BattleMenu).then_some(e))
-        .ok_or("battle menu")?;
-    app.world_mut().trigger(Activate { entity: menu });
-    app.update();
-    let entry = |app: &mut App, caption: &str| -> Option<Entity> {
+    let find = |app: &mut App, wanted: fn(&Command) -> bool| {
         app.world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
-    };
-    let toggle = entry(&mut app, "Hide filters").ok_or("hide filters")?;
-    app.world_mut().trigger(Activate { entity: toggle });
-    app.update();
-    assert!(
-        !app.world_mut()
-            .query::<&HudAction>()
-            .iter(app.world())
-            .any(|a| matches!(a.command, Command::BattleFilter(_)))
-    );
-    let first = app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .battle_panel()
-        .rows[0];
-    let mut last = first;
-    last.entity.identity = [7; 16];
-    for (caption, current, expected) in [
-        ("Next target", None, first.entity),
-        ("Next target", Some(first.entity), last.entity),
-        ("Next target", Some(last.entity), first.entity),
-        ("Previous target", Some(first.entity), last.entity),
-        ("Previous target", Some(last.entity), first.entity),
-    ] {
-        let (mut app, mut commands, outbox) = super::super::tests::app()?;
-        let menu = app
-            .world_mut()
             .query::<(Entity, &HudAction)>()
             .iter(app.world())
-            .find_map(|(id, a)| matches!(a.command, Command::BattleMenu).then_some(id))
-            .ok_or("menu")?;
-        app.world_mut().trigger(Activate { entity: menu });
-        {
-            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-            let mut lists = owner.settings.preferences.battle_lists.clone();
-            let mut secondary = lists[0].clone();
-            secondary.name = "Players".into();
-            secondary.creatures = false;
-            lists.push(secondary);
-            owner.settings.preferences.battle_lists.clone_from(&lists);
-            let mut active = 1;
-            owner
-                .play
-                .as_ref()
-                .ok_or("play")?
-                .link
-                .sync_battle_list_state(&mut lists, &mut active, 0);
-        }
-        outbox.bevy_hud_fixture(&[first, last], None);
-        if let Some(current) = current {
-            outbox.bevy_hud_target(current);
-        }
-        app.update();
-        let button = entry(&mut app, caption).ok_or("target action")?;
-        app.world_mut().trigger(Activate { entity: button });
-        assert!(
-            matches!(commands.try_recv(), Ok(crate::combat_input::PlayCommand::Battle(crate::combat_input::CombatCommand::Attack(target))) if target == expected)
+            .find_map(|(entity, action)| wanted(&action.command).then_some(entity))
+    };
+    let menu = find(&mut app, |command| matches!(command, Command::BattleMenu)).ok_or("menu")?;
+    app.world_mut().trigger(Activate { entity: menu });
+    app.update();
+    assert!(
+        find(&mut app, |command| matches!(
+            command,
+            Command::BattleToggleFilters
+        ))
+        .is_none(),
+        "the menu does not repeat the header's button"
+    );
+    let by_distance = find(&mut app, |command| {
+        matches!(command, Command::BattleSort(BattleSort::DistanceAscending))
+    })
+    .ok_or("order by distance")?;
+    app.world_mut().trigger(Activate {
+        entity: by_distance,
+    });
+    app.update();
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let mut preferences = host.settings.preferences.clone();
+        assert_eq!(
+            preferences.battle_lists[0].sort,
+            BattleSort::DistanceAscending
         );
+        preferences.battle_lists[0].filters_collapsed = true;
+        host.settings.apply(preferences);
     }
+    app.update();
+    assert!(
+        find(&mut app, |command| matches!(
+            command,
+            Command::BattleFilter(_)
+        ))
+        .is_none(),
+        "collapsed filters are gone"
+    );
     Ok(())
 }
 
@@ -148,6 +120,10 @@ fn primary_and_secondary_battle_lists_show_their_live_rows_together()
             .link
             .sync_battle_lists(&mut lists, 0);
     }
+    // This harness has no windows, so the second list gets its page here.
+    let rows = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .spawn(crate::bevy_shell::game_ui::hud_panes::BattlePage { list: 1, rows });
     app.update();
     assert_eq!(
         app.world_mut()
@@ -186,7 +162,10 @@ fn battle_rows_show_skull_and_emblem_and_hover_marks_the_actor()
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("White skull") && t.0.contains("Enemy"))
+            // The closed blessings window has a paragraph on skulls.
+            .filter(|t| !t.0.contains("blessings"))
+            .all(|t| !t.0.contains("skull") && !t.0.contains("Enemy")),
+        "the marks are pictures and no words"
     );
     let entry = app
         .world_mut()
@@ -206,6 +185,19 @@ fn battle_rows_show_skull_and_emblem_and_hover_marks_the_actor()
             .count(),
         4
     );
+    let mut strips = app
+        .world_mut()
+        .query_filtered::<(&Name, &Transform), (With<Mesh2d>, Without<Sprite>)>();
+    let strips: Vec<_> = strips
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str() == "Battle hover border")
+        .map(|(_, at)| (at.translation.truncate(), at.scale.truncate()))
+        .collect();
+    let [top, bottom, left, right] = strips.as_slice() else {
+        return Err(format!("the frame has the sides {strips:?}").into());
+    };
+    assert!(top.0.y > bottom.0.y && left.0.x < right.0.x, "{strips:?}");
+    assert!(top.1.x > top.1.y && left.1.y > left.1.x, "{strips:?}");
     let border_x = |app: &mut App| {
         app.world_mut()
             .query::<(&Name, &Transform)>()

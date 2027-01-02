@@ -1,11 +1,5 @@
 //! Only the original form's completed editor values may start admission.
 use super::*;
-#[derive(Clone)]
-pub(super) struct Pending {
-    generation: u64,
-    revision: u64,
-    fields: Vec<Entity>,
-}
 fn editing(text: &EditableText) -> bool {
     text.pending_paste.is_some()
         || text
@@ -16,7 +10,7 @@ fn editing(text: &EditableText) -> bool {
 pub(super) fn request(owner: &mut HostOwner, fields: &Query<(Entity, &LoginField, &EditableText)>) {
     owner.login.pending_submit = None;
     if fields.iter().any(|(_, _, text)| editing(text)) {
-        owner.login.pending_submit = Some(Pending {
+        owner.login.pending_submit = Some(login_state::Pending {
             generation: owner.generation(),
             revision: owner.login.revision,
             fields: fields.iter().map(|(id, _, _)| id).collect(),

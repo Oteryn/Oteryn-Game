@@ -37,6 +37,26 @@ fn panel() -> ItemForgePanel {
 }
 
 #[test]
+fn slot_groups_follow_paid_forge_rules_in_both_selection_orders() {
+    for operation in [Operation::Transfer, Operation::ConvergenceFusion] {
+        let mut p = panel();
+        p.preview.slot_groups.extend([(11, 5), (12, 1)]);
+        assert!(p.choose_operation(operation));
+        assert!(p.choose_item(false, 11));
+        assert!(!p.choose_item(true, 12));
+        p.second_item = 0;
+        assert!(p.choose_item(true, 12));
+        assert!(!p.choose_item(false, 11));
+        p.preview.slot_groups.insert(12, 5);
+        assert!(p.choose_item(false, 11));
+        p.preview.slot_groups.insert(12, 1);
+        assert!(p.selection().is_none());
+        assert!(p.choose_operation(Operation::ConvergenceTransfer));
+        assert!(p.selection().is_some());
+    }
+}
+
+#[test]
 fn t116_item_selector_offers_named_non_container_items_and_rejects_unknown_handles() {
     let mut panel = panel();
     assert!(panel.choose_item(true, 11));

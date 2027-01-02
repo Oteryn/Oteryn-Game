@@ -1,4 +1,4 @@
-use super::*;
+use super::{login_state::LoginState, *};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 use crate::play::screenshot::TestDir as Temp;
 fn settings(temp: &Temp) -> Result<LoginSettings, Box<dyn std::error::Error>> {
