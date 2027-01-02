@@ -1,6 +1,6 @@
 //! What moves on while a page is open: the counting texts change in place, and a page whose
 //! skills, look or potions changed is drawn again.
-use super::{CyclopediaCharacterPanel, State, Tab, stats};
+use super::{CyclopediaCharacterPanel, Tab, stats};
 use crate::{bevy_shell::owner::HostOwner, play::PlayLink};
 use bevy::prelude::*;
 use oteryn_client_runtime::{cyclopedia_character::CharacterTab, skill_display::SkillDisplay};
@@ -81,15 +81,10 @@ impl Shown {
         })
     }
 }
-impl State {
-    /// Whether the page must be drawn again. A press in progress is never interrupted.
-    pub(super) fn moved_on(
-        &self,
-        shown: &Option<Shown>,
-        mouse: Option<&ButtonInput<MouseButton>>,
-    ) -> bool {
-        self.live != *shown && mouse.is_none_or(|mouse| mouse.get_pressed().next().is_none())
-    }
+/// Whether a mouse button is down. An answer of the server waits for its release, because a page
+/// drawn again under the pointer would lose the click.
+pub(super) fn pressed(mouse: Option<&ButtonInput<MouseButton>>) -> bool {
+    mouse.is_some_and(|mouse| mouse.get_pressed().next().is_some())
 }
 
 #[test]

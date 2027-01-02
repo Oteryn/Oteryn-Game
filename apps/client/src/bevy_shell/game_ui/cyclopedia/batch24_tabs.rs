@@ -443,3 +443,41 @@ fn every_tab_shows_its_own_rows_and_none_of_the_tab_before() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn an_answer_during_a_press_does_not_take_the_button_from_under_the_pointer() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, outbox| {
+            outbox.bevy_cyclopedia_initialize(true, true, true);
+            Ok(())
+        })?;
+        client.drain();
+        open_cyclopedia(&mut client.app)?;
+        serve(&mut client, Tab::General)?;
+        let general = line(Tab::General);
+        client.wait(general, |app| has(&shown(app).1, general))?;
+        for _ in 0..3 {
+            client.app.update();
+        }
+        let items = |app: &mut App| control(app, Kind::Tab(Tab::Items));
+        let pressed = items(&mut client.app).ok_or("the tab")?;
+        let mouse = |app: &mut App, down: bool| {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            if down {
+                mouse.press(MouseButton::Left);
+            } else {
+                mouse.release(MouseButton::Left);
+            }
+        };
+        mouse(&mut client.app, true);
+        // The Blessings button of the side panel learns something in the meantime.
+        client.outbox.bevy_blessings_details_initialize();
+        client.app.update();
+        client.app.update();
+        assert_eq!(items(&mut client.app), Some(pressed), "drawn again");
+        mouse(&mut client.app, false);
+        client.wait("the page drawn again", |app| {
+            items(app).is_some_and(|tab| tab != pressed)
+        })
+    })
+}

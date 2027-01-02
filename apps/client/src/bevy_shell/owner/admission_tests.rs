@@ -465,14 +465,26 @@ fn in_world_training_validates_batch_before_requesting_logout() -> TestResult {
                     characters: batch.clone()
                 }
             ));
+            let generation = |owner: &HostOwner| {
+                let play = owner.play.as_ref().ok_or("active game session")?;
+                Ok::<_, Box<dyn std::error::Error>>(play.link.logout_generation())
+            };
+            let before = generation(&owner)?;
             owner.poll([800, 600]);
+            let asked = generation(&owner)? != before;
             let play = owner.play.as_ref().ok_or("active game session")?;
             let submitted = play.link.take_training_logout_batch();
             if channel == CHANNEL_B {
-                assert!(submitted.is_empty(), "invalid batch requested a logout");
+                assert!(
+                    !asked && submitted.is_empty(),
+                    "invalid batch requested a logout"
+                );
                 assert_eq!(owner.phase, Phase::Playing);
             } else {
-                assert_eq!(submitted, batch, "valid batch did not request a logout");
+                assert!(asked, "valid batch did not request a logout");
+                // The scripted node knows no logout, so the session may have ended and dropped
+                // the batch before this line.
+                assert!(submitted.is_empty() || submitted == batch);
             }
         }
         owner.close();

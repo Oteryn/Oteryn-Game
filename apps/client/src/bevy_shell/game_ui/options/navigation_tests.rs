@@ -554,10 +554,8 @@ fn every_option_is_reachable_through_the_navigation() -> Result<(), Box<dyn std:
         }
     }
     assert!(custom_editor, "the custom hotkey editor is on no page");
-    let mut listed = crate::play::preference_bindings()
-        .map_err(|error| error.to_string())?
+    let mut listed = keys::keyboard_bindings()
         .into_iter()
-        .filter(|binding| !binding.default_chord.starts_with("MOUSE"))
         .map(|binding| binding.id)
         .collect::<Vec<_>>();
     listed.sort_unstable();

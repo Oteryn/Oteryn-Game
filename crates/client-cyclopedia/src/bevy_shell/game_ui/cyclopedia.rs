@@ -349,10 +349,11 @@ fn project(
     let language = oteryn_client_ui::localization::current();
     let shown = live::Shown::read(state.tab, &play.link, &panel);
     if !state.projection_dirty
-        && !state.moved_on(&shown, mouse.as_deref())
         && state.language == Some(language)
-        && state.snapshot.as_ref() == Some(&panel)
-        && state.holdings_input == holdings_input
+        && (live::pressed(mouse.as_deref()) && state.snapshot.is_some()
+            || state.live == shown
+                && state.snapshot.as_ref() == Some(&panel)
+                && state.holdings_input == holdings_input)
     {
         return;
     }
