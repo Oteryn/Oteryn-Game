@@ -431,11 +431,33 @@ pub(super) async fn history(
     character: CharacterId,
     limit: u8,
 ) -> NativeResult<Value> {
-    let rows = sqlx::query("SELECT history_ordinal,reply FROM game_forge_history WHERE character_id=encode($1,'hex')::uuid ORDER BY history_ordinal DESC LIMIT $2")
-        .bind(character.as_bytes().as_slice()).bind(i64::from(limit)).fetch_all(&mut **tx).await?;
-    let entries = rows.into_iter().map(|row| {
-        Ok(json!({"ordinal": row.try_get::<i64, _>("history_ordinal")?, "receipt": row.try_get::<Value, _>("reply")?}))
-    }).collect::<NativeResult<Vec<_>>>()?;
+    // Imported dust upgrades use the original reservation clock. Keep older
+    // history rows visible even when neither source has a matching timestamp.
+    let rows = sqlx::query(
+        "SELECT h.history_ordinal, h.reply,
+                to_char(to_timestamp(COALESCE(o.occurred_at, d.occurred_at) / 1000)
+                        AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS recorded_utc
+         FROM game_forge_history h
+         LEFT JOIN game_forge_operations o USING (character_id, occurrence_id)
+         LEFT JOIN game_forge_dust_limit_reservations d USING (character_id, occurrence_id)
+         WHERE h.character_id = encode($1, 'hex')::uuid
+         ORDER BY h.history_ordinal DESC LIMIT $2",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(i64::from(limit))
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut entry = json!({
+            "ordinal": row.try_get::<i64, _>("history_ordinal")?,
+            "receipt": row.try_get::<Value, _>("reply")?,
+        });
+        if let Some(date) = row.try_get::<Option<String>, _>("recorded_utc")? {
+            entry["recorded_utc"] = Value::String(date);
+        }
+        entries.push(entry);
+    }
     Ok(Value::Array(entries))
 }
 

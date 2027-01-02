@@ -36,10 +36,15 @@ pub(super) fn tls_config(
     Ok(Arc::new(config))
 }
 
+fn configure_game_socket(stream: &TcpStream) -> io::Result<()> {
+    stream.set_nodelay(true)
+}
+
 pub(super) async fn accept_tls(
     stream: TcpStream,
     config: Arc<rustls::ServerConfig>,
 ) -> io::Result<TlsStream<TcpStream>> {
+    configure_game_socket(&stream)?;
     let stream = TlsAcceptor::from(config).accept(stream).await?;
     let (_, negotiated) = stream.get_ref();
     if negotiated.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3)
@@ -267,6 +272,22 @@ mod tests {
     use std::error::Error;
     use tokio::io::AsyncWriteExt;
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn accepted_game_socket_disables_nagle() -> io::Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await?;
+                let _client = TcpStream::connect(listener.local_addr()?).await?;
+                let (stream, _) = listener.accept().await?;
+                stream.set_nodelay(false)?;
+                configure_game_socket(&stream)?;
+                assert!(stream.nodelay()?);
+                Ok(())
+            })
+    }
 
     #[test]
     fn frame_reader_keeps_partial_bytes_across_cancelled_reads() -> Result<(), Box<dyn Error>> {

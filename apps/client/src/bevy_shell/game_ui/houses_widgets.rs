@@ -123,7 +123,7 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
         (1, "Town key"),
         (2, "House row (1 onwards)"),
         (3, "Maximum auction bid / transfer price (gold)"),
-        (4, "Enter one member UUID per line."),
+        (4, "Enter one character name or UUID per line."),
         (
             5,
             "Door: x y floor / transfer date: YYYY-MM-DD HH:MM:SS UTC",
@@ -144,9 +144,9 @@ pub(in crate::bevy_shell::game_ui::feature_dialogs) fn build<const N: usize>(
                 skin,
                 content,
                 if polish() {
-                    "Serwer wymaga UUID graczy. Pusta lista usuwa wszystkich. Przy przekazaniu domu wpisz tu nazwę postaci odbiorcy."
+                    "Wpisz nazwy postaci z tego świata. Usuwanie gracza z domu wymaga UUID. Pusta lista usuwa wszystkich. Przy przekazaniu domu wpisz tu nazwę postaci odbiorcy."
                 } else {
-                    "Names cannot be resolved by this server for access lists; an empty list removes all members. For transfers, enter the recipient character name here."
+                    "Use names from this world. Kick requires a UUID. An empty list removes all members. For transfers, enter the recipient character name here."
                 },
             );
         }

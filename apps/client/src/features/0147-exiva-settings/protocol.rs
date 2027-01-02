@@ -7,8 +7,13 @@ impl Outbox {
         payload: &[u8],
     ) -> Result<(), oteryn_session::SessionError> {
         let result = session.exiva(payload).await?;
-        if payload != [5] && accepted(&result) && result.payload == [1] {
-            let refresh = session.exiva(&[5]).await;
+        if !matches!(payload, [5] | [7]) && accepted(&result) && result.payload == [1] {
+            let tag = if matches!(payload.first(), Some(3 | 4 | 8 | 9)) {
+                7
+            } else {
+                5
+            };
+            let refresh = session.exiva(&[tag]).await;
             let mut mailbox = lock(&self.0);
             let panel = &mut mailbox.exiva;
             panel.pending = false;
@@ -38,7 +43,6 @@ impl Outbox {
         }
     }
 }
-
 
 fn accepted(result: &oteryn_session::GatedCommandResult) -> bool {
     matches!(

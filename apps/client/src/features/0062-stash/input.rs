@@ -226,7 +226,15 @@ impl PlayLink {
         commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
         intent: Intent,
     ) -> bool {
-        let Some(command) = prepare_request(&mut mailbox.stash, intent) else {
+        let visible = match intent {
+            Intent::Stow(handle) => StashExchange::visible_source(mailbox, handle),
+            _ => None,
+        };
+        let Some(command) = oteryn_client_ui::stash::prepare_request_with_visible(
+            &mut mailbox.stash,
+            intent,
+            visible,
+        ) else {
             return false;
         };
         let Some(request) = StashExchange::begin(mailbox, command, None) else {

@@ -78,11 +78,18 @@ fn scenario() -> TestResult {
         let resolved =
             crate::gameplay_transport::stash::browse::catalogue(native, Some(&book), &criteria);
         assert!(
-            resolved.entries.iter().any(
-                |entry| entry.key == rune.production_definition.production_key && entry.matched
-            )
+            resolved.entries.iter().any(|entry| entry.key
+                == rune.production_definition.production_key
+                && entry.matched)
         );
-        assert_eq!(resolved.entries.iter().filter(|entry| entry.matched).count(), 1);
+        assert_eq!(
+            resolved
+                .entries
+                .iter()
+                .filter(|entry| entry.matched)
+                .count(),
+            1
+        );
         let absent = StashFilter {
             trader: "Absent trader".into(),
             ..criteria
@@ -107,6 +114,7 @@ fn scenario() -> TestResult {
         };
         let filter = StashFilter {
             search: "last five".into(),
+            include_marketability: true,
             stock_order: true,
             ..Default::default()
         };
@@ -121,12 +129,14 @@ fn scenario() -> TestResult {
             vec![40, 39, 38, 37, 36]
         );
         assert!(rows.iter().all(|row| row.migration_required));
+        assert!(rows.iter().all(|row| row.marketable == Some(false)));
         let (legacy, _) = h
             .root
             .read_stash_page(&authority, character, 0, native)
             .await
             .map_err(debug)?;
         assert!(!legacy.iter().any(|row| row.handle == rows[0].handle));
+        assert!(legacy.iter().all(|row| row.marketable.is_none()));
         let (first, more) = h
             .root
             .read_stash_filtered_page(

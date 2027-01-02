@@ -329,12 +329,18 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                     &mut peer,
                     2,
                     actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
-                    &[],
+                    &[1],
                 )
                 .await?;
-                result(&mut peer, 2, 2, &312_u32.to_le_bytes()).await?;
+                result(
+                    &mut peer,
+                    2,
+                    2,
+                    &[312_u32.to_le_bytes(), 400_u32.to_le_bytes()].concat(),
+                )
+                .await?;
                 until(&mut app, "confirmed follow and shield", |world| {
-                    has_text(world, "Following") && has_text(world, "312")
+                    has_text(world, "Following") && has_text(world, "312/400")
                 })
                 .await?;
 
@@ -347,12 +353,12 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                     &mut peer,
                     4,
                     actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
-                    &[],
+                    &[1],
                 )
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;
                 until(&mut app, "cleared follow and shield", |world| {
-                    !has_text(world, "Following") && !has_text(world, "312")
+                    !has_text(world, "Following") && !has_text(world, "312/400")
                 })
                 .await?;
                 task.abort();
@@ -402,7 +408,13 @@ fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) 
                         &[0; 4][..],
                     ),
                 ] {
-                    command(&mut peer, id, kind, &[]).await?;
+                    let request: &[u8] = if kind == actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING
+                    {
+                        &[1]
+                    } else {
+                        &[]
+                    };
+                    command(&mut peer, id, kind, request).await?;
                     if rejected {
                         let frame = wire::encode_command_result(
                             1,
@@ -436,7 +448,7 @@ fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) 
                     &mut peer,
                     4,
                     actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
-                    &[],
+                    &[1],
                 )
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;

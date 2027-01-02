@@ -4609,6 +4609,9 @@ mod tests {
                 amount: 1,
                 price: 1,
                 state: 2,
+                expires_at_us: None,
+                occurred_at_us: None,
+                holder_name: None,
                 anonymous: false,
             }],
         };

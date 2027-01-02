@@ -453,7 +453,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             report_admission_failure("connect", None);
             return Err(None);
         };
-        let mut session = oteryn_session::Session::admit(
+        let mut session = oteryn_session::Session::admit_with_language(
             crate::traffic::Counting::game(stream, counted),
             Admission {
                 appearance_items: None,
@@ -464,6 +464,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 supported_capabilities: &capabilities,
                 deadline: CONNECT_DEADLINE,
             },
+            oteryn_client_ui::localization::current().code(),
         )
         .await
         .map_err(|error| {

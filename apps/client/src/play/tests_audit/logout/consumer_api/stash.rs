@@ -46,6 +46,7 @@ fn stash_case(row: StashRowCase, kind: StashAttemptKind) -> Result<(), WireError
             definition_revision: "r1".into(),
             quantity: 5,
             migration_required: false,
+            marketable: None,
             stack_maximum: None,
         };
         {

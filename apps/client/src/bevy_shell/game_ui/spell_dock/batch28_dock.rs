@@ -455,10 +455,14 @@ fn refused_details_are_loaded_by_the_button() -> TestResult {
             refuses.store(false, Ordering::SeqCst);
             choose(&mut played, Choice::Retry)?;
             asked(&mut played)?;
-            played.texts("no refusal", |texts| {
-                !texts
-                    .iter()
-                    .any(|text| text.contains("Details unavailable"))
+            // Retry clears the refusal before the reply arrives. Wait for Light's
+            // confirmed Premium value as well as the "No" filter button so that
+            // the list is no longer being rebuilt when we press the filter.
+            played.texts("Light's Premium detail after retry", |texts| {
+                texts.iter().filter(|text| text.as_str() == "No").count() >= 2
+                    && !texts.iter().any(|text| {
+                        text.contains("Details unavailable") || text.contains("Loading...")
+                    })
             })?;
             choose(&mut played, Choice::Premium(Some(true)))?;
             lists(&mut played, &[BERSERK])?;

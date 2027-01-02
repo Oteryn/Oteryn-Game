@@ -47,6 +47,7 @@ fn tibiadrome_highscore_filters_decode_and_render_native_rankings()
         };
         let result = HighscoresResult {
             world: None,
+            total_pages: None,
             own_page: None,
             category,
             snapshot_id: 73,
@@ -102,6 +103,7 @@ fn live_page_projection_and_snapshot_navigation() -> Result<(), Box<dyn std::err
     };
     let result = HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: None,
         category: 1,
         snapshot_id: 73,
@@ -125,6 +127,12 @@ fn live_page_projection_and_snapshot_navigation() -> Result<(), Box<dyn std::err
         text.contains("Ada Knight") && text.contains("123456") && text.contains("Your rank: 1")
     );
     assert!(text.contains("9000"));
+    let mut jump = panel.clone();
+    jump.reply.as_mut().ok_or("missing page")?.total_pages = Some(8);
+    let last = highscores::request(&mut jump, Action::Last).ok_or("missing last")?;
+    let target = wire::decode_highscores_query(&last.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!((target.page, target.snapshot_id), (8, 73));
+    assert!(target.page_count);
     let command = highscores::request(&mut panel, Action::Next).ok_or("missing next")?;
     let query = wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((query.page, query.snapshot_id), (2, 73));
@@ -274,6 +282,7 @@ fn show_me_uses_the_confirmed_rank_and_snapshot_page() -> Result<(), Box<dyn std
     assert!(highscores::request(&mut p, Action::Refresh).is_some());
     let result = HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: Some(2),
         category: 1,
         snapshot_id: 9,

@@ -283,6 +283,7 @@ fn exercise_sort(
         .ok_or("sort decode")?;
     assert_eq!(request.descending, descending);
     assert_eq!(request.recursive, recursive);
+    assert!(!request.containers_first);
 
     Ok(())
 }

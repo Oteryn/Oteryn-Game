@@ -218,8 +218,11 @@ mod tests {
 
                 voice.mode = ProjectV2SpeechMode::Yell;
                 chat.publish_monster_speech(&runtime, rat, &voice);
-                assert_eq!(chat.drain(near), lines);
-                assert_eq!(chat.drain(far), lines);
+                let yells = chat.drain(near);
+                assert!(matches!(yells.as_slice(), [ChatLine::Local {
+                    mode: ChatSpeechMode::MonsterYell, text, ..
+                }] if text == &voice.text));
+                assert_eq!(chat.drain(far), yells);
 
                 runtime
                     .remove_arena_opponent(rat)

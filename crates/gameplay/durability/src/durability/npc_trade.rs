@@ -2069,6 +2069,75 @@ use rules::NPC_TRADE_BUY_GOLD_UNITS_MAX;
 mod tests;
 
 impl DurabilityRoot {
+    /// One bounded snapshot for every sell quote. The sale itself locks and checks the tree again.
+    pub async fn read_npc_nested_sale_stock(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<crate::foundation::ChannelId>,
+    ) -> std::result::Result<std::collections::BTreeMap<(String, String, i16), u32>, DurabilityError>
+    {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                if !super::weapon_proficiency_state::command_receipt_fence(
+                    &mut tx, &node, &fence, house_origin,
+                ).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let rows: Vec<(String, String, i16, i64)> = sqlx::query_as(
+                    "WITH RECURSIVE carried AS (
+           SELECT e.item_instance_id,NULL::uuid AS bag,e.placement_ordinal,1 AS depth,
+                  ARRAY[e.placement_ordinal]::numeric[] AS path
+             FROM game_item_container_slots s
+             JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+                                               AND e.character_id=s.character_id
+            WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+              AND e.world_id=s.world_id
+           UNION ALL
+           SELECT n.item_instance_id,n.parent_item_instance_id,n.placement_ordinal,c.depth+1,
+                  c.path||n.placement_ordinal
+             FROM carried c JOIN game_item_nested_entries n
+               ON n.parent_item_instance_id=c.item_instance_id
+              AND n.world_id=encode($2,'hex')::uuid
+            WHERE c.depth<8
+         ), bounded AS MATERIALIZED (
+           SELECT * FROM carried LIMIT $3
+         )
+             SELECT i.definition_production_key, i.definition_revision_ref,
+                    COALESCE(f.fluid_subtype,0)::smallint, SUM(i.quantity)::bigint
+               FROM bounded c JOIN game_item_instances i USING(item_instance_id)
+               LEFT JOIN game_item_fluid_states f USING(item_instance_id)
+              WHERE (SELECT COUNT(*) FROM bounded)<$3 AND c.bag IS NOT NULL
+                AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.definition_family='Item'
+                AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_active_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_bindings o WHERE o.item_instance_id=i.item_instance_id)
+              GROUP BY 1,2,3",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                .bind(510_i64)
+                .fetch_all(&mut *tx).await?;
+                commit_semantic_read(tx, deadline).await?;
+                rows.into_iter().map(|(key, revision, subtype, units)| {
+                    let units = u32::try_from(units).ok().filter(|n| *n <= 50_000)
+                        .ok_or(DurabilityError::InvalidStoredState)?;
+                    Ok(((key, revision, subtype), units))
+                }).collect()
+            })).await
+    }
+
     /// Recover the value paid by a committed SELL_ALL without reopening a shop.
     pub async fn read_npc_sell_all_receipt(
         &self,

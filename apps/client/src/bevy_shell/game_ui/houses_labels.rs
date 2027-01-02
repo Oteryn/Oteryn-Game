@@ -18,7 +18,9 @@ pub(super) fn label_for(en: &'static str) -> &'static str {
         "Maximum auction bid / transfer price (gold)" => {
             "Maksymalna oferta lub cena przekazania (w złocie)"
         }
-        "Enter one member UUID per line." => "Wpisz jeden UUID gracza w każdym wierszu.",
+        "Enter one character name or UUID per line." => {
+            "Wpisz jedną nazwę postaci lub UUID w każdym wierszu."
+        }
         "Door: x y floor / transfer date: YYYY-MM-DD HH:MM:SS UTC" => {
             "Drzwi (x y piętro) lub data przekazania (RRRR-MM-DD GG:MM:SS UTC)"
         }

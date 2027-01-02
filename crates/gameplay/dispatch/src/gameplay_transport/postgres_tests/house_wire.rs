@@ -464,12 +464,17 @@ fn scenario_with_fault(lose_ack: bool) -> TestResult {
         let mut door = Vec::new();
         bytes(&mut door, 1, &position);
         scalar(&mut door, 2, 4);
-        bytes(&mut door, 3, &id(41));
+        let owner_name: String = sqlx::query_scalar(
+            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        let mut named = intent(5, &door);
+        bytes(&mut named, 9, owner_name.to_ascii_lowercase().as_bytes());
         let access_changes = restarted.states.house_access.count(house_scope);
         assert_eq!(
-            send(&restarted, &mut admitted, 56, &intent(5, &door))
-                .await?
-                .1,
+            send(&restarted, &mut admitted, 56, &named).await?.1,
             wire::encode_house_result(wire::HouseDisposition::Ok, 5)
         );
         assert_eq!(
@@ -501,11 +506,19 @@ fn scenario_with_fault(lose_ack: bool) -> TestResult {
                 &read,
             )
             .map_err(debug)?;
+            let mut payload = payload;
+            let member_names = if matches!(selector, wire::HouseAclSelector::Door { .. }) {
+                scalar(&mut payload, 4, 1);
+                vec![owner_name.clone()]
+            } else {
+                Vec::new()
+            };
             let (status, response) = send(&restarted, &mut admitted, 57, &payload).await?;
             assert_eq!(status, CommandStatus::Accepted);
             assert_eq!(
                 wire::decode_house_acl_snapshot(&response).map_err(debug)?,
                 wire::HouseAclSnapshot {
+                    member_names,
                     revision: 5,
                     members,
                     guild_selectors: None,

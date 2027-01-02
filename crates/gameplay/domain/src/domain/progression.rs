@@ -184,6 +184,11 @@ pub struct DeathLossModifiers {
     pub opponent_levels: u64,
 }
 
+/// Whole percentage of the nominal death penalty prevented by the level ratio.
+pub fn unfair_reduction_percent(level: u32, opponent_levels: u64) -> i16 {
+    (100 - unfair_fight_loss(level, opponent_levels, 100)) as i16
+}
+
 fn unfair_fight_loss(level: u32, opponent_levels: u64, loss: u128) -> u128 {
     let level = u64::from(level);
     if opponent_levels <= level {
@@ -494,6 +499,9 @@ mod death_experience_tests {
 
 #[test]
 fn unfair_fight_caps_reduction_and_floors_fractional_loss() {
+    assert_eq!(unfair_reduction_percent(21, 0), 0);
+    assert_eq!(unfair_reduction_percent(21, 42), 50);
+    assert_eq!(unfair_reduction_percent(21, 120), 80);
     assert_eq!(unfair_fight_loss(21, 0, 101), 101);
     assert_eq!(unfair_fight_loss(21, 21, 101), 101);
     assert_eq!(unfair_fight_loss(21, 42, 101), 50);

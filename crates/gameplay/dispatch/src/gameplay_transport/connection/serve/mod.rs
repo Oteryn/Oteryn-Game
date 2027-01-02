@@ -1040,7 +1040,7 @@ pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
         payload: &payload,
     };
     loop {
-        match route::step(authority, &mut session, command, false).await {
+        match route::step(authority, &mut session, command, false, None).await {
             route::StepAction::Dispatch(Dispatch::Step(outcome, wait_ms)) => {
                 return Ok((outcome, wait_ms));
             }

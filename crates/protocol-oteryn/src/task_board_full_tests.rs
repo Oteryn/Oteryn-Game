@@ -411,6 +411,14 @@ fn daily_token_has_its_own_canonical_action() {
     assert_eq!(encode_request(&claim), Ok(vec![8, 20, 16, 0, 26, 0]));
     assert_eq!(decode_request(&[8, 20, 16, 0, 26, 0]), Ok(claim));
     assert!(decode_request(&[8, 20, 16, 1, 26, 0]).is_err());
+    let replace = Request {
+        action: ACTION_REPLACE_OLDEST_BOUNTY_TOKEN,
+        selection: 0,
+        race: String::new(),
+    };
+    assert_eq!(encode_request(&replace), Ok(vec![8, 23, 16, 0, 26, 0]));
+    assert_eq!(decode_request(&[8, 23, 16, 0, 26, 0]), Ok(replace));
+    assert!(decode_request(&[8, 23, 16, 1, 26, 0]).is_err());
 }
 
 #[test]

@@ -18,10 +18,25 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         "Allow own party",
         "Allow VIP list",
     ];
+    let guilds = lock(&link.mailbox).exiva.guilds;
     crate::play::feature_0115_mail::view::form::Form {
         title: tr!("Exiva permissions"),
-        labels: &["Player name to add", "Player row to remove (from 1)"],
-        buttons: if lock(&link.mailbox).exiva.list.is_some() {
+        labels: if guilds {
+            &["Guild name", "Guild row to remove (from 1)"]
+        } else {
+            &["Player name to add", "Player row to remove (from 1)"]
+        },
+        buttons: if lock(&link.mailbox).exiva.list.is_none() {
+            &["Refresh"]
+        } else if guilds {
+            &[
+                "Refresh",
+                "Add name",
+                "Remove selected",
+                "Allow guild list",
+                "Players",
+            ]
+        } else {
             &[
                 "Refresh",
                 "Add name",
@@ -31,9 +46,8 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 "Allow own guild",
                 "Allow own party",
                 "Allow VIP list",
+                "Guild",
             ]
-        } else {
-            &["Refresh"]
         },
         snapshot: |mailbox| {
             let panel = &mailbox.exiva;
@@ -42,8 +56,17 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 for (index, (_, name)) in list.players.iter().enumerate() {
                     text.push_str(&format!("{}. {name}\n", index + 1));
                 }
-                for (bit, mode) in MODES.iter().enumerate() {
-                    let mark = if list.modes & (1 << bit) != 0 { "[x]" } else { "[ ]" };
+                let modes: &[&str] = if panel.guilds {
+                    &["Allow guild list"]
+                } else {
+                    &MODES
+                };
+                for (bit, mode) in modes.iter().enumerate() {
+                    let mark = if list.modes & (1 << bit) != 0 {
+                        "[x]"
+                    } else {
+                        "[ ]"
+                    };
                     text.push_str(&format!("{mark} {mode}\n"));
                 }
             }
@@ -64,9 +87,16 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 return;
             }
             let payload = match action {
-                0 => Some(vec![5]),
+                0 => Some(vec![if mailbox.exiva.guilds { 7 } else { 5 }]),
+                3 if mailbox.exiva.guilds => mailbox
+                    .exiva
+                    .list
+                    .as_ref()
+                    .map(|list| vec![9, list.modes ^ 1]),
+                4 if mailbox.exiva.guilds => Some(vec![5]),
+                8 if !mailbox.exiva.guilds => Some(vec![7]),
                 1 => {
-                    let mut payload = vec![6];
+                    let mut payload = vec![if mailbox.exiva.guilds { 8 } else { 6 }];
                     let name = field(&values, 0);
                     payload.extend(name.as_bytes());
                     Some(payload)
@@ -78,7 +108,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                         .and_then(|row| row.checked_sub(1))
                         .and_then(|row| mailbox.exiva.list.as_ref()?.players.get(row))
                         .map(|(id, _)| {
-                            let mut bytes = vec![2];
+                            let mut bytes = vec![if mailbox.exiva.guilds { 4 } else { 2 }];
                             bytes.extend(id);
                             bytes
                         });
@@ -87,7 +117,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                     }
                     payload
                 }
-                3..=7 => mailbox
+                3..=7 if !mailbox.exiva.guilds => mailbox
                     .exiva
                     .list
                     .as_ref()

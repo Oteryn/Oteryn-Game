@@ -178,6 +178,7 @@ mod tests {
                 let payload = |category| {
                     encode_highscores_query(HighscoresQuery {
                         world: None,
+                        page_count: false,
                         details: false,
                         category,
                         vocation: 0,

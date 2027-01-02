@@ -5,6 +5,7 @@
 pub mod achievements;
 #[path = "cyclopedia_character/profile.rs"]
 pub mod profile;
+mod guide;
 
 #[path = "cyclopedia_character/combat.rs"]
 pub mod combat;
@@ -127,6 +128,20 @@ const ACHIEVEMENTS_SQL: &str = "SELECT (SELECT count(*) FROM game_account_achiev
 
 const APPEARANCES_SQL: &str = "SELECT (SELECT count(*) FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid) AS total, \
  ARRAY(SELECT a.unlock_key FROM game_account_appearance_unlocks a JOIN game_character_roots r ON r.account_id=a.account_id WHERE r.character_id=encode($1,'hex')::uuid ORDER BY a.unlock_key OFFSET $2 LIMIT $3) AS keys";
+
+// One immutable receipt per delivered furniture piece, including kits already unwrapped.
+// The binding's character index bounds the scan to this buyer. Exclude restore conflicts.
+const PURCHASED_FURNITURE_SQL: &str = r#"
+SELECT count(*) FROM game_item_bindings b
+JOIN game_character_roots c USING (character_id,world_id)
+JOIN game_house_store_kits k ON k.item_instance_id=b.item_instance_id
+JOIN store_delivery_receipts r ON r.operation_id=k.operation_id AND r.item_instance_id=b.item_instance_id
+WHERE b.character_id=encode($1,'hex')::uuid AND b.cause='STORE_PURCHASE'
+  AND r.character_id=b.character_id AND r.account_id=c.account_id AND r.world_id=b.world_id
+  AND r.result='COMMITTED'
+  AND NOT EXISTS (SELECT 1 FROM game_store_restore_conflicts f
+                  WHERE f.delivery_operation_id=r.operation_id OR f.operation_id=r.operation_id)
+"#;
 
 const STORE_SUMMARY_SQL: &str = "WITH me AS (SELECT account_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid) SELECT \
  ARRAY(SELECT blessing_key FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid ORDER BY blessing_key) AS blessings, \
@@ -326,6 +341,10 @@ impl DurabilityRoot {
                 CharacterTab::StoreSummary => {
                     let row = sqlx::query(STORE_SUMMARY_SQL).bind(&id).fetch_one(&mut **tx).await?;
                     TabView::StoreSummary(StoreSummary {
+                        purchased_furniture: if viewer == target {
+                            let count: i64 = sqlx::query_scalar(PURCHASED_FURNITURE_SQL).bind(&id).fetch_one(&mut **tx).await?;
+                            Some(narrow(count)?)
+                        } else { None },
                         blessings: row.try_get("blessings")?,
                         permanent_prey_slots: narrow(row.try_get::<i64, _>("prey_slots")?)?,
                         prey_wildcards: narrow(row.try_get::<i64, _>("wildcards")?)?,

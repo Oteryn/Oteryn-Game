@@ -227,6 +227,7 @@ fn speech_line(
     channel: &crate::gameplay_transport::world_spatial::ChannelEntities,
     observer: oteryn_protocol_oteryn::world_spatial::ActorPosition,
     monster_mode: bool,
+    monster_yells: bool,
 ) -> Option<ChatLine> {
     use crate::chat::{ChatPosition, Heard, SpeechMode};
     use oteryn_protocol_oteryn::chat::{ChatSpeaker, ChatSpeechMode};
@@ -270,6 +271,7 @@ fn speech_line(
         speaker_name: name.as_str().ok()?.to_owned(),
         text: speech.text.to_owned(),
         mode: match speech.talk_type {
+            37 if monster_mode && monster_yells => ChatSpeechMode::MonsterYell,
             37 => ChatSpeechMode::Yell,
             _ if monster_mode => ChatSpeechMode::MonsterSay,
             _ => ChatSpeechMode::Say,
@@ -616,7 +618,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         let monster_mode = session
             .selected_capabilities
             .contains(wire::CAPABILITY_AMBIENT_SOUND_V1);
-        if let Some(line) = speech_line(&speech, &channel, observer, monster_mode) {
+        let monster_yells = session
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::chat::CAPABILITY_MONSTER_YELL_V1);
+        if let Some(line) = speech_line(&speech, &channel, observer, monster_mode, monster_yells) {
             let encoded = if native_wire {
                 oteryn_protocol_oteryn::native_map_cues::encode_native_map_chat_line(&line)
                     .ok()

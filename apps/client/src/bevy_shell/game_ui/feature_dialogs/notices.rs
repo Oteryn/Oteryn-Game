@@ -284,6 +284,9 @@ pub(super) fn project(
         .as_ref()
         .map(|p| p.link.notices_panel())
         .filter(|p| p.open);
+    if let Some(panel) = &notices {
+        guide.sync(&panel.guide);
+    }
     let server_modal = owner
         .play
         .as_ref()

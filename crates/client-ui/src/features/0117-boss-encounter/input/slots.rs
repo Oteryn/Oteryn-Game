@@ -125,6 +125,18 @@ pub fn slot_text(panel: &BossEncounterPanel) -> String {
         slots.points, slots.remove_fee, slots.ready_at_ms
     );
     if let Some(details) = &slots.details {
+        if let Some(progress) = details.progress {
+            if let Some((points, bonus)) = progress.next {
+                let _ = writeln!(text, "Next bonus: +{bonus}% at {points} points");
+            }
+            if !details.boosted.is_empty() {
+                let _ = writeln!(
+                    text,
+                    "Daily boss: +{}% equipment loot / x{} kill credit",
+                    progress.boosted_loot, progress.kill_multiplier
+                );
+            }
+        }
         if !details.boosted.is_empty() {
             let name = panel
                 .boss_names

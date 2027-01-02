@@ -1868,7 +1868,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    async fn mana_shield_remaining(&self, admitted: AdmittedSession) -> Option<u32> {
+    async fn mana_shield_remaining(&self, admitted: AdmittedSession) -> Option<(u32, u32)> {
         let actor = admitted.runtime_actor?;
         let session = admitted.game_session_id;
         let runtime = self.runtime.lock().await;
@@ -1893,8 +1893,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Some(
             state
                 .owned_conditions()
-                .mana_shield_at(self.owner_now().get())
-                .unwrap_or(0),
+                .active_at(
+                    crate::domain::condition::ConflictKey::ManaShield,
+                    self.owner_now().get(),
+                )
+                .map_or((0, 0), |shield| shield.mana_shield()),
         )
     }
 
@@ -2872,7 +2875,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
-        self.use_map_harvest_object(actor, command, &target).await
+        if let Some(result) = self.use_map_harvest_object(actor, command, &target).await? {
+            return Ok(Some(result));
+        }
+        let intent = oteryn_protocol_oteryn::world_object::UseIntent {
+            target: oteryn_protocol_oteryn::world_object::UseTarget::WorldObject(target),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        };
+        self.use_map_consumable(actor, command, &intent, None).await
     }
 
     async fn use_object(
@@ -3623,6 +3635,30 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// MAP-ITEM-REF-1 Part B: command 9's corpse-entry TRANSFER into the main backpack.
+    async fn split_corpse_entry(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        corpse: item_view::ItemKey,
+        entry: item_view::ItemKey,
+    ) -> Result<Result<(), item_move::LoopMoveRefusal>, item_move::CorpsePickupError> {
+        let probe = quest_collections::collect_probe(self, &command);
+        let result=crate::durability::quest_state::collect_outcome::with_collect_probe(
+            probe,oteryn_gameplay_dispatch_items::gameplay_transport::item_ref_admission::split_corpse_entry(
+                &self.items(),actor,command,corpse,entry)
+        ).await;
+        if matches!(result, Ok(Ok(())))
+            && !quest_collections::after_move(self, actor, command).await
+        {
+            return Err(item_move::CorpsePickupError::Transfer(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown,
+                ),
+            ));
+        }
+        result
+    }
+
     async fn take_corpse_entry(
         &self,
         actor: ExactActorRef,

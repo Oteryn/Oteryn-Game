@@ -329,10 +329,56 @@ fn details(
         .records
         .iter()
         .find(|r| r.profile.target.key == race.key())?;
-    if let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data
-        && let Some(experience) = profile.experience
+    if let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data {
+        if let Some(experience) = profile.experience {
+            let _ = writeln!(text, "Experience: {experience}\r");
+        }
+        if let Some(entry) = &profile.bestiary {
+            let _ = writeln!(text, "Difficulty: {}\r", entry.difficulty);
+            if let Some(occurrence) = &entry.occurrence {
+                let _ = writeln!(text, "Occurrence: {occurrence}\r");
+            }
+            let _ = writeln!(text, "Charm points: {}\r", entry.charm_points);
+        }
+        if let Some(entry) = profile.details.as_ref().and_then(|d| d.bestiary.as_ref()) {
+            if let Some(stars) = entry.stars {
+                let _ = writeln!(text, "Difficulty stars: {stars}\r");
+            }
+            if let Some(locations) = entry
+                .locations
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let _ = writeln!(
+                    text,
+                    "Hunting locations: {}\r",
+                    locations.replace(['\r', '\n'], " ")
+                );
+            }
+        }
+    }
+    if let Some(behavior) = &record.behavior
+        && let ProjectV2AuthoringProfileData::Behavior(ai) = &behavior.data
+        && let Some(distance) = policy.preferred_distance
     {
-        let _ = writeln!(text, "Experience: {experience}\r");
+        let mode = if !ai.targeting.hostile {
+            "non-hostile"
+        } else if distance > 1 {
+            "ranged"
+        } else {
+            "melee"
+        };
+        let _ = writeln!(text, "Attack mode: {mode}\r");
+    }
+    if let Some(value) = policy.mitigation {
+        let _ = writeln!(
+            text,
+            "Mitigation: {}/{}%\r",
+            value.numerator, value.denominator
+        );
+    } else {
+        text.push_str("Mitigation: 0%\r\n");
     }
     if let Some(armor) = policy.armor {
         let _ = writeln!(text, "Armor: {armor}\r");
@@ -346,6 +392,23 @@ fn details(
             "Resistance {}: {}/{}%\r",
             resistance.damage_type, resistance.percent.numerator, resistance.percent.denominator
         );
+    }
+    // The combat resolver uses zero when no elemental resistance was authored.
+    // Damage converted to health is a separate response.
+    if !policy
+        .resistances
+        .iter()
+        .any(|r| r.damage_type.eq_ignore_ascii_case("healing"))
+    {
+        if policy
+            .damage_immunities
+            .iter()
+            .any(|kind| kind.eq_ignore_ascii_case("healing"))
+        {
+            text.push_str("Resistance healing: immune\r\n");
+        } else {
+            text.push_str("Resistance healing: 0%\r\n");
+        }
     }
     for response in &policy.healing_from_damage {
         let _ = writeln!(
@@ -381,8 +444,8 @@ fn details(
         }
         if index >= start {
             on_drop(entry);
-            let name = native
-                .item_policy(&entry.item.production_key, &entry.item.revision_ref)
+            let item = native.item_policy(&entry.item.production_key, &entry.item.revision_ref);
+            let name = item
                 .and_then(|p| {
                     let Known(presentation) = &p.record().semantics.presentation else {
                         return None;
@@ -393,12 +456,25 @@ fn details(
                     Some(name.as_str())
                 })
                 .unwrap_or(&entry.item.production_key);
+            let donor =
+                item.and_then(|policy| policy.record().production_binding.external_id.parse().ok());
+            let appearance = crate::map::view::appearance_id(&entry.item.production_key, donor);
+            let mut display = String::new();
+            if let Some(policy) = item
+                && let Known(stack) = &policy.record().semantics.stack
+                && stack.stackable == Known(true)
+            {
+                display.push_str(" [stackable]");
+            }
+            if appearance != 0 {
+                let _ = write!(display, " [appearance {appearance}]");
+            }
             let chance = entry
                 .probability_ppm
                 .map_or_else(|| "table selection".into(), |n| format!("{n} ppm"));
             let _ = writeln!(
                 text,
-                "{}{name}: {}-{}, {chance}{}\r",
+                "{}{name}: {}-{}, {chance}{}{display}\r",
                 "  ".repeat(depth),
                 entry.min_count,
                 entry.max_count,
@@ -471,6 +547,15 @@ mod tests {
                 .ok_or("detail")?;
                 assert!(detail.cards[0].detail.contains("Health:"));
                 assert!(detail.cards[0].detail.contains("Loot"));
+                assert!(detail.cards[0].detail.contains("Mitigation:"));
+                assert!(
+                    detail.cards[0]
+                        .detail
+                        .to_ascii_lowercase()
+                        .contains("resistance healing:")
+                );
+                let encoded = wire::encode_page(&detail).map_err(|e| format!("{e:?}"))?;
+                assert_eq!(wire::decode_page(&encoded).ok(), Some(detail.clone()));
                 assert!(!page.categories.is_empty());
                 let race_key =
                     super::canonical_races().ok_or("races")?[usize::from(first.race - 1)].key();

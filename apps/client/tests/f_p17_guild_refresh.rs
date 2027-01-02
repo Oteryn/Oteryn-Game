@@ -109,7 +109,8 @@ fn exiva_guild_permission_edit_stays_saved_when_refresh_is_refused() -> TestResu
                         "Allow player list",
                         "Allow own guild",
                         "Allow own party",
-                        "Allow VIP list"
+                        "Allow VIP list",
+                        "Guild",
                     ]
                 );
                 assert!(view.text.contains("[ ] Allow own guild"));

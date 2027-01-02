@@ -1929,6 +1929,27 @@ async fn verify_furniture_and_pouch(
         "SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i23721'",
     ).await?;
     assert_eq!(pouches, 1);
+    // Compare the same summary on both wire versions. The chair and the two flower-bed
+    // pieces count, while the pouch and other non-furniture purchases do not.
+    use crate::gameplay_transport::capabilities::OfferedCapability;
+    use oteryn_protocol_oteryn::cyclopedia_character as cyclo;
+    let previous = admitted.continuity.selected_capabilities;
+    let capabilities = [
+        OfferedCapability { id: 199, requires: &[] },
+        OfferedCapability { id: cyclo::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1, requires: &[199] },
+    ];
+    let query = [(cyclo::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, vec![6, 0, 0, 20])];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&capabilities, &[199]).ok_or("legacy summary")?;
+    let mut legacy = serve(owner, admitted, &query).await?;
+    let (status, mut expected) = legacy.pop().ok_or("legacy Store summary")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    expected.extend_from_slice(&3_u32.to_le_bytes());
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&capabilities, &[199, 808]).ok_or("furniture summary")?;
+    let extended = serve(owner, admitted, &query).await?;
+    assert_eq!(extended, [(CommandStatus::Accepted, expected)]);
+    admitted.continuity.selected_capabilities = previous;
     assert_eq!(ledger.lock().expect("ledger").purchases, 18);
     // The kits wait for a claim; the pouch stays in the inbox and is not offered.
     let mut claims = Vec::new();

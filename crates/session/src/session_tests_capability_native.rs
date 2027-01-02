@@ -402,6 +402,7 @@ fn highscores_query_uses_selected_session_and_preserves_live_result() -> Result<
                             assert!(query.details);
                             let reply = highscores::HighscoresResult {
                                 world: Some(world),
+                                total_pages: None,
                                 own_page: None,
                                 category: 1,
                                 snapshot_id: 77,
@@ -431,6 +432,7 @@ fn highscores_query_uses_selected_session_and_preserves_live_result() -> Result<
                     let payload =
                         highscores::encode_highscores_query(highscores::HighscoresQuery {
                             world: Some(world),
+                            page_count: false,
                             details: true,
                             category: 1,
                             vocation: 0,
@@ -464,7 +466,10 @@ fn highscores_terminal_refusal_requires_an_empty_payload() -> Result<(), BoxErro
     use oteryn_protocol_oteryn::encode_command_error_result;
 
     block_on(async {
-        for reason in [FoundationProtocolError::NotSupported, FoundationProtocolError::SnapshotExpired] {
+        for reason in [
+            FoundationProtocolError::NotSupported,
+            FoundationProtocolError::SnapshotExpired,
+        ] {
             for has_payload in [false, true] {
                 let (client, mut server) = tokio::io::duplex(64 * 1024);
                 let peer = tokio::spawn(async move {
@@ -487,10 +492,16 @@ fn highscores_terminal_refusal_requires_an_empty_payload() -> Result<(), BoxErro
                 let mut session = Session::admit(client, admission_with(&[9])?).await?;
                 let result = session.gated_command(9, 14, &[8, 1, 24, 1]).await;
                 if has_payload {
-                    assert!(matches!(result, Err(SessionError::SessionUnusable)), "{result:?}");
+                    assert!(
+                        matches!(result, Err(SessionError::SessionUnusable)),
+                        "{result:?}"
+                    );
                     assert!(!session.is_usable());
                 } else {
-                    assert!(matches!(result, Err(SessionError::CommandRefused { code }) if code == reason.code()), "{result:?}");
+                    assert!(
+                        matches!(result, Err(SessionError::CommandRefused { code }) if code == reason.code()),
+                        "{result:?}"
+                    );
                     assert!(session.is_usable());
                 }
                 peer.await??;
@@ -579,7 +590,11 @@ fn market_reply_mirrored_into_domain_28_is_applied_not_rejected() -> Result<(), 
                 // The second command reads past the mirrored delta the first one left queued.
                 for _ in 0..2 {
                     let result = session
-                        .gated_command(market::CAPABILITY_MARKET_V1, market::COMMAND_TYPE_MARKET, &request)
+                        .gated_command(
+                            market::CAPABILITY_MARKET_V1,
+                            market::COMMAND_TYPE_MARKET,
+                            &request,
+                        )
                         .await?;
                     assert_eq!(
                         market::decode_reply(&result.payload)
@@ -587,8 +602,8 @@ fn market_reply_mirrored_into_domain_28_is_applied_not_rejected() -> Result<(), 
                         wares
                     );
                 }
-                let mirrored = market::encode_reply(&wares)
-                    .map_err(|e| format!("market mirror: {e:?}"))?;
+                let mirrored =
+                    market::encode_reply(&wares).map_err(|e| format!("market mirror: {e:?}"))?;
                 assert!(session.take_events().iter().any(|event| matches!(
                     event,
                     SessionEvent::GatedSnapshotReplaced(delta)
@@ -699,7 +714,11 @@ fn npc_quote_details_deliver_large_windows_and_reject_overlimit_quantities() -> 
     npc_quote_boundary(2, 5_000, [0x88, 0x27])
 }
 
-fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> Result<(), BoxError> {
+fn npc_quote_boundary(
+    count: u32,
+    maximum_quantity: u32,
+    boundary: [u8; 2],
+) -> Result<(), BoxError> {
     block_on(async {
         use oteryn_protocol_oteryn::{npc_service, trade_details::NpcQuoteDetails};
         let capabilities = &[3, 4, 6, 501];
@@ -738,6 +757,7 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
             ],
             details: vec![
                 NpcQuoteDetails {
+                    nested_sell_units: 0,
                     name: "a".repeat(128),
                     maximum_quantity,
                     packed: None,
@@ -833,15 +853,28 @@ include!("../../client-ui/src/features/0746-bed-receipt/tests.rs");
 
 fn receipt_variant_uses_parent_command(kind: u32) -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::{npc_shop as shop, server_modal as bed};
-    const LEGACY: &[u32] = &[3, shop::CAPABILITY_NPC_SHOP_V1, 92, bed::CAPABILITY_SERVER_MODAL_V1];
+    const LEGACY: &[u32] = &[
+        3,
+        shop::CAPABILITY_NPC_SHOP_V1,
+        92,
+        bed::CAPABILITY_SERVER_MODAL_V1,
+    ];
     const SUPPORTED: &[u32] = &[
-        3, shop::CAPABILITY_NPC_SHOP_V1, 92, bed::CAPABILITY_SERVER_MODAL_V1,
-        shop::CAPABILITY_NPC_SHOP_RECEIPT_V1, bed::CAPABILITY_BED_RECEIPT_V1,
+        3,
+        shop::CAPABILITY_NPC_SHOP_V1,
+        92,
+        bed::CAPABILITY_SERVER_MODAL_V1,
+        shop::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+        bed::CAPABILITY_BED_RECEIPT_V1,
     ];
     let shop = kind == shop::COMMAND_TYPE_NPC_SHOP;
     let sale = shop::ReceiptReply::Sold { units: 8, gold: 32 };
     let sleep = bed::BedReceiptReply::Committed { slept_at_ms: 123 };
-    let extension = if shop { shop::CAPABILITY_NPC_SHOP_RECEIPT_V1 } else { bed::CAPABILITY_BED_RECEIPT_V1 };
+    let extension = if shop {
+        shop::CAPABILITY_NPC_SHOP_RECEIPT_V1
+    } else {
+        bed::CAPABILITY_BED_RECEIPT_V1
+    };
     std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         block_on(async {
             for selected in [LEGACY, SUPPORTED] {

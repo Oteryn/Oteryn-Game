@@ -113,6 +113,11 @@ pub(super) fn render(
                 Some(Request::Player(entity)) => Some(entity),
                 _ => None,
             });
+    if player.is_some()
+        && let Some(description) = &model.player_description
+    {
+        text(commands, skin, scroll, description);
+    }
     if let Some(player) = player.filter(|_| outfit) {
         portrait::spawn(commands, skin, scroll, player);
     } else if let Some(reply) = model.reply.as_ref().filter(|reply| reply.status == 1) {
@@ -294,6 +299,9 @@ pub(super) fn render(
             let name = peer_name(view, target);
             let row = commands
                 .spawn(Node {
+                    width: percent(100.),
+                    flex_wrap: FlexWrap::Wrap,
+                    row_gap: px(4.),
                     align_items: AlignItems::Center,
                     column_gap: px(8.),
                     flex_shrink: 0.,
@@ -302,6 +310,23 @@ pub(super) fn render(
                 .id();
             commands.entity(scroll).add_child(row);
             text(commands, skin, row, format!("Inspection access for {name}"));
+            let shared = model.wheel_grants.contains(&target);
+            button(
+                commands,
+                skin,
+                row,
+                Control {
+                    key,
+                    kind: Kind::ShareWheel(target, !shared),
+                },
+                if shared {
+                    oteryn_client_ui::tr!("Hide wheel")
+                } else {
+                    oteryn_client_ui::tr!("Share wheel")
+                },
+                true,
+                138.,
+            );
             let revoke = button_shell(commands, skin, row, "Revoke access", true, 110.);
             commands.entity(revoke).observe(
                 move |event: On<Activate>,

@@ -99,6 +99,63 @@ pub fn decode_reply(bytes: &[u8]) -> Option<Vec<PlayerMetadata>> {
     }
     Some(rows)
 }
+// The upper count bit is never used by a legacy 0..=16 page. Only
+// actor queries can receive the summon marker in a guild-tag position.
+const ACTOR_FILTER: u8 = 0x80;
+const SUMMON_MARKER: u8 = 3;
+
+pub fn encode_actor_query(refs: &[EntityRef]) -> Option<Vec<u8>> {
+    let mut bytes = encode_query(refs)?;
+    bytes[0] |= ACTOR_FILTER;
+    Some(bytes)
+}
+
+pub fn decode_filter_query(bytes: &[u8]) -> Option<(Vec<EntityRef>, bool)> {
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return None;
+    }
+    if bytes.first()? & ACTOR_FILTER == 0 {
+        return Some((decode_query(bytes)?, false));
+    }
+    let mut query = bytes.to_vec();
+    query[0] &= !ACTOR_FILTER;
+    Some((decode_query(&query)?, true))
+}
+
+pub fn encode_actor_reply(rows: &[PlayerMetadata], summons: &[EntityRef]) -> Option<Vec<u8>> {
+    if !valid_refs(summons) {
+        return None;
+    }
+    let mut bytes = encode_reply(rows)?;
+    bytes[0] |= ACTOR_FILTER;
+    for entity in summons {
+        let index = rows.iter().position(|row| {
+            row.entity == *entity && row.vocation.is_none() && row.same_guild.is_none()
+        })?;
+        bytes[1 + 26 * index + 25] = SUMMON_MARKER;
+    }
+    Some(bytes)
+}
+
+pub fn decode_actor_reply(bytes: &[u8]) -> Option<(Vec<PlayerMetadata>, Vec<EntityRef>)> {
+    if bytes.len() > MAX_REPLY_BYTES || bytes.first()? & ACTOR_FILTER == 0 {
+        return None;
+    }
+    let mut reply = bytes.to_vec();
+    reply[0] &= !ACTOR_FILTER;
+    let mut summons = Vec::new();
+    for row in reply[1..].as_chunks_mut::<26>().0 {
+        if row[25] == SUMMON_MARKER {
+            if row[24] != 255 {
+                return None;
+            }
+            summons.push(read_ref(row)?);
+            row[25] = 0;
+        }
+    }
+    Some((decode_reply(&reply)?, summons))
+}
+
 #[cfg(test)]
 #[path = "battle_metadata/tests.rs"]
 mod tests;

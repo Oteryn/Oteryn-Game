@@ -38,6 +38,8 @@ fn offer(number: u32, side: Side, price: u64, created: i64) -> TestResult<Offer>
         amount: 5,
         remaining: 5,
         anonymous: false,
+        holder_name: None,
+        occurred_at_us: None,
         created_at_us: created,
         expires_at_us: created + LIFETIME_US,
         state: OfferState::Open,
@@ -45,6 +47,29 @@ fn offer(number: u32, side: Side, price: u64, created: i64) -> TestResult<Offer>
         held_credit_gold: 0,
         matching_pending: false,
     })
+}
+
+#[test]
+fn active_offer_presentation_agrees_in_memory_and_storage_and_respects_anonymity() -> TestResult {
+    for anonymous in [false, true] {
+        let mut order = offer(1, Side::Sell, 30, NOW - 5)?;
+        order.anonymous = anonymous;
+        order.holder_name = Some("Evo Knight".to_owned());
+        let expiry = order.expires_at_us;
+        let stored = Shown::stored((order.clone(), None));
+        let memory = filled(offers(vec![order]));
+        let listed = memory.offers_of(SWORD, 0).ok_or("offers")?;
+        let row = listed.first().ok_or("first offer")?;
+        assert_eq!(row.row(42, true), stored.row(42, true));
+        assert_eq!(row.row(42, true).expires_at_us, Some(expiry));
+        assert_eq!(
+            row.row(42, true).holder_name.as_deref(),
+            (!anonymous).then_some("Evo Knight")
+        );
+        assert_eq!(row.row(42, false).holder_name, None);
+        assert_eq!(row.row(42, false).expires_at_us, None);
+    }
+    Ok(())
 }
 
 fn offers(offers: Vec<Offer>) -> MarketChanges {

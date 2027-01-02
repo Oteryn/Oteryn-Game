@@ -305,7 +305,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
     assert!(!text.contains("240 minutes"));
     assert!(!text.contains("10 minutes"));
     assert!(!text.contains("unused imbuement slot"));
-    // Inspection rounds active timers down to whole minutes; zero still means active.
+    // A new server reports the exact final seconds alongside the legacy time.
     trigger(&mut app, |kind| matches!(kind, Kind::Refresh))?;
     let _inspection = requests.try_recv()?;
     app.world()
@@ -333,6 +333,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
                             "Imbuement Slot 1".into(),
                             "Basic Strike, lasts 00:00h while fighting.".into(),
                         ),
+                        ("Combat seconds 1".into(), "17".into()),
                         ("Imbuement Slot 2".into(), "empty".into()),
                     ],
                 }],
@@ -348,7 +349,7 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
         .ok_or("short-duration group")?;
     app.world_mut().trigger(Activate { entity: button });
     app.update();
-    assert!(texts(app.world_mut()).contains("less than 1 minute"));
+    assert!(texts(app.world_mut()).contains("17 s"));
     Ok(())
 }
 
@@ -382,6 +383,7 @@ fn docked_equipment_rows_match_confirmed_handles_and_filters() -> TestResult {
                 slot: "Imbuement Slot 1".into(),
                 description: "Strike".into(),
                 minutes: 10,
+                final_seconds: None,
             }],
             empty: vec!["Imbuement Slot 2".into()],
             ended: vec![],

@@ -116,7 +116,7 @@
  "Death: {}", "Delivery {}. {}: {}/{}  delivered: {}", "Depot Search\nItem id: {}\nSelected tier: {}\nRetrieve one retrieves one unit. Retrieve all includes every tier of the selected item.",
  "Display: {} | kind {} | facing {} | revision {}", "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n", "Enter a valid {}.",
  "Entity {:02x?} / {} | Shield: {} | Skull: {}", "Equip result: {outcome:?}", "Error: {error:?}",
- "Estimated time to level goal: {value} seconds", "Events {year:04}-{month:02}\r\n", "Exiva allow list ({}/100)\r\n{}",
+ "Estimated time to level goal: {value} seconds", "Events {year:04}-{month:02}\r\n", "Exiva allow list ({}/200)\r\n{}",
  "Experience: {}\nLevel: {}\nMagic level: {}", "Experience: {} gained",
  "Experience: {} raw / {} gained",
  "Expires: {}", "Fight: {:?}   Chase: {:?}\r\n{}",

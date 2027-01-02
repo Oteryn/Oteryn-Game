@@ -198,9 +198,13 @@ impl PlayLink {
     pub fn item_catalogue_open(&self) {
         let mut mailbox = lock(&self.mailbox);
         set_catalogue_open(&mut mailbox, true);
-        mailbox.request_panel_read(crate::play::activity_scope::PanelRead::ItemCatalogue, &self.commands, |mailbox, commands| {
-            submit(mailbox, commands, 0);
-        });
+        mailbox.request_panel_read(
+            crate::play::activity_scope::PanelRead::ItemCatalogue,
+            &self.commands,
+            |mailbox, commands| {
+                submit(mailbox, commands, 0);
+            },
+        );
     }
     pub fn item_catalogue_input(
         &self,
@@ -253,9 +257,7 @@ pub(in crate::play) fn submit(
             return;
         };
         if crate::play::feature_0063_market::input::enqueue_legacy_book(
-            mailbox,
-            commands,
-            definition,
+            mailbox, commands, definition,
         ) {
             mailbox.discovery.inspection.catalogue_market = Some(definition);
         } else {
@@ -265,7 +267,10 @@ pub(in crate::play) fn submit(
         return;
     }
     if action == 4 || action == 5 {
-        let keys: Vec<_> = panel.catalogue.keys().copied().collect();
+        let keys: Vec<_> = panel
+            .ordered_items()
+            .map(|item| item.definition_ref)
+            .collect();
         if keys.is_empty() {
             return;
         }
@@ -325,7 +330,17 @@ pub(in crate::play) fn submit(
             } else {
                 0
             };
-            let Ok(query) = catalogue::items(after, category, panel.search.trim()) else {
+            let alphabetical = after == 0
+                || matches!(
+                    panel.catalogue_items_query,
+                    Some(catalogue::Query::Items {
+                        alphabetical: true,
+                        ..
+                    })
+                );
+            let Ok(query) =
+                catalogue::ordered_items(after, category, panel.search.trim(), alphabetical)
+            else {
                 panel.feedback = "Use a shorter item name for the search".into();
                 return;
             };
@@ -340,8 +355,10 @@ pub(in crate::play) fn submit(
                 Request::Catalogue(reference)
             } else {
                 let after = if action == 8 {
-                    if !matches!(panel.last_request, Some(Request::CatalogueQuery(catalogue::Query::Drops { reference: previous, .. })) if previous == reference) {
-                        panel.feedback = "Browse drop sources again after changing the selected item".into();
+                    if !matches!(panel.last_request, Some(Request::CatalogueQuery(catalogue::Query::Drops { reference: previous, .. })) if previous == reference)
+                    {
+                        panel.feedback =
+                            "Browse drop sources again after changing the selected item".into();
                         return;
                     }
                     let Some(next) = panel.catalogue_drop_next else {
@@ -365,7 +382,10 @@ pub(in crate::play) fn submit(
         panel.equipment_details.clear();
         panel.catalogue_next = None;
     }
-    if matches!(query, Request::CatalogueQuery(catalogue::Query::Drops { .. })) {
+    if matches!(
+        query,
+        Request::CatalogueQuery(catalogue::Query::Drops { .. })
+    ) {
         panel.catalogue_drop_next = None;
     }
     if let Some(command) = request(panel, query)

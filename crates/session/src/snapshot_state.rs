@@ -278,11 +278,14 @@ impl SnapshotState {
                             });
                         }
                         if domain_id == npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW {
-                            npc_service::decode_npc_trade_window_selected(
+                            npc_service::decode_npc_trade_window_with_stock(
                                 domain.payload,
                                 selected_capabilities.contains(&501),
                                 selected_capabilities.contains(
                                     &oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
+                                ),
+                                selected_capabilities.contains(
+                                    &oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_SALE_STOCK_V1,
                                 ),
                             )
                             .map_err(|_| SessionError::SessionUnusable)?;

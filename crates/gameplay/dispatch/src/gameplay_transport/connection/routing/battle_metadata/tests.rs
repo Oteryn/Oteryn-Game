@@ -16,6 +16,7 @@ impl FreshAdmissionAuthority for Authority {
         &self,
         _: AdmittedSession,
         refs: &[oteryn_protocol_oteryn::world_spatial_entities::EntityRef],
+        _: bool,
     ) -> Option<Vec<u8>> {
         self.0.set(self.0.get() + 1);
         oteryn_protocol_oteryn::battle_metadata::encode_reply(

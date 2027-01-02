@@ -230,8 +230,12 @@ fn expected(key: Stat, armor: i64) -> Option<i64> {
         | AbsorbEnergy
         | AbsorbIce
         | AbsorbHoly
-        | AbsorbDeath => 0,
-        CriticalChanceWheel
+        | AbsorbDeath
+        | AbsorbDrown
+        | AbsorbLifeDrain
+        | AbsorbManaDrain => 0,
+        AbsorbHealing
+        | CriticalChanceWheel
         | CriticalChanceConcoction
         | CriticalDamageWheel
         | AttackTotal

@@ -1368,6 +1368,7 @@ async fn filtered_show_me(clients: &SeamClients<'_>, client: &mut DevClientSessi
         let next_page = page.page + 1;
         let query = runtime::command(wire::HighscoresQuery {
             world: None,
+            page_count: false,
             details: true,
             category: 1,
             vocation: 1,

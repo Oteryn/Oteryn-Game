@@ -381,11 +381,11 @@ fn compact_text(text: String) -> String {
                     "Refreshing equipment…"
                 }
             }
-            "Times are server-reported whole minutes while fighting." => {
+            "Times are server-reported combat durations." => {
                 if pl {
-                    "Czas walki w minutach."
+                    "Czas walki według serwera."
                 } else {
-                    "Combat time in minutes."
+                    "Server combat time."
                 }
             }
             _ => line,

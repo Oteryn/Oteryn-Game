@@ -5,6 +5,7 @@ pub(super) enum Action {
     Preferred(u8, String),
     Unwanted(u8, String),
     Unlock,
+    ReplaceOldestToken,
     Fight(u16),
     Page(u16),
 }
@@ -142,7 +143,44 @@ pub(super) fn filtered(
         format!("Bounty points: {}", reply.bounty_points),
         None,
     );
-    let choices = model::creature_choices(panel);
+    entry(
+        &mut rows,
+        "Browse all creatures",
+        (!panel.pending).then_some(Kind::Creatures(0)),
+    );
+    let choices = if let Some(page) = panel.creatures.as_ref().filter(|p| p.search == search) {
+        let pages = usize::from(page.total)
+            .div_ceil(model::task_board::full::catalogue::SIZE)
+            .max(1);
+        entry(
+            &mut rows,
+            format!(
+                "{} creatures | Page {} / {pages}",
+                page.total,
+                usize::from(page.page) + 1
+            ),
+            None,
+        );
+        if let Some(previous) = page.page.checked_sub(1) {
+            entry(
+                &mut rows,
+                "Previous creatures",
+                (!panel.pending).then_some(Kind::Creatures(previous)),
+            );
+        }
+        if page.has_next() {
+            entry(
+                &mut rows,
+                "Next creatures",
+                (!panel.pending).then_some(Kind::Creatures(page.page + 1)),
+            );
+        }
+        std::iter::once(String::new())
+            .chain(page.races.iter().cloned())
+            .collect()
+    } else {
+        model::creature_choices(panel)
+    };
     for (i, list) in reply.bounty.lists.iter().enumerate() {
         let Ok(slot) = u8::try_from(i) else {
             continue;
@@ -213,6 +251,10 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
                 "No assignment cost."
             }
         ),
+        Action::ReplaceOldestToken => {
+            "Use today's claim to replace the oldest reroll token? You will still have 10 tokens."
+                .into()
+        }
         Action::Unlock => format!(
             "Unlock the next list for {} bounty points?",
             panel
@@ -246,6 +288,9 @@ pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, acti
         }
         Action::Unwanted(slot, race) => {
             link.task_board_action_bound(expected, FullIntent::Unwanted(*slot, race.clone()));
+        }
+        Action::ReplaceOldestToken => {
+            link.task_board_action_bound(expected, FullIntent::ReplaceOldestBountyToken);
         }
         Action::Unlock => {
             link.task_board_action_bound(expected, FullIntent::UnlockList);
@@ -295,6 +340,64 @@ pub(super) fn search_controls(
     if state.tab == Tab::Soulseals {
         let label = extras::category_label(state.category);
         widget(commands, skins, frame, state, label, Some(Kind::Category));
+    }
+}
+
+/// Shop grants unlock an outfit or addon, never a dye. Show only the
+/// server-confirmed selection, independent of any open editor or preset.
+pub(super) fn outfit_colours(
+    commands: &mut Commands,
+    skins: &Skins,
+    frame: Entity,
+    colours: [u16; 4],
+    palette: &[[u8; 3]],
+) {
+    let Some(rgb) = colours
+        .map(|index| palette.get(usize::from(index)))
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    let strip = commands
+        .spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: px(5.),
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    commands.entity(frame).add_child(strip);
+    let label = commands
+        .spawn(source::text(
+            "Current outfit colours",
+            source::font(skins.font.clone(), false),
+        ))
+        .id();
+    commands.entity(strip).add_child(label);
+    for ((part, id), &[r, g, b]) in ["Head", "Primary", "Secondary", "Detail"]
+        .into_iter()
+        .zip(colours)
+        .zip(rgb)
+    {
+        let swatch = commands
+            .spawn((
+                Node {
+                    width: px(16.),
+                    height: px(16.),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(r, g, b)),
+            ))
+            .id();
+        let label = commands
+            .spawn(source::text(
+                format!("{part} {id} #{r:02X}{g:02X}{b:02X}"),
+                source::font(skins.font.clone(), false),
+            ))
+            .id();
+        commands.entity(strip).add_children(&[swatch, label]);
     }
 }
 

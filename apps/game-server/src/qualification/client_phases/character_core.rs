@@ -137,7 +137,9 @@ async fn core_slices(
         let scenario = match mode {
             ChatSpeechMode::Say => "S18.say-echo",
             ChatSpeechMode::Whisper => "S18.whisper-echo",
-            ChatSpeechMode::Yell | ChatSpeechMode::MonsterSay => unreachable!(),
+            ChatSpeechMode::Yell | ChatSpeechMode::MonsterSay | ChatSpeechMode::MonsterYell => {
+                unreachable!()
+            }
         };
         slices.running = Some(scenario);
         let started = std::time::Instant::now();

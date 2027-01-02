@@ -134,13 +134,16 @@ fn accepted_retry_after_continue_shows_item_and_skill_losses_in_hud() -> Result<
             backpack: false,
         }],
     };
-    let reply = report(2).encode_with_outcome(&outcome).ok_or("report B")?;
+    let mut reply = vec![2, 1, 50];
+    reply.extend(report(2).encode_with_outcome(&outcome).ok_or("report B")?);
     outbox.death_report_result(&result(CommandStatus::Accepted, reply));
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.death_modal_notice().is_none());
     let hud = view.hud_status();
     assert!(hud.contains("Experience lost: 42"), "{hud}");
     assert!(hud.contains("4 × oteryn:item.tibia.i3031"), "{hud}");
+    assert!(hud.contains("Blessings held at death."), "{hud}");
+    assert!(hud.contains("Unfair fight reduction: 50%"), "{hud}");
     assert!(
         hud.contains("Magic · Levels lost 1 · Progress lost 1.25%"),
         "{hud}"

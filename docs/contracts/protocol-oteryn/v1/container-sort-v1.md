@@ -6,13 +6,16 @@ Command 168 reorders the existing placement ordinals through the item loop owner
 ## Request
 
 Exactly four bytes: open view id (0–15), key (1 name, 2 total weight, 3 remaining
-expiry, 4 stack quantity), descending (0/1), recursive (0/1). Unknown values fail
+expiry, 4 stack quantity, 5 remaining charges), descending (0/1), recursive (0/1).
+Bit 7 of the key disables container grouping independently of recursion. Unknown values fail
 closed. Only the target must be open; recursive sorting includes closed descendants.
 Current carried custody, session generation, lease, scope and Content are rechecked
 in the durable transaction. Ground trees are refused, matching the current carried
 container move scope. Physical trade reservations refuse sorting under the item lane.
 
-Bags precede other items in both directions. Direction applies only to the key;
+With grouping on, bags precede other items in both directions. Charges use the live
+timed state, falling back to the definition count. An uncharged type precedes any
+charged type in ascending order. Direction applies only to the key;
 ties use definition production key then instance id ascending. Names compare using
 Unicode lowercase. Weight includes stack quantity and all descendants. Missing
 expiry follows expiring items ascending (and precedes them descending). Expiry uses

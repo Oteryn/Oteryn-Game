@@ -15,16 +15,17 @@ pub(crate) fn ground_handle(item: GroundItem) -> Option<ItemHandle> {
     }
 }
 impl PlayView {
+    pub(crate) fn selected_ground_container(&self) -> Option<ItemHandle> {
+        self.scene()
+            .target()
+            .and_then(|t| t.item)
+            .and_then(ground_handle)
+    }
     pub fn container_input(&self, link: &PlayLink, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::container_tree::input::open_key(events) {
             return false;
         }
-        if let Some(handle) = self
-            .scene()
-            .target()
-            .and_then(|t| t.item)
-            .and_then(ground_handle)
-        {
+        if let Some(handle) = self.selected_ground_container() {
             link.container_open(handle);
         }
         true

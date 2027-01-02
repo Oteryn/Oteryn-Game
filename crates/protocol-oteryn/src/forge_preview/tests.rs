@@ -64,6 +64,24 @@ fn forge_preview_strict_readonly_roundtrip_and_bounds() -> Result<(), &'static s
     for n in 0..bytes.len() {
         assert!(Reply::decode(&bytes[..n]).is_none());
     }
+    let request = Request {
+        nonce: 1,
+        selection: Selection::BrowseSlots { after: 0 },
+    };
+    assert_eq!(
+        Request::decode(&request.encode().ok_or("slots")?),
+        Some(request)
+    );
+    let mut slotted = bytes.clone();
+    slotted[8] = 5;
+    assert!(Reply::decode(&slotted).is_none());
+    slotted.push(5);
+    let decoded = Reply::decode(&slotted).ok_or("slot page")?;
+    assert_eq!(decoded.encode(), Some(slotted.clone()));
+    for group in [0, 10, 255] {
+        *slotted.last_mut().ok_or("slot")? = group;
+        assert!(Reply::decode(&slotted).is_none());
+    }
     let mut trailing = bytes;
     trailing.push(0);
     assert!(Reply::decode(&trailing).is_none());

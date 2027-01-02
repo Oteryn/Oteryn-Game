@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub enum PersonalChange {
     Health(u32),
     Mana(u32),
+    Food(u16),
     /// The delayed curse of the Noxious Spawn.
     Curse,
     CurePoison,

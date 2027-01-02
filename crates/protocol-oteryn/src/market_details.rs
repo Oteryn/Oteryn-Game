@@ -176,12 +176,19 @@ pub fn encode_query(query: &Query) -> Result<Vec<u8>, Error> {
     let mut out = vec![8, 9];
     let bytes = serde_json::to_vec(query).map_err(|_| Error::Malformed)?;
     push_message_field(&mut out, 8, &bytes);
+    if matches!(query, Query::Book { .. }) {
+        crate::charm_wire::push_varint_field(&mut out, 9, 1);
+    }
     if out.len() > 512 {
         return Err(Error::LimitExceeded);
     }
     Ok(out)
 }
 pub fn decode_query(bytes: &[u8]) -> Result<Query, Error> {
+    decode_presented_query(bytes).map(|(query, _)| query)
+}
+
+pub fn decode_presented_query(bytes: &[u8]) -> Result<(Query, bool), Error> {
     if !is_query(bytes) || bytes.len() > 512 {
         return Err(Error::Malformed);
     }
@@ -191,10 +198,14 @@ pub fn decode_query(bytes: &[u8]) -> Result<Query, Error> {
     }
     let query: Query =
         serde_json::from_slice(read_bytes(bytes, &mut at)?).map_err(|_| Error::Malformed)?;
-    if at != bytes.len() || !query.valid() {
+    if !query.valid() {
         return Err(Error::Malformed);
     }
-    Ok(query)
+    match &bytes[at..] {
+        [] => Ok((query, false)),
+        [72, 1] if matches!(query, Query::Book { .. }) => Ok((query, true)),
+        _ => Err(Error::Malformed),
+    }
 }
 fn valid_statistics(s: &Statistics) -> bool {
     s.buy.valid()
@@ -230,6 +241,7 @@ fn valid_reply(reply: &Reply) -> bool {
                 && (!*has_next || *page < 21)
                 && rows.iter().enumerate().all(|(i, r)| {
                     r.definition == *definition
+                        && r.valid_presentation(2)
                         && matches!(r.side, 1 | 2)
                         && r.state == 1
                         && (1..=64000).contains(&r.amount)
@@ -326,6 +338,22 @@ pub fn category_label(category: u8) -> &'static str {
         .get(usize::from(category))
         .copied()
         .unwrap_or("Unclassified")
+}
+
+#[test]
+fn book_metadata_requires_a_single_explicit_request() -> Result<(), Error> {
+    let query = Query::Book {
+        definition: 1,
+        page: 0,
+    };
+    let bytes = encode_query(&query)?;
+    assert_eq!(decode_presented_query(&bytes)?, (query.clone(), true));
+    let legacy = bytes.strip_suffix(&[72, 1]).ok_or(Error::Malformed)?;
+    assert_eq!(decode_presented_query(legacy)?, (query, false));
+    let mut invalid = encode_query(&Query::Statistics { definition: 1 })?;
+    invalid.extend([72, 1]);
+    assert!(decode_query(&invalid).is_err());
+    Ok(())
 }
 
 #[cfg(test)]

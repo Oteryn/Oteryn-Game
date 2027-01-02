@@ -318,6 +318,7 @@ pub fn quote_window<H: NpcHost>(
             PLAIN_TRADE_STACKS_MAX
         };
         enriched.details.push(NpcQuoteDetails {
+            nested_sell_units: 0,
             name,
             packed,
             maximum_quantity: plain_maximum(stack_maximum, stackable, offer.count, stacks)
@@ -384,3 +385,41 @@ pub async fn read_receipt<H: NpcHost>(
 #[allow(clippy::expect_used, reason = "test fixtures")]
 #[path = "npc_shop_tests.rs"]
 mod tests;
+
+/// Enrich only the matching session's sell offers. Opening bags is never required.
+pub async fn add_sale_stock<H: NpcHost>(
+    owner: &NpcOwner<'_, '_, '_, '_, H>,
+    admitted: super::npc_command::host::AdmittedSession,
+    window: &mut oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
+) -> Option<()> {
+    let fence = admitted.item_fence?;
+    let index = owner.active_generation?.native_gameplay()?.item_index()?;
+    let subtypes = owner.host.npc_conversations().sale_quote_subtypes(
+        admitted.game_session_id,
+        window,
+        index,
+    )?;
+    if !subtypes.iter().any(Option::is_some) {
+        return None;
+    }
+    let stock = owner
+        .root
+        .read_npc_nested_sale_stock(
+            owner.character,
+            owner.holder,
+            fence,
+            super::npc_command::host::house_origin(admitted, &fence),
+        )
+        .await
+        .ok()?;
+    for ((offer, detail), subtype) in window.offers.iter().zip(&mut window.details).zip(subtypes) {
+        let Some(subtype) = subtype else { continue };
+        let (key, revision) =
+            index.definition_at(std::num::NonZeroU32::new(offer.item_definition_ref)?)?;
+        detail.nested_sell_units = stock
+            .get(&(key.into(), revision.into(), subtype))
+            .copied()
+            .unwrap_or_default();
+    }
+    Some(())
+}

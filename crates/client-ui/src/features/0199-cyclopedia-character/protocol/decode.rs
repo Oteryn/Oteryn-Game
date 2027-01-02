@@ -137,6 +137,9 @@ pub(super) fn decode_tab(
                 r.u8()?,
                 r.u8()?
             ));
+            if let Some(count) = r.furniture()? {
+                rows.push(format!("{}: {count}", tr!("Purchased house items")));
+            }
         }
         Tab::Inspection => {
             let count = r.u8()?;
@@ -238,6 +241,13 @@ impl<'a> Reader<'a> {
     }
     fn u16(&mut self) -> Option<u16> {
         Some(u16::from_le_bytes(self.bytes()?))
+    }
+    fn furniture(&mut self) -> Option<Option<u32>> {
+        match self.0.len() {
+            0 => Some(None),
+            4 => Some(Some(self.u32()?)),
+            _ => None,
+        }
     }
     fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.bytes()?))
@@ -360,11 +370,13 @@ pub(super) fn decode_store(b: &[u8]) -> Option<cyclopedia_character::StoreSummar
     let permanent_prey_slots = r.u8()?;
     let prey_wildcards = r.u8()?;
     let hirelings = r.u8()?;
+    let purchased_furniture = r.furniture()?;
     r.0.is_empty()
         .then_some(cyclopedia_character::StoreSummary {
             blessings,
             permanent_prey_slots,
             prey_wildcards,
             hirelings,
+            purchased_furniture,
         })
 }

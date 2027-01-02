@@ -6,6 +6,10 @@
 
 use super::{CharacterTab, TabWireError};
 
+/// Defence requests only. The lower seven bits remain the page limit.
+pub const EXTENDED_RESISTANCES: u8 = 0x80;
+const LEGACY_DEFENCE_FIELDS: usize = 26;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CombatStatUnit {
     Points,
@@ -119,6 +123,10 @@ combat_stats! {
         AbsorbIce = 87, PartsPerMillion, true;
         AbsorbHoly = 88, PartsPerMillion, true;
         AbsorbDeath = 89, PartsPerMillion, true;
+        AbsorbDrown = 90, PartsPerMillion, true;
+        AbsorbLifeDrain = 91, PartsPerMillion, true;
+        AbsorbManaDrain = 92, PartsPerMillion, true;
+        AbsorbHealing = 93, PartsPerMillion, true;
     }
     Misc => {
         Momentum = 100, PartsPerMillion, false;
@@ -193,14 +201,31 @@ impl CombatStats {
     }
 
     pub(super) fn encode_body(&self, bytes: &mut Vec<u8>) -> Result<(), TabWireError> {
+        self.encode_fields(bytes, self.values.len())
+    }
+
+    pub fn encode_legacy_defence(&self) -> Result<Vec<u8>, TabWireError> {
+        if self.tab != CharacterTab::Defence {
+            return Err(TabWireError);
+        }
+        let mut bytes = vec![self.tab as u8];
+        self.encode_fields(&mut bytes, LEGACY_DEFENCE_FIELDS)?;
+        Ok(bytes)
+    }
+
+    fn encode_fields(&self, bytes: &mut Vec<u8>, count: usize) -> Result<(), TabWireError> {
         if self.character_revision == 0 || self.equipment_revision == 0 {
             return Err(TabWireError);
         }
         bytes.extend_from_slice(&self.observed_at_unix_ms.to_le_bytes());
         bytes.extend_from_slice(&self.character_revision.to_le_bytes());
         bytes.extend_from_slice(&self.equipment_revision.to_le_bytes());
-        bytes.push(u8::try_from(self.values.len()).map_err(|_| TabWireError)?);
-        for (key, value) in CombatStat::for_tab(self.tab).iter().zip(&self.values) {
+        bytes.push(u8::try_from(count).map_err(|_| TabWireError)?);
+        for (key, value) in CombatStat::for_tab(self.tab)
+            .iter()
+            .zip(&self.values)
+            .take(count)
+        {
             bytes.push(*key as u8);
             bytes.push(u8::from(value.is_some()));
             if let Some(value) = value {
@@ -219,7 +244,11 @@ impl CombatStats {
             .and_then(CharacterTab::from_id)
             .ok_or(TabWireError)?;
         let keys = CombatStat::for_tab(tab);
-        if keys.is_empty() || payload.len() < 26 || usize::from(payload[25]) != keys.len() {
+        let count = usize::from(*payload.get(25).ok_or(TabWireError)?);
+        if keys.is_empty()
+            || (count != keys.len()
+                && !(tab == CharacterTab::Defence && count == LEGACY_DEFENCE_FIELDS))
+        {
             return Err(TabWireError);
         }
         let number = |at| {
@@ -231,7 +260,7 @@ impl CombatStats {
         };
         let mut value = Self::new(tab, number(1)?, number(9)?, number(17)?)?;
         let mut at = 26;
-        for key in keys {
+        for key in &keys[..count] {
             if payload.get(at) != Some(&(*key as u8)) {
                 return Err(TabWireError);
             }

@@ -412,10 +412,15 @@ pub(super) fn body(
             request_action(panel, kind).is_some(),
         );
     }
-    // The protocol reports has_more but no total page count.
     let page = panel.reply.as_ref().map_or_else(
         || "—".to_owned(),
-        |reply| format!("{} {}", local("Page", "Strona"), reply.page),
+        |reply| {
+            let mut label = format!("{} {}", local("Page", "Strona"), reply.page);
+            if let Some(total) = reply.total_pages {
+                label.push_str(&format!("/{total}"));
+            }
+            label
+        },
     );
     let page = label(commands, skin, paging, &page);
     commands.entity(page).try_insert((

@@ -532,6 +532,15 @@ pub fn encode_npc_trade_window_selected(
     details: bool,
     packed_quotes: bool,
 ) -> WireResult<Vec<u8>> {
+    encode_npc_trade_window_with_stock(window, details, packed_quotes, false)
+}
+
+pub fn encode_npc_trade_window_with_stock(
+    window: &NpcTradeWindow,
+    details: bool,
+    packed_quotes: bool,
+    stock: bool,
+) -> WireResult<Vec<u8>> {
     check_window(window)?;
     let mut output = Vec::with_capacity(MAX_NPC_TRADE_WINDOW_BYTES);
     if let Some((npc, revision)) = &window.open {
@@ -551,6 +560,9 @@ pub fn encode_npc_trade_window_selected(
                 push_varint_field(&mut body, 3, u64::from(packed.maximum_quantity));
                 push_varint_field(&mut body, 4, u64::from(packed.stack_maximum.get()));
             }
+            if stock && detail.nested_sell_units > 0 {
+                push_varint_field(&mut body, 5, u64::from(detail.nested_sell_units));
+            }
             push_message_field(&mut output, 4, &body);
         }
     }
@@ -562,7 +574,9 @@ fn check_quote_details(window: &NpcTradeWindow, packed_quotes: bool) -> WireResu
         return malformed();
     }
     for (offer, detail) in window.offers.iter().zip(&window.details) {
-        if detail.name.is_empty()
+        if detail.nested_sell_units > 50_000
+            || (detail.nested_sell_units > 0 && offer.side != NpcTradeSide::Sell)
+            || detail.name.is_empty()
             || detail.name.len() > 128
             || detail.name.contains('\0')
             || detail.maximum_quantity.saturating_mul(offer.count) > 10_000
@@ -598,6 +612,15 @@ pub fn decode_npc_trade_window_selected(
     details_selected: bool,
     packed_quotes: bool,
 ) -> WireResult<NpcTradeWindow> {
+    decode_npc_trade_window_with_stock(payload, details_selected, packed_quotes, false)
+}
+
+pub fn decode_npc_trade_window_with_stock(
+    payload: &[u8],
+    details_selected: bool,
+    packed_quotes: bool,
+    stock: bool,
+) -> WireResult<NpcTradeWindow> {
     check_size(
         payload,
         if details_selected {
@@ -625,6 +648,7 @@ pub fn decode_npc_trade_window_selected(
                 }
                 let body = read_bytes(input, cursor)?;
                 check_size(body, 140)?;
+                let mut nested = None;
                 let (mut name, mut maximum, mut packed_maximum, mut stack_maximum) =
                     (None, None, None, None);
                 read_fields(body, |number, wire, body, cursor| match (number, wire) {
@@ -638,12 +662,14 @@ pub fn decode_npc_trade_window_selected(
                     (3, 0) if packed_quotes => {
                         set_once(&mut packed_maximum, read_uint32(body, cursor)?)
                     }
+                    (5, 0) if stock => set_once(&mut nested, read_uint32(body, cursor)?),
                     (4, 0) if packed_quotes => {
                         set_once(&mut stack_maximum, read_uint32(body, cursor)?)
                     }
                     _ => malformed(),
                 })?;
                 let detail = crate::trade_details::NpcQuoteDetails {
+                    nested_sell_units: nested.unwrap_or_default(),
                     name: name.ok_or(NpcServiceWireError::Malformed)?,
                     maximum_quantity: maximum.unwrap_or_default(),
                     packed: match (packed_maximum, stack_maximum) {

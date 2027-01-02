@@ -40,9 +40,9 @@ impl ChatRuntime {
         {
             return;
         }
-        let hearing = match voice.mode {
-            ProjectV2SpeechMode::Say => SpeechMode::Say,
-            ProjectV2SpeechMode::Yell => SpeechMode::Yell,
+        let (hearing, mode) = match voice.mode {
+            ProjectV2SpeechMode::Say => (SpeechMode::Say, ChatSpeechMode::MonsterSay),
+            ProjectV2SpeechMode::Yell => (SpeechMode::Yell, ChatSpeechMode::MonsterYell),
         };
         let Ok(listeners) = runtime.positioned_player_census() else {
             return;
@@ -67,8 +67,7 @@ impl ChatRuntime {
             state.egress.push(ChatLine::Local {
                 speaker,
                 speaker_name: name.to_owned(),
-                // Both modes use the client’s existing monster speech presentation.
-                mode: ChatSpeechMode::MonsterSay,
+                mode,
                 text: voice.text.clone(),
                 position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
                     x: at.x,

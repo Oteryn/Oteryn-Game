@@ -68,6 +68,7 @@ async fn sweep(url: &str) -> TestResult {
         .execute(&mut connection)
         .await?;
 
+    // This temporary table has no generation trigger. Supply a prior reset revision for the paid sweep.
     // Isolate the price check from the independent item-burn and revision guards. Use the
     // migrated receipt shape and the exact function wired to the production constraint trigger.
     sqlx::query(
@@ -152,13 +153,13 @@ async fn commit_price(
              (charm_occurrence_id,command_binding,catalogue_digest,catalogue_revision,
               character_id,original_character_revision,committed_character_revision,
               level_before,level_after,experience_before,experience_after,command_kind,
-              charm_key,charm_category,fee_transaction_id,fee_gold_units,
+              charm_key,charm_category,fee_transaction_id,fee_gold_units,reset_generation,
               profile_revision,ruleset_revision,content_revision,simulation_revision,
               evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at)
          VALUES
              (game_character_uuid_v7(),decode(repeat('ab',33),'hex'),decode(repeat('ab',32),'hex'),'content-1',
               $1::uuid,$2::bigint+1,$2::bigint+2,$2,$2,0,0,4,
-              'oteryn:charm.reset_all',1,game_character_uuid_v7(),$3,
+              'oteryn:charm.reset_all',1,game_character_uuid_v7(),$3,1,
               'profile-1','ruleset-1','content-1','simulation-1',
               'evidence-1','declaration-1','policy-1','reward-1',1)
          RETURNING fee_gold_units",

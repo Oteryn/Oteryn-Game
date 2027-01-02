@@ -246,7 +246,7 @@ impl Outbox {
             kind => {
                 debug_assert_eq!(kind, COMMAND_TYPE_MANA_SHIELD_REMAINING);
                 let capacity = live_query_payload(result, blocked).and_then(|bytes| {
-                    decode_mana_shield_remaining(bytes).ok_or(QueryError::InvalidReply)
+                    decode_mana_shield_status(bytes).ok_or(QueryError::InvalidReply)
                 });
                 mailbox.actor_live_state.finish_shield(capacity);
             }
@@ -442,7 +442,13 @@ mod audit_lane02 {
                 PlayCommand::Combat(CombatCommand::Cast(std::num::NonZeroU32::MIN)),
             )
             .await?;
-        assert_eq!(link.actor_live_state().shield_capacity(), Some(42));
+        assert_eq!(
+            link.actor_live_state().shield_capacity(),
+            Some(ManaShieldStatus {
+                remaining: 42,
+                maximum: None
+            })
+        );
         Ok(())
     }
 }

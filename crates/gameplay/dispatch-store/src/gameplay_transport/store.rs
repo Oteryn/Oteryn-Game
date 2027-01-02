@@ -435,10 +435,15 @@ pub async fn execute(
             if recent && query.category != "featured" {
                 return reject(RefusalDetail::InvalidRequest);
             }
-            let page = match browse::execute(owner, admitted, &query, recent).await {
+            let mut page = match browse::execute(owner, admitted, &query, recent).await {
                 Ok(page) => page,
                 Err(reason) => return reject(reason),
             };
+            if payload.starts_with(b"SBQ2")
+                && let Err(reason) = browse::annotate(owner, admitted, &mut page).await
+            {
+                return reject(reason);
+            }
             let encoded = page.encode();
             if encoded.is_ok()
                 && !recent
@@ -612,7 +617,7 @@ pub async fn execute(
             {
                 return REJECTED;
             }
-            let Ok(request) = wire::decode_history_request(payload) else {
+            let Ok((request, count_pages)) = wire::decode_purchase_history_request(payload) else {
                 return reject(RefusalDetail::InvalidRequest);
             };
             let after = if request.page_cursor.is_empty() {
@@ -630,7 +635,7 @@ pub async fn execute(
             // only holder contention needs to park and retry the command.
             let Ok(mut rows) = owner
                 .root
-                .store_purchase_history_page(account, after, 33)
+                .store_purchase_history_projection(account, after, 33, count_pages)
                 .await
                 .inspect_err(|error| {
                     if let crate::durability::store::StoreDurabilityError::Unavailable(error) =
@@ -648,7 +653,13 @@ pub async fn execute(
                 String::new()
             };
             rows.truncate(32);
+            let total_pages = if count_pages && after.is_none() && rows.is_empty() {
+                Some(0)
+            } else {
+                rows.first().and_then(|row| row.total_pages)
+            };
             wire::encode_history_page(&wire::StoreHistoryPage {
+                total_pages,
                 entries: rows
                     .into_iter()
                     .map(|row| wire::StoreHistoryEntry {

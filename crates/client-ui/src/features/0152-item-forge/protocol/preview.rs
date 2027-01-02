@@ -42,6 +42,12 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
+        if result.status == CommandStatus::Rejected
+            && matches!(request.selection, wire::Selection::BrowseSlots { .. })
+        {
+            panel.preview.legacy_browse = true;
+            panel.preview.refresh = true;
+        }
         if pair {
             panel.preview.quote = None;
         }
@@ -91,6 +97,19 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
         }
         (wire::Selection::Resource(_), wire::Payload::Refused) => {
             panel.resource_dialog.message("This resource conversion is unavailable with your current resources or dust limit.");
+        }
+        (wire::Selection::BrowseSlots { after }, wire::Payload::SlotPage(page, groups))
+            if page.after == after =>
+        {
+            for (item, group) in page.items.iter().zip(groups) {
+                if !panel.preview.remember(item.clone()) {
+                    panel.preview.feedback = Some("Refresh the bounded item list".into());
+                    return;
+                }
+                panel.preview.slot_groups.insert(item.handle.get(), group);
+            }
+            panel.preview.page = Some(page);
+            panel.preview.feedback = None;
         }
         (wire::Selection::Browse { after }, wire::Payload::Page(page)) if page.after == after => {
             for item in &page.items {

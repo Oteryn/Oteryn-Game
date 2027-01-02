@@ -8,6 +8,7 @@ fn delta_lights_cover_entered_and_updated_entries_and_views_gate_on_capability_1
     let lights = lit(&[&change.enter[0], &change.update[0]], BRIGHTEST);
     let both = EntityFields {
         native_icons: false,
+        npc_service: false,
         native_objects: false,
         actor_motion: false,
         display_names: false,
@@ -60,6 +61,7 @@ fn delta_lights_cover_entered_and_updated_entries_and_views_gate_on_capability_1
         EntityFields::selected(&with),
         EntityFields {
             native_icons: false,
+            npc_service: false,
             native_objects: false,
             actor_motion: false,
             display_names: false,

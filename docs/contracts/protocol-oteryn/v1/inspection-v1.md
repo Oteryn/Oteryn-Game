@@ -20,6 +20,7 @@ Strict protobuf subset: exactly one of the following fields, no duplicate or unk
 | 4 | uint32 | Nonzero active-generation item definition index (catalogue details) |
 | 5 | bytes | Permission action submessage: field 1 uint32 action, field 2 bytes extended LOOK player target |
 | 6 | bytes | Bounded public catalogue query (O077 extension below) |
+| 9 | bytes | Same exact player LOOK target as field 2, requesting public description text |
 
 Maximum 128 bytes. A handle must still resolve in the session table and in current owner
 facts after the durable metadata read. Ground uses current native map visibility, not
@@ -29,8 +30,9 @@ trade owner admits leaves only, so an index other than zero is unavailable. Coun
 items require both sides to have offered; no arbitrary player inventory read is exposed.
 Player targets must be shown with their exact generation and still visible at the read.
 Permission actions are 1 request inspection, 2 grant, 3 revoke, 4 enable allow-all,
-5 disable allow-all and 6 poll pending requests. Only 1–3 require a player target;
-4–6 reject a target. The target receives pending exact player references by polling,
+5 disable allow-all, 6 poll pending requests, 7 share allocated wheel points with an
+individual grantee and 8 withdraw that wheel share. Actions 1 through 3, 7 and 8 require
+a player target. Actions 4 through 6 reject a target. The target receives pending exact player references by polling,
 filtered to its current session visibility. Requests expire after 60 seconds.
 Another player's equipment requires an individual grant or that target's allow-all setting.
 Both grant endpoints bind to exact actor generations and logical GameSessions. Session release
@@ -47,6 +49,26 @@ Field 1 uint32 is the status: 1 success, 2 unavailable/stale, 3 not visible, 4 o
 5 rate limited, 6 permission denied, 7 request queued, 8 permission acknowledgement.
 Field 2 is a repeated inspected-item submessage. Field 3 is repeated bytes carrying extended
 LOOK player targets, only in status 8 replies to a pending-request poll (at most 32).
+For a field 9 request only, a successful player inspection can include one
+field 5 containing the public LOOK text as 1 to 1,024 UTF-8 bytes without NUL.
+The server checks permission before reading and rechecks the viewer,
+target generation, session, and grant after reading. If public LOOK is
+unavailable, equipment can still be returned without the description.
+Field 2 requests retain the original response format. The client clears
+the displayed description on each new request.
+
+Only an explicit action 7 permits a field 9 response to include read-only Wheel of
+Destiny points in field 5. The viewer must already have an individual equipment
+grant. Allow-all alone never shares a wheel. Granting equipment again or revoking
+access clears the wheel share. Action 8 withdraws only wheel access and works even
+when the viewer has left sight. Session release also clears the share.
+The server rechecks the exact pair of sessions and visible entity generations after
+reading. It displays current nonzero slots numbered from one, or zero points for
+an empty allocation. If no current allocation is available or the combined text
+exceeds the field limit, it omits the wheel. Presets, gem data, account information
+and internal identifiers are never included. The separate UUID lookup 6378 still
+rejects every request.
+
 Refusals and permission replies carry no items. An empty equipment success is valid. At most ten items and 65,536 encoded bytes.
 
 An inspected item has singular uint32 fields 1 slot (0 single item, 1–9 existing native equipment slots, 10 main backpack),
@@ -115,6 +137,16 @@ Request field 6 is a length-delimited catalogue query, still within the existing
   ascending active-generation definition-reference order. Category zero means
   all; positive categories index the current sorted taxonomy list (at most 64).
   Name matching is case-insensitive and literal.
+  Setting bit 7 of the category byte requests alphabetical order. The lower
+  seven bits retain the same 0 through 64 bound. Sort by Unicode lowercase
+  name and then by ascending reference. The exclusive cursor identifies the
+  last returned reference in this filtered order. Changing a filter starts
+  a new query at zero. Legacy requests keep reference order.
+  Public summaries may include the active appearance ID and maximum forge
+  tier. Their own tier stays zero because there is no inventory instance.
+  A field 4 detail may include NPC offers from the admitted trade book, with
+  the NPC name, trade direction from the NPC perspective, quoted price,
+  currency and any count or subtype. These labels do not authorize a trade.
 - `2, reference:u32le, after:u16le`: base creature drop sources of one public
   Item template. The reference is nonzero and the exclusive canonical race
   cursor is at most 1024.

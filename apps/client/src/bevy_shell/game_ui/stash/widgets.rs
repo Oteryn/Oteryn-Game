@@ -378,7 +378,11 @@ pub(super) fn build(
             if state.row_menu == Some(row.handle) {
                 let menu = line(commands, list);
                 for (action, caption, available) in [
-                    (StashRowAction::Market, "Market", state.market_available),
+                    (
+                        StashRowAction::Market,
+                        "Market",
+                        state.market_available && row.can_open_market(),
+                    ),
                     (StashRowAction::LootAdd, "Loot add", state.loot_available),
                     (
                         StashRowAction::LootRemove,

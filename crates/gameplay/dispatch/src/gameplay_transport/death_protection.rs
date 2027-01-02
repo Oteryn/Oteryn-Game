@@ -30,6 +30,7 @@ macro_rules! authority_methods {
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
             _report: bool,
+            _details: bool,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { None }
         }
@@ -46,8 +47,9 @@ macro_rules! composed_methods {
             &self,
             admitted: connection::AdmittedSession,
             report: bool,
+            details: bool,
         ) -> Option<Vec<u8>> {
-            self.death_protection_page(admitted, report).await
+            self.death_details_page(admitted, report, details).await
         }
     };
 }

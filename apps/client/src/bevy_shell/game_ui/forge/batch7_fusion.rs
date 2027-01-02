@@ -72,14 +72,24 @@ fn answer(live: &mut Live, id: u64, nonce: u64, payload: wire::Payload) -> TestR
 /// The next command, which reads the items again.
 fn browse(live: &mut Live, items: Vec<wire::Item>, resources: wire::Resources) -> TestResult {
     let (id, request) = preview(live)?;
-    assert_eq!(request.selection, wire::Selection::Browse { after: 0 });
+    assert_eq!(request.selection, wire::Selection::BrowseSlots { after: 0 });
     let page = wire::Page {
         after: 0,
         next: None,
         items,
         resources,
     };
-    answer(live, id, request.nonce, wire::Payload::Page(page))
+    let groups = page
+        .items
+        .iter()
+        .map(|item| if item.container { 0 } else { 5 })
+        .collect();
+    answer(
+        live,
+        id,
+        request.nonce,
+        wire::Payload::SlotPage(page, groups),
+    )
 }
 
 /// Chooses the receiver, the source and the core, asks for the quote, forges, and returns the
@@ -195,7 +205,7 @@ fn a_refused_fusion_says_why_and_is_not_sent_again() -> TestResult {
             live.client
                 .click_scrolled("the Refresh button", control(Kind::Refresh))?;
             let (_, request) = preview(&mut live)?;
-            assert_eq!(request.selection, wire::Selection::Browse { after: 0 });
+            assert_eq!(request.selection, wire::Selection::BrowseSlots { after: 0 });
         }
         Ok(())
     })

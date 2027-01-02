@@ -10,12 +10,12 @@ pub mod job;
 
 pub mod reply;
 
-use crate::durability::db::commit_semantic_read;
 use super::account_achievement::EarnedAchievement;
 use super::character_build::{DurableBuildState, SKILLS};
 use super::charm_state::{BestiaryCharmEntry, BestiaryCharmFacts};
 use super::db::commit_semantic_transaction;
 use super::{DurabilityError, DurabilityRoot};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{CharacterId, GameSessionId, WorldId};
 use oteryn_gameplay_progression::ranking::{LOYALTY_WORLD_ROWS_MAX, ranked_loyalty_lists};
 use ranking::{RankingRow, ranked_lists};
@@ -287,6 +287,7 @@ pub struct SnapshotRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotPage {
     pub own_page: Option<u32>,
+    pub total_pages: u32,
     pub snapshot: SnapshotInfo,
     pub page: u32,
     pub has_more: bool,
@@ -331,11 +332,13 @@ async fn issue_snapshot_pass<T, F: Future<Output = ()>>(
     mut issue: impl FnMut() -> std::result::Result<T, DurabilityError>,
     mut wait: impl FnMut(tokio::time::Instant, tokio::time::Instant) -> F,
 ) -> std::result::Result<T, DurabilityError> {
-
     let deadline = Instant::now() + super::db::ROOT_RECOVERY_WINDOW;
     loop {
         let result = issue();
-        if !result.as_ref().is_err_and(|error| error.is_holder_unavailable()) {
+        if !result
+            .as_ref()
+            .is_err_and(|error| error.is_holder_unavailable())
+        {
             return result;
         }
         let now = Instant::now();
@@ -405,22 +408,29 @@ impl DurabilityRoot {
             |earliest, latest| self.wait_holder_retry(earliest, latest),
         )
         .await?
-            .run_with_context(retry_schedule, move |holder, deadline, retry_schedule| {
-                Box::pin(async move {
-                    let mut tx = begin_projection(holder, deadline).await?;
-                    match publish_cut(&mut tx, world, &catalogues, only_if_due, limits, retry_schedule)
-                        .await
-                    {
-                        Ok(value) => {
-                            commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(value))
-                        }
-                        Err(SnapshotError::Unavailable(error)) => Err(error),
-                        Err(error) => Ok(Err(error)),
+        .run_with_context(retry_schedule, move |holder, deadline, retry_schedule| {
+            Box::pin(async move {
+                let mut tx = begin_projection(holder, deadline).await?;
+                match publish_cut(
+                    &mut tx,
+                    world,
+                    &catalogues,
+                    only_if_due,
+                    limits,
+                    retry_schedule,
+                )
+                .await
+                {
+                    Ok(value) => {
+                        commit_semantic_transaction(tx, deadline).await?;
+                        Ok(Ok(value))
                     }
-                })
+                    Err(SnapshotError::Unavailable(error)) => Err(error),
+                    Err(error) => Ok(Err(error)),
+                }
             })
-            .await?
+        })
+        .await?
     }
 
     /// Caller supplies the session's independently resolved World/Character. These arguments
@@ -452,7 +462,8 @@ impl DurabilityRoot {
             .iter()
             .position(|f| *f == vocation)
             .ok_or(SnapshotError::InvalidQuery)?;
-        self.issue_ready_semantic_pass().await?
+        self.issue_ready_semantic_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_projection(holder, deadline).await?;
@@ -500,7 +511,8 @@ impl DurabilityRoot {
             .iter()
             .position(|candidate| *candidate == vocation)
             .ok_or(SnapshotError::InvalidQuery)? as i32;
-        self.issue_ready_semantic_pass().await?
+        self.issue_ready_semantic_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_projection(holder, deadline).await?;
@@ -1118,9 +1130,16 @@ pub async fn publish_in_transaction(
     world: WorldId,
     catalogues: &SnapshotCatalogues,
 ) -> Result<Vec<SnapshotInfo>> {
-    publish_cut(tx, world, catalogues, false, CutLimits::REGISTERED, &mut false)
-        .await
-        .map(|refresh| refresh.snapshots)
+    publish_cut(
+        tx,
+        world,
+        catalogues,
+        false,
+        CutLimits::REGISTERED,
+        &mut false,
+    )
+    .await
+    .map(|refresh| refresh.snapshots)
 }
 
 async fn publish_cut(
@@ -1435,6 +1454,7 @@ fn loyalty_v2_page(
         snapshot,
         page,
         rows: page_rows,
+        total_pages: u32::try_from(len.div_ceil(width).max(1)).map_err(|_| corrupt())?,
         has_more: len > start + width,
         own_page,
         own_row,
@@ -1468,7 +1488,7 @@ async fn read_in_transaction(
     let visible = sqlx::query(
         "WITH visible AS (
             SELECT character_id,rank,name,vocation,level,value_primary,value_progress,
-                   row_number() OVER (ORDER BY position) AS visible_position
+                   row_number() OVER (ORDER BY position) AS visible_position, count(*) OVER () AS visible_count
             FROM game_world_highscore_rows hs
             WHERE snapshot_id=$1 AND filter=$2
               AND NOT game_account_closure_detached(character_id)
@@ -1477,10 +1497,10 @@ async fn read_in_transaction(
                   WHERE live.character_id=hs.character_id AND live.lifecycle=1))
         )
         SELECT uuid_send(character_id) AS character_id,rank,name,vocation,level,
-               value_primary,value_progress,visible_position,
+               value_primary,value_progress,visible_position,visible_count,
                character_id=encode($6,'hex')::uuid AS is_own
         FROM visible
-        WHERE (visible_position>$3 AND visible_position<=$4+1)
+        WHERE visible_position=1 OR (visible_position>$3 AND visible_position<=$4+1)
            OR character_id=encode($6,'hex')::uuid
         ORDER BY visible_position",
     )
@@ -1496,7 +1516,10 @@ async fn read_in_transaction(
     let mut has_more = false;
     let mut own_page = None;
     let mut own_row = None;
+    let mut total_pages = 1;
     for row in visible {
+        let count: i64 = row.try_get("visible_count")?;
+        total_pages = u32::try_from((count - 1) / width + 1).map_err(|_| corrupt())?;
         let position: i64 = row.try_get("visible_position")?;
         let is_own: bool = row.try_get("is_own")?;
         let on_page = (start + 1..=end).contains(&position);
@@ -1513,6 +1536,7 @@ async fn read_in_transaction(
         }
     }
     Ok(SnapshotPage {
+        total_pages,
         own_page,
         snapshot,
         page,
@@ -1632,6 +1656,9 @@ mod category_set_tests {
         assert_ne!(refreshed.snapshot.snapshot_id, token);
         assert_eq!(refreshed.rows.len(), PAGE_ROWS as usize);
         assert!(refreshed.has_more);
+        assert_eq!(refreshed.total_pages, 2);
+        assert_eq!(first.total_pages, 2);
+        assert_eq!(next.total_pages, 2);
         assert_eq!(refreshed.own_page, Some(1));
         assert_eq!(refreshed.own_row.as_ref(), refreshed.rows.last());
         Ok(())
@@ -1668,7 +1695,11 @@ mod category_set_tests {
         assert_eq!(all[0].rank, 1);
         assert_eq!(all[0].value_primary, 900);
         assert_eq!(all[0].name, "Player 2");
-        assert!(all[1..].iter().all(|row| row.value_primary == 50 && row.rank > 1));
+        assert!(
+            all[1..]
+                .iter()
+                .all(|row| row.value_primary == 50 && row.rank > 1)
+        );
         assert!(!rows.iter().any(|row| row.name == "Player 4"));
         // The knight list (public filter 2) holds only the account's two knights.
         let knights: Vec<_> = rows.iter().filter(|row| row.filter == 2).collect();

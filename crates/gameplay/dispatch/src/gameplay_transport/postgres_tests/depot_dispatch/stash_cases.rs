@@ -80,11 +80,21 @@ pub(super) async fn stack_maximum(
         let (maximum, stackable) = stack_maximum(item.stack).map_err(debug)?;
         assert_eq!(stackable, index == 0);
         let excessive = MAX_STASH_OUTPUTS * maximum + 1;
-        let handle = id(85 + u8::try_from(index)?);
+        let handle: [u8; 16] = sqlx::query_scalar::<_, Vec<u8>>("SELECT uuid_send(uuidv7())")
+            .fetch_one(&mut *tx)
+            .await?
+            .try_into()
+            .map_err(|_| "invalid stash fixture handle")?;
         sqlx::query("INSERT INTO game_character_stash_balances(character_id,world_id,definition_key,definition_revision,quantity,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid)")
             .bind(id(41).as_slice()).bind(id(42).as_slice())
             .bind(&item.definition.production_key).bind(&item.definition.revision_ref)
             .bind(i64::from(excessive)).bind(handle.as_slice()).execute(&mut *tx).await?;
+        // Seed the historical head as well, so the first real withdrawal can
+        // advance its FK-backed balance chain under the normal runtime role.
+        sqlx::query("INSERT INTO game_character_stash_entries(entry_id,transaction_id,character_id,world_id,definition_key,definition_revision,amount,quantity_before,quantity_after)
+            SELECT last_entry_id,uuidv7(),character_id,world_id,definition_key,definition_revision,quantity,0,quantity
+            FROM game_character_stash_balances WHERE last_entry_id=encode($1,'hex')::uuid")
+            .bind(handle.as_slice()).execute(&mut *tx).await?;
         cases.push((handle, maximum, excessive));
     }
     tx.commit().await?;
@@ -169,10 +179,25 @@ pub(super) async fn stack_maximum(
                 CommandStatus::Accepted,
             )
             .await?;
-            // Twenty output slots are needed and the fixture already carries items.
+            // Five hundred output slots are needed and the fixture already carries items.
             assert_eq!(at_limit.outcome, StashOutcome::NoRoom);
             assert_eq!(at_limit.rows, opened.rows);
         }
+        // Cross the twenty-line audit boundary and verify both placement
+        // tables, the exact balance delta and the chained receipts.
+        let (handle,maximum,before)=cases[0];
+        let amount=20*maximum+1;
+        let reply=conversion_result(client,8,StashAction::Withdraw{row:handle,amount},CommandStatus::Accepted).await?;
+        assert_eq!(reply.outcome,StashOutcome::Committed);
+        assert!(reply.rows.iter().any(|row|row.handle!=handle && row.quantity==before-amount));
+        let (chunks,lines,nested,total):(i64,i64,i64,i64)=sqlx::query_as(
+            "SELECT count(DISTINCT r.transaction_id),count(*),count(n.item_instance_id),sum(l.quantity)::bigint
+             FROM game_character_stash_operations r JOIN game_character_stash_item_lines l USING(transaction_id)
+             LEFT JOIN game_item_nested_entries n ON n.item_instance_id=l.item_instance_id
+             WHERE r.command_id=8 AND r.action=3 AND r.outcome=2")
+             .fetch_one(pool).await?;
+        assert_eq!((chunks,lines,total),(2,21,i64::from(amount)));
+        assert!(nested>0);
         eprintln!("stash stack maximum: verified both PostgreSQL balances through the wire route");
         Ok(())
     })

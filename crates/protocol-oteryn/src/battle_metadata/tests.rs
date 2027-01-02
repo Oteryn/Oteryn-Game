@@ -1,4 +1,39 @@
 use super::*;
+
+#[test]
+fn actor_query_opt_in_preserves_generation_and_never_encodes_an_owner() -> Result<(), &'static str>
+{
+    let pet = EntityRef {
+        identity: [2; 16],
+        generation: 7,
+    };
+    let row = PlayerMetadata {
+        entity: pet,
+        vocation: None,
+        same_guild: None,
+    };
+    let query = encode_actor_query(&[pet]).ok_or("query")?;
+    assert_eq!(decode_filter_query(&query), Some((vec![pet], true)));
+    assert!(decode_query(&query).is_none());
+    let reply = encode_actor_reply(&[row], &[pet]).ok_or("reply")?;
+    assert_eq!(reply.len(), 27);
+    assert_eq!(decode_actor_reply(&reply), Some((vec![row], vec![pet])));
+    assert!(decode_reply(&reply).is_none());
+    assert!(
+        encode_actor_reply(
+            &[row],
+            &[EntityRef {
+                generation: 8,
+                ..pet
+            }]
+        )
+        .is_none()
+    );
+    let mut invalid = reply;
+    invalid[25] = 1;
+    assert!(decode_actor_reply(&invalid).is_none());
+    Ok(())
+}
 #[test]
 fn battle_metadata_codec_is_bounded_and_preserves_generation_and_unknowns()
 -> Result<(), &'static str> {

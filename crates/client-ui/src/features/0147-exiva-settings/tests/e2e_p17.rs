@@ -60,7 +60,7 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
             players: Vec::new()
         })
     );
-    assert_eq!(panel_text(&panel), "Exiva allow list (0/100)\r\n");
+    assert_eq!(panel_text(&panel), "Exiva allow list (0/200)\r\n");
 
     // Add the named player: mode 2 and exactly the server's resolved id and name.
     assert!(panel.apply(&allowed));
@@ -73,7 +73,7 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
     );
     assert_eq!(
         panel_text(&panel),
-        format!("Exiva allow list (1/100)\r\n{name}")
+        format!("Exiva allow list (1/200)\r\n{name}")
     );
 
     // A malformed or out-of-range payload leaves the last authoritative list untouched.
@@ -95,6 +95,6 @@ fn e2e_p17_replays_exiva_deny_add_and_remove_lists() -> Result<(), Box<dyn std::
             players: Vec::new()
         })
     );
-    assert_eq!(panel_text(&panel), "Exiva allow list (0/100)\r\n");
+    assert_eq!(panel_text(&panel), "Exiva allow list (0/200)\r\n");
     Ok(())
 }

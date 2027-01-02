@@ -328,4 +328,54 @@ mod tests {
         assert_eq!(panel.gallery.outfit_source, Some(source));
         Ok(())
     }
+
+    #[test]
+    fn familiar_ownership_requires_a_grant_from_the_owned_gallery() -> Result<(), &'static str> {
+        let familiar = Entry {
+            kind: Kind::Familiar,
+            key: "oteryn:content.familiar.skullfrost".into(),
+            look_type: 128,
+        };
+        let page = Page {
+            offset: 0,
+            total: 1,
+            entries: vec![familiar.clone()],
+        };
+        for selected in [false, true] {
+            let mut panel = CyclopediaCharacterPanel {
+                selected: true,
+                ..Default::default()
+            };
+            panel.gallery.owned_selected = selected;
+            crate::cyclopedia_character::request(&mut panel, Intent::Appearances)
+                .ok_or("gallery request")?;
+            let payload = if selected {
+                OwnedPage {
+                    gallery: page.clone(),
+                    sources: vec![Source::FamiliarGrant as u8],
+                }
+                .encode()
+            } else {
+                page.encode()
+            }
+            .map_err(|_| "encode familiar")?;
+            assert!(crate::cyclopedia_character::apply_result(
+                &mut panel,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Accepted,
+                    payload,
+                }
+            ));
+            let label = panel.gallery.ownership_label(&familiar);
+            if selected {
+                let label = label.ok_or("missing ownership")?;
+                assert!(label.contains("Owned") && label.contains("Familiar Grant"));
+            } else {
+                assert!(label.is_none());
+            }
+        }
+        Ok(())
+    }
 }

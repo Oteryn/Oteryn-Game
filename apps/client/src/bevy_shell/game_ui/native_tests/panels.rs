@@ -173,6 +173,9 @@ fn market(link: &PlayLink, outbox: &Outbox) -> Result<(), Box<dyn std::error::Er
                 amount: 2,
                 price,
                 state: 1,
+                expires_at_us: None,
+                occurred_at_us: None,
+                holder_name: None,
                 anonymous: true,
             }
         })

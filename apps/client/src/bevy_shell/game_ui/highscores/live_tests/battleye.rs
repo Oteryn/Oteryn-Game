@@ -110,6 +110,7 @@ async fn peer(mut stream: DuplexStream) -> std::result::Result<(), WireError> {
         );
         let reply = wire::encode_highscores_result(&wire::HighscoresResult {
             world: Some(world),
+            total_pages: None,
             own_page: None,
             category: query.category,
             snapshot_id: 7,

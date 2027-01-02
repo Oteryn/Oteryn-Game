@@ -114,7 +114,7 @@ fn cyclopedia_tab_requests_data() -> TestResult {
     let expected_tabs: [(Tab, &[u8]); 13] = [
         (Tab::General, &[1, 0, 0, 20]),
         (Tab::Character(CharacterTab::Offence), &[8, 0, 0, 20]),
-        (Tab::Character(CharacterTab::Defence), &[9, 0, 0, 20]),
+        (Tab::Character(CharacterTab::Defence), &[9, 0, 0, 148]),
         (Tab::Character(CharacterTab::Misc), &[10, 0, 0, 20]),
         (Tab::Character(CharacterTab::RecentDeaths), &[2, 0, 0, 20]),
         (Tab::Character(CharacterTab::RecentPvpKills), &[3, 0, 0, 20]),

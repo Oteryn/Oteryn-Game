@@ -144,6 +144,33 @@ pub async fn execute(
                 .revision_sequencer
                 .acquire(fence.character_id)
                 .await;
+            let ground = if hireling.is_none()
+                && matches!(intent.action, StashAction::Stow(_))
+                && request.source.is_some()
+                && admission
+                    .states
+                    .player_trades
+                    .physical_service(command.game_session_id)
+            {
+                use oteryn_gameplay_dispatch_core::gameplay_transport::{
+                    bundle_map_position::bundle_map_position,
+                    loop_move::{ground_cell, sha256_revision},
+                };
+                let mut runtime = admission.runtime.lock().await;
+                let pin = runtime.content_pin();
+                let content_revision = sha256_revision(pin.server_artifact_digest());
+                let placement_context = pin.frame_binding_digest().to_vec();
+                bundle_map_position(&mut runtime, admission.movement_cells(), actor).map(|pos| {
+                    crate::durability::item_loop_move::LoopGround {
+                        spatial_position: ground_cell(pos.at.x, pos.at.y, pos.at.floor),
+                        map_revision: crate::map::overlay::map_revision(pos.map.overlay.base()),
+                        content_revision,
+                        placement_context,
+                    }
+                })
+            } else {
+                None
+            };
             let conversion = async {
                 if let Some(id) = hireling {
                     admission
@@ -158,6 +185,20 @@ pub async fn execute(
                             &weights,
                             admission.channel_id,
                             id,
+                        )
+                        .await
+                } else if let Some(at) = ground {
+                    admission
+                        .root
+                        .stash_conversion_with_ground(
+                            &permit,
+                            admission.character,
+                            admission.holder,
+                            fence,
+                            request,
+                            native,
+                            &weights,
+                            at,
                         )
                         .await
                 } else {

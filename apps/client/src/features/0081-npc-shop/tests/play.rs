@@ -243,6 +243,7 @@ fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
             unit_price: 3,
         }],
         details: vec![NpcQuoteDetails {
+            nested_sell_units: 0,
             name: "meat".into(),
             maximum_quantity: 2_000,
             packed: Some(NpcPackedQuote {

@@ -87,6 +87,9 @@ impl Stepper for Peer {
                                 amount: 2,
                                 price: 90 + u64::from(side) * 10,
                                 state: 1,
+                                expires_at_us: None,
+                                occurred_at_us: None,
+                                holder_name: None,
                                 anonymous: true,
                             }
                         })
@@ -469,6 +472,9 @@ fn legacy_code_six_refreshes_book(accept_reply_action: u8) -> Result<(), Error> 
         amount: 5,
         price: 100,
         state: 1,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     };
     outbox.market_result(&MarketResponse {

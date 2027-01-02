@@ -25,11 +25,15 @@ impl Stepper for HighscoresPeer {
         _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
         progress: &oteryn_session::ExchangeProgress,
     ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
-        let reply = self.server_mechanic(&oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
-            capability: command.capability,
-            command_type: command.kind,
-            payload: command.payload.clone(),
-        }).await?;
+        let reply = self
+            .server_mechanic(
+                &oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+                    capability: command.capability,
+                    command_type: command.kind,
+                    payload: command.payload.clone(),
+                },
+            )
+            .await?;
         crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
     }
 
@@ -63,7 +67,10 @@ impl Stepper for HighscoresPeer {
         &mut self,
         command: &ServerMechanicCommand,
     ) -> Result<ServerMechanicResponse, SessionError> {
-        self.commands.lock().map_err(|_| SessionError::SessionUnusable)?.push(command.command_type);
+        self.commands
+            .lock()
+            .map_err(|_| SessionError::SessionUnusable)?
+            .push(command.command_type);
         if command.command_type == 6329 {
             use oteryn_client_runtime::highscores::catalogue::{
                 self, BattlEyeEntry, BattlEyeStatus, Entry, WorldType,
@@ -79,11 +86,13 @@ impl Stepper for HighscoresPeer {
                     entry: Entry {
                         world: wire::WorldId::decode(&[
                             1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
-                        ]).map_err(|_| SessionError::SessionUnusable)?,
+                        ])
+                        .map_err(|_| SessionError::SessionUnusable)?,
                         world_type: WorldType::Optional,
                     },
                     battleye: BattlEyeStatus::ProtectedSinceLaunch,
-                }]).map_err(|_| SessionError::SessionUnusable)?,
+                }])
+                .map_err(|_| SessionError::SessionUnusable)?,
             });
         }
         let query = if self.catalogue {
@@ -96,14 +105,17 @@ impl Stepper for HighscoresPeer {
                     server_sequence: 2,
                     status: CommandStatus::Accepted,
                     payload: catalogue::encode_catalogue(&[Entry {
-                        world: wire::WorldId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1])
-                            .map_err(|_| SessionError::SessionUnusable)?,
+                        world: wire::WorldId::decode(&[
+                            1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
+                        ])
+                        .map_err(|_| SessionError::SessionUnusable)?,
                         world_type: WorldType::Optional,
-                    }]).map_err(|_| SessionError::SessionUnusable)?,
+                    }])
+                    .map_err(|_| SessionError::SessionUnusable)?,
                 });
             }
             assert_eq!(command.command_type, 6245);
-            assert_eq!(command.payload, [0, 0x08, 1, 0x18, 1, 0x30, 1]);
+            assert_eq!(command.payload, [0, 0x08, 1, 0x18, 1, 0x30, 1, 0x38, 1]);
             let (query, kind) = catalogue::decode_query(&command.payload)
                 .map_err(|_| SessionError::SessionUnusable)?;
             assert_eq!(kind, None);
@@ -122,6 +134,7 @@ impl Stepper for HighscoresPeer {
                     .map_err(|_| SessionError::SessionUnusable)?,
                 ),
             ),
+            total_pages: None,
             own_page: (query.world.is_none() && query.details).then_some(2),
             category: query.category,
             snapshot_id: 4,
@@ -321,7 +334,11 @@ fn phosphorus_record_category_uses_real_play_queue_and_displays_victory() -> Res
         category: 16,
         vocation: 0,
     });
-    let Some(command) = commands.try_recv().ok().and_then(|marker| outbox.fixture_feature_command(marker)) else {
+    let Some(command) = commands
+        .try_recv()
+        .ok()
+        .and_then(|marker| outbox.fixture_feature_command(marker))
+    else {
         return Err("missing highscore play command".into());
     };
     let Some(index) = highscores::category_selection(16) else {
@@ -333,6 +350,7 @@ fn phosphorus_record_category_uses_real_play_queue_and_displays_victory() -> Res
     assert_eq!(query.category, 16);
     let result = wire::HighscoresResult {
         world: None,
+        total_pages: None,
         own_page: None,
         category: 16,
         snapshot_id: 1,
@@ -366,21 +384,66 @@ fn populated_then_delayed_no_data_keeps_the_newer_highscores_filter() -> Result<
     outbox.highscores_initialize(true, false, false);
     let response = |command_id, category, rows| -> Result<ServerMechanicResponse, String> {
         let result = wire::HighscoresResult {
-            world: None, own_page: None, category, snapshot_id: command_id,
-            computed_at: command_id as i64, page: 1, has_more: false, rows, own_row: None,
+            world: None,
+            total_pages: None,
+            own_page: None,
+            category,
+            snapshot_id: command_id,
+            computed_at: command_id as i64,
+            page: 1,
+            has_more: false,
+            rows,
+            own_row: None,
         };
-        Ok(ServerMechanicResponse { command_id, server_sequence: command_id,
+        Ok(ServerMechanicResponse {
+            command_id,
+            server_sequence: command_id,
             status: CommandStatus::Accepted,
-            payload: wire::encode_highscores_result(&result).map_err(|e| format!("{e:?}"))? })
+            payload: wire::encode_highscores_result(&result).map_err(|e| format!("{e:?}"))?,
+        })
     };
-    link.highscores_request(Action::Filter { category: 1, vocation: 0 });
-    let Some(old_command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("old query".into()) };
-    assert_eq!(wire::decode_highscores_query(&old_command.payload).map_err(|e| format!("{e:?}"))?.category, 1);
+    link.highscores_request(Action::Filter {
+        category: 1,
+        vocation: 0,
+    });
+    let Some(old_command) =
+        outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?)
+    else {
+        return Err("old query".into());
+    };
+    assert_eq!(
+        wire::decode_highscores_query(&old_command.payload)
+            .map_err(|e| format!("{e:?}"))?
+            .category,
+        1
+    );
     outbox.highscores_result(&response(1, 1, vec![])?);
-    link.highscores_request(Action::Filter { category: 2, vocation: 0 });
-    let Some(new_command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("new query".into()) };
-    assert_eq!(wire::decode_highscores_query(&new_command.payload).map_err(|e| format!("{e:?}"))?.category, 2);
-    outbox.highscores_result(&response(2, 2, vec![wire::HighscoreRow { rank: 1, name: "Newest".into(), vocation: "knight".into(), level: 10, value: 20 }])?);
+    link.highscores_request(Action::Filter {
+        category: 2,
+        vocation: 0,
+    });
+    let Some(new_command) =
+        outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?)
+    else {
+        return Err("new query".into());
+    };
+    assert_eq!(
+        wire::decode_highscores_query(&new_command.payload)
+            .map_err(|e| format!("{e:?}"))?
+            .category,
+        2
+    );
+    outbox.highscores_result(&response(
+        2,
+        2,
+        vec![wire::HighscoreRow {
+            rank: 1,
+            name: "Newest".into(),
+            vocation: "knight".into(),
+            level: 10,
+            value: 20,
+        }],
+    )?);
     outbox.highscores_result(&response(1, 1, vec![])?);
     assert_eq!(
         link.highscores_panel()
@@ -389,7 +452,12 @@ fn populated_then_delayed_no_data_keeps_the_newer_highscores_filter() -> Result<
             .map(|reply| reply.category),
         Some(2)
     );
-    assert!(link.highscores_panel().reply.as_ref().is_some_and(|reply| !reply.rows.is_empty()));
+    assert!(
+        link.highscores_panel()
+            .reply
+            .as_ref()
+            .is_some_and(|reply| !reply.rows.is_empty())
+    );
     Ok(())
 }
 
@@ -399,21 +467,64 @@ fn reordered_highscores_pages_and_dropped_reply_do_not_borrow_rows() -> Result<(
     let (link, mut commands, outbox) = play_channel();
     outbox.highscores_initialize(true, false, false);
     let result = |id, category, name: &str| -> Result<ServerMechanicResponse, String> {
-        let result = wire::HighscoresResult { world: None, own_page: None, category, snapshot_id: id,
-            computed_at: id as i64, page: 1, has_more: false,
-            rows: vec![wire::HighscoreRow { rank: 1, name: name.into(), vocation: "none".into(), level: 1, value: 1 }], own_row: None };
-        Ok(ServerMechanicResponse { command_id: id, server_sequence: id, status: CommandStatus::Accepted,
-            payload: wire::encode_highscores_result(&result).map_err(|e| format!("{e:?}"))? })
+        let result = wire::HighscoresResult {
+            world: None,
+            total_pages: None,
+            own_page: None,
+            category,
+            snapshot_id: id,
+            computed_at: id as i64,
+            page: 1,
+            has_more: false,
+            rows: vec![wire::HighscoreRow {
+                rank: 1,
+                name: name.into(),
+                vocation: "none".into(),
+                level: 1,
+                value: 1,
+            }],
+            own_row: None,
+        };
+        Ok(ServerMechanicResponse {
+            command_id: id,
+            server_sequence: id,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_highscores_result(&result).map_err(|e| format!("{e:?}"))?,
+        })
     };
     for (id, category, name) in [(1, 3, "old"), (2, 4, "new")] {
-        link.highscores_request(Action::Filter { category, vocation: 0 });
-        let Some(command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("query".into()) };
-        assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, category);
+        link.highscores_request(Action::Filter {
+            category,
+            vocation: 0,
+        });
+        let Some(command) =
+            outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?)
+        else {
+            return Err("query".into());
+        };
+        assert_eq!(
+            wire::decode_highscores_query(&command.payload)
+                .map_err(|e| format!("{e:?}"))?
+                .category,
+            category
+        );
         outbox.highscores_result(&result(id, category, name)?);
     }
-    link.highscores_request(Action::Filter { category: 5, vocation: 0 });
-    let Some(command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else { return Err("query".into()) };
-    assert_eq!(wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?.category, 5);
+    link.highscores_request(Action::Filter {
+        category: 5,
+        vocation: 0,
+    });
+    let Some(command) =
+        outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?)
+    else {
+        return Err("query".into());
+    };
+    assert_eq!(
+        wire::decode_highscores_query(&command.payload)
+            .map_err(|e| format!("{e:?}"))?
+            .category,
+        5
+    );
     outbox.highscores_result(&result(1, 3, "old")?);
     let panel = link.highscores_panel();
     assert!(!panel.pending);
@@ -432,7 +543,8 @@ fn srx3_drome_lifetime_highscores_native_filter_crosses_session() -> Result<(), 
 }
 
 #[test]
-fn review_shared_highscores_caller_continues_catalogue_with_exactly_one_query() -> Result<(), String> {
+fn review_shared_highscores_caller_continues_catalogue_with_exactly_one_query() -> Result<(), String>
+{
     highscores_catalogue_exchange(false, [6244, 6245])
 }
 
@@ -442,40 +554,61 @@ fn gap_0583_highscores_battleye_catalogue() -> Result<(), String> {
 }
 
 fn highscores_catalogue_exchange(battleye: bool, expected: [u32; 2]) -> Result<(), String> {
-    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
-        let runtime = ClientRuntime::new().map_err(|e| e.to_string())?;
-        runtime.block_on(async {
-            let peer = HighscoresPeer { catalogue: true, battleye, ..Default::default() };
-            let seen = std::sync::Arc::clone(&peer.commands);
-            let (link, commands, outbox) = play_channel();
-            let mut task = tokio::spawn(run_session(peer, commands, outbox));
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while {
-                    let mailbox = crate::play::mailbox::lock(&link.mailbox);
-                    !mailbox.highscores.catalogue_selected || mailbox.scope_initialize
-                } {
-                    tokio::task::yield_now().await;
-                }
-            }).await.map_err(|e| e.to_string())?;
-            link.highscores_request(Action::Refresh);
-            let complete = tokio::time::timeout(Duration::from_secs(5), async {
-                while link.highscores_panel().reply.is_none() || link.highscores_panel().pending {
-                    tokio::task::yield_now().await;
-                }
-            }).await;
-            drop(link);
-            match tokio::time::timeout(Duration::from_secs(5), &mut task).await {
-                Ok(result) => result.map_err(|error| error.to_string())?,
-                Err(_) => {
-                    task.abort();
-                    return Err("Highscores session shutdown timed out".into());
-                }
-            }
-            assert_eq!(*seen.lock().map_err(|_| "command log poisoned".to_string())?, expected);
-            complete.map_err(|e| e.to_string())?;
-            Ok::<_, String>(())
-        }).map_err(|e| e.to_string())?
-    }).map_err(|e| e.to_string())?.join().map_err(|_| "catalogue scenario panicked".to_string())?
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = ClientRuntime::new().map_err(|e| e.to_string())?;
+            runtime
+                .block_on(async {
+                    let peer = HighscoresPeer {
+                        catalogue: true,
+                        battleye,
+                        ..Default::default()
+                    };
+                    let seen = std::sync::Arc::clone(&peer.commands);
+                    let (link, commands, outbox) = play_channel();
+                    let mut task = tokio::spawn(run_session(peer, commands, outbox));
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        while {
+                            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+                            !mailbox.highscores.catalogue_selected || mailbox.scope_initialize
+                        } {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    link.highscores_request(Action::Refresh);
+                    let complete = tokio::time::timeout(Duration::from_secs(5), async {
+                        while link.highscores_panel().reply.is_none()
+                            || link.highscores_panel().pending
+                        {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await;
+                    drop(link);
+                    match tokio::time::timeout(Duration::from_secs(5), &mut task).await {
+                        Ok(result) => result.map_err(|error| error.to_string())?,
+                        Err(_) => {
+                            task.abort();
+                            return Err("Highscores session shutdown timed out".into());
+                        }
+                    }
+                    assert_eq!(
+                        *seen
+                            .lock()
+                            .map_err(|_| "command log poisoned".to_string())?,
+                        expected
+                    );
+                    complete.map_err(|e| e.to_string())?;
+                    Ok::<_, String>(())
+                })
+                .map_err(|e| e.to_string())?
+        })
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "catalogue scenario panicked".to_string())?
 }
 
 #[test]
@@ -486,10 +619,23 @@ fn loyalty_v1_retains_old_query_bytes() -> Result<(), String> {
         category: 13,
         vocation: 0,
     });
-    let Some(command) = commands.try_recv().ok().and_then(|marker| outbox.fixture_feature_command(marker)) else {
+    let Some(command) = commands
+        .try_recv()
+        .ok()
+        .and_then(|marker| outbox.fixture_feature_command(marker))
+    else {
         return Err("missing Loyalty command".into());
     };
     assert_eq!((command.capability, command.kind), (9, 14));
-    assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1]);
+    assert_eq!(command.payload, [0x08, 13, 0x18, 1, 0x30, 1, 0x38, 1]);
+    // The panel opts into page counts. Older callers omit field 7.
+    let mut query =
+        wire::decode_highscores_query(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert!(query.page_count);
+    query.page_count = false;
+    assert_eq!(
+        wire::encode_highscores_query(query).map_err(|e| format!("{e:?}"))?,
+        [0x08, 13, 0x18, 1, 0x30, 1]
+    );
     Ok(())
 }

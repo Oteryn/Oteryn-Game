@@ -138,6 +138,9 @@ fn row(offer: [u8; 16], definition: u32, state: u8) -> market::MarketRow {
         amount: AMOUNT,
         price: PRICE,
         state,
+        expires_at_us: None,
+        occurred_at_us: None,
+        holder_name: None,
         anonymous: false,
     }
 }
@@ -216,6 +219,9 @@ pub(super) fn replay(data: &Capture<'_>) -> Result<(), Error> {
             amount: 0,
             price: 0,
             state: 0,
+            expires_at_us: None,
+            occurred_at_us: None,
+            holder_name: None,
             anonymous: false,
         })
         .collect();

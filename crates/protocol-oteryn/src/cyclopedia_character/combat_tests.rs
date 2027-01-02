@@ -2,6 +2,40 @@ use super::*;
 use crate::cyclopedia_character::{MAX_TAB_RESULT_BYTES, TabView, decode_tab_request};
 
 #[test]
+fn defence_extension_is_scoped_to_defence_and_preserves_page_validation() -> Result<(), TabWireError>
+{
+    let old = decode_tab_request(&[9, 0, 0, 20])?;
+    assert_eq!(
+        decode_tab_request(&[9, 0, 0, EXTENDED_RESISTANCES | 20])?,
+        old
+    );
+    assert!(decode_tab_request(&[9, 0, 0, EXTENDED_RESISTANCES]).is_err());
+    assert!(decode_tab_request(&[8, 0, 0, EXTENDED_RESISTANCES | 20]).is_err());
+    Ok(())
+}
+
+#[test]
+fn legacy_defence_snapshot_keeps_missing_resistances_unknown() -> Result<(), TabWireError> {
+    let mut stats = CombatStats::new(CharacterTab::Defence, 1, 2, 3)?;
+    stats.set(CombatStat::AbsorbDeath, 12000)?;
+    stats.set(CombatStat::AbsorbDrown, -5000)?;
+    stats.set(CombatStat::AbsorbLifeDrain, 0)?;
+    stats.set(CombatStat::AbsorbManaDrain, 45000)?;
+    let legacy = stats.encode_legacy_defence()?;
+    assert_eq!(legacy[25], 26);
+    let restored = CombatStats::decode(&legacy)?;
+    assert_eq!(restored.get(CombatStat::AbsorbDeath), Some(12000));
+    assert_eq!(restored.get(CombatStat::AbsorbLifeDrain), None);
+    let full = TabView::Combat(stats.clone()).encode()?;
+    assert_eq!(CombatStats::decode(&full)?, stats);
+    assert_eq!(stats.get(CombatStat::AbsorbHealing), None);
+    let mut invalid = full;
+    invalid[25] -= 1;
+    assert!(CombatStats::decode(&invalid).is_err());
+    Ok(())
+}
+
+#[test]
 fn p12c_combat_tabs_preserve_unknown_and_known_zero() -> Result<(), TabWireError> {
     for tab in [
         CharacterTab::Offence,

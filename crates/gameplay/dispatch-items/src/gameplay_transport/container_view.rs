@@ -387,6 +387,17 @@ impl ContainerViewState {
         Ok(self.commit(item_view, next)?.map(|delta| (page, delta)))
     }
 
+    /// Only call after resolving the saved destination under the Character's custody fence.
+    pub fn plan_destination(&self, bag: Option<[u8; 16]>) -> ContainerPlan {
+        match bag {
+            Some(id) => ContainerPlan::Observe(PendingOpen {
+                key: ItemKey::Instance(id),
+                slot: Slot::New,
+            }),
+            None => ContainerPlan::Decided(ContainerViewOutcome::Stale, None),
+        }
+    }
+
     /// The first step of one command 21: a close is decided here; an open or up names the
     /// container to observe.
     pub fn plan(
@@ -396,6 +407,7 @@ impl ContainerViewState {
     ) -> Result<ContainerPlan, ItemViewError> {
         let stale = Ok(ContainerPlan::Decided(ContainerViewOutcome::Stale, None));
         match intent {
+            ContainerViewIntent::OpenDestination { .. } => stale,
             ContainerViewIntent::Open {
                 handle,
                 replace_view,
