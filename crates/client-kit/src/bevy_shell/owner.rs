@@ -570,14 +570,14 @@ impl HostOwner {
                 return;
             }
             self.finish_admission(result, bulletin);
-            if let Some(info) = world_info {
-                if let Some(play) = &self.play {
-                    play.link.world_login_notice(info);
-                } else if self.phase == Phase::Offline {
-                    self.login
-                        .form
-                        .feedback(format!("{}\n{}", self.status, info));
-                }
+            // Only the login window tells it; in the game the server's own lines do.
+            if let Some(info) = world_info
+                && self.play.is_none()
+                && self.phase == Phase::Offline
+            {
+                self.login
+                    .form
+                    .feedback(format!("{}\n{}", self.status, info));
             }
         }
     }

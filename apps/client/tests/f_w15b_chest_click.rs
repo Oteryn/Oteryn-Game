@@ -175,8 +175,13 @@ async fn scenario(room: bool) -> TestResult {
     Ok(())
 }
 
+/// The answer to the use: a reward stands in the status line of the game window, any other
+/// answer at the tile.
 async fn feedback(link: &PlayLink) -> String {
     loop {
+        if let Some(notice) = link.take_window_notices().pop_back() {
+            return notice.text;
+        }
         if let Some(text) = link.world_context_feedback()
             && text != "Waiting for server"
         {

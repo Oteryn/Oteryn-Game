@@ -26,17 +26,15 @@ pub enum Area {
     Center,
     Bottom,
     Private,
-    WorldInfo,
 }
 impl Area {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Top,
         Self::Look,
         Self::Center,
         Self::Bottom,
         Self::Private,
         Self::Loot,
-        Self::WorldInfo,
     ];
 }
 #[derive(Component)]
@@ -215,7 +213,6 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
     let areas = Area::ALL.map(|area| {
         let name = match area {
             Area::Private => "text_messages.private",
-            Area::WorldInfo => "text_messages.world",
             Area::Bottom => "text_messages.status",
             Area::Look | Area::Loot | Area::Top | Area::Center => "text_messages.line",
         };
@@ -276,10 +273,8 @@ pub fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions
             commands.entity(centre).add_child(entity);
         }
     }
-    for area in [Area::WorldInfo, Area::Bottom] {
-        for entity in place(area) {
-            commands.entity(screen).add_child(entity);
-        }
+    for entity in place(Area::Bottom) {
+        commands.entity(screen).add_child(entity);
     }
 }
 
@@ -333,7 +328,8 @@ pub fn project(
             }
             let (area, colour) = match notice.kind {
                 NoticeKind::Private => (Area::Private, PRIVATE),
-                NoticeKind::WorldInfo => (Area::WorldInfo, [255; 3]),
+                // OTClient's `BoostedCreature` is `centerWhite`.
+                NoticeKind::Boosted => (Area::Top, [255; 3]),
                 _ => (Area::Bottom, STATUS),
             };
             state.show(area, &notice.text, colour, now);
@@ -411,7 +407,7 @@ pub fn project(
     for (area, mut text, mut colour) in &mut texts {
         let enabled = match area.0 {
             Area::Loot => continue,
-            Area::Top | Area::Bottom | Area::WorldInfo => banners,
+            Area::Top | Area::Bottom => banners,
             Area::Center => popups,
             Area::Look => true,
             Area::Private => owner.settings.preferences.game_window.private_messages,

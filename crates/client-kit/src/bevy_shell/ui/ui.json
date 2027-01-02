@@ -1917,7 +1917,6 @@
   "imbuing.tile.active": {"border_color": [200, 165, 90, 255]},
   "reward_wall.gold": {"text_rgb": [242, 205, 127]},
   "task_board.offer.separator": {"border_color": [33, 33, 33, 255]},
-  "text_messages.world": {"position": "absolute", "left": "10%", "width": "80%", "top": "6%"},
   "control_buttons.badge.sign": {"text_rgb": [255, 204, 26]}
 },
 

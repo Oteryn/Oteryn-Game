@@ -23,6 +23,7 @@ fn in_game(size: [u32; 2]) -> TestResult<Live> {
             zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
             line_extended::CAPABILITY_CHAT_PRIVATE_ECHO_V1,
             line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
+            chat::CAPABILITY_CHAT_SYSTEM_MESSAGE_V1,
         ],
         &[
             DomainSnapshot {
@@ -135,6 +136,40 @@ fn a_loot_report_in_parts_stays_in_the_loot_text_and_leaves_with_its_option() ->
             };
             live.client
                 .wait("the loot text", |app| text(app, Area::Loot) == expected)?;
+        }
+        Ok(())
+    })
+}
+
+/// The boosted lines of a login stand with the event messages, as OTClient's `centerWhite`, and
+/// leave the screen with their own option.
+#[test]
+fn a_boosted_line_stands_in_the_centre_and_leaves_with_its_option() -> TestResult {
+    const BOOSTED: &str = "Today's boosted creature: Rat.";
+    scenario(|| {
+        for shown in [true, false] {
+            let mut live = in_game(SIZES[0])?;
+            if !shown {
+                live.client
+                    .change_options("GameWindow", &["game_window.boosted_messages"])?;
+            }
+            let mut line = chat::encode_chat_line(&ChatLine::System {
+                text: BOOSTED.into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            line_extended::append_line_sequence(&mut line, 1)
+                .map_err(|error| format!("{error:?}"))?;
+            live.server.push(
+                chat::STATE_DOMAIN_CHAT,
+                0,
+                chat::DELTA_TYPE_CHAT_LINE_V1,
+                &line,
+            )?;
+            status(&mut live, 0, STATUS)?;
+            live.client
+                .wait("the status text", |app| text(app, Area::Bottom) == STATUS)?;
+            let expected = if shown { BOOSTED } else { "" };
+            assert_eq!(text(&mut live.client.app, Area::Top), expected);
         }
         Ok(())
     })

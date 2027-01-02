@@ -199,9 +199,8 @@ fn daily_boost_shell_input_queries_selected_session() {
 
     #[cfg(bevy_shell)]
     assert!(
-        link.take_window_notices()
-            .pop_back()
-            .is_some_and(|notice| notice.text.contains("Boosted creature: Rat"))
+        link.take_window_notices().is_empty(),
+        "the server's own login lines tell the boosted creatures"
     );
     assert_eq!(
         oteryn_client_ui::daily_boost::panel_text(&link.daily_boost_panel()),

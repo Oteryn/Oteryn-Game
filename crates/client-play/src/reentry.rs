@@ -435,12 +435,8 @@ impl Reentry {
             let (view, link) = self.client.start_play(admitted)?;
             self.admitted_target = Some(target);
             self.admitted_character = Some(character);
-            #[cfg(bevy_shell)]
-            if self.world_info_text().is_none()
-                && let Some(updates) = self.world_info.take()
-            {
-                let _ = self.client.runtime.spawn(link.receive_world_info(updates));
-            }
+            // The game does not show it: the probe ends with its receiver.
+            self.world_info = None;
             self.bulletin = bulletin;
             Ok((view, link, details))
         });

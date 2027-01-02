@@ -14,7 +14,6 @@ pub enum NoticeKind {
     Private,
     System,
     Store,
-    WorldInfo,
 }
 #[cfg(bevy_shell)]
 impl NoticeKind {
@@ -24,10 +23,20 @@ impl NoticeKind {
             Self::Boosted => p.boosted_messages,
             Self::Hotkey => p.hotkey_messages,
             Self::OfflineTraining => p.offline_training_messages,
-            Self::System | Self::WorldInfo => true,
+            Self::System => true,
             Self::Private => p.private_messages,
             Self::Store => p.store_messages,
         }
+    }
+}
+/// The kind of a system line of the server: `login.lua` sends the boosted lines as
+/// `MESSAGE_BOOSTED_CREATURE`.
+#[cfg(bevy_shell)]
+pub(in crate::play) fn system_kind(text: &str) -> NoticeKind {
+    if text.starts_with("Today's boosted ") {
+        NoticeKind::Boosted
+    } else {
+        NoticeKind::System
     }
 }
 #[cfg(bevy_shell)]
@@ -57,10 +66,6 @@ impl crate::play::mailbox::Mailbox {
 }
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
-    pub fn world_login_notice(&self, message: String) {
-        crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::WorldInfo, message);
-    }
-
     /// Keeps a status line that the game window shows for the Server Log.
     pub fn record_status(&self, text: &str) {
         record_status(&mut crate::play::mailbox::lock(&self.mailbox), text);

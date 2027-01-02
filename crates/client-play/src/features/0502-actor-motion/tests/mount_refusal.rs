@@ -239,8 +239,8 @@ pub(super) async fn send_join_with(
     Ok(())
 }
 
-pub(super) async fn scenario(world_info: Option<&str>) -> TestResult {
-    tokio::time::timeout(DEADLINE, refusal(world_info, false)).await?
+pub(super) async fn scenario() -> TestResult {
+    tokio::time::timeout(DEADLINE, refusal(false)).await?
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn negotiated_mount_refusal_reaches_outfit_selector() -> TestResult {
                 .build()
                 .map_err(|error| error.to_string())?;
             runtime
-                .block_on(async { tokio::time::timeout(DEADLINE, refusal(None, true)).await? })
+                .block_on(async { tokio::time::timeout(DEADLINE, refusal(true)).await? })
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -261,7 +261,7 @@ fn negotiated_mount_refusal_reaches_outfit_selector() -> TestResult {
         .map_err(Into::into)
 }
 
-async fn refusal(world_info: Option<&str>, detailed: bool) -> TestResult {
+async fn refusal(detailed: bool) -> TestResult {
     let mut caps = CAPS.to_vec();
     if detailed {
         caps.extend([
@@ -289,8 +289,6 @@ async fn refusal(world_info: Option<&str>, detailed: bool) -> TestResult {
     joined?;
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session?, commands, outbox));
-    let (probe_result, updates) = tokio::sync::watch::channel(None);
-    let receiver = world_info.map(|_| tokio::spawn(link.receive_world_info(updates)));
     while link.riding() != Some(false) {
         tokio::task::yield_now().await;
     }
@@ -336,19 +334,13 @@ async fn refusal(world_info: Option<&str>, detailed: bool) -> TestResult {
         task.await?;
         return Ok(());
     }
-    if let (Some(text), Some(receiver)) = (world_info, receiver) {
-        probe_result.send(Some(text.to_owned()))?;
-        receiver.await?;
-    }
     let (_, notices) = link.take_screen_notices(&mut screen_cursor);
     assert_eq!(
         notices
             .iter()
             .map(|notice| notice.text.as_str())
             .collect::<Vec<_>>(),
-        std::iter::once(tr!("Sorry, not possible."))
-            .chain(world_info)
-            .collect::<Vec<_>>(),
+        [tr!("Sorry, not possible.")],
     );
     assert!(link.take_screen_notices(&mut screen_cursor).1.is_empty());
     assert_eq!(

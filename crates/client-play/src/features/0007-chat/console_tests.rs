@@ -885,3 +885,36 @@ fn a_charm_damage_line_does_not_hide_messages_after_clear() -> Result<(), Box<dy
     assert_eq!(shown, lines);
     Ok(())
 }
+
+/// `login.lua` sends the boosted lines as `MESSAGE_BOOSTED_CREATURE`; the rest are status lines.
+#[cfg(bevy_shell)]
+#[test]
+fn the_boosted_lines_of_a_login_are_told_apart_from_other_system_lines() {
+    use crate::play::feature_local_text_messages::view::NoticeKind;
+    let (link, _, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    for (text, kind) in [
+        (
+            "Today's boosted creature: Rat.\nBoosted creatures yield more experience points.",
+            NoticeKind::Boosted,
+        ),
+        (
+            "Today's boosted boss: Ferumbras.\nBoosted bosses contain more loot.",
+            NoticeKind::Boosted,
+        ),
+        ("The key does not match.", NoticeKind::System),
+    ] {
+        outbox.push(vec![oteryn_session::SessionEvent::ChatLine(
+            oteryn_session::AppliedDelta {
+                server_sequence: 1,
+                base_revision: 1,
+                new_revision: 2,
+                value: ChatLine::System { text: text.into() },
+            },
+        )]);
+        let told: Vec<_> = (link.take_window_notices().into_iter())
+            .map(|notice| (notice.kind, notice.text))
+            .collect();
+        assert_eq!(told, [(kind, text.to_owned())]);
+    }
+}

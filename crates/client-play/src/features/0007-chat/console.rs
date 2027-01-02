@@ -571,7 +571,7 @@ impl Mailbox {
                     #[cfg(bevy_shell)]
                     match &delta.value {
                         oteryn_session::ChatLine::System { text } => self.window_notice(
-                            crate::play::feature_local_text_messages::view::NoticeKind::System,
+                            crate::play::feature_local_text_messages::view::system_kind(text),
                             text.clone(),
                         ),
                         oteryn_session::ChatLine::Private { speaker_name, text }

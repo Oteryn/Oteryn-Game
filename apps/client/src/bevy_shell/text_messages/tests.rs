@@ -89,7 +89,6 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
             Area::Look | Area::Loot | Area::Top | Area::Center => px(303.),
             Area::Private => px(290.),
             Area::Bottom => px(300.),
-            Area::WorldInfo => percent(80.),
         };
         assert_eq!(node.width, width, "{:?}", area.0);
         assert_eq!(layout.justify, Justify::Center);

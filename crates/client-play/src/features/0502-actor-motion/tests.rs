@@ -341,15 +341,6 @@ mod remote_actor;
 
 #[test]
 fn ctrl_r_without_usable_mount_shows_refusal() -> TestResult {
-    run_mount_refusal(None)
-}
-
-#[test]
-fn late_world_information_preserves_queued_mount_refusal() -> TestResult {
-    run_mount_refusal(Some("Players online: 17"))
-}
-
-fn run_mount_refusal(world_info: Option<&'static str>) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> TestResult {
@@ -358,7 +349,7 @@ fn run_mount_refusal(world_info: Option<&'static str>) -> TestResult {
                 .build()?;
             use oteryn_client_ui::localization::{Language, with_language};
             with_language(Language::En, || {
-                runtime.block_on(mount_refusal::scenario(world_info))
+                runtime.block_on(mount_refusal::scenario())
             })
         })?
         .join()
