@@ -77,7 +77,8 @@ fn replayed_purchase_and_bank_dialogue_update_inventory_and_show_refusal_text() 
                     reply(&mut peer, 4, 1, b"\x08\x01").await?;
                     delta(&mut peer, 5, 9, 1, PURCHASED).await?;
                     wait_for(|| carried(&link) == [(3, 85), (42, 3)]).await;
-                    assert_eq!(link.npc_shop_panel().live.feedback, "Completed");
+                    // A trade that went through says nothing, as in Tibia.
+                    assert_eq!(link.npc_shop_panel().live.feedback, "");
 
                     link.npc_trade_request(quote, 20);
                     expect_buy(&mut peer, 2, 20).await?;
