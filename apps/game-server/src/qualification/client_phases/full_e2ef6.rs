@@ -1758,7 +1758,9 @@ fn read_text(payload: &[u8], cursor: &mut usize) -> TestResult<String> {
     Ok(text)
 }
 
-fn blessing_frame(payload: &[u8]) -> TestResult<Vec<String>> {
+/// Three counters end the frame. With `furniture` the own character's bought furniture follows
+/// them as a u32.
+fn blessing_frame(payload: &[u8], furniture: bool) -> TestResult<Vec<String>> {
     if payload.first() != Some(&6) {
         return Err("expected StoreSummary frame".into());
     }
@@ -1768,8 +1770,8 @@ fn blessing_frame(payload: &[u8]) -> TestResult<Vec<String>> {
     for _ in 0..count {
         keys.push(read_text(payload, &mut cursor)?);
     }
-    // Three counters, and for the own character the purchased furniture as a u32.
-    if !matches!(payload.len().checked_sub(cursor), Some(3 | 7))
+    let tail = if furniture { 7 } else { 3 };
+    if payload.len().checked_sub(cursor) != Some(tail)
         || keys.iter().collect::<BTreeSet<_>>().len() != keys.len()
     {
         return Err("malformed or duplicate StoreSummary blessings".into());
@@ -1779,7 +1781,11 @@ fn blessing_frame(payload: &[u8]) -> TestResult<Vec<String>> {
 }
 
 async fn blessings(client: &mut DevClientSession) -> TestResult<Vec<String>> {
-    blessing_frame(&tab(client, 6).await?)
+    let payload = tab(client, 6).await?;
+    let furniture = client.selected_capabilities().contains(
+        &oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_STORE_FURNITURE_V1,
+    );
+    blessing_frame(&payload, furniture)
 }
 
 /// The recent deaths of the client's own tab, in the layout its session selected.
@@ -3896,14 +3902,14 @@ mod tests {
         .encode()
         .map_err(|error| format!("summary encode: {error:?}"))?;
         assert_eq!(
-            blessing_frame(&frame)?,
+            blessing_frame(&frame, false)?,
             ["oteryn:blessing.the_wisdom_of_solitude"]
         );
         for length in 0..frame.len() {
-            assert!(blessing_frame(&frame[..length]).is_err());
+            assert!(blessing_frame(&frame[..length], false).is_err());
         }
-        assert!(blessing_frame(&[6, 2, 1, b'a', 1, b'a', 0, 0, 0]).is_err());
-        assert!(blessing_frame(&[6, 1, 1, 255, 0, 0, 0]).is_err());
+        assert!(blessing_frame(&[6, 2, 1, b'a', 1, b'a', 0, 0, 0], false).is_err());
+        assert!(blessing_frame(&[6, 1, 1, 255, 0, 0, 0], false).is_err());
         let deaths = vec![(1234, "Died at Level 20".into())];
         let frame = TabView::RecentDeaths(deaths.clone())
             .encode()
