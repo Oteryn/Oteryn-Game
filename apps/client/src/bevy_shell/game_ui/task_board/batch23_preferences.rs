@@ -74,7 +74,8 @@ fn board() -> Reply {
 }
 
 /// The board after one request, as `gameplay_transport/task_board.rs` of dispatch-progression
-/// answers it: a list takes a creature for free.
+/// answers it: a list takes a creature for free, and the next locked list costs 300 bounty
+/// points for each list before it.
 fn serve(board: &mut Reply, asked: &Request) -> Option<Vec<u8>> {
     board.refusal = 0;
     if matches!(asked.action, 13 | 14) {
@@ -85,6 +86,14 @@ fn serve(board: &mut Reply, asked: &Request) -> Option<Vec<u8>> {
             &mut list.unwanted
         };
         place.clone_from(&asked.race);
+    }
+    if asked.action == 15 {
+        let lists = &mut board.bounty.lists;
+        let index = lists.iter().position(|list| !list.unlocked)?;
+        board.bounty_points = board
+            .bounty_points
+            .checked_sub(u64::try_from(index).ok()? * 300)?;
+        lists.get_mut(index)?.unlocked = true;
     }
     encode_reply(board).ok()
 }
@@ -196,6 +205,74 @@ fn setting_the_first_creature_list_leaves_the_second_one_alone() -> TestResult {
                 assert!(text_where(&mut live.client.app, |text| text == shown).is_some());
             }
             assert_eq!(changes(&live)?, [asks(13, RAT)?, asks(14, SPIDER)?]);
+        }
+        Ok(())
+    })
+}
+
+/// The tab with the lists, the second of which is locked.
+fn locked(size: [u32; 2], bounty_points: u64) -> TestResult<Answered> {
+    let mut served = board();
+    served.bounty_points = bounty_points;
+    served.bounty.lists[1] = ListSlot {
+        unlocked: false,
+        preferred: String::new(),
+        unwanted: String::new(),
+    };
+    let mut live = join(size, &[6, 72], &[], "tasks")?.answered(move |kind, payload| {
+        if kind != COMMAND_TYPE_TASK_BOARD {
+            return None;
+        }
+        serve(&mut served, &decode_request(payload).ok()?)
+    });
+    live.client
+        .click("the Task Board button", |app| toolbar(app, "tasks"))?;
+    live.until("the Task Board", |app| {
+        control(app, |kind| matches!(kind, Kind::Refresh)).is_some()
+    })?;
+    live.client.click_scrolled("Preferred / unwanted", |app| {
+        control(app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))
+    })?;
+    live.until("the locked second list", |app| {
+        text_where(app, |text| text == "Unlock list 2 · 300 bounty points").is_some()
+    })?;
+    Ok(live)
+}
+
+#[test]
+fn a_locked_creature_list_is_unlocked_for_its_bounty_points_after_a_question() -> TestResult {
+    const QUESTION: &str = "Unlock the next list for 300 bounty points?";
+    let unlock = |app: &mut App| {
+        control(app, |kind| {
+            matches!(kind, Kind::Extra(extras::Action::Unlock))
+        })
+    };
+    let confirm = |app: &mut App| {
+        control(app, |kind| {
+            matches!(kind, Kind::ConfirmExtra(extras::Action::Unlock))
+        })
+    };
+    scenario(move || {
+        for size in SIZES {
+            let mut live = locked(size, 300)?;
+            live.client.click_scrolled("Unlock list 2", unlock)?;
+            live.until("the question", |app| {
+                text_where(app, |text| text.contains(QUESTION)).is_some()
+            })?;
+            assert!(changes(&live)?.is_empty(), "nothing is spent before Yes");
+            live.client.click_scrolled("Yes", confirm)?;
+            live.until("the unlocked list", |app| {
+                let none = "preferred  · unwanted ";
+                lists(app, none, none)
+            })?;
+            assert!(unlock(&mut live.client.app).is_none());
+            // `TaskBoardAction::UnlockList` takes the next locked list by itself.
+            assert_eq!(changes(&live)?, [asks(15, "")?]);
+
+            // Without the points the line has no button.
+            let mut poor = locked(size, 299)?;
+            assert!(unlock(&mut poor.client.app).is_none());
+            assert!(changes(&poor)?.is_empty());
         }
         Ok(())
     })

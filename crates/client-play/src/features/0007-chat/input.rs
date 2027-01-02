@@ -163,6 +163,29 @@ fn enqueue_message(
     if let ChatIntent::Say {
         mode: ChatSpeechMode::Say,
         text,
+    } = &intent
+        && let Some(spell) =
+            super::super::feature_local_spell_action_bar::protocol::spoken_house_list(mailbox, text)
+    {
+        // No chat line is sent, so none is answered.
+        mailbox.chat.pending = false;
+        super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
+        let sent = super::super::feature_local_spell_action_bar::protocol::send_parameter_cast(
+            mailbox, commands, spell, None,
+        );
+        if sent {
+            mailbox.chat.console.sent();
+        } else {
+            mailbox.chat.feedback = Some(tr!("The session has ended").into());
+        }
+        if let Some(completion) = completion {
+            completion.finish(sent);
+        }
+        return sent;
+    }
+    if let ChatIntent::Say {
+        mode: ChatSpeechMode::Say,
+        text,
     } = &mut intent
         && let Some(own) =
             super::super::feature_local_spell_action_bar::protocol::kicked_without_name(

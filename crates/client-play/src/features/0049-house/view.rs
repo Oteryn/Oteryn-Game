@@ -3,6 +3,10 @@ impl PlayLink {
     pub fn house_panel(&self) -> super::state::Panel {
         lock(&self.mailbox).properties.house.clone()
     }
+    /// The access list a spell has just opened, for the editor to show; each one is given once.
+    pub fn take_house_spell_list(&self) -> Option<super::state::SpellList> {
+        lock(&self.mailbox).bar_actions.house_list.take()
+    }
     /// Selects the catalogue row the house-row field names and returns the north-up entrance
     /// map of its floor; with no entrance there it leaves the feedback that says why. A row
     /// that names no catalogue entry shows no map and keeps the previous selection.

@@ -95,6 +95,7 @@ pub fn caption(en: &'static str) -> &'static str {
         }
         "Guest List" => "Lista gości",
         "Subowner List" => "Lista współwłaścicieli",
+        "Door in front of you" => "Drzwi przed tobą",
         "Door where you stand" => "Drzwi, przy których stoisz",
         "List:" => "Lista:",
         "Players on this list:" => "Gracze na liście:",
