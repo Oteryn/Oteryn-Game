@@ -5,6 +5,8 @@ use super::{preview_mode::Preview, *};
 #[cfg(test)]
 #[path = "hud_snapshot.rs"]
 mod snapshot;
+#[path = "hud_preview_windows.rs"]
+mod windows;
 
 fn parse_toolbar(raw: &str) -> Option<Vec<String>> {
     let ids: Vec<String> = serde_json::from_str(raw).ok()?;
@@ -88,7 +90,10 @@ pub(super) fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>>
     options.preferences = None;
     options.login_settings = None;
     let mut host = HostOwner::new(None)?;
-    let (link, mut commands, _events) = crate::play::play_channel();
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    if let Ok(window) = std::env::var("OTERYN_PREVIEW_WINDOW") {
+        windows::open(&window, &outbox);
+    }
     host.preview_hud(link)?;
     let plugins = render_settings::plugins(false, host.settings.preferences.graphics.engine);
     let mut app = build_app(options, host, plugins);
@@ -120,6 +125,20 @@ pub(super) fn run(args: Vec<OsString>) -> Result<(), Box<dyn std::error::Error>>
         AppExit::Success => Ok(()),
         AppExit::Error(code) => Err(format!("HUD preview exited with {code}").into()),
     }
+}
+
+#[test]
+fn the_preview_opens_a_window_with_example_data() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, outbox) = crate::play::play_channel();
+    windows::open("calendar", &outbox);
+    assert_eq!(link.reward_calendar().ok_or("calendar")?.days.len(), 38);
+    assert!(!link.wheel_panel().open);
+    windows::open("wheel", &outbox);
+    let panel = link.wheel_panel();
+    assert!(panel.open);
+    let spent: u16 = panel.points.iter().sum();
+    assert!(u32::from(spent) <= panel.diagram.reply.ok_or("wheel")?.available);
+    Ok(())
 }
 
 #[test]

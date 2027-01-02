@@ -79,7 +79,7 @@ impl Outbox {
     }
 }
 
-#[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+#[cfg(all(any(test, feature = "test-support", feature = "live-ui"), bevy_shell))]
 impl Outbox {
     pub fn bevy_reward_wall(&self, panel: oteryn_client_ui::daily_reward::DailyRewardPanel) {
         lock(&self.0).daily_reward = panel;

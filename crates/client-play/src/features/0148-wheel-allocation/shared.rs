@@ -268,7 +268,7 @@ impl PlayLink {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(test, feature = "test-support", feature = "live-ui"))]
 impl crate::play::Outbox {
     pub fn bevy_wheel_state(&self, panel: WheelPanel) {
         lock(&self.0).wheel = panel;

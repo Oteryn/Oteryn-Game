@@ -2,6 +2,7 @@
 use super::super::WHEEL;
 use super::*;
 use crate::bevy_shell::local_art::tests::write;
+use bevy::ui::InteractionDisabled;
 
 /// So many loose gems; every second one is locked.
 fn many(count: u8) -> Result<WheelPanel, Box<dyn std::error::Error>> {

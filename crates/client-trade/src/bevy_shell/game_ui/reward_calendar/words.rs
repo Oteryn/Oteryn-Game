@@ -53,8 +53,8 @@ pub(super) fn claimed_of(claimed: u32, goal: u32) -> String {
 
 pub(super) fn bonus() -> &'static str {
     context_caption(
-        "Your experience bonus from the calendar.\nIt lasts as long as the calendar runs.",
-        "Twoja premia do doświadczenia z kalendarza.\nDziała, dopóki trwa kalendarz.",
+        "Your experience bonus from the calendar.",
+        "Twoja premia do doświadczenia z kalendarza.",
     )
 }
 

@@ -68,7 +68,7 @@ pub(super) const SOCKET: LocalPicture = LocalPicture::whole(
 );
 /// The sockets for one, two and three mods, first the empty ones and last the closed ones.
 const SOCKETS: Art = Art::new("images/skillwheel/icons-skillwheel-sockets.png", 612, 39);
-pub(super) fn socket(quality: Option<u8>, open: bool) -> LocalPicture {
+pub fn socket(quality: Option<u8>, open: bool) -> LocalPicture {
     let first = if open { 0 } else { 15 };
     let index = first + u32::from(quality.unwrap_or(0).min(2));
     LocalPicture {
