@@ -211,10 +211,11 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
     customers(steps, c, world).await;
     for (label, s) in [("npc-walk", GUIDE), ("monster-walk", SHEEP)] {
         steps
-            .check(label, 80, async {
+            .check(label, 150, async {
                 let mut client = visit(c, world, s).await?;
                 let result = walks(&mut client, s).await;
-                let logout = harness_support::seed_logout(&mut client).await;
+                // A hostile neighbour may have hit the watcher: the fight ends first.
+                let logout = full_row_p05::logout_after_combat(&mut client).await;
                 result.and(logout)
             })
             .await;

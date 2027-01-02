@@ -75,6 +75,8 @@ async fn cast(client: &mut DevClientSession, target: &str) -> TestResult<(oteryn
             if let SessionEvent::ChatLine(delta) = event
                 && let ChatLine::Private { speaker_name, text } = delta.value
                 && speaker_name == "Game"
+                // The two login lines can still arrive after the cast was sent.
+                && !text.starts_with("Today's boosted ")
             { messages.push(text); }
         }
         if !messages.is_empty() || tokio::time::Instant::now() >= deadline { break; }

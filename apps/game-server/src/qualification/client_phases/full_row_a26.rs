@@ -178,16 +178,21 @@ fn cases() -> TestResult<(usize, Vec<Case>)> {
         !rows.is_empty(),
         format!("expected populated page, saw {page}"),
     )?;
-    rows.sort_by_key(|r| (match r.profile {
-        "low" => 0,
-        "free" => 1,
-        "knight" => 2,
-        "caster" => 3,
-        "rune-druid" | "rune-sorcerer" => 4,
-        "sweep-sorcerer" => 5,
-        "sweep-druid" => 6,
-        _ => 7,
-    }, r.profile));
+    rows.sort_by_key(|r| {
+        (
+            match r.profile {
+                "low" => 0,
+                "free" => 1,
+                "knight" => 2,
+                "caster" => 3,
+                "rune-druid" | "rune-sorcerer" => 4,
+                "sweep-sorcerer" => 5,
+                "sweep-druid" => 6,
+                _ => 7,
+            },
+            r.profile,
+        )
+    });
     Ok((page, rows))
 }
 
@@ -243,7 +248,11 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             _ => "NODE_BOOT_P01_ACCOUNT",
         };
         let Some((accounts, characters)) = steps
-            .check(first.profile, 20, character_prep::dedicated_slots(&scope, &[(1, account)]))
+            .check(
+                first.profile,
+                20,
+                character_prep::dedicated_slots(&scope, &[(1, account)]),
+            )
             .await
         else {
             continue;
@@ -438,27 +447,12 @@ async fn journey(steps: &mut Steps, clients: &SeamClients<'_>) {
             }
         }
         steps
-            .check(
-                "logout",
-                if matches!(first.mode, "target" | "unreachable")
-                    || first.mode.starts_with("spawn:")
-                    || first.mode == "fiend"
-                {
-                    90
-                } else {
-                    25
-                },
-                async {
-                    if matches!(first.mode, "target" | "unreachable")
-                        || first.mode.starts_with("spawn:")
-                        || first.mode == "fiend"
-                    {
-                        c.session_mut().attack_target(None).await?;
-                        c.service_liveness(Duration::from_secs(61)).await?;
-                    }
-                    harness_support::seed_logout(&mut c).await
-                },
-            )
+            .check("logout", 110, async {
+                // The body of a caster left in a fight stands in the way of the next group.
+                c.session_mut().attack_target(None).await?;
+                creature_sweep::clear_creatures(&c).await?;
+                full_row_p05::logout_after_combat(&mut c).await
+            })
             .await;
         if matches!(first.mode, "target" | "unreachable" | "rope") {
             steps
