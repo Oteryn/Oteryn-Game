@@ -256,7 +256,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a|a01|a30|christmas
+node_boot_row_selection() { # batch|w11|w19a|a01|a30|a38|christmas
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -294,7 +294,7 @@ else:
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
         w19a = ((12, "W19a.full"), (216, "W19a.client"))
-        rows = ((14, "W23.full"),) if mode == "w23" else ((319, "A01.full"),) if mode == "a01" else ((336, "A30.full"),) if mode == "a30" else ((22, "W11.full"),) if mode == "w11" else w19a
+        rows = ((14, "W23.full"),) if mode == "w23" else ((319, "A01.full"),) if mode == "a01" else ((336, "A30.full"),) if mode == "a30" else ((344, "A38.full"),) if mode == "a38" else ((22, "W11.full"),) if mode == "w11" else w19a
         if mode == "christmas":
             # These rows also need the active seasonal event; only W19a owes a fixed verdict.
             rows = w19a + ((265, "G33.full"), (332, "W05d.client"))
@@ -326,6 +326,14 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
     WORLD_REGIONS+=';128,122'
   fi
 fi
+# A38 alone plays from the first entry, so its node starts new characters on the Newhaven islet
+# and its world reaches the village, Rookgaard and the way between them.
+ENTRY_X=32369 ENTRY_Y=32238
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${OTERYN_E2E_ROW_BATCH-}" == 344:1 \
+  && -n "$(node_boot_row_selection a38)" ]]; then
+  ENTRY_X=32534 ENTRY_Y=32513
+  [[ "$NODE_BOOT_WORLD_PROFILE" == full ]] || WORLD_REGIONS+=';127,126;125,125;126,127'
+fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
 fi
@@ -338,7 +346,7 @@ node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
 node_boot_groups=${node_boot_groups//[[:space:]]/}
 # The Open PvP World is a second full node on the same runner. Start it only for a
 # selection with a row that connects to it: the mp, f5, f6, f7cont and p16 groups,
-# S02.full, P12c.full, C20c.client or S08.client.
+# S02.full, P12c.full, C20c.client, S08.client, A34.full or A35.full.
 node_boot_needs_pvp_world() {
   local group row
   [[ -n "$node_boot_groups" ]] || return 0
@@ -346,7 +354,7 @@ node_boot_needs_pvp_world() {
     case "$group" in
       c19a|core|corerows|creature_sweep|f4|f7add|f7clock|f7forge|f7run|interaction_sweep|item_sweep|npc_sweep|quest_sweep) ;;
       rows)
-        for row in S02.full P12c.full C20c.client S08.client; do
+        for row in S02.full P12c.full C20c.client S08.client A34.full A35.full; do
           [[ "$(NODE_BOOT_E2E_ONLY="$node_boot_groups" python3 \
             "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" "$row")" == 0 ]] || return 0
         done ;;
@@ -417,7 +425,7 @@ print(";".join(f"{x},{y}" for x, y in sorted(regions)))
 PY_NPC_REGIONS
 )"
 fi
-readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
+readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows ENTRY_X ENTRY_Y
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -n "${NODE_BOOT_E2E_ONLY:-}" ]]; then

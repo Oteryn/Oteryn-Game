@@ -556,7 +556,8 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   if [[ "$NODE_BOOT_WORLD_PROFILE" == full ]]; then compile_world=compile compile_scope=non-production; fi
   "${WORLD_COMPILER[@]}" "$compile_world" "$GAME_SOURCE" "$GAME_SOURCE/content/world/pins/oteryn.identity.json" "$WORK/world.otwb" "$compile_scope" > "$WORK/world-compile.json"
   PIN="$WORK/world.json"
-  python3 - "$GAME_SOURCE/content/world/pins/oteryn.json" "$WORK/world-compile.json" "$PIN" "$NODE_BOOT_WORLD_PROFILE" <<'PY_REGION_PIN'
+  python3 - "$GAME_SOURCE/content/world/pins/oteryn.json" "$WORK/world-compile.json" "$PIN" "$NODE_BOOT_WORLD_PROFILE" \
+    "${ENTRY_X:-32369}" "${ENTRY_Y:-32238}" <<'PY_REGION_PIN'
 import json, sys
 pin = json.load(open(sys.argv[1]))
 compiled = json.load(open(sys.argv[2]))["digest"]
@@ -564,7 +565,7 @@ if sys.argv[4] == "full" and compiled != pin["digest"]:
     sys.exit(f"the whole bundle {compiled} is not the published {pin['digest']}")
 pin["schema"] = "OTERYN_QUALIFICATION_WORLD/v1"
 pin["digest"] = compiled
-pin["entry_start"] = {"x": 32369, "y": 32238, "floor": -7}
+pin["entry_start"] = {"x": int(sys.argv[5]), "y": int(sys.argv[6]), "floor": -7}
 with open(sys.argv[3], "w") as output:
     json.dump(pin, output, sort_keys=True)
 PY_REGION_PIN
@@ -752,7 +753,7 @@ s2_authorization_file = "$BASE/state/s2-fresh-store.json"
 TOML
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     python3 "$GAME_SOURCE/tools/qualification/node_boot/world_config.py" \
-      "$PIN" "$BASE/world/world.otbundle" 32369 32238 7 >> "$WORK/node.toml"
+      "$PIN" "$BASE/world/world.otbundle" "${ENTRY_X:-32369}" "${ENTRY_Y:-32238}" 7 >> "$WORK/node.toml"
     cat >> "$WORK/node.toml" <<TOML
 [chat_relay]
 keys_file = "$BASE/node/secrets/chat-relay.keys"

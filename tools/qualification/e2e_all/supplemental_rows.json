@@ -103,6 +103,9 @@
     ["A33", "Everything on the map that can be used changes, sounds and returns"],
     ["A34", "Several players race for, trade, share, heal and fight over the same things"],
     ["A35", "Window operations no other row sends, and fields and walls around a fight"],
+    ["A36", "Every quest object answers as its Crystal script does"],
+    ["A37", "Quest levers, tomb rooms, rewards and quest log texts in play"],
+    ["A38", "A new player from the first entry through the tutorial to the mainland, per vocation"],
     ["A14", "House auction, rent, completed transfer and hireling"],
     ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"],
     ["A16", "Store goods, full Store Inbox, XP boost, coin gift and coin sell offer"]

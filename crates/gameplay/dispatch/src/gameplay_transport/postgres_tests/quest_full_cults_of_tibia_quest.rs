@@ -11,6 +11,39 @@ use super::{
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use std::{collections::BTreeMap, time::Instant};
 
+/// What a player says and every line of the answer, Crystal data-global/npc/tigo.lua:59-98.
+const TIGO: &[(&str, &[&str])] = &[
+    (
+        "hi",
+        &[
+            "There, there initiate. You will now become one of us, as so many before you. One of the {Barkless}. Walk with us and you will walk tall my friend.",
+        ],
+    ),
+    (
+        "barkless",
+        &[
+            "You are now one of us. Learn to endure this world's suffering in every facet and take delight in the soothing eternity that waits for the {purest} of us on the other side.",
+        ],
+    ),
+    (
+        "purest",
+        &[
+            "Purification is but one of the difficult steps on your way to the other side. The {trial} of tar, sulphur and ice.",
+        ],
+    ),
+    (
+        "trial",
+        &[
+            "The trial consists of three steps. The trial of tar, where you will suffer unbearable heat and embrace the stigma of misfortune. ...",
+            "The trial of sulphur, where you will bathe in burning sulphur and embrace the stigma of vanity. Then, there is the trial of purification. The truest of us will be purified to face judgement from the {Penitent}.",
+            "To purge your soul, your body will have to be near absolute zero, the point where life becomes impossible. ...",
+            "Something about you is different.  I know that you will find a way to return even if you should die during the purification. And if you do... Leiden will become aware of you and retreat. ...",
+            "If he does, follow him into his own chambers. Barkless are neither allowed to go near the throne room, aside from being judged, nor can we actually enter it.",
+            "He should be easy to defeat with his back to the wall, find him - and delvier us from whatever became of the Penitent.",
+        ],
+    ),
+];
+
 async fn progress(h: &Harness, quest: &str) -> TestResult<BTreeMap<String, i64>> {
     let rows = sqlx::query_as::<_, (String, i64)>(
         "SELECT track_key, value FROM game_character_quest_tracks
@@ -109,15 +142,23 @@ fn gerimor_to_barkless_trials() -> TestResult {
                     .await?;
                     assert_eq!(receipts, 7, "one receipt per confirmed assignment");
                     talk(owner, a, gerimor, id + 3, "bye").await?;
-                    // Crystal 201189f8 tigo.lua:58-99. Observe the door handoff without
-                    // granting access through a synthetic transition.
-                    for (offset, word) in ["hi", "barkless", "purest", "trial"]
-                        .into_iter()
-                        .enumerate()
-                    {
+                    // Crystal 201189f8 data-global/npc/tigo.lua:58-100. Every line of his replies,
+                    // and the trial door that the first word opens (tigo.lua:80-82).
+                    for (offset, (word, lines)) in TIGO.iter().enumerate() {
                         let reply =
                             talk(owner, a, tigo, 200 + u64::try_from(offset)?, word).await?;
-                        eprintln!("Tigo {word}: {reply:?}");
+                        for line in *lines {
+                            assert!(
+                                reply.iter().any(|said| said == line),
+                                "Tigo {word}: expected {line:?}, seen {reply:?}"
+                            );
+                        }
+                        let door = progress(h, quest)
+                            .await?
+                            .get(&format!("{prefix}barkless/trial_access_door"))
+                            .copied();
+                        let expected = (offset > 0).then_some(1);
+                        assert_eq!(door, expected, "trial access door after Tigo {word}");
                     }
                     assert_eq!(
                         experience(h).await?,

@@ -230,6 +230,9 @@ include!("full_row_a32_mount.rs");
 include!("full_row_a33_mount.rs");
 include!("full_row_a34_mount.rs");
 include!("full_row_a35_mount.rs");
+include!("full_row_a36_mount.rs");
+include!("full_row_a37_mount.rs");
+include!("full_row_a38_mount.rs");
 include!("full_row_a12_mount.rs");
 include!("full_row_a10_mount.rs");
 include!("full_row_a03_mount.rs");
@@ -1546,6 +1549,21 @@ async fn extra_world_fixtures(
         .map_err(|_| "dedicated World fixture count".into())
 }
 
+/// Where the node puts a new character: the town, or the Newhaven islet for row A38.
+fn pinned_entry(pin: &[u8]) -> TestResult<TilePos> {
+    let pin: serde_json::Value = serde_json::from_slice(pin)?;
+    let start = |name: &str| {
+        pin["entry_start"][name]
+            .as_i64()
+            .ok_or_else(|| format!("World pin has no entry_start {name}"))
+    };
+    Ok(TilePos {
+        x: u16::try_from(start("x")?)?,
+        y: u16::try_from(start("y")?)?,
+        floor: i8::try_from(start("floor")?)?,
+    })
+}
+
 pub(super) async fn journeys(
     clients: &SeamClients<'_>,
     packet_clients: &SeamClients<'_>,
@@ -1554,7 +1572,9 @@ pub(super) async fn journeys(
     let started = std::time::Instant::now();
     let bytes = std::fs::read(path)?;
     let metadata = served_walk(&bytes)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let pin_bytes = std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?;
+    let pin = serde_json::from_slice(&pin_bytes)?;
+    let entry = pinned_entry(&pin_bytes)?;
     let generation = load_world_generation(
         bytes.clone(),
         &pin,
@@ -1590,9 +1610,9 @@ pub(super) async fn journeys(
     evidence(&format!(
         "world_fixture role=core phase=first_entry position={entered_at:?}"
     ));
-    if entered_at != TOWN {
+    if entered_at != entry {
         return Err(format!(
-            "Platform-created character did not enter the configured town: expected={TOWN:?} actual={entered_at:?}"
+            "Platform-created character did not enter the configured start: expected={entry:?} actual={entered_at:?}"
         )
         .into());
     }
@@ -4029,6 +4049,27 @@ pub(super) async fn journeys(
             if e2e_row_selected(341) {
                 verdict::indexed("A35.full", async {
                     full_row_a35::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(342) {
+                verdict::indexed("A36.full", async {
+                    full_row_a36::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(343) {
+                verdict::indexed("A37.full", async {
+                    full_row_a37::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(344) {
+                verdict::indexed("A38.full", async {
+                    full_row_a38::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
