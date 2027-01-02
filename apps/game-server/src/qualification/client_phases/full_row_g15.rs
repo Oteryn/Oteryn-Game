@@ -89,7 +89,7 @@ async fn finish(client: &mut DevClientSession) -> TestResult {
 const ANALYSER: u32 = 10;
 const COINS: [(u32, u64); 3] = [(3031, 1), (3035, 100), (3043, 10_000)];
 
-fn own(client: &DevClientSession) -> TestResult<EntityRef> {
+pub(super) fn own(client: &DevClientSession) -> TestResult<EntityRef> {
     let entities = client
         .world_entities()
         .ok_or("step=admit observed=no-entity-view")?;
@@ -100,7 +100,7 @@ fn own(client: &DevClientSession) -> TestResult<EntityRef> {
         .ok_or_else(|| "step=admit observed=own-entity-absent".into())
 }
 
-fn seen(client: &DevClientSession, identity: [u8; 16]) -> Option<EntityRef> {
+pub(super) fn seen(client: &DevClientSession, identity: [u8; 16]) -> Option<EntityRef> {
     client
         .world_entities()?
         .iter()
@@ -117,7 +117,7 @@ async fn pump(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult 
 }
 
 /// Waits until `a` sees `b`; returns `b` as `a` sees it.
-async fn see_each_other(
+pub(super) async fn see_each_other(
     a: &mut DevClientSession,
     b: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -179,7 +179,7 @@ async fn name_of(clients: &SeamClients<'_>, index: usize) -> TestResult<String> 
     .await?)
 }
 
-async fn party(
+pub(super) async fn party(
     client: &mut DevClientSession,
     intent: Option<PartyIntent>,
 ) -> TestResult<(

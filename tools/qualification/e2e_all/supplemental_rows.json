@@ -96,6 +96,7 @@
     ["A26", "Every spell and rune shows the effects, missiles and refusals of Crystal"],
     ["A27", "Item behaviours no other row checks: look, trade, containers, throw, forge"],
     ["A28", "World behaviours no other row checks: depots, stairs, houses, zones"],
+    ["A29", "Client windows and commands no other row sends, alone and with a second player"],
     ["A14", "House auction, rent, completed transfer and hireling"],
     ["A15", "Token exchange, weight limit, full backpack, postman and a crowded NPC"],
     ["A16", "Store goods, full Store Inbox, XP boost, coin gift and coin sell offer"]
