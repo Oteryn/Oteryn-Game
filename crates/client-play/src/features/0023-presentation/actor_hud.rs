@@ -1,42 +1,11 @@
 //! Server-owned health, party/PvP marks and NPC identity badges.
+use super::npc_icons::{self, Services};
 use super::*;
 use oteryn_client_runtime::party_skull::PartyIcon;
 use oteryn_session::guild_emblem::GuildEmblem;
-use oteryn_session::{EntityDetail, EntityKind, EntityRef, NpcServiceIcon, WorldSpatialEntity};
-
-/// The rows of a service mark, three dots wide.
-const fn service_rows(service: NpcServiceIcon) -> [u8; 4] {
-    match service {
-        NpcServiceIcon::Trade => [2, 7, 5, 7],
-        NpcServiceIcon::Travel => [2, 3, 7, 2],
-        NpcServiceIcon::Hireling => [2, 7, 5, 5],
-    }
-}
-
-/// The built-in mark of an NPC that offers more than a talk.
-fn npc_badge(
-    batch: &mut SpriteBatch,
-    view: &TileView,
-    atlas: &AtlasImage,
-    service: NpcServiceIcon,
-    [x, y]: [f32; 2],
-    scale: f32,
-) -> Result<(), BatchError> {
-    let dot = 4.0 * scale;
-    for (row, bits) in service_rows(service).into_iter().enumerate() {
-        for column in (0..3).filter(|column| bits & (4_u8 >> *column) != 0) {
-            pixel(
-                batch,
-                view,
-                atlas,
-                [x + column as f32 * dot, y + row as f32 * dot],
-                [dot; 2],
-                PresentationColor::SkyBlue,
-            )?;
-        }
-    }
-    Ok(())
-}
+use oteryn_session::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
+#[cfg(any(test, feature = "test-support"))]
+use oteryn_session::{EntityDisplayName, NpcServiceIcon};
 
 #[test]
 fn npc_badges_distinguish_services() {
@@ -45,8 +14,9 @@ fn npc_badges_distinguish_services() {
         NpcServiceIcon::Trade,
         NpcServiceIcon::Hireling,
     ]
-    .map(service_rows);
+    .map(|service| npc_icons::shapes(Services::of(Some(service)), None));
     for (index, badge) in badges.iter().enumerate() {
+        assert_eq!(badge.len(), 1);
         assert!(!badges[..index].contains(badge));
     }
 }
@@ -273,12 +243,12 @@ pub(super) fn draw(
             crate::scene::summon_icon(batch, atlas, icon(SUMMON_AT), rgb(color), scale)?;
         }
         if options.npc && entity.kind == EntityKind::Npc {
-            let service = entity.display_name.and_then(|name| name.npc_service);
-            if let Some(service) = service {
-                npc_badge(batch, view, atlas, service, icon(SKULL_AT), scale)?;
-            } else {
+            let services = Services::of(entity.display_name.and_then(|name| name.npc_service));
+            if services.is_empty() {
                 npc_mark(batch, view, atlas, options.npc_cell, icon(SKULL_AT), scale)?;
             }
+            // PARTIAL: the server does not name the quests of an NPC yet.
+            npc_icons::draw(batch, atlas, services, None, bar, scale)?;
         }
         if options.own.map_or(tile == own, |own| own == entity.entity) {
             fixed.push(start..batch.len());
@@ -375,6 +345,41 @@ mod health_tests {
                 let quad = batch.instances().first().map(|quad| (quad.position, quad.size));
                 assert_eq!(quad, Some(([127.0, 65.0], [32.0; 2])));
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_npc_with_a_service_has_its_icon_in_place_of_the_bubble() -> Result<(), Box<dyn std::error::Error>> {
+        let world = crate::map::World::builtin()?;
+        let view = TileView::new(TileCoord::new(0, 0), 32, 15, 11)?;
+        let preferences = crate::play::ReferencePreferences::default();
+        let hidden = crate::play::ReferencePreferences { hud_npc_icons: false, ..Default::default() };
+        for service in [NpcServiceIcon::Trade, NpcServiceIcon::Travel, NpcServiceIcon::Hireling] {
+            let mut name = EntityDisplayName::new("Norma").map_err(|_| BatchError::InvalidView)?;
+            name.npc_service = Some(service);
+            let entity = WorldSpatialEntity {
+                motion: None,
+                entity: EntityRef { identity: [1; 16], generation: 1 },
+                position: oteryn_session::ActorPosition { x: 3, y: 3, floor: 0 },
+                kind: EntityKind::Npc,
+                display_name: Some(name),
+                detail: EntityDetail::Actor { direction: oteryn_session::StepDirection::South, appearance_ref: 1, health_percent: 100 },
+            };
+            let drawn = |preferences: &crate::play::ReferencePreferences| {
+                let mut options = Options::new(preferences, 0, None, std::time::Duration::ZERO, false, None);
+                // The player's own picture is only for an NPC that talks.
+                options.npc_cell = Some(0);
+                options.bars.insert(entity.entity, [100.0, 60.0]);
+                let mut batch = SpriteBatch::new();
+                draw(&mut batch, &view, world.atlas(), TileCoord::new(0, 0), &[entity], &[], &Default::default(), &[], options)?;
+                Ok::<_, BatchError>(batch)
+            };
+            let mut expected = SpriteBatch::new();
+            npc_icons::draw(&mut expected, world.atlas(), Services::of(Some(service)), None, [100.0, 60.0], 1.)?;
+            assert!(!expected.is_empty());
+            assert_eq!(drawn(&preferences)?.instances(), expected.instances(), "{service:?}");
+            assert!(drawn(&hidden)?.is_empty());
         }
         Ok(())
     }

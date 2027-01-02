@@ -379,7 +379,7 @@ mod actor_motion;
 mod creature_icons;
 #[cfg(bevy_shell)]
 pub use creature_icons::icon_pixels as creature_icon_pixels;
-pub(crate) use creature_icons::summon as summon_icon;
+pub(crate) use creature_icons::{paint as paint_picture, summon as summon_icon};
 mod composition;
 #[cfg(bevy_shell)]
 pub mod hover;

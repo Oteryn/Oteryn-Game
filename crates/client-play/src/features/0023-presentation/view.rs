@@ -8,6 +8,8 @@ mod actor_hud;
 mod creature_bars;
 #[path = "icons.rs"]
 mod icons;
+#[path = "npc_icons.rs"]
+mod npc_icons;
 #[path = "resources.rs"]
 mod resources;
 #[path = "visual.rs"]
