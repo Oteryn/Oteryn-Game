@@ -429,10 +429,10 @@ impl Probes {
         }
         let change = if looks {
             // An older line may still be on the screen beside a look that shows nothing.
-            let look = (eyes.play.link.look_message())
-                .filter(|_| run.before.heard[1] != after.heard[1])?;
-            (after.said.iter().any(|line| same_text(line, &look.text)))
-                .then(|| after.said.join(" / "))
+            (eyes.play.link.look_message())
+                .filter(|_| run.before.heard[1] != after.heard[1])
+                .filter(|look| after.said.iter().any(|line| same_text(line, &look.text)))
+                .map(|_| after.said.join(" / "))
         } else if matches!(run.job, Job::Menu(_)) {
             let entries = eyes.sights.menu_entries(eyes.screen);
             (entries > 0).then(|| format!("{entries} entries"))

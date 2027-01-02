@@ -396,8 +396,12 @@ impl Probes {
     ) -> Vec<String> {
         let mut told = Vec::new();
         if before.heard[0] != after.heard[0] {
-            let last = play.view.server_messages().last();
-            told.extend(last.map(|message| message.value.text.clone()));
+            use oteryn_session::ServerMessage::{Advance, StatusText, Warning};
+            let texts = (play.view.server_messages()).filter_map(|message| match &message.value {
+                StatusText(text) | Warning(text) | Advance(text) => Some(text),
+                _ => None,
+            });
+            told.extend(texts.last().cloned());
         }
         if before.heard[1] != after.heard[1] {
             told.extend(play.link.look_message().map(|look| look.text));
