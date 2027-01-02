@@ -1082,10 +1082,12 @@ async fn house(steps: &mut Steps, clients: &SeamClients<'_>, w: &BundleWorld) {
     );
     let Some((accounts, characters)) = steps
         .check("house-ownership", 45, async {
-            let account = required("NODE_BOOT_G01_ACCOUNT")?;
+            // The node grants Premium to its approved fixture accounts only; no other row gives
+            // it to the guest's account, which starts free here.
+            let account = required("NODE_BOOT_C19B_PALADIN_ACCOUNT")?;
             let owner = full_row_g01::fixture_character(clients, &account).await?;
             let guest =
-                character_prep::dedicated_character(clients, "NODE_BOOT_E05_BUYER_ACCOUNT").await?;
+                character_prep::dedicated_character(clients, "NODE_BOOT_G23_ACCOUNT").await?;
             let (mut accounts, mut characters) = guest.replace_slot(clients, 1)?;
             accounts[0] = account;
             characters[0] = owner;

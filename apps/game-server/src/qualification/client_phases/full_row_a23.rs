@@ -111,7 +111,7 @@ async fn group(
     };
     let clients = &own.clients(scope);
     let ready = steps
-        .check(account, 60, async {
+        .check(account, 110, async {
             // Monthly scroll batches continue on the already prepared account.
             if !cases.first().is_some_and(|case| case.0.starts_with("day-")) {
                 character_prep::prepare_build(clients, 0, level, profile).await?;
@@ -138,22 +138,47 @@ async fn group(
                 more::lake(clients).await?;
             }
             let mut seed = connect_character(clients, 0xa3, 0).await?;
-            let result =
-                character_prep::grant_items(&seed, &grants.into_iter().collect::<Vec<_>>()).await;
+            let grants = grants.into_iter().collect::<Vec<_>>();
+            let result = character_prep::grant_items(&seed, &grants).await;
             harness_support::seed_logout(&mut seed).await?;
             drop(seed);
-            Ok(result)
+            let Err(refusal) = result else {
+                return Ok(Ok(()));
+            };
+            // One Item the node cannot mint must not hide the others: each comes alone then.
+            let mut refused = vec![refusal.to_string()];
+            for grant in grants {
+                let mut seed = connect_character(clients, 0xa3, 0).await?;
+                // The refused list may have placed the Items before the one it stopped at.
+                let carried = provisioning::item_reference(&provisioning::item_index()?, grant.0)
+                    .is_ok_and(|item| {
+                        seed.inventory().is_some_and(|view| {
+                            view.entries.iter().any(|e| e.item_definition_ref == item)
+                        })
+                    });
+                if !carried && let Err(error) = character_prep::grant_items(&seed, &[grant]).await {
+                    refused.push(format!("{grant:?}: {error}"));
+                }
+                harness_support::seed_logout(&mut seed).await?;
+            }
+            Ok(Err(refused))
         })
         .await;
     let Some(grant) = ready else { return };
-    steps.check(account, 10, async { grant }).await;
+    steps
+        .check(account, 10, async {
+            full_row_a17::require(grant.is_ok(), ("expected every Item granted", &grant))
+        })
+        .await;
     let mut session = None;
     for case in cases {
         let Some(mut client) = (match session.take() {
             Some(client) => Some(client),
-            None => steps
-                .check(account, 20, connect_character(clients, 0xa3, 0))
-                .await,
+            None => {
+                steps
+                    .check(account, 20, connect_character(clients, 0xa3, 0))
+                    .await
+            }
         }) else {
             steps.blocked(&[case.0], "character connection");
             continue;

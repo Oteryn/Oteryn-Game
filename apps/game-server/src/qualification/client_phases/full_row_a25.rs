@@ -432,6 +432,8 @@ async fn physical(
 }
 
 async fn release(client: &mut DevClientSession) -> TestResult {
+    // A creature that still attacks renews the fight for ever.
+    creature_sweep::clear_creatures(client).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     while client
         .session_mut()
@@ -598,11 +600,11 @@ async fn haste(client: &mut DevClientSession) -> TestResult {
     )
 }
 
-// A rat's melee roll varies. Read the actual gain from the cast's own vitals
-// delta, independently of the floating number and sentence.
+// A Rat's blows do not get through the druid's armour. A Rotworm's roll varies, so the actual
+// gain is read from the cast's own vitals delta, independently of the number and sentence.
 async fn healing(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
     let world = full_e2ef7::qualification_world(clients)?;
-    let target = full_row_p05::spawn_beside(client, world, "oteryn:creature.rat", ROW).await?;
+    let target = full_row_p05::spawn_beside(client, world, "oteryn:creature.rotworm", ROW).await?;
     let mut incoming = Seen::start(client);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(18);
     while tokio::time::Instant::now() < deadline
@@ -626,7 +628,7 @@ async fn healing(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Te
         .attack_target(Some(&target.entity))
         .await?;
     let gain=cast.actor_vitals_delta.as_ref().and_then(|delta|delta.value.health.checked_sub(before.health)).filter(|n|*n>0)
- .ok_or_else(||format!("exura expected positive gain after rat hit, before={before:?} incoming={incoming:?} cast={cast:?} seen={seen:?}"))?;
+ .ok_or_else(||format!("exura expected positive gain after Rotworm hit, before={before:?} incoming={incoming:?} cast={cast:?} seen={seen:?}"))?;
     let noun = if gain == 1 { "hitpoint" } else { "hitpoints" };
     let cues = [
         Cue::Text(format!("You heal yourself for {gain} {noun}.")),
