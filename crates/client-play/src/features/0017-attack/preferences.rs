@@ -118,6 +118,17 @@ pub fn name(row: &WorldSpatialEntity) -> &str {
 }
 
 impl BattleListPreferences {
+    /// Drops the filters of an older client that no window shows any more, so a list hides only
+    /// what its buttons say.
+    pub(in crate::play) fn drop_old_filters(&mut self) {
+        self.search.clear();
+        self.max_health = 100;
+        self.vocation = None;
+        if self.guild == GuildFilter::SameGuild {
+            self.guild = GuildFilter::Any;
+        }
+    }
+
     pub fn rows(&self, entities: &[WorldSpatialEntity]) -> Vec<WorldSpatialEntity> {
         self.rows_at(entities, None)
     }

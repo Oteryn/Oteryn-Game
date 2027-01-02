@@ -162,6 +162,18 @@ fn coin_market_accept_sends_the_shown_terms_once_and_only_from_its_session() -> 
     app.update();
     assert_eq!(notice(&mut app)?, "This trade is still being settled.");
     assert!(stopped(&mut app, "coin_market.accept.sell")?);
+    // Asking what became of the trade sends its number and never the trade again.
+    press(&mut app, "coin_market.check")?;
+    let asked = request(&mut commands)?;
+    let asked = coin_wire::decode(&asked.payload).map_err(|error| format!("{error:?}"))?;
+    let asked = (
+        asked.action,
+        uuid::Uuid::from_bytes(asked.offer).to_string(),
+    );
+    assert_eq!(asked, (8, operation.clone()));
+    answer(&outbox, 5, &recorded)?;
+    app.update();
+    app.update();
     let retained = coins(&app)?;
     press(&mut app, "coin_market.retry")?;
     assert_eq!(request(&mut commands)?, accepted);

@@ -48,6 +48,15 @@ fn top(play: &ActivePlay, at: TileCoord) -> Option<(u32, u16, u32)> {
     Some((item.definition(), appearance, item.quantity()))
 }
 
+/// A look at this tile finds a creature or the character and not the item under it.
+fn covered(play: &ActivePlay, at: ActorPosition) -> bool {
+    at == play.view.own_position()
+        || matches!(
+            play.view.world_context_target(tile(at)),
+            Some(Target::Creature(_))
+        )
+}
+
 /// What is on the map around the character. A tile with a creature on it is left out.
 fn things(play: &ActivePlay) -> Vec<Thing> {
     let own = play.view.own_position();
@@ -59,10 +68,7 @@ fn things(play: &ActivePlay) -> Vec<Thing> {
                 y: own.y + y,
                 floor: own.floor,
             };
-            if matches!(
-                play.view.world_context_target(tile(at)),
-                Some(Target::Creature(_))
-            ) {
+            if covered(play, at) {
                 continue;
             }
             let Some((definition, appearance, _)) = top(play, tile(at)) else {
@@ -116,8 +122,17 @@ pub(super) fn there(play: &ActivePlay, thing: &Thing) -> bool {
     })
 }
 
+/// A creature came onto the thing after the survey looked around.
+fn uncovered(play: &ActivePlay, thing: &Thing) -> Begun {
+    if covered(play, thing.at) {
+        return Err((Verdict::NotTested, "somebody stands on it".into()));
+    }
+    Ok(())
+}
+
 /// Chooses the use of the thing from its menu, as the player does.
 pub(super) fn use_thing(play: &ActivePlay, thing: &Thing) -> Begun {
+    uncovered(play, thing)?;
     let mut menu = play.view.world_context(tile(thing.at), &play.link);
     if let Some(menu) = &mut menu {
         play.view.one_use_entry(tile(thing.at), menu);
@@ -142,6 +157,7 @@ pub(super) fn use_thing(play: &ActivePlay, thing: &Thing) -> Begun {
 }
 
 pub(super) fn look(play: &ActivePlay, thing: &Thing) -> Begun {
+    uncovered(play, thing)?;
     let Some(menu) = play.view.world_context(tile(thing.at), &play.link) else {
         return Err((Verdict::NotTested, "the server gave it no identity".into()));
     };
@@ -371,6 +387,27 @@ impl Probes {
         }
     }
 
+    /// The client's own texts since the action, as they are before it puts them on the screen.
+    pub(in super::super) fn told(
+        &self,
+        play: &ActivePlay,
+        before: &Evidence,
+        after: &Evidence,
+    ) -> Vec<String> {
+        let mut told = Vec::new();
+        if before.heard[0] != after.heard[0] {
+            let last = play.view.server_messages().last();
+            told.extend(last.map(|message| message.value.text.clone()));
+        }
+        if before.heard[1] != after.heard[1] {
+            told.extend(play.link.look_message().map(|look| look.text));
+        }
+        if before.heard[2] != after.heard[2] {
+            told.extend(self.news.iter().cloned());
+        }
+        told
+    }
+
     /// Why the key of this button is not pressed.
     pub(in super::super) fn leave_slot(
         &self,
@@ -390,7 +427,6 @@ impl Probes {
             .visible_entities()
             .iter()
             .any(|row| row.kind == EntityKind::Player);
-        let panel = play.link.spell_catalog_panel();
         let around = Around {
             carried: &|definition| {
                 things
@@ -399,7 +435,7 @@ impl Probes {
                     .map(|item| u64::from(item.count.get()))
                     .sum()
             },
-            spells: panel.catalog.entries(),
+            rune: &|definition| play.link.is_rune(definition),
             may_attack: self.protected == Some(play.view.own_position())
                 || !players
                 || self

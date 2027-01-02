@@ -527,3 +527,65 @@ fn an_ordinary_sale_does_not_count_the_worn_items() -> Result<(), String> {
     assert_eq!(shop.backpack_owned(3031), 2);
     Ok(())
 }
+
+#[test]
+fn a_sale_takes_from_the_bags_only_what_was_not_carried_outside() -> Result<(), String> {
+    use oteryn_client_runtime::npc_shop::{CharacterInventory, ItemEntry};
+    let carried = |count: u32| -> Result<CharacterInventory, String> {
+        let count = std::num::NonZeroU32::new(count);
+        Ok(CharacterInventory {
+            entries: count
+                .map(|count| -> Result<_, String> {
+                    Ok(ItemEntry {
+                        appearance_id: 0,
+                        handle: std::num::NonZeroU64::new(1).ok_or("handle")?,
+                        item_definition_ref: std::num::NonZeroU32::new(42).ok_or("item")?,
+                        count,
+                        sub_type: 0,
+                    })
+                })
+                .transpose()?
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        })
+    };
+    let offer = npc_service::NpcOffer {
+        item_definition_ref: 42,
+        side: NpcTradeSide::Sell,
+        count: 1,
+        unit_price: 2,
+    };
+    let details = npc_service::NpcQuoteDetails {
+        nested_sell_units: 3,
+        name: "cheese".into(),
+        packed: None,
+        maximum_quantity: 100,
+    };
+    // (sold, left outside the bags, left in the bags): five outside and three in the bags.
+    for (sold, outside, nested) in [(2, 3, 3), (6, 0, 2), (8, 0, 0), (2, 5, 1)] {
+        let mut shop = LiveShop {
+            selected: true,
+            inventory: Some(carried(5)?),
+            ..Default::default()
+        };
+        shop.apply_window(npc_service::NpcTradeWindow {
+            open: Some((
+                EntityRef {
+                    identity: [3; 16],
+                    generation: 1,
+                },
+                8,
+            )),
+            offers: vec![offer, offer],
+            details: vec![details.clone(), details.clone()],
+        });
+        shop.settle_sale(42, sold, Some(&carried(outside)?));
+        for row in &shop.window.details {
+            assert_eq!(row.nested_sell_units, nested, "sold {sold}");
+        }
+        shop.settle_sale(99, 1, None);
+        assert_eq!(shop.window.details[0].nested_sell_units, nested);
+    }
+    Ok(())
+}

@@ -89,6 +89,12 @@ fn a_changed_setting_counts_and_is_put_back() -> TestResult {
         let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
         let keys = super::keys(&owner.settings.preferences);
         assert!(keys.len() > 60, "only {} keys", keys.len());
+        let mut two = owner.settings.preferences.clone();
+        let (id, _) = keys.front().ok_or("a key")?;
+        two.rebind_secondary(id, "CTRL+SHIFT+F12")
+            .map_err(|error| format!("{error:?}"))?;
+        let second = (id.clone(), "CTRL+SHIFT+F12".to_owned());
+        assert!(super::keys(&two).contains(&second));
         let before = super::Before {
             evidence: Default::default(),
             shown: Default::default(),
@@ -107,9 +113,26 @@ fn a_changed_setting_counts_and_is_put_back() -> TestResult {
             playing: before.playing.clone(),
         };
         assert_eq!(
-            super::change(&before, &after).as_deref(),
+            super::change(&before, &after, &[]).as_deref(),
             Some("a setting changed")
         );
+        // An unseen message is no effect of the key, and neither is an older line beside it.
+        let mut unseen = super::Before {
+            preferences: before.preferences.clone(),
+            ..after
+        };
+        unseen.evidence.heard[0] += 1;
+        unseen.evidence.said = vec!["Older".into()];
+        let mut older = super::Before {
+            evidence: unseen.evidence.clone(),
+            shown: Default::default(),
+            chat: Default::default(),
+            preferences: before.preferences.clone(),
+            playing: before.playing.clone(),
+        };
+        older.evidence.heard[0] = 0;
+        assert_eq!(super::change(&older, &unseen, &["Newer".into()]), None);
+        assert!(super::change(&older, &unseen, &["Older".into()]).is_some());
         super::restore(&before, &mut owner);
         assert!(owner.settings.preferences == before.preferences);
         Ok(())

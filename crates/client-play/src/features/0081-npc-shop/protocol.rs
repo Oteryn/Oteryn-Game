@@ -21,6 +21,9 @@ std::thread_local! {
     pub(in crate::play) static AFTER_SALE_SETTLEMENT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
 }
+/// The inventory with everything that the session has read so far.
+type Newest<'a> = Option<&'a oteryn_session::CharacterInventory>;
+
 impl Outbox {
     pub(in crate::play) fn npc_shop_initialize<T: Stepper>(&self, session: &T) {
         let mut mailbox = lock(&self.0);
@@ -78,7 +81,7 @@ impl Outbox {
         &self,
         session: &mut T,
     ) -> Result<(), oteryn_session::SessionError> {
-        self.npc_shop_follow_up(session, None, None, true, |_, _| {})
+        self.npc_shop_follow_up(session, None, None, true, |_, _, _| {})
             .await
     }
     async fn npc_shop_stale<T: Stepper>(
@@ -133,7 +136,7 @@ impl Outbox {
         request_id: Option<u64>,
         stale_quote: Option<(oteryn_session::EntityRef, u64)>,
         query_balances: bool,
-        apply: impl FnOnce(&mut NpcShopPanel, Option<NpcIntentDisposition>) + Send,
+        apply: impl FnOnce(&mut NpcShopPanel, Option<NpcIntentDisposition>, Newest<'_>) + Send,
     ) -> Result<(), oteryn_session::SessionError> {
         let mut events = Vec::new();
         let current = request_id.is_none_or(|id| lock(&self.0).npc_shop.request_id == Some(id));
@@ -174,7 +177,12 @@ impl Outbox {
             if let Ok(Some(balances)) = balances {
                 panel.live.balances = balances;
             }
-            apply(panel, refresh.as_ref().ok().copied().flatten());
+            let newest = session.npc_inventory();
+            apply(
+                panel,
+                refresh.as_ref().ok().copied().flatten(),
+                newest.as_ref(),
+            );
         }
         if publish_events && !events.is_empty() {
             mailbox.push_events(events);
@@ -237,7 +245,18 @@ impl Outbox {
             Some(command.request_id),
             stale_quote,
             true,
-            |panel, refusal| {
+            |panel, refusal, newest| {
+                if result == NpcIntentDisposition::Ok
+                    && intent.side == npc_service::NpcTradeSide::Sell
+                {
+                    let window = &panel.live.window;
+                    let offer = window.offers.get(intent.offer_index as usize);
+                    if let Some(offer) = offer.filter(|_| quoted(&panel.live, intent)) {
+                        let (item, count) = (offer.item_definition_ref, offer.count);
+                        let sold = count.saturating_mul(intent.quantity);
+                        panel.live.settle_sale(item, sold, newest);
+                    }
+                }
                 panel.live.result(result);
                 panel.finish_request();
                 if let Some(refusal) = refusal {
@@ -335,7 +354,7 @@ impl Outbox {
             Some(pending.request_id),
             stale_quote,
             sell_all,
-            |panel, refusal| {
+            |panel, refusal, newest| {
                 if sell_all
                     && let Some(result) = response.result.as_ref()
                     && result.disposition == NpcIntentDisposition::Ok
@@ -346,13 +365,10 @@ impl Outbox {
                         intent.side,
                         intent.expected_unit_price,
                     )
-                    && let Some(row) = panel
-                        .live
-                        .window
-                        .details
-                        .get_mut(intent.offer_index as usize)
+                    && let Some(offer) = panel.live.window.offers.get(intent.offer_index as usize)
                 {
-                    row.nested_sell_units = row.nested_sell_units.saturating_sub(result.sold_units);
+                    let item = offer.item_definition_ref;
+                    panel.live.settle_sale(item, result.sold_units, newest);
                 }
                 npc_shop_result(panel, &response, refusal);
             },
@@ -456,6 +472,17 @@ impl Outbox {
             mailbox.npc_shop.finish_request();
         }
     }
+}
+
+/// The offer is still the one that the player sold to.
+fn quoted(shop: &LiveShop, intent: &npc_service::NpcTradeIntent) -> bool {
+    shop.matches_offer(
+        intent.npc_actor,
+        intent.catalogue_revision,
+        intent.offer_index,
+        intent.side,
+        intent.expected_unit_price,
+    )
 }
 
 fn npc_shop_result(

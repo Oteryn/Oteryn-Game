@@ -130,6 +130,9 @@ fn battle_profession_and_guild_filters_query_real_metadata_and_attack_the_filter
     let path = fixture.path().join("battle-metadata-prefs.json");
     let mut store = PreferenceStore::defaults(path.clone());
     store.apply(prefs.clone())?;
+    // No window shows these two filters, so they do not come back with the next start.
+    prefs.battle_lists[0].vocation = None;
+    prefs.battle_lists[0].guild = GuildFilter::Any;
     assert_eq!(
         PreferenceStore::load(path.clone())?
             .preferences()

@@ -76,10 +76,11 @@ fn watch_on_the_ground() -> TestResult<WorldSpatialEntity> {
     })
 }
 
-/// Uses the item on the ground. `answer` is what the server then does to the world.
-fn used(answer: impl FnOnce(&mut Client) -> TestResult) -> TestResult<Vec<Finding>> {
+/// The client as it begins to use the item on the ground, with these actors around it.
+fn using(actors: Vec<WorldSpatialEntity>) -> TestResult<Client> {
     let mut client = Client::new(SIZES[0], |owner, outbox| {
-        let rows = vec![watch_on_the_ground()?];
+        let mut rows = vec![watch_on_the_ground()?];
+        rows.extend(actors);
         outbox.bevy_hud_fixture(&rows, None);
         outbox.bevy_target_walk_selected();
         outbox.bevy_world_look_selected();
@@ -125,6 +126,12 @@ fn used(answer: impl FnOnce(&mut Client) -> TestResult) -> TestResult<Vec<Findin
         found: None,
     });
     client.app.add_systems(Last, drive);
+    Ok(client)
+}
+
+/// Uses the item on the ground. `answer` is what the server then does to the world.
+fn used(answer: impl FnOnce(&mut Client) -> TestResult) -> TestResult<Vec<Finding>> {
+    let mut client = using(Vec::new())?;
     let action = client.command("use", |command| match command {
         PlayCommand::WorldContext(command) => Some(command.action),
         _ => None,
@@ -159,6 +166,26 @@ fn a_use_that_takes_the_item_away_works() -> TestResult {
         })?;
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].result, Verdict::Works, "{findings:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_thing_under_a_creature_is_not_used() -> TestResult {
+    scenario(|| {
+        let entity = EntityRef {
+            identity: [8; 16],
+            generation: 1,
+        };
+        let rat = actor(EntityKind::Creature, entity, "Rat", [TILE.x, TILE.y]);
+        let mut client = using(vec![rat])?;
+        client.wait("the finding", |app| {
+            app.world().non_send::<Driven>().found.is_some()
+        })?;
+        let mut driven = client.app.world_mut().non_send_mut::<Driven>();
+        let findings = driven.found.take().unwrap_or_default();
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].result, Verdict::NotTested, "{findings:?}");
         Ok(())
     })
 }

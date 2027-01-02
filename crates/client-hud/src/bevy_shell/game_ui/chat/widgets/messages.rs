@@ -330,6 +330,11 @@ impl RenderedRow {
         }
     }
 
+    /// A private message of the player: its target is who got it and not who wrote it.
+    fn sent(&self) -> bool {
+        self.recipient.is_some()
+    }
+
     /// What the speaker said, without the time and the name of the shown line.
     fn said(&self) -> Option<&str> {
         use oteryn_session::ChatLine;
@@ -512,7 +517,8 @@ pub(super) fn message_menu(
         menu_text("Copy Message", "Kopiuj wiadomość").into(),
     ));
     if let Some(name) = name {
-        if report.selected && !report.pending {
+        // A report quotes the line as the words of the named player.
+        if report.selected && !report.pending && !message.row.sent() {
             actions.extend([
                 separator(),
                 (
@@ -916,7 +922,7 @@ fn message_action(
             }
         }
         MessageAction::Report => {
-            if let Some(name) = name {
+            if let Some(name) = name.filter(|_| !control.message.row.sent()) {
                 let said = control.message.row.said().unwrap_or_default();
                 play.link.rule_violation_open_quoting(name, said);
             }

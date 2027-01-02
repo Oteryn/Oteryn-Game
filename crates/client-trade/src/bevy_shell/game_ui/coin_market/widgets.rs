@@ -122,14 +122,16 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, frame: Entity, state:
     }
     gap(commands, footer);
     if state.unresolved {
-        button(
-            commands,
-            skin,
-            footer,
-            state,
-            Operation::Retry,
-            ("Try Again", "coin_market.retry"),
-        );
+        for (operation, caption, name) in [
+            (
+                Operation::Check,
+                "Check pending status",
+                "coin_market.check",
+            ),
+            (Operation::Retry, "Try Again", "coin_market.retry"),
+        ] {
+            button(commands, skin, footer, state, operation, (caption, name));
+        }
     }
     button(
         commands,

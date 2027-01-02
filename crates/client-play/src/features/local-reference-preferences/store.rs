@@ -142,6 +142,9 @@ impl PreferenceStore {
             }
         }
         preferences.upgrade_schema();
+        for list in &mut preferences.battle_lists {
+            list.drop_old_filters();
+        }
         preferences
             .validate()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

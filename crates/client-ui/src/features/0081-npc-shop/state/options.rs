@@ -1,6 +1,8 @@
 use super::LiveShop;
 use crate::npc_shop::{NpcTradeSide, Quote};
-use oteryn_client_runtime::npc_shop::{ItemEntry, npc_service::NPC_SHOPPING_BAG_PRICE};
+use oteryn_client_runtime::npc_shop::{
+    CharacterInventory, ItemEntry, npc_service::NPC_SHOPPING_BAG_PRICE,
+};
 
 /// The weights the server adds and takes for a purchase, in 0.01 oz (content items 3031, 3035,
 /// 3043 and 21411).
@@ -107,6 +109,30 @@ impl LiveShop {
             .filter(|entry| entry.item_definition_ref.get() == item)
             .map(|entry| u64::from(entry.count.get()))
             .sum()
+    }
+
+    /// Takes a sale of this many pieces from what the server counted in the bags when the shop
+    /// opened; it sends no new count. The pieces that the newest inventory lacks were carried
+    /// outside the bags.
+    pub fn settle_sale(&mut self, item: u32, sold: u32, newest: Option<&CharacterInventory>) {
+        let outside = |inventory: Option<&CharacterInventory>| -> u64 {
+            inventory.map_or(0, |inventory| {
+                let worn = inventory.equipment.iter().map(|worn| &worn.item);
+                (inventory.entries.iter().chain(worn))
+                    .filter(|entry| entry.item_definition_ref.get() == item)
+                    .map(|entry| u64::from(entry.count.get()))
+                    .sum()
+            })
+        };
+        let inventory = self.inventory.as_ref();
+        let gone = outside(inventory).saturating_sub(outside(newest.or(inventory)));
+        let nested = u32::try_from(u64::from(sold).saturating_sub(gone)).unwrap_or(u32::MAX);
+        let rows = self.window.offers.iter().zip(&mut self.window.details);
+        for (_, row) in rows.filter(|(offer, _)| {
+            offer.side == NpcTradeSide::Sell && offer.item_definition_ref == item
+        }) {
+            row.nested_sell_units = row.nested_sell_units.saturating_sub(nested);
+        }
     }
 
     /// A closed bag in the backpack: the server sells from it, but its contents are unknown

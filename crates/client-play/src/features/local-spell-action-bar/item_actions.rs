@@ -203,6 +203,10 @@ pub(in crate::play) fn definition_fallback(
 
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
+    /// Whether the server casts a spell when this item is used.
+    pub fn is_rune(&self, definition: NonZeroU32) -> bool {
+        shortcut_rune(&crate::play::mailbox::lock(&self.mailbox), definition)
+    }
     pub fn carried_shortcut_items(&self) -> Vec<oteryn_session::ItemEntry> {
         carried_items(&crate::play::mailbox::lock(&self.mailbox))
     }

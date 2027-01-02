@@ -26,6 +26,7 @@ struct ShopPeer {
     delivered: Option<Vec<u64>>,
     /// The server sends nothing: each wait lasts as long as it may.
     idle: bool,
+    inventory: Option<oteryn_session::CharacterInventory>,
 }
 
 impl Default for ShopPeer {
@@ -40,6 +41,7 @@ impl Default for ShopPeer {
             fail_request: false,
             delivered: None,
             idle: false,
+            inventory: None,
         }
     }
 }
@@ -54,6 +56,10 @@ impl Stepper for ShopPeer {
             || capability == 272 && self.balances.is_some()
             || capability == npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1
                 && self.delivered.is_some()
+    }
+
+    fn npc_inventory(&self) -> Option<oteryn_session::CharacterInventory> {
+        self.inventory.clone()
     }
 
     fn next_command_id(&self) -> u64 {
@@ -302,6 +308,50 @@ async fn an_unsent_trade_stops_saying_pending() -> TestResult {
         link.npc_shop_panel().live.feedback,
         "The shop quote changed. Check the new price before trading"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_sale_out_of_a_closed_bag_lowers_what_can_still_be_sold() -> TestResult {
+    for (entry, sold_outside, left) in [
+        (Entry::Trade, false, 2),
+        (Entry::Trade, true, 3),
+        (Entry::SellAll, false, 2),
+    ] {
+        let mut peer = ShopPeer {
+            inventory: Some(oteryn_session::CharacterInventory {
+                entries: vec![oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: 1.try_into()?,
+                    item_definition_ref: 42.try_into()?,
+                    count: 1.try_into()?,
+                    sub_type: 0,
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let (link, mut commands, outbox) = setup(&peer);
+        let mut window = catalogue(8);
+        if let SessionEvent::NpcTradeWindow(window) = &mut window {
+            let row = npc_service::NpcQuoteDetails {
+                nested_sell_units: 3,
+                name: "cheese".into(),
+                packed: None,
+                maximum_quantity: 100,
+            };
+            window.value.details = vec![row.clone(), row];
+        }
+        outbox.push(vec![window]);
+        entry.submit(&link);
+        if sold_outside {
+            peer.inventory = Some(Default::default());
+        }
+        run(&outbox, &mut peer, commands.try_recv()?).await?;
+        let shop = link.npc_shop_panel().live;
+        assert_eq!(shop.window.details[0].nested_sell_units, left);
+        assert_eq!(shop.window.details[1].nested_sell_units, 3, "the purchase");
+    }
     Ok(())
 }
 

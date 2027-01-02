@@ -78,6 +78,8 @@ enum Operation {
     Sell(bool),
     Create,
     Retry,
+    /// Asks what became of the trade without sending it again.
+    Check,
 }
 #[derive(Component)]
 struct Control {
@@ -265,6 +267,9 @@ fn activate(
         }
         Operation::Retry => {
             (play.link).coin_market_bound(control.binding, &panel, 7, panel.fields.clone())
+        }
+        Operation::Check => {
+            (play.link).coin_market_bound(control.binding, &panel, 12, panel.fields.clone())
         }
         Operation::Accept(side) => {
             let (Some(amount), Some(row)) = (

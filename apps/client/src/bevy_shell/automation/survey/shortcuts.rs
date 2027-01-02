@@ -75,14 +75,16 @@ impl Default for Shortcuts {
     }
 }
 
-/// Every action that has a key now, with that key.
+/// Every action that has a key now, with that key; one with two keys comes twice.
 fn keys(preferences: &ReferencePreferences) -> VecDeque<(String, String)> {
     preference_bindings()
         .unwrap_or_default()
         .iter()
-        .map(|row| {
-            let chord = preferences.binding_chord(row).to_owned();
-            (row.id.to_owned(), chord)
+        .flat_map(|row| {
+            let second = preferences.binding_secondary(row);
+            std::iter::once(preferences.binding_chord(row))
+                .chain(second)
+                .map(|chord| (row.id.to_owned(), chord.to_owned()))
         })
         .filter(|(_, chord)| !chord.is_empty())
         .collect()
@@ -128,7 +130,7 @@ fn read(
 }
 
 /// What the key did, as the player can see or hear it.
-fn change(before: &Before, after: &Before) -> Option<String> {
+fn change(before: &Before, after: &Before, told: &[String]) -> Option<String> {
     after
         .shown
         .change(&before.shown)
@@ -141,8 +143,8 @@ fn change(before: &Before, after: &Before) -> Option<String> {
                 .then(|| "a setting changed".to_owned())
         })
         .or_else(|| {
-            (before.evidence.heard != after.evidence.heard)
-                .then(|| format!("said {}", after.evidence.said.join(" / ")))
+            let said = before.evidence.answer(&after.evidence, told);
+            (!said.is_empty()).then(|| format!("said {}", said.join(" / ")))
         })
 }
 
@@ -201,7 +203,9 @@ impl Shortcuts {
                 let Some(after) = read(since, owner, controls, probes) else {
                     return false;
                 };
-                let change = change(&before, &after);
+                let told = (owner.play.as_ref())
+                    .map(|play| probes.told(play, &before.evidence, &after.evidence));
+                let change = change(&before, &after, &told.unwrap_or_default());
                 if let Some(change) = change {
                     // The window gets its time before the key closes it again.
                     if now.duration_since(since) < SETTLE {

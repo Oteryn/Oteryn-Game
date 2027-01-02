@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     automation::{
-        probe::{Evidence, Opens, Sight, judge_press, judge_use, too_far},
+        probe::{Evidence, Opens, Sight, judge_press, judge_use, same_text, too_far},
         rules::{Thing, beside, keep_own, leave_alone, name},
         survey::{Finding, Verdict, distance},
     },
@@ -165,6 +165,8 @@ pub(super) struct Probes {
     /// The messages of the item actions as of the last frame, and how often new ones came.
     notices: [Option<String>; 5],
     noticed: u64,
+    /// The messages that came last.
+    news: Vec<String>,
     /// Where the server said that the character stands in a protection zone.
     protected: Option<ActorPosition>,
     /// The monster that was attacked for the attack spells.
@@ -180,6 +182,7 @@ impl Default for Probes {
             findings: Vec::new(),
             notices: Default::default(),
             noticed: 0,
+            news: Vec::new(),
             protected: None,
             victim: None,
         }
@@ -217,9 +220,12 @@ impl Probes {
             return false;
         };
         let notices = play.link.item_notices();
-        let new = |(now, last): (&Option<String>, &Option<String>)| now.is_some() && now != last;
-        if notices.iter().zip(&self.notices).any(new) {
+        let pairs = notices.iter().zip(&self.notices);
+        let news = pairs.filter(|(now, last)| now != last);
+        let news: Vec<_> = news.filter_map(|(now, _)| now.clone()).collect();
+        if !news.is_empty() {
             self.noticed += 1;
+            self.news = news;
         }
         self.notices = notices;
         match std::mem::replace(&mut self.stage, Stage::Done) {
@@ -422,7 +428,10 @@ impl Probes {
             acts::drop_look(eyes.play, &mut after.said);
         }
         let change = if looks {
-            (run.before.heard[1] != after.heard[1] && !after.said.is_empty())
+            // An older line may still be on the screen beside a look that shows nothing.
+            let look = (eyes.play.link.look_message())
+                .filter(|_| run.before.heard[1] != after.heard[1])?;
+            (after.said.iter().any(|line| same_text(line, &look.text)))
                 .then(|| after.said.join(" / "))
         } else if matches!(run.job, Job::Menu(_)) {
             let entries = eyes.sights.menu_entries(eyes.screen);
@@ -453,7 +462,12 @@ impl Probes {
                 watch.fault(&format!("{}:{}", check_of(&run.job), run.label), fault);
             }
         }
-        let answer = run.before.answer(&after);
+        let mut told = self.told(eyes.play, &run.before, &after);
+        told.extend(eyes.play.link.world_context_feedback());
+        if matches!(run.job, Job::Button(_)) {
+            told.push(eyes.play.view.combat_answer().to_owned());
+        }
+        let answer = run.before.answer(&after, &told);
         if matches!(run.job, Job::Button(_))
             && !answer.is_empty()
             && eyes.play.view.combat_answer() == tr(PROTECTED)

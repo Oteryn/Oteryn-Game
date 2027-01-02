@@ -78,15 +78,36 @@ impl Evidence {
         (after.effects > self.effects).then(|| "an effect was drawn".into())
     }
 
-    /// The messages that came over the map since.
-    pub fn answer(&self, after: &Self) -> Vec<String> {
-        after
-            .said
-            .iter()
-            .filter(|line| self.heard != after.heard || !self.said.contains(line))
-            .cloned()
-            .collect()
+    /// The messages that came over the map since. `told` holds the client's own texts since
+    /// the action: only these count when they were on the screen before, as an older line can
+    /// still be there beside an unrelated message.
+    pub fn answer(&self, after: &Self, told: &[String]) -> Vec<String> {
+        let lines = |wanted: &dyn Fn(&String) -> bool| {
+            let lines = after.said.iter().filter(|line| wanted(line));
+            lines.cloned().collect::<Vec<_>>()
+        };
+        let new = lines(&|line| !self.said.contains(line));
+        if !new.is_empty() || self.heard == after.heard {
+            return new;
+        }
+        lines(&|line| told.iter().any(|raw| same_text(line, raw)))
     }
+}
+
+fn plain(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The line on the screen is this text of the client, in the words and the language of the
+/// player.
+pub fn same_text(line: &str, raw: &str) -> bool {
+    use oteryn_client_ui::{item_use::view::spoken, localization::feedback};
+    let line = plain(line);
+    !line.is_empty()
+        && [Some(raw), spoken(raw)]
+            .into_iter()
+            .flatten()
+            .any(|text| line == plain(text) || line == plain(&feedback(text)))
 }
 
 /// The server wants the character next to the thing first.
@@ -127,8 +148,7 @@ pub fn judge_use(
     if too_far(raw) {
         return (Verdict::NotTested, format!("out of reach: {said}"));
     }
-    let shown = oteryn_client_ui::localization::feedback(raw);
-    let only_this = answer.iter().all(|line| line == raw || *line == shown);
+    let only_this = answer.iter().all(|line| same_text(line, raw));
     if usable && only_this && empty_answer(raw) {
         return (Verdict::Broken, format!("changed nothing, says: {said}"));
     }
@@ -236,7 +256,7 @@ mod tests {
             ..before.clone()
         };
         assert_eq!(before.change(&after, true), None);
-        assert!(before.answer(&after).is_empty());
+        assert!(before.answer(&after, &[]).is_empty());
         let (result, detail) = judge_use(None, &[], "Waiting for server", true);
         assert_eq!(result, Verdict::Broken);
         assert!(detail.starts_with("silent"), "{detail}");
@@ -283,9 +303,14 @@ mod tests {
     fn the_same_message_twice_is_two_answers() {
         let before = table_with_food();
         let mut after = before.clone();
-        assert!(before.answer(&after).is_empty());
+        let look = ["You see a carrot.".to_owned()];
+        assert!(before.answer(&after, &look).is_empty());
         after.heard[1] += 1;
-        assert_eq!(before.answer(&after), before.said);
+        assert_eq!(before.answer(&after, &look), before.said);
+        // The old line says nothing about an action with another text.
+        assert!(before.answer(&after, &["Use: completed".into()]).is_empty());
+        after.said.push("You are full.".into());
+        assert_eq!(before.answer(&after, &look), ["You are full."]);
     }
 
     #[test]
@@ -298,6 +323,13 @@ mod tests {
         for raw in ["Use: already full", "Use: locked", "You are exhausted."] {
             assert_eq!(judge(raw, raw, true), Verdict::Works, "{raw}");
         }
+        // The screen shows a bare refusal in the words of the game.
+        for raw in ["Use: not possible", "Use refused"] {
+            assert_eq!(judge("Sorry, not possible.", raw, true), Verdict::Broken);
+        }
+        let nothing = "You cannot use this object.";
+        let raw = "Use: nothing to use here";
+        assert_eq!(judge(nothing, raw, true), Verdict::Broken);
         // The server's own line beside the bare one is an answer.
         let lines = ["Use: completed".into(), "You are full.".into()];
         assert_eq!(

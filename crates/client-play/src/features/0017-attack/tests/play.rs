@@ -825,3 +825,27 @@ fn hiding_actors_without_a_vocation_is_saved() -> Result<(), Box<dyn std::error:
     assert!(store.apply(preferences).is_err());
     Ok(())
 }
+
+#[test]
+fn filters_of_an_older_client_do_not_hide_anything() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{PreferenceStore, ReferencePreferences};
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("battle-old.json");
+    let mut preferences = ReferencePreferences::default();
+    let list = &mut preferences.battle_lists[0];
+    list.hidden_vocations = [0, 5].into();
+    list.hide_party = true;
+    let shown = preferences.battle_lists.clone();
+    let list = &mut preferences.battle_lists[0];
+    list.search = "rat".into();
+    list.max_health = 40;
+    list.vocation = Some(4);
+    list.guild = crate::play::feature_0017_attack::view::GuildFilter::SameGuild;
+    PreferenceStore::defaults(path.clone()).apply(preferences)?;
+    // What the buttons of the list show stays as it was.
+    assert_eq!(
+        PreferenceStore::load(path)?.preferences().battle_lists,
+        shown
+    );
+    Ok(())
+}

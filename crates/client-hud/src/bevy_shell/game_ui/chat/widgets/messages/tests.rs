@@ -11,11 +11,10 @@ fn outgoing_private_message_targets_recipient() {
         ..default()
     };
     let rows = transcript_rows(&panel);
-    let target = rows
-        .iter()
-        .find(|row| row.text.contains("To Bob"))
-        .and_then(RenderedRow::target);
-    assert_eq!(target, Some("Bob"));
+    let row = rows.iter().find(|row| row.text.contains("To Bob"));
+    assert_eq!(row.and_then(RenderedRow::target), Some("Bob"));
+    // The own words are never reported as those of the recipient.
+    assert_eq!(row.map(RenderedRow::sent), Some(true));
 }
 
 #[test]

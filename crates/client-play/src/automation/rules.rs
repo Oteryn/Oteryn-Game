@@ -2,8 +2,8 @@
 //! the lists are in this file. This module requires no renderer.
 use super::survey::distance;
 use crate::play::feature_local_spell_action_bar::view::{BarAction, ItemUseMode};
-use oteryn_client_runtime::spell_catalog::SpellCatalogEntry;
 use oteryn_session::ActorPosition;
+use std::num::NonZeroU32;
 
 /// So many kinds of things on the map are looked at and used.
 pub const MAP_KINDS: usize = 25;
@@ -177,7 +177,8 @@ pub fn may_be_silent(id: &str) -> Option<&'static str> {
 pub struct Around<'a> {
     /// How many of an item definition the character carries.
     pub carried: &'a dyn Fn(u32) -> u64,
-    pub spells: &'a [SpellCatalogEntry],
+    /// Whether this item definition is a rune.
+    pub rune: &'a dyn Fn(NonZeroU32) -> bool,
     /// An attack spell can hit nobody but a monster: one is the target, no other player is in
     /// view, or the character stands in a protection zone.
     pub may_attack: bool,
@@ -199,17 +200,12 @@ pub fn leave_button(action: &BarAction, around: &Around<'_>) -> Option<&'static 
         BarAction::Use {
             definition, mode, ..
         } => {
-            let definition = definition.get();
-            if around
-                .spells
-                .iter()
-                .any(|spell| spell.rune_item.is_some_and(|rune| rune == definition))
-            {
+            if (around.rune)(*definition) {
                 (!around.may_attack || *mode == ItemUseMode::SelfActor)
                     .then_some("the rune could hit a player")
             } else {
-                // None is fine too: the press must say that there is nothing to use.
-                ((around.carried)(definition) == 1).then_some("it is the last one")
+                // The last one can lie in a closed bag, where the client does not see it.
+                ((around.carried)(definition.get()) < 2).then_some("it may be the last one")
             }
         }
     }
@@ -495,8 +491,8 @@ mod tests {
     -> Result<(), std::num::TryFromIntError> {
         let pressed = |action: &BarAction, count: u64, may_attack| {
             let around = Around {
+                rune: &|definition| definition.get() == 18_939,
                 carried: &|_| count,
-                spells: &[],
                 may_attack,
             };
             leave_button(action, &around).is_none()
@@ -520,6 +516,17 @@ mod tests {
         };
         assert!(pressed(&potion, 2, false));
         assert!(!pressed(&potion, 1, false));
+        assert!(!pressed(&potion, 0, false));
+        let rune = |mode| {
+            Ok::<_, std::num::TryFromIntError>(BarAction::Use {
+                definition: 18_939_u32.try_into()?,
+                sub_type: None,
+                mode,
+            })
+        };
+        assert!(pressed(&rune(ItemUseMode::Target)?, 0, true));
+        assert!(!pressed(&rune(ItemUseMode::Target)?, 9, false));
+        assert!(!pressed(&rune(ItemUseMode::SelfActor)?, 9, true));
         let both = BarAction::Multi {
             actions: vec![spell("exura"), spell("exori vis")],
         };

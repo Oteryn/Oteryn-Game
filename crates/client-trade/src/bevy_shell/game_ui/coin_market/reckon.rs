@@ -164,7 +164,11 @@ pub(super) fn reckon(
     let free = panel.confirmed.is_none() || waits;
     for (entity, control, disabled, waiting) in &controls {
         let allowed = match control.operation {
-            Operation::Close | Operation::Open(_) | Operation::Sell(_) | Operation::Retry => true,
+            Operation::Close
+            | Operation::Open(_)
+            | Operation::Sell(_)
+            | Operation::Retry
+            | Operation::Check => true,
             Operation::Accept(side) => free && ready.get(side) == Some(&true),
             Operation::Cancel(side) => {
                 let open = offers.get(side).and_then(Option::as_ref);
