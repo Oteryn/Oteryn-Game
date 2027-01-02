@@ -457,7 +457,7 @@ fn forge_creature_appearance() -> Result<VisibleAppearance, BatchError> {
 }
 
 #[test]
-fn the_name_of_an_npc_is_light_blue() -> Result<(), BatchError> {
+fn the_name_of_an_npc_has_the_colour_of_its_health_like_any_other() -> Result<(), BatchError> {
     let tile = TileCoord::new(100, 200);
     let mut scene =
         Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
@@ -466,9 +466,8 @@ fn the_name_of_an_npc_is_light_blue() -> Result<(), BatchError> {
     entry.forge_stacks = None;
     entry.entity.kind = oteryn_session::EntityKind::Npc;
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    let blue = scene.cache.text("Rat", [0x66, 0xcc, 0xff], [0; 3]);
-    assert_eq!(scene.names[0].1, blue);
-    assert_ne!(blue, scene.cache.name("Rat", 100));
+    let green = scene.cache.text("Rat", [0, 188, 0], [0; 3]);
+    assert_eq!(scene.names[0].1, green);
     Ok(())
 }
 
