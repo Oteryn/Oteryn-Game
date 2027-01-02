@@ -314,6 +314,10 @@ fn tool_activate(
         (ToolAction::NestedSort { checked }, ToolSnapshot::Sort(_, _, mode)) if !mode.active() => {
             play.link
                 .container_sort_edit(3, u8::from(!checked).to_string());
+            if let Some(mut inventory) = inventory {
+                let option = owner.settings.preferences.gameplay.sort_recursive;
+                inventory.choose(&owner, |choices| choices.nested = Some((option, !checked)));
+            }
         }
         // The same per-session mode as the ToggleManualSortMode hotkey (Shift+S).
         (ToolAction::ManualSort { .. }, ToolSnapshot::Sort(_, _, mode)) if mode.selected => {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::bevy_shell::game_ui::dialog::RememberScroll;
+use crate::bevy_shell::game_ui::{dialog::RememberScroll, inventory::InventoryUi};
 use crate::bevy_shell::ui::sheet;
 pub(super) fn project_tools(
     mut commands: Commands,
@@ -8,6 +8,7 @@ pub(super) fn project_tools(
     guard: ModalGuard,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut state: ResMut<ToolUi>,
+    inventory: Option<Res<InventoryUi>>,
 ) {
     if let Some(request) = owner.take_container_tool_request()
         && request.generation == owner.generation()
@@ -17,8 +18,12 @@ pub(super) fn project_tools(
             commands.entity(root).despawn();
         }
         if request.tool == ContainerTool::Sort {
-            play.link
-                .seed_container_sort_recursive(owner.settings.preferences.gameplay.sort_recursive);
+            // The check is the one of the container's menu, which the character keeps.
+            let option = owner.settings.preferences.gameplay.sort_recursive;
+            let nested = inventory
+                .as_ref()
+                .map_or(option, |inventory| inventory.sorts_nested(option));
+            play.link.seed_container_sort_recursive(nested);
         }
         state.pending_sort = None;
         state.locker = default();
