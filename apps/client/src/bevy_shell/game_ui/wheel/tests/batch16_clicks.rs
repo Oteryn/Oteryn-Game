@@ -10,7 +10,7 @@ use crate::bevy_shell::{
 use bevy::{prelude::*, ui::InteractionDisabled};
 use oteryn_client_runtime::{
     wheel_allocation::{atelier, wheel},
-    wheel_presentation::{self as preview, Node, Reply, Request, Revelation, Stage},
+    wheel_presentation::{self as preview, Reply, Request, Revelation, Stage},
 };
 
 pub(super) const WHEEL: u32 = wheel::COMMAND_TYPE_WHEEL_ALLOCATION;
