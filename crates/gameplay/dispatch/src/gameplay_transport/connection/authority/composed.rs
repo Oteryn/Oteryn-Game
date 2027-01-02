@@ -2875,7 +2875,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
-        self.use_map_harvest_object(actor, command, &target).await
+        if let Some(result) = self.use_map_harvest_object(actor, command, &target).await? {
+            return Ok(Some(result));
+        }
+        let intent = oteryn_protocol_oteryn::world_object::UseIntent {
+            target: oteryn_protocol_oteryn::world_object::UseTarget::WorldObject(target),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        };
+        self.use_map_consumable(actor, command, &intent, None).await
     }
 
     async fn use_object(

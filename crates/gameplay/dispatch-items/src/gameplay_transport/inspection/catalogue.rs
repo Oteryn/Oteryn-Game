@@ -10,7 +10,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSessi
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::pinned_index;
 use oteryn_protocol_oteryn::inspection::catalogue::Query;
 use oteryn_protocol_oteryn::inspection::{InspectedItem, Reply, catalogue as wire};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub async fn inspect(
     owner: &ItemsOwner<'_, '_, '_, '_, impl ItemsHost>,
@@ -112,7 +112,59 @@ pub(super) async fn detail(
         .record();
     add_visuals(&mut item, record);
     if let Some(book) = owner.states.chat.npc_talk() {
-        add_merchants(native, book, record, &mut item);
+        let mut places = BTreeMap::<String, BTreeSet<String>>::new();
+        if let Some(map) = owner.bundle_map() {
+            let table = &map.overlay.base().subareas;
+            let sellers: BTreeSet<_> = book
+                .keyed_entries()
+                .filter(|(_, entry)| {
+                    entry
+                        .offers()
+                        .iter()
+                        .any(|o| o.item == record.authoring.item)
+                })
+                .map(|(key, _)| key)
+                .collect();
+            if !sellers.is_empty() && !table.runs.is_empty() {
+                let locations: Vec<_> = owner
+                    .root
+                    .without_holder_reservation(owner.runtime.lock())
+                    .await
+                    .npc_atlas_positions()
+                    .filter(|(key, _)| sellers.contains(*key))
+                    .map(|(key, at)| (key.to_owned(), at))
+                    .collect();
+                for (key, at) in locations {
+                    let (Ok(x), Ok(y), Ok(z)) = (
+                        u16::try_from(at.x),
+                        u16::try_from(at.y),
+                        i8::try_from(at.floor),
+                    ) else {
+                        continue;
+                    };
+                    // The atlas uses positive global z, the bundle uses signed floors.
+                    let Some((parent, area)) =
+                        z.checked_neg().and_then(|floor| table.resolve(x, y, floor))
+                    else {
+                        continue;
+                    };
+                    let resolve = |id| {
+                        table
+                            .areas
+                            .binary_search_by_key(&id, |a| a.id)
+                            .ok()
+                            .map(|i| &table.areas[i])
+                    };
+                    if let Some(place) = resolve(area) {
+                        let name = resolve(parent)
+                            .filter(|a| a.hometown && !place.hometown)
+                            .unwrap_or(place);
+                        places.entry(key).or_default().insert(name.name.clone());
+                    }
+                }
+            }
+        }
+        add_merchants(native, book, record, &mut item, &places);
     }
     Some(item)
 }
@@ -122,11 +174,12 @@ pub fn add_merchants(
     book: &oteryn_gameplay_npc::npc_talk::NpcTalkBook,
     record: &ItemProfileRecord,
     item: &mut InspectedItem,
+    places: &BTreeMap<String, BTreeSet<String>>,
 ) {
     use crate::content::ProjectV2ServiceOfferDirection::{BuyFromPlayer, SellToPlayer};
     use oteryn_protocol_oteryn::inspection::{MAX_ATTRIBUTES, MAX_TEXT_BYTES};
     let mut quotes = BTreeSet::new();
-    for trader in book.entries() {
+    for (key, trader) in book.keyed_entries() {
         for offer in trader.offers() {
             if offer.item != record.authoring.item {
                 continue;
@@ -151,7 +204,13 @@ pub fn add_merchants(
             if let Some(subtype) = offer.sub_type {
                 line.push_str(&format!(" (subtype {subtype})"));
             }
-            quotes.insert(line);
+            if let Some(names) = places.get(key).filter(|names| !names.is_empty()) {
+                for place in names {
+                    quotes.insert(format!("{line} ({place})"));
+                }
+            } else {
+                quotes.insert(line);
+            }
         }
     }
     let mut lines = String::new();

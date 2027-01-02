@@ -69,22 +69,7 @@ fn loads_ground_fields() {
     assert!(GROUND_FIELDS.splash_id > 0 && GROUND_FIELDS.splash_ms > 0);
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FoodActions {
-    pub units: std::collections::HashMap<String, u16>,
-    pub empty_speech: String,
-    pub speech: String,
-}
-
-// A malformed embedded record is a build defect.
-#[allow(clippy::expect_used)]
-pub static FOODS: std::sync::LazyLock<FoodActions> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../../../../content/items/food-actions.json"
-    ))
-    .expect("invalid embedded items/food-actions.json")
-});
+pub use oteryn_gameplay_items::food_words::{FOODS, FoodActions};
 
 #[cfg(test)]
 #[test]

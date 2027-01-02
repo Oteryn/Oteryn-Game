@@ -54,7 +54,8 @@ pub(super) fn scenario(case: Case) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("index")?;
-        let oven = "oteryn:item.tibia.i2535";
+        // The second item in the bundle fixture sits at (7,0,-7), one tile east.
+        let oven = if case == Case::MapCarrot { key } else { "oteryn:item.tibia.i2535" };
         let bag = "oteryn:item.tibia.i2854";
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let (mut bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
@@ -181,6 +182,36 @@ pub(super) fn scenario(case: Case) -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        if case == Case::MapCarrot {
+            use crate::map::view::MapFacts;
+            super::super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+            let at = crate::map::overlay::TilePos { x: 7, y: 0, floor: -7 };
+            let placement = crate::map::view::placement_key(at, 1).ok_or("carrot placement")?;
+            let map = owner.bundle_map().ok_or("bundle")?;
+            let mut bytes = map.overlay.base().digest().to_vec();
+            bytes.extend_from_slice(&placement.to_be_bytes());
+            let target = oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement: bytes,
+                expected_revision: map.facts.object_revision(placement),
+            };
+            for _ in 0..2 {
+                let result = owner.use_event_world_object(deps.actor, UseCommand {
+                    game_session_id: fence.game_session_id, command_id: 1, item_fence: Some(fence),
+                }, target.clone()).await.map_err(|_| "map carrot")?.ok_or("food handler")?;
+                assert_eq!(result.disposition, UseDisposition::Committed);
+            }
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_consume_transform_records WHERE source_kind=3 AND source_count=1")
+                .fetch_one(&harness.pool).await?, 1);
+            assert!(root.read_item_loop_ground(deps.admitted.world_id, deps.admitted.channel_id).await?.is_empty());
+            let (_, cues) = owner.observe_sounds(deps.actor, fence.game_session_id, 0).await.ok_or("food cue")?;
+            assert_eq!(cues.iter().filter(|event| matches!(event.kind,
+                oteryn_protocol_oteryn::presentation::PresentationEventKind::Sound { cue_id: 2803, .. }
+            )).count(), 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if case.nested() {
             super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1), (bag, 1)]).await?;
         } else if matches!(case, Case::CarriedLanternClue { has_key: true }) {
@@ -190,7 +221,8 @@ pub(super) fn scenario(case: Case) -> TestResult {
             )
             .await?;
         } else {
-            super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1)]).await?;
+            let count = if case == Case::GroundCarrot { 2 } else { 1 };
+            super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, count)]).await?;
         }
         if matches!(case, Case::DefinitionWatchReadFailure | Case::DefinitionLanternBusyWrite) {
             let mut admitted = deps.admitted;
@@ -600,7 +632,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             assert_eq!(result, UseDisposition::Committed);
             assert_eq!(
                 current,
-                if expected.consume_source && case != Case::EquippedLantern {
+                if expected.consume_source && !matches!(case, Case::EquippedLantern | Case::GroundCarrot) {
                     (0, 2)
                 } else {
                     (1, 1)
@@ -639,7 +671,9 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 } else {
                     sqlx::query_as("SELECT i.definition_production_key,i.quantity FROM game_item_instances i JOIN game_item_nested_entries n USING(item_instance_id) WHERE i.lifecycle=1 ORDER BY n.placement_ordinal").fetch_all(&harness.pool).await?
                 };
-                if expected.consume_source {
+                if case == Case::GroundCarrot {
+                    assert_eq!(rows, vec![(key.to_owned(), 1)]);
+                } else if expected.consume_source {
                     assert_eq!(
                         rows,
                         expected
@@ -703,6 +737,12 @@ pub(super) fn scenario(case: Case) -> TestResult {
             let state = states
                 .get(&runtime, deps.actor, fence.game_session_id)
                 .ok_or("player after")?;
+            if case == Case::GroundCarrot {
+                assert!(state.conditions.active_at(
+                    crate::domain::condition::ConflictKey::FoodRegeneration,
+                    owner.owner_now().get(),
+                ).is_some());
+            }
             if let Some(costume) = &effects.costume {
                 assert_eq!(
                     state.conditions.outfit_at(owner.owner_now().get()),
@@ -740,6 +780,11 @@ pub(super) fn scenario(case: Case) -> TestResult {
             .observe_sounds(deps.actor, fence.game_session_id, 0)
             .await
             .ok_or("item presentation")?;
+        if case == Case::GroundCarrot {
+            assert_eq!(visuals.iter().filter(|event| matches!(event.kind,
+                oteryn_protocol_oteryn::presentation::PresentationEventKind::Sound { cue_id: 2803, .. }
+            )).count(), 1);
+        }
         let actual_cues: Vec<_> = visuals
             .iter()
             .filter_map(|event| match event.kind {
@@ -840,7 +885,10 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     .await
                     .ok_or("replay visuals")?
                     .1
-                    .iter().all(|event| !matches!(event.kind, oteryn_protocol_oteryn::presentation::PresentationEventKind::MagicEffect { .. })),
+                    .iter().all(|event| !matches!(event.kind,
+                        oteryn_protocol_oteryn::presentation::PresentationEventKind::MagicEffect { .. }
+                            | oteryn_protocol_oteryn::presentation::PresentationEventKind::Sound { cue_id: 2803, .. }
+                    )),
                 "replay emits no item visual twice"
             );
             {

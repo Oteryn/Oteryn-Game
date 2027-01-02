@@ -1,0 +1,25 @@
+[
+  {
+    "mechanic": "0809-npc-service-icon",
+    "kind": "handlers",
+    "id": "0809-npc-service-icon-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "server_to_client",
+    "capability": 809,
+    "entry_owner": "native",
+    "entry": "features/0023-presentation/actor_hud.rs::draw",
+    "reducer": "features/0023-presentation/actor_hud.rs::npc_badge",
+    "test": "features/0023-presentation/actor_hud.rs::npc_badges_distinguish_services",
+    "push_messages": [
+      "WorldSpatialEntities"
+    ],
+    "not_applicable": {
+      "state": "The spatial display name carries the optional NPC service.",
+      "protocol": "Session spatial field 18 requires actor names and capability 809.",
+      "input": "Services are server observations.",
+      "settings": "The existing NPC icon setting applies.",
+      "view": "The actor HUD draws a service badge beside the NPC."
+    }
+  }
+]

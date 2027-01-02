@@ -107,6 +107,16 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
             let kind = wire::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE;
             let bad = wire::encode_history_request(&wire::StoreHistoryRequest { page_cursor: "x".into() }).map_err(debug)?;
             let empty = wire::encode_history_request(&wire::StoreHistoryRequest { page_cursor: String::new() }).map_err(debug)?;
+            let unlocks = harness.root.store_browse_unlocks(
+                &authority, &harness.node, admitted.item_fence.ok_or("fence")?, vec![SWORD.into()],
+            ).await.map_err(debug)?;
+            assert!(!unlocks.charm_expansion && !unlocks.prey_expansion);
+            assert!(!unlocks.permanent_prey_slot && unlocks.cosmetics.is_empty());
+            let counted = wire::encode_purchase_history_request(&wire::StoreHistoryRequest {
+                page_cursor: String::new(),
+            }).map_err(debug)?;
+            let counted = serve(&owner, &mut admitted, &[(kind, counted)]).await?;
+            assert_eq!(wire::decode_history_page(&counted[0].1).map_err(debug)?.total_pages, Some(0));
             let legacy = serve(&owner, &mut admitted, &[(kind, bad.clone()), (kind, empty.clone())]).await?;
             assert_eq!(legacy[0], (CommandStatus::Rejected, vec![]));
             assert!(wire::decode_history_page(&legacy[1].1).map_err(debug)?.entries.is_empty());

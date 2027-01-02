@@ -244,6 +244,18 @@ pub(super) async fn plan(
     if context.rotation.is_some() && !placed {
         return Ok(Some(Err(UseDisposition::NotPossible)));
     }
+    let switch = if placed && context.rotation.is_none() {
+        crate::durability::item_rotate::switches::successor(id).map(|target| NativeTransform {
+            item_id: id,
+            target,
+            kind: "USE".into(),
+            donor: crate::durability::item_rotate::switches::provenance(),
+            noop: false,
+            requires_progress: None,
+        })
+    } else {
+        None
+    };
     let mut target = id;
     let mut remove = false;
     let mut cues = Vec::<Value>::new();
@@ -518,7 +530,9 @@ pub(super) async fn plan(
         family = "window";
         donor = &rule.donor;
         target = rule.target;
-    } else if let Some(rule) = placed_transform(rules, id, context.rotation.is_some()) {
+    } else if let Some(rule) =
+        placed_transform(rules, id, context.rotation.is_some()).or(switch.as_ref())
+    {
         if context.rotation.is_none()
             && !transform_allowed(tx, context.fence.character_id, &definition.production_key)
                 .await?

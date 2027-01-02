@@ -2,7 +2,54 @@
 use super::*;
 use oteryn_client_runtime::party_skull::PartyIcon;
 use oteryn_session::guild_emblem::GuildEmblem;
-use oteryn_session::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
+use oteryn_session::{EntityDetail, EntityKind, EntityRef, NpcServiceIcon, WorldSpatialEntity};
+
+/// The rows of a service mark, three dots wide.
+const fn service_rows(service: NpcServiceIcon) -> [u8; 4] {
+    match service {
+        NpcServiceIcon::Trade => [2, 7, 5, 7],
+        NpcServiceIcon::Travel => [2, 3, 7, 2],
+        NpcServiceIcon::Hireling => [2, 7, 5, 5],
+    }
+}
+
+/// The built-in mark of an NPC that offers more than a talk.
+fn npc_badge(
+    batch: &mut SpriteBatch,
+    view: &TileView,
+    atlas: &AtlasImage,
+    service: NpcServiceIcon,
+    [x, y]: [f32; 2],
+    scale: f32,
+) -> Result<(), BatchError> {
+    let dot = 4.0 * scale;
+    for (row, bits) in service_rows(service).into_iter().enumerate() {
+        for column in (0..3).filter(|column| bits & (4_u8 >> *column) != 0) {
+            pixel(
+                batch,
+                view,
+                atlas,
+                [x + column as f32 * dot, y + row as f32 * dot],
+                [dot; 2],
+                PresentationColor::SkyBlue,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn npc_badges_distinguish_services() {
+    let badges = [
+        NpcServiceIcon::Travel,
+        NpcServiceIcon::Trade,
+        NpcServiceIcon::Hireling,
+    ]
+    .map(service_rows);
+    for (index, badge) in badges.iter().enumerate() {
+        assert!(!badges[..index].contains(badge));
+    }
+}
 
 /// OTClient Creature::setHealthPercent uses strict thresholds, including >3%.
 pub fn health_rgb(percent: u8) -> [u8; 3] {
@@ -90,7 +137,7 @@ const BUBBLE: [[f32; 4]; 10] = [
     [2., 8., 1., 1.],
 ];
 
-/// The server names no services, so every NPC has the mark of a talk.
+/// The mark of an NPC without a named service: it only talks.
 fn npc_mark(
     batch: &mut SpriteBatch,
     view: &TileView,
@@ -226,7 +273,12 @@ pub(super) fn draw(
             crate::scene::summon_icon(batch, atlas, icon(SUMMON_AT), rgb(color), scale)?;
         }
         if options.npc && entity.kind == EntityKind::Npc {
-            npc_mark(batch, view, atlas, options.npc_cell, icon(SKULL_AT), scale)?;
+            let service = entity.display_name.and_then(|name| name.npc_service);
+            if let Some(service) = service {
+                npc_badge(batch, view, atlas, service, icon(SKULL_AT), scale)?;
+            } else {
+                npc_mark(batch, view, atlas, options.npc_cell, icon(SKULL_AT), scale)?;
+            }
         }
         if options.own.map_or(tile == own, |own| own == entity.entity) {
             fixed.push(start..batch.len());

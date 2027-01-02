@@ -119,13 +119,34 @@ pub async fn execute(
         Vec::new()
     };
     let budget = read.budget;
-    let sources = format!(
-        "Points from promotion scrolls: {}, task board: {}, pilgrimage: {}, grade IV: {}",
+    let mut sources = format!(
+        "Points from promotion scrolls: {}, task board: {}, The Way of the Monk pilgrimage: {}, grade IV: {}",
         budget.promotion_scrolls,
         budget.task_board,
         budget.pilgrimage,
         budget.available.checked_sub(budget.unlock_points)?
     );
+    if let Some(native) = owner.active_generation.and_then(|g| g.native_gameplay()) {
+        use crate::content::ReferenceItemField::Known;
+        for (key, points) in budget.scroll_sources.into_iter().flatten() {
+            let Some(policy) = native
+                .item_index()
+                .and_then(|index| index.revision(key))
+                .and_then(|revision| native.item_policy(key, revision))
+            else {
+                continue;
+            };
+            let Known(presentation) = &policy.record().semantics.presentation else {
+                continue;
+            };
+            if let Known(name) = &presentation.name {
+                let detail = format!(", {name} +{points}");
+                if sources.len() + detail.len() <= 256 && !detail.chars().any(char::is_control) {
+                    sources.push_str(&detail);
+                }
+            }
+        }
+    }
     if draft_result.is_ok() {
         draft.push(sources.clone());
     }

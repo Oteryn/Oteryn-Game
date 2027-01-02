@@ -19,6 +19,8 @@ use item_rotate::UseDisposition as Reply;
 use oteryn_protocol_oteryn::{item_rotate, world_object};
 use sqlx::Row;
 
+pub mod switches;
+
 pub enum ChannelRotateTarget {
     Map(MapMutation),
     Instance {
@@ -147,7 +149,7 @@ impl DurabilityRoot {
                     }
                     let result = match target {
                         ChannelRotateTarget::Map(mutation) => {
-                            if !map_pair(native, &mutation) {
+                            if !map_pair(native, &mutation, command_type) {
                                 Reply::NothingToUse
                             } else if apply_map_in_transaction(
                                 &mut tx, fence, command, &intent, &scope, &mutation,
@@ -281,7 +283,11 @@ async fn channel_rotation_receipt(
     }))
 }
 
-fn map_pair(native: &NativeGameplayState, mutation: &MapMutation) -> bool {
+fn map_pair(native: &NativeGameplayState, mutation: &MapMutation, command_type: u32) -> bool {
+    if command_type == world_object::COMMAND_TYPE_USE_INTENT {
+        return mutation.decay.is_empty()
+            && switches::compatible(native, mutation.before, mutation.after);
+    }
     let Some(source) = native.item_policy_for_source_id(mutation.before) else {
         return false;
     };

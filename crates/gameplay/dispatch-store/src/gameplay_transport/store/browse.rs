@@ -171,6 +171,78 @@ pub(super) async fn execute(
     }
     Ok(page)
 }
+fn disabled_reason(
+    mode: StorePurchaseMode,
+    unlock: Option<&str>,
+    key: &str,
+    owned: &crate::durability::store::StoreBrowseUnlocks,
+) -> Option<&'static str> {
+    if mode != StorePurchaseMode::Enabled {
+        return Some("Purchases disabled after a backup restore.");
+    }
+    let unlocked = match unlock? {
+        catalogue::CHARM_EXPANSION_UNLOCK => owned.charm_expansion,
+        catalogue::PREY_EXPANSION_UNLOCK => owned.prey_expansion,
+        catalogue::PERMANENT_PREY_SLOT_UNLOCK => owned.permanent_prey_slot,
+        _ => owned.cosmetics.iter().any(|offer| offer == key),
+    };
+    unlocked.then_some("Unavailable: already unlocked.")
+}
+
+pub(super) async fn annotate(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
+    admitted: AdmittedSession,
+    page: &mut Page,
+) -> Result<(), RefusalDetail> {
+    let mode = owner.host.store_purchases();
+    let mut keys = Vec::new();
+    for product in &mut page.products {
+        let key = &product.offer.offer_key;
+        let catalogue = catalogue_for_key(key).ok_or(RefusalDetail::CatalogueUnavailable)?;
+        let offer = catalogue
+            .rules
+            .offer(key)
+            .ok_or(RefusalDetail::CatalogueUnavailable)?;
+        product.details = Some(details(catalogue, offer, page.total));
+        if offer.eligibility.reject_if_unlock_owned.is_some() {
+            keys.push(key.clone());
+        }
+    }
+    let owned = if mode == StorePurchaseMode::Enabled && !keys.is_empty() {
+        owner
+            .root
+            .store_browse_unlocks(
+                owner.character,
+                owner.holder,
+                admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?,
+                keys,
+            )
+            .await
+            .inspect_err(purchase_recovery::flag)
+            .map_err(|_| RefusalDetail::Unavailable)?
+    } else {
+        Default::default()
+    };
+    for product in &mut page.products {
+        let key = &product.offer.offer_key;
+        let offer = catalogue_for_key(key)
+            .and_then(|catalogue| catalogue.rules.offer(key))
+            .ok_or(RefusalDetail::CatalogueUnavailable)?;
+        if let Some(reason) = disabled_reason(
+            mode,
+            offer.eligibility.reject_if_unlock_owned.as_deref(),
+            key,
+            &owned,
+        ) && let Some(info) = &mut product.details
+        {
+            info.restrictions
+                .retain(|tag| tag != "Unavailable if already unlocked");
+            info.restrictions.insert(0, reason.into());
+        }
+    }
+    Ok(())
+}
+
 /// Read-only presentation of the same admitted grant and eligibility used by checkout.
 pub(super) fn details(
     catalogue: &RuntimeCatalogue,
