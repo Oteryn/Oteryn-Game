@@ -145,3 +145,104 @@ fn no_weather_falls_under_a_roof() -> Result<(), oteryn_renderer::BatchError> {
     assert_eq!(view.sky(), None);
     Ok(())
 }
+
+/// A street on floor 7 and a room of nine tiles in it, whose roof on floor 6 may be cut away.
+fn street_with_a_room(
+    own: i32,
+    first_visible_floor: i16,
+) -> Result<PlayView, oteryn_renderer::BatchError> {
+    use super::feature_0019_world_light::signed_map_event;
+    let oteryn_session::SessionEvent::WorldMapSnapshot(delta) = signed_map_event(7) else {
+        return Err(oteryn_renderer::BatchError::InvalidView);
+    };
+    let mut map = delta.value;
+    let sample = map.tiles[0].clone();
+    let tile = |x, y, floor| {
+        let mut tile = sample.clone();
+        tile.position = ActorPosition { x, y, floor };
+        tile
+    };
+    map.tiles = (193..=207)
+        .flat_map(|y| (own - 9..=own + 9).map(move |x| (x, y)))
+        .map(|(x, y)| tile(x, y, 7))
+        .collect();
+    map.tiles
+        .extend(ROOM.iter().map(|&(x, y)| tile(x, y, 6)));
+    map.header.origin.x = own;
+    map.header.first_visible_floor = first_visible_floor;
+    let mut view = PlayView::new(TileCoord::new(own, 200), 7, &[])?;
+    view.apply_pushed(&Pushed {
+        own: Some(map.header.origin),
+        map: Some(Box::new(map)),
+        world_weather: Some(WorldWeather::Active {
+            binding_token: [1; 32],
+            absolute_slot: 0,
+            kind: 3,
+            intensity: 3,
+        }),
+        ..Pushed::default()
+    })?;
+    Ok(view)
+}
+
+const ROOM: [(i32, i32); 9] = [
+    (102, 199),
+    (103, 199),
+    (104, 199),
+    (102, 200),
+    (103, 200),
+    (104, 200),
+    (102, 201),
+    (103, 201),
+    (104, 201),
+];
+
+fn sheltered(view: &PlayView, margin: i32) -> Vec<(i32, i32)> {
+    (view.scene().sheltered_tiles(margin).iter())
+        .map(|tile| (tile.x, tile.y))
+        .collect()
+}
+
+#[test]
+fn the_room_beside_the_player_stays_dry_and_the_street_gets_the_rain()
+-> Result<(), oteryn_renderer::BatchError> {
+    // The player looks in through the door: the roof is cut away.
+    let view = street_with_a_room(101, 7)?;
+    assert!(!view.scene().has_roof());
+    assert_eq!(view.sky(), Some((Sky::Rain, 3)));
+    assert_eq!(sheltered(&view, 0), ROOM);
+    Ok(())
+}
+
+#[test]
+fn the_rain_stays_outside_while_the_player_is_in_the_room()
+-> Result<(), oteryn_renderer::BatchError> {
+    let view = street_with_a_room(103, 7)?;
+    // The sky goes on over the street in sight.
+    assert_eq!(view.sky(), Some((Sky::Rain, 3)));
+    assert_eq!(sheltered(&view, 0), ROOM);
+    Ok(())
+}
+
+#[test]
+fn the_rain_falls_on_a_roof_that_is_drawn() -> Result<(), oteryn_renderer::BatchError> {
+    // The roof is drawn one tile north west of the room, whose last row and column show.
+    let view = street_with_a_room(98, 0)?;
+    assert_eq!(
+        sheltered(&view, 0),
+        [(104, 199), (104, 200), (102, 201), (103, 201), (104, 201)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_room_at_the_edge_is_known_before_it_slides_into_the_view()
+-> Result<(), oteryn_renderer::BatchError> {
+    let view = street_with_a_room(111, 7)?;
+    assert_eq!(
+        sheltered(&view, 0),
+        [(104, 199), (104, 200), (104, 201)]
+    );
+    assert_eq!(sheltered(&view, 1).len(), 6);
+    Ok(())
+}

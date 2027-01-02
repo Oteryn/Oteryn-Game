@@ -1,6 +1,10 @@
 use super::*;
 use crate::play::{PlayView, Pushed, play_channel};
-use oteryn_session::{ActorPosition, world_weather::WorldWeather};
+use oteryn_session::{
+    ActorPosition,
+    world_map::{MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot},
+    world_weather::WorldWeather,
+};
 use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -41,6 +45,50 @@ fn the_weather_stays_in_the_world_while_the_player_walks() -> TestResult {
 }
 
 #[test]
+fn the_tiles_under_a_roof_stay_dry_while_the_picture_slides() -> TestResult {
+    let room = [TileCoord::new(303, 199), TileCoord::new(304, 199)];
+    for tile_px in [32, 64] {
+        let view = TileView::new(TileCoord::new(293, 195), tile_px, 15, 11)?;
+        let center = (300, 200, 7);
+        let bits = dry(&view, &room);
+        let side = tile_px as f32;
+        for camera in [[0., 0.], [-side / 2., 0.], [side * 0.75, -side * 1.5]] {
+            for (x, y) in (291..310).flat_map(|x| (193..208).map(move |y| (x, y))) {
+                // The middle of the tile on the screen, and back as the shader does it.
+                let screen = Vec2::from(view.tile_to_screen(TileCoord::new(x, y)))
+                    + Vec2::from(camera)
+                    + Vec2::splat(side / 2.);
+                let at = corner(&view, center, camera) + screen / side;
+                let bit = (at.floor() - roof_corner(&view, center)).as_uvec2();
+                let row = bits[bit.y as usize / 4][bit.y as usize % 4];
+                assert_eq!(
+                    (row >> bit.x) & 1 == 1,
+                    room.contains(&TileCoord::new(x, y)),
+                    "{x}, {y} with {camera:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A tile with one item of the builtin look.
+fn ground(x: i32, y: i32, floor: i16) -> MapTile {
+    MapTile {
+        position: ActorPosition { x, y, floor },
+        items: vec![MapItem {
+            definition: MapDefinition::Item(std::num::NonZeroU32::MIN),
+            count: 1,
+            sub_type: 0,
+            origin: MapOrigin::DisplayOnly,
+            appearance_id: 0,
+        }],
+        more: false,
+        ground_speed: 0,
+    }
+}
+
+#[test]
 fn the_weather_lies_on_the_picture_until_the_player_turns_it_off() -> TestResult {
     let (link, _commands, _events) = play_channel();
     link.use_shared_frontend();
@@ -58,6 +106,26 @@ fn the_weather_lies_on_the_picture_until_the_player_turns_it_off() -> TestResult
             kind: 5,
             intensity: 3,
         }),
+        // The player on a street beside a room, whose roof is cut away.
+        map: Some(Box::new(WorldMapViewSnapshot {
+            header: MapViewHeader {
+                content_generation: [1; 32],
+                bundle_digest: [2; 32],
+                reset_epoch: 1,
+                origin: ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+                first_visible_floor: 7,
+            },
+            tiles: vec![
+                ground(100, 100, 7),
+                ground(101, 100, 7),
+                ground(102, 100, 7),
+                ground(102, 100, 6),
+            ],
+        })),
         ..Pushed::default()
     })?;
     let mut host = HostOwner::new(None)?;
@@ -91,6 +159,10 @@ fn the_weather_lies_on_the_picture_until_the_player_turns_it_off() -> TestResult
         .look;
     assert_eq!((look.state.x, look.state.y), (number(Sky::Fog), 0.5));
     assert_eq!((look.place.z, look.place.w), (15., 11.));
+    // The view starts at 93, 95 and the bits two tiles before it: only 102, 100 is dry.
+    assert_eq!((look.roofs.x, look.roofs.y), (91., 93.));
+    let only = UVec4::new(0, 0, 0, 1 << 11);
+    assert_eq!(look.dry, [UVec4::ZERO, only, UVec4::ZERO, UVec4::ZERO]);
 
     {
         let mut host = world.non_send_mut::<HostOwner>();
