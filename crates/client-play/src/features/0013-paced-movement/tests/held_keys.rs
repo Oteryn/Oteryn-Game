@@ -288,6 +288,61 @@ fn a_key_released_during_a_step_sends_no_further_step() -> TestResult {
     Ok(())
 }
 
+/// The answer of a step comes when the next one is long due, and the step took longer than the
+/// forecast. The player waits on the new tile, is not drawn back, and the held key walks on.
+#[test]
+fn a_late_answer_keeps_the_player_in_place_and_the_held_key_walking() -> TestResult {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    use std::time::Duration;
+    let next = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<_>, link: &PlayLink| {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| link.fixture_step_command(command))
+    };
+    for wait in [40, 1_500] {
+        let (link, mut commands, outbox) = crate::play::play_channel();
+        let mut view = standing([40; 8], &[])?;
+        let pressed = [NormalizedInputEvent::Key {
+            code: KeyCode::ARROW_RIGHT,
+            modifiers: Modifiers::NONE,
+            state: ButtonState::Pressed,
+            repeat: false,
+        }];
+        view.observe_arrow_releases(&pressed);
+        view.walk_input(&link, &pressed);
+        view.tick(&link).map_err(|_| "tick")?;
+        assert_eq!(next(&mut commands, &link), Some(StepDir::East));
+        let started = view.walk_started().ok_or("the step is not predicted")?;
+
+        // Longer than the delay after which a held key repeats.
+        std::thread::sleep(Duration::from_millis(600));
+        view.tick(&link).map_err(|_| "tick")?;
+        assert_eq!(next(&mut commands, &link), None, "one step at a time");
+        assert_eq!(view.own(), TileCoord::new(101, 200));
+        assert_eq!(view.camera_offset(Instant::now()), None);
+
+        let mut moved = moved_to(101, 200, 7);
+        moved.step_wait_ms = wait;
+        outbox.stepped(moved);
+        view.tick(&link).map_err(|_| "tick")?;
+        assert_eq!(view.own(), TileCoord::new(101, 200));
+        assert_eq!(view.walk_started(), Some(started));
+        assert_eq!(
+            view.camera_offset(started + Duration::from_millis(600)),
+            None,
+            "the player is drawn back"
+        );
+
+        let mut step = next(&mut commands, &link);
+        if step.is_none() {
+            std::thread::sleep(Duration::from_millis(1_000));
+            view.tick(&link).map_err(|_| "tick")?;
+            step = next(&mut commands, &link);
+        }
+        assert_eq!(step, Some(StepDir::East), "the held key was lost");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_joystick_released_during_a_step_sends_no_further_step() -> TestResult {
     use crate::play::feature_0233_touch_controls::state::{Layout, Phase};

@@ -3,6 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
+use oteryn_client_runtime::chat::{ChatIntent, ChatSpeechMode};
 use oteryn_client_ui::chat::{Mode, request};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
@@ -156,9 +157,20 @@ fn enqueue_message(
     } else {
         request(&mut mailbox.chat, mode, recipient)
     };
-    let Some(intent) = intent else {
+    let Some(mut intent) = intent else {
         return false;
     };
+    if let ChatIntent::Say {
+        mode: ChatSpeechMode::Say,
+        text,
+    } = &mut intent
+        && let Some(own) =
+            super::super::feature_local_spell_action_bar::protocol::kicked_without_name(
+                mailbox, text,
+            )
+    {
+        *text = format!("alana sio \"{own}\"");
+    }
     let command = match completion {
         Some(completion) => PlayCommand::ChatComposer(intent, completion.clone()),
         None => PlayCommand::ChatPublic(intent),

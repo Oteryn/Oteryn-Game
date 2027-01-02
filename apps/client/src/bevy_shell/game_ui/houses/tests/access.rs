@@ -189,6 +189,52 @@ fn a_player_is_put_on_the_list_by_name() -> TestResult {
     })
 }
 
+/// The list shows names. A name in another case is the same player, and a deleted character,
+/// which the server lists without a name, leaves the list: the server would refuse either.
+#[test]
+fn a_list_of_names_is_saved_without_repeated_and_deleted_characters() -> TestResult {
+    scenario(|| {
+        let mut live = thais(SIZES[0], &[rented(VILLAGE_1, true)])?;
+        choose(&mut live, "Fibula Village 1")?;
+        press(&mut live, Act::Lists)?;
+        let id = asked(&mut live, VILLAGE_1, HouseAclSelector::Guest)?;
+        let snapshot = encode_house_acl_snapshot(&HouseAclSnapshot {
+            member_names: vec!["Ada Lovelace".into(), String::new()],
+            revision: 4,
+            members: vec![GUEST, FRIEND],
+            guild_selectors: Some(vec!["@Explorers".into()]),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.reply(id, CommandStatus::Accepted, &snapshot)?;
+        holds(&mut live, "@Explorers")?;
+        live.reads("Players on this list: 1", window)?;
+        live.reads("Character names, one per line", window)?;
+        let shown = named(&mut live.client.app, MEMBERS)
+            .and_then(|field| live.client.app.world().get::<EditableText>(field))
+            .map(|field| field.value().to_string());
+        assert_eq!(shown.as_deref(), Some("Ada Lovelace"));
+        typed(
+            &mut live,
+            MEMBERS,
+            "ada lovelace\nSir Bubble\nsir bubble\nAda Lovelace",
+        )?;
+        press(&mut live, Act::Submit)?;
+        let (_, payload) = live.request(COMMAND_TYPE_HOUSE_INTENT)?;
+        let intent =
+            decode_house_intent_selected(&payload, true).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            intent.action,
+            HouseAction::Acl {
+                names: vec!["Sir Bubble".into()],
+                subowners: false,
+                revision: 4,
+                members: vec![GUEST],
+            }
+        );
+        Ok(())
+    })
+}
+
 /// The two texts of a list go out together or not at all.
 #[test]
 fn a_wrong_guild_line_holds_the_players_of_the_list_back_too() -> TestResult {
