@@ -285,7 +285,7 @@ fn project(
                 vitals.max_mana,
                 1.,
                 0.,
-                Color::srgb_u8(0, 0, 255),
+                Color::srgb_u8(63, 146, 234),
             ),
             // The mana shield is a second arc inside the mana arc while it holds.
             (
@@ -296,7 +296,7 @@ fn project(
                 *shield_seen,
                 1.,
                 stroke * 1.25,
-                Color::srgb_u8(130, 90, 220),
+                Color::srgb_u8(127, 0, 169),
             ),
             (
                 false,

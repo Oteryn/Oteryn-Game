@@ -15,7 +15,7 @@ pub(super) fn project(play: &PlayView, frames: &[Option<Vec<crate::map::Draw>>],
         }
         let floor = match cue.kind {
             PresentationEventKind::MagicEffect { position, .. } => position.floor,
-            PresentationEventKind::Missile { from, to, .. } if from.floor == to.floor => from.floor,
+            PresentationEventKind::Missile { from, .. } => from.floor,
             _ => continue,
         };
         let own = floor == play.floor;

@@ -27,20 +27,20 @@ fn image(app: &mut App) -> Option<Entity> {
 }
 
 #[test]
-fn the_rose_pans_five_tiles_and_its_centre_returns_to_the_player_and_the_floor() -> ClientResult {
+fn the_rose_pans_one_tile_and_its_centre_returns_to_the_player_and_the_floor() -> ClientResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |_, _| Ok(()))?;
             assert_eq!(shown(&client)?, PLAYER);
             for (point, x, y) in [
-                ("Rose N", 0, -5),
-                ("Rose NE", 5, -5),
-                ("Rose E", 5, 0),
-                ("Rose SE", 5, 5),
-                ("Rose S", 0, 5),
-                ("Rose SW", -5, 5),
-                ("Rose W", -5, 0),
-                ("Rose NW", -5, -5),
+                ("Rose N", 0, -1),
+                ("Rose NE", 1, -1),
+                ("Rose E", 1, 0),
+                ("Rose SE", 1, 1),
+                ("Rose S", 0, 1),
+                ("Rose SW", -1, 1),
+                ("Rose W", -1, 0),
+                ("Rose NW", -1, -1),
             ] {
                 press(&mut client, point)?;
                 assert_eq!(
@@ -74,7 +74,7 @@ fn label(app: &mut App) -> Option<Entity> {
         .find(|child| world.get::<EditableText>(*child).is_some())
 }
 
-/// Shows the tile five to the east and one floor down, and right-clicks it.
+/// Shows the next tile to the east and one floor down, and right-clicks it.
 fn open_mark(client: &mut Client, entry: &str) -> ClientResult {
     press(client, "Rose E")?;
     press(client, "minimap-floor-down")?;
@@ -120,7 +120,7 @@ fn a_mark_stays_on_the_clicked_tile_after_a_restart() -> ClientResult {
         // Tibia numbers the icons from zero; the skull is the thirteenth.
         assert_eq!(
             marks,
-            [(PLAYER.0 + 5, PLAYER.1, PLAYER.2 + 1, "cave".to_owned(), 12)]
+            [(PLAYER.0 + 1, PLAYER.1, PLAYER.2 + 1, "cave".to_owned(), 12)]
         );
         open_mark(&mut client, "Edit mark")?;
         let field = label(&mut client.app).ok_or("the text of the mark")?;

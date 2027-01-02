@@ -357,6 +357,8 @@ pub struct VisualCue {
     pub received: std::time::Instant,
     /// How long after its receipt a repeated effect stays out of sight.
     pub hidden: std::time::Duration,
+    /// How far below its tile a number starts, to keep clear of the one before it.
+    pub drop: f32,
 }
 
 /// The spells said lately, for the text over the casters.

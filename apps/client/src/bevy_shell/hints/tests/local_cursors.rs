@@ -103,7 +103,7 @@ fn a_missing_or_wrong_cursor_keeps_the_drawn_one() -> TestResult {
 }
 
 #[test]
-fn only_a_near_npc_offers_a_talk_where_a_left_click_greets_it() -> TestResult {
+fn an_npc_has_the_talk_cursor_in_every_scheme_at_every_distance() -> TestResult {
     let (link, _commands, _outbox) = play_channel();
     let own = oteryn_renderer::TileCoord::new(100, 100);
     let npc = |x| oteryn_session::WorldSpatialEntity {
@@ -128,11 +128,10 @@ fn only_a_near_npc_offers_a_talk_where_a_left_click_greets_it() -> TestResult {
     for (x, scheme, action) in [
         (102, MouseScheme::LeftSmart, Some(PointerAction::Talk)),
         (102, MouseScheme::Regular, Some(PointerAction::Talk)),
-        (102, MouseScheme::Classic, None),
-        // The server talks up to four tiles away.
-        (104, MouseScheme::LeftSmart, Some(PointerAction::Talk)),
-        (105, MouseScheme::LeftSmart, None),
-        (105, MouseScheme::Regular, None),
+        (102, MouseScheme::Classic, Some(PointerAction::Talk)),
+        (105, MouseScheme::LeftSmart, Some(PointerAction::Talk)),
+        (105, MouseScheme::Regular, Some(PointerAction::Talk)),
+        (105, MouseScheme::Classic, Some(PointerAction::Talk)),
     ] {
         let view = PlayView::new(own, 0, &[])?.with_entities(vec![npc(x)])?;
         let tile = oteryn_renderer::TileCoord::new(x, 100);

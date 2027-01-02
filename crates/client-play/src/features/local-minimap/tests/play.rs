@@ -145,7 +145,7 @@ fn mini(play: &PlayView) -> Vec<oteryn_renderer::QuadInstance> {
 }
 
 #[test]
-fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(), BatchError> {
+fn minimap_projects_live_tiles_without_creatures_floor_changes_and_reset() -> Result<(), BatchError> {
     let mut play = minimap_view()?;
     assert!(mini(&play).is_empty());
     let mut map = snapshot(101);
@@ -189,35 +189,17 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
         entities: Some(vec![creature, off_floor]),
         ..Pushed::default()
     })?;
-    let projected = mini(&play);
-    assert_eq!(projected.len(), base.len() + 1);
-    assert!(projected.iter().any(|q| {
-        q.position == [68.0, 56.0]
-            && q.uv
-                == play
-                    .scene()
-                    .atlas()
-                    .uv_rect(crate::map::MARKER_CELL)
-                    .unwrap_or_default()
-    }));
+    // As in OTClient, the map shows no creatures.
+    assert_eq!(mini(&play).len(), base.len());
     play.apply(&moved_to(101, 200, 7))?;
-    assert!(mini(&play).iter().any(|q| {
-        q.position == [64.0, 56.0]
-            && q.uv
-                == play
-                    .scene()
-                    .atlas()
-                    .uv_rect(crate::map::MARKER_CELL)
-                    .unwrap_or_default()
-    }));
     take_stairs(&mut play, 101, 200, 6)?;
-    assert_eq!(mini(&play).len(), 31 * 29 + 3); // Above-floor creature, no surface terrain.
+    assert_eq!(mini(&play).len(), 31 * 29 + 2); // The cross alone, no surface terrain.
     play.apply(&moved_to(101, 200, 7))?;
-    assert_eq!(mini(&play).len(), 31 * 29 + 4); // The creature and remembered terrain remain.
+    assert_eq!(mini(&play).len(), 31 * 29 + 3); // The remembered terrain remains.
     let mut empty = map;
     empty.tiles.clear();
     play.set_live_map(&empty)?;
-    assert_eq!(mini(&play).len(), 31 * 29 + 3); // The player and creature remain.
+    assert_eq!(mini(&play).len(), 31 * 29 + 2); // The cross remains.
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 use crate::play::feature_local_minimap::state::{Marker, SharedMinimap};
 use crate::scene::Scene;
 use oteryn_client_ui::minimap::{COLUMNS, HEIGHT, ROWS, TILE_PX, WIDTH, tile_px, view};
-use oteryn_renderer::world::{BLACK_CELL, MARKER_CELL, PALETTE_CELL};
+use oteryn_renderer::world::{BLACK_CELL, PALETTE_CELL};
 use oteryn_renderer::{BatchError, QuadInstance, TileCoord};
 
 impl Scene {
@@ -108,22 +108,6 @@ impl Scene {
                     position: at.map(|at| at as f32),
                     size: [TILE_PX as f32; 2],
                     uv: memory_uv(atlas, [5, 4, 0]),
-                })?;
-            }
-        }
-        if floor == self.minimap_floor && map.zoom <= 1 {
-            let creatures: std::collections::BTreeSet<_> = self
-                .visible
-                .iter()
-                .filter(|entity| entity.entity.is_some())
-                .map(|entity| (entity.tile.x, entity.tile.y))
-                .filter(|&(x, y)| map.whole_icon(x, y).is_some())
-                .collect();
-            for (x, y) in creatures {
-                self.sprites.push_quad(QuadInstance {
-                    position: map.pixel(x, y).map(|at| at as f32),
-                    size: [tile_px(map.zoom) as f32; 2],
-                    uv: atlas.uv_rect(MARKER_CELL)?,
                 })?;
             }
         }

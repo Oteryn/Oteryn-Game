@@ -56,6 +56,20 @@ mod tests {
     }
 
     #[test]
+    fn only_an_outfit_without_a_standing_animation_runs_by_the_clock()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let animate_always = [0xe8, 0x01, 1];
+        let mut message = shifted(0, 0);
+        assert!(!clocked(&message));
+        message.flags = Some(FlagsMsg::decode(&animate_always[..])?);
+        assert!(clocked(&message));
+        let info = message.frame_group[0].sprite_info.as_mut();
+        info.ok_or("sprite info")?.animation = Some(AnimationMsg::default());
+        assert!(!clocked(&message));
+        Ok(())
+    }
+
+    #[test]
     fn odd_fixed_and_mean_phase_durations_keep_their_remainders() -> Result<(), &'static str> {
         for (low, high, expected) in [(75, 75, 75), (75, 77, 76), (u32::MAX, u32::MAX, 10_000)] {
             let mut message = shifted(0, 0);

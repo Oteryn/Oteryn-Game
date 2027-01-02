@@ -149,6 +149,34 @@ fn a_split_hit_draws_its_second_amount_one_line_above_in_its_own_colour() -> Tes
 }
 
 #[test]
+fn a_number_over_a_fresh_one_starts_below_it() -> TestResult {
+    let now = Instant::now();
+    let top = |quads: &[QuadInstance]| {
+        quads
+            .iter()
+            .map(|quad| quad.position[1])
+            .fold(f32::MAX, f32::min)
+    };
+    // The first number rises 48 px in its second: 5 px after 100 ms, 14 px after 300 ms.
+    for (after, gap) in [(0, 12.), (100, 12.), (300, 14.)] {
+        let (_fixture, mut view, base) = number_view()?;
+        let later = now + Duration::from_millis(after);
+        view.receive_presentation(&[damage((70, Red), None)], now);
+        view.receive_presentation(&[damage((70, Blue), None)], later);
+        view.project_presentation(later)?;
+        let quads = painted(&view, &view.scene().sprites().instances()[base..]);
+        let (first, second) = quads.split_at(quads.len() / 2);
+        assert!(
+            (top(second) - top(first) - gap).abs() <= 1.,
+            "{after} ms: {} and {}",
+            top(first),
+            top(second)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn numbers_have_the_chosen_size() -> TestResult {
     let now = Instant::now();
     let mut heights = Vec::new();

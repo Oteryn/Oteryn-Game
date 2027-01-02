@@ -24,6 +24,19 @@ pub(super) fn frame(age: Duration) -> ([f32; 2], u8) {
 }
 
 
+/// `Map::addAnimatedText`: a number over one that has not yet risen by a line starts below it, at
+/// most one line down.
+pub(super) fn drop(cues: &[VisualCue], kind: PresentationEventKind, now: Instant) -> f32 {
+    let PresentationEventKind::ValueText { position, .. } = kind else { return 0.; };
+    let before = cues.iter().rev().find(|cue| {
+        alive(cue, now) && matches!(cue.kind, PresentationEventKind::ValueText { position: at, .. } if at == position)
+    });
+    before.map_or(0., |cue| {
+        let risen = now.saturating_duration_since(cue.received).as_secs_f32() / LIFETIME.as_secs_f32() * RISE;
+        (cue.drop + (12. - risen).max(0.)).min(12.)
+    })
+}
+
 pub(super) fn merge(cues: &mut [VisualCue], kind: PresentationEventKind, now: Instant, strike: Option<[f32; 2]>) -> bool {
     let PresentationEventKind::ValueText { position, primary, secondary, perfect_shot, .. } = kind else { return false; };
     for cue in cues.iter_mut().rev() {

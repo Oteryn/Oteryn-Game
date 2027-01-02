@@ -376,14 +376,14 @@ fn navigation_controls(
     // The reset target sits behind the directional buttons where they overlap.
     for (name, action) in [
         ("Rose centre", Nav::Centre),
-        ("Rose N", Nav::Pan(0, -5)),
-        ("Rose NE", Nav::Pan(5, -5)),
-        ("Rose E", Nav::Pan(5, 0)),
-        ("Rose SE", Nav::Pan(5, 5)),
-        ("Rose S", Nav::Pan(0, 5)),
-        ("Rose SW", Nav::Pan(-5, 5)),
-        ("Rose W", Nav::Pan(-5, 0)),
-        ("Rose NW", Nav::Pan(-5, -5)),
+        ("Rose N", Nav::Pan(0, -1)),
+        ("Rose NE", Nav::Pan(1, -1)),
+        ("Rose E", Nav::Pan(1, 0)),
+        ("Rose SE", Nav::Pan(1, 1)),
+        ("Rose S", Nav::Pan(0, 1)),
+        ("Rose SW", Nav::Pan(-1, 1)),
+        ("Rose W", Nav::Pan(-1, 0)),
+        ("Rose NW", Nav::Pan(-1, -1)),
     ] {
         let point = commands
             .spawn((

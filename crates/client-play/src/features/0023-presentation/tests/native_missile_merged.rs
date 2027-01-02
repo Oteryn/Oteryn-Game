@@ -78,6 +78,34 @@ fn srx3_native_missile_animates_and_culls_other_floors() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn a_missile_to_another_floor_flies_over_the_floor_it_starts_on()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
+    let baseline = view.scene().sprites().instances().len();
+    let now = std::time::Instant::now();
+    view.receive_presentation(
+        &[PresentationEventKind::Missile {
+            from: oteryn_session::ActorPosition {
+                x: 0,
+                y: 0,
+                floor: 0,
+            },
+            to: oteryn_session::ActorPosition {
+                x: 2,
+                y: 0,
+                floor: 1,
+            },
+            missile_id: 31,
+            source: PresentationSource::Creatures,
+        }],
+        now,
+    );
+    view.project_presentation(now)?;
+    assert!(view.scene().sprites().instances().len() > baseline);
+    Ok(())
+}
+
+#[test]
 fn srx3_native_missile_crosses_real_session_into_play_scene()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     type Error = Box<dyn std::error::Error + Send + Sync>;

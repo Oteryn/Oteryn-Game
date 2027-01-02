@@ -44,6 +44,12 @@ impl AppearanceIndex {
             }
             Ok(converted)
         };
+        let clocked_outfits = message
+            .outfit
+            .iter()
+            .filter(|entry| clocked(entry))
+            .filter_map(|entry| entry.id)
+            .collect();
         let moving_outfits = message
             .outfit
             .iter()
@@ -54,6 +60,7 @@ impl AppearanceIndex {
             .collect();
         Ok(Self {
             moving_outfits,
+            clocked_outfits,
             objects: convert_all(message.object, Some((name, extra.object)))?,
             outfits: convert_all(message.outfit, None)?,
             effects: convert_all(message.effect, None)?,
@@ -91,10 +98,16 @@ impl AppearanceIndex {
         self.outfits.get(&look_type)
     }
 
+    /// Whether the walking frames of this outfit run by the clock, also while it stands.
+    #[must_use]
+    pub fn outfit_clocked(&self, look_type: u32) -> bool {
+        self.clocked_outfits.contains(&look_type)
+    }
+
     /// Walking frame group when present; single-group outfits retain their existing frames.
     #[must_use]
     pub fn outfit_preview(&self, look_type: u32, moving: bool) -> Option<&Appearance> {
-        if moving {
+        if moving || self.outfit_clocked(look_type) {
             self.moving_outfits
                 .get(&look_type)
                 .or_else(|| self.outfit(look_type))

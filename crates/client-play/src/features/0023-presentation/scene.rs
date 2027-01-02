@@ -21,9 +21,9 @@ impl Scene {
             PresentationEventKind::MagicEffect { position, .. } => {
                 position.floor == floor || self.world.draw_floors().contains(&position.floor)
             }
-            PresentationEventKind::Missile { from, to, .. } => {
-                from.floor == to.floor
-                    && (from.floor == floor || self.world.draw_floors().contains(&from.floor))
+            // A missile to another floor flies over the floor it starts on.
+            PresentationEventKind::Missile { from, .. } => {
+                from.floor == floor || self.world.draw_floors().contains(&from.floor)
             }
             _ => false,
         };

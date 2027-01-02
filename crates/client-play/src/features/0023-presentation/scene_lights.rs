@@ -12,7 +12,7 @@ impl Scene {
         cues.filter_map(|cue| {
             let source_floor = match cue.kind {
                 PresentationEventKind::MagicEffect { position, .. } => position.floor,
-                PresentationEventKind::Missile { from, to, .. } if from.floor == to.floor => from.floor,
+                PresentationEventKind::Missile { from, .. } => from.floor,
                 _ => return None,
             };
             let relative = source_floor.saturating_sub(floor);

@@ -133,6 +133,8 @@ struct FlagsMsg {
     height: Option<HeightMsg>,
     #[prost(bool, optional, tag = "28")]
     lying_object: Option<bool>,
+    #[prost(bool, optional, tag = "29")]
+    animate_always: Option<bool>,
     #[prost(bool, optional, tag = "33")]
     ignore_look: Option<bool>,
     #[prost(bool, optional, tag = "39")]
@@ -328,6 +330,8 @@ pub struct AppearanceIndex {
     objects: HashMap<u32, Appearance>,
     outfits: HashMap<u32, Appearance>,
     moving_outfits: HashMap<u32, Appearance>,
+    /// Outfits whose walking frames run by the clock, standing and walking alike.
+    clocked_outfits: std::collections::HashSet<u32>,
     effects: HashMap<u32, Appearance>,
     missiles: HashMap<u32, Appearance>,
 }
@@ -397,6 +401,20 @@ fn convert_movement(id: u32, object: &AppearanceMsg) -> Option<Appearance> {
             flags: object.flags.clone(),
         },
     )
+}
+
+/// `Creature::getCurrentAnimationPhase`: the flag counts while the standing group has no
+/// animation of its own.
+fn clocked(object: &AppearanceMsg) -> bool {
+    let animated = |group: &FrameGroupMsg| {
+        let info = group.sprite_info.as_ref();
+        info.is_some_and(|info| info.animation.is_some())
+    };
+    object.flags.as_ref().and_then(|flags| flags.animate_always) == Some(true)
+        && object
+            .frame_group
+            .first()
+            .is_some_and(|group| !animated(group))
 }
 
 fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {

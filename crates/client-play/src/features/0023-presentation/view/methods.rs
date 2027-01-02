@@ -23,7 +23,8 @@ impl PlayView {
                 continue;
             };
             if !numbers::merge(&mut self.visuals, kind, now, strike) {
-                self.visuals.push(VisualCue { kind, received: now, hidden, strike: strike.map(|axis| (now, axis)) });
+                let drop = numbers::drop(&self.visuals, kind, now);
+                self.visuals.push(VisualCue { kind, received: now, hidden, drop, strike: strike.map(|axis| (now, axis)) });
             }
         }
         let excess = self.visuals.len().saturating_sub(MAX_VISUAL_CUES);
@@ -231,7 +232,6 @@ impl PlayView {
         draw_tutorial(batch, view, atlas, &self.tutorial_overlay, now)?;
         crate::play::feature_0233_touch_controls::view::draw(batch, view, atlas, &self.touch)?;
         fixed.push(fixed_start..batch.len());
-        let mut lines = std::collections::BTreeMap::new();
         for index in order {
             let Some(cue) = self.visuals.get(index) else { continue; };
             if !game_window.visible(&cue.kind) { continue; }
@@ -263,9 +263,7 @@ impl PlayView {
                     let center = x + dx;
                     let scale = f32::from(value_scale) / 100.;
                     let row = 12.0 * scale;
-                    let line = lines.entry((position.x, position.y)).or_insert(0_u32);
-                    let top = y + dy - row * *line as f32;
-                    *line += 1 + u32::from(secondary.is_some()) + u32::from(perfect_shot);
+                    let top = y + dy + (cue.drop * scale).round();
                     let start = batch.len();
                     for (place, line) in text.iter().enumerate() {
                         centred(batch, atlas, line, [center, top - row * place as f32, scale])?;

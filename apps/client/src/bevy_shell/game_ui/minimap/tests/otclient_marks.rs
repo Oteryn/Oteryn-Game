@@ -60,7 +60,7 @@ fn the_minimap_returns_to_the_player_with_the_next_step_unless_it_is_dragged() -
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         client.click("Rose E", |app| named(app, "Rose E"))?;
         client.click("floor down", |app| named(app, "minimap-floor-down"))?;
-        assert_eq!(shown(&client)?, (105, 100, 8));
+        assert_eq!(shown(&client)?, (101, 100, 8));
         step(&mut client, 1, 101)?;
         assert_eq!(shown(&client)?, (101, 100, 7));
 

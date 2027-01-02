@@ -482,8 +482,8 @@ pub enum PointerAction {
 }
 
 impl PlayView {
-    /// The action of a plain left click on `tile`, in the order in which `loot_click`,
-    /// `direct_click` and `click` decide it. `None` when the click has no single known action.
+    /// What the pointer shows over `tile`. As in `MapView::updateMouseCursor`, a monster, an NPC,
+    /// an item and the ground have their cursor in every mouse scheme and at every distance.
     #[cfg(bevy_shell)]
     pub fn pointer_action(
         &self,
@@ -505,29 +505,25 @@ impl PlayView {
         }
         let smart = scheme == crate::play::MouseScheme::LeftSmart;
         if self.npc_at(tile).is_some() {
-            let own = self.own();
-            let near = own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) <= TALK_RANGE;
-            let talks = scheme != crate::play::MouseScheme::Classic;
-            return (talks && near).then_some(PointerAction::Talk);
+            return Some(PointerAction::Talk);
         }
         if let Some((target, _)) = self.attack_target(tile, link) {
             // The other schemes only select a player with this click.
             let creature = self.entities.iter().any(|entity| {
                 entity.entity == target && entity.kind == oteryn_session::EntityKind::Creature
             });
-            return (smart || creature).then_some(PointerAction::Attack);
-        }
-        if !smart {
-            return None;
+            if creature || smart {
+                return Some(PointerAction::Attack);
+            }
         }
         let item = self.scene.item_target_at(tile)?;
         match self.scene.smart_item_action(self.ground_appearance(item)) {
             Some(Action::Open) => Some(PointerAction::Open),
             Some(Action::Use | Action::UseWith) => Some(PointerAction::Use),
-            Some(Action::Look) => Some(PointerAction::Look),
+            Some(Action::Look) => smart.then_some(PointerAction::Look),
             Some(_) => None,
             // The click picks it up.
-            None if self.scene.item_pickupable(self.ground_appearance(item)) => None,
+            None if smart && self.scene.item_pickupable(self.ground_appearance(item)) => None,
             None => (tile != self.own()).then_some(PointerAction::Walk),
         }
     }

@@ -309,16 +309,14 @@ impl PresentationCache {
         let moving = foot.is_some();
         let (phase, mount_phase) = self.assets.as_ref().map_or((0, 0), |assets| {
             let assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
-            (
+            let phase = |look_type| {
+                let foot = foot.filter(|_| !assets.index.outfit_clocked(look_type));
                 assets
                     .index
-                    .outfit_preview(*look_type, moving)
-                    .map_or(0, |a| outfit_phase(a.phases, &a.phase_ms, elapsed_ms, foot)),
-                assets
-                    .index
-                    .outfit_preview(mount, moving)
-                    .map_or(0, |a| outfit_phase(a.phases, &a.phase_ms, elapsed_ms, foot)),
-            )
+                    .outfit_preview(look_type, moving)
+                    .map_or(0, |a| outfit_phase(a.phases, &a.phase_ms, elapsed_ms, foot))
+            };
+            (phase(*look_type), phase(mount))
         });
         let style = (*look_type, direction, *colours, *addons, mount);
         let key = (style, (phase, mount_phase, moving));

@@ -59,7 +59,7 @@ fn pixel(app: &App, at: [i32; 2]) -> Result<[u8; 4], Box<dyn std::error::Error>>
 fn both_arcs_are_quarters_of_one_circle_twenty_pixels_wide() -> TestResult {
     let app = shown(full(), |_| ())?;
     // Three quarters of the full alpha, the middle line 166 pixels from the player.
-    assert_eq!(pixel(&app, [166, 0])?, [0, 0, 255, 191]);
+    assert_eq!(pixel(&app, [166, 0])?, [63, 146, 234, 191]);
     assert_eq!(pixel(&app, [-167, 0])?, [0, 188, 0, 191]);
     // Past the edge there is at most the faint rest of a smoothed line.
     for (inner, outer) in [(155, 176), (-156, -177)] {
@@ -98,7 +98,7 @@ fn the_monks_points_and_the_mark_of_serenity_stand_at_the_chosen_arc() -> TestRe
         let app = shown(vitals, |preferences| preferences.harmony_left = left)?;
         let side = if left { -1 } else { 1 };
         // The arc keeps its outer half; the points fill the inner one from the bottom.
-        let arc = if left { [0, 188, 0] } else { [0, 0, 255] };
+        let arc = if left { [0, 188, 0] } else { [63, 146, 234] };
         assert_eq!(pixel(&app, [side * 171, 0])?[..3], arc);
         let at = |degrees: f32| {
             let (sin, cos) = degrees.to_radians().sin_cos();
@@ -121,7 +121,7 @@ fn the_monks_points_and_the_mark_of_serenity_stand_at_the_chosen_arc() -> TestRe
         assert_eq!(pixel(&app, [side * 139, 0])?, [0xd4, 0x37, 0xff, 191]);
         assert_eq!(pixel(&app, [side * 126, 0])?[3], 0);
         // The other arc is whole.
-        let other = if left { [0, 0, 255] } else { [0, 188, 0] };
+        let other = if left { [63, 146, 234] } else { [0, 188, 0] };
         assert_eq!(pixel(&app, [-side * 161, 0])?[..3], other);
     }
     Ok(())
