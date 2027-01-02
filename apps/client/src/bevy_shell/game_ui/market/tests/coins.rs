@@ -166,11 +166,10 @@ fn coin_market_accept_sends_the_shown_terms_once_and_only_from_its_session() -> 
     press(&mut app, "coin_market.check")?;
     let asked = request(&mut commands)?;
     let asked = coin_wire::decode(&asked.payload).map_err(|error| format!("{error:?}"))?;
-    let asked = (
-        asked.action,
-        uuid::Uuid::from_bytes(asked.offer).to_string(),
-    );
-    assert_eq!(asked, (8, operation.clone()));
+    let number: String = (asked.offer.iter())
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!((asked.action, number), (8, operation.replace('-', "")));
     answer(&outbox, 5, &recorded)?;
     app.update();
     app.update();
