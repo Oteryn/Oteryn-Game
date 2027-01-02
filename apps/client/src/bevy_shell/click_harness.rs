@@ -69,6 +69,7 @@ impl Client {
 
     /// As `new`, with the bars and the language that `run_host` gives the entry screens. The
     /// language is one for the whole process, so only a test in a process of its own calls this.
+    #[cfg(target_os = "linux")]
     pub fn with_entry_bars(
         size: [u32; 2],
         prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,

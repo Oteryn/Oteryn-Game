@@ -108,3 +108,37 @@ fn store_recent_only_matches_donor_marked_mount_bindings() {
     ))));
     assert!(!recently_added(None));
 }
+
+#[test]
+fn browse_distinguishes_committed_unlocks_from_conditional_restrictions() {
+    use crate::durability::store::StoreBrowseUnlocks;
+    let owned = StoreBrowseUnlocks {
+        charm_expansion: true,
+        permanent_prey_slot: true,
+        cosmetics: vec!["outfit-a".into()],
+        ..Default::default()
+    };
+    let reason = |unlock, key| disabled_reason(StorePurchaseMode::Enabled, unlock, key, &owned);
+    assert_eq!(reason(None, "item"), None);
+    assert_eq!(reason(Some(catalogue::PREY_EXPANSION_UNLOCK), "prey"), None);
+    assert_eq!(reason(Some("mount"), "mount-b"), None);
+    for (unlock, key) in [
+        (catalogue::CHARM_EXPANSION_UNLOCK, "charm"),
+        (catalogue::PERMANENT_PREY_SLOT_UNLOCK, "slot"),
+        ("outfit", "outfit-a"),
+    ] {
+        assert_eq!(
+            reason(Some(unlock), key),
+            Some("Unavailable: already unlocked.")
+        );
+    }
+    assert_eq!(
+        disabled_reason(
+            StorePurchaseMode::DisabledRestoredBackup,
+            None,
+            "item",
+            &owned
+        ),
+        Some("Purchases disabled after a backup restore.")
+    );
+}

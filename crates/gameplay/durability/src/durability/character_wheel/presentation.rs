@@ -8,6 +8,7 @@ pub struct WheelPointBudget {
     pub available: u32,
     pub unlock_points: u32,
     pub promotion_scrolls: u32,
+    pub scroll_sources: [Option<(&'static str, u32)>; 5],
     pub task_board: u32,
     pub pilgrimage: u32,
 }
@@ -32,6 +33,7 @@ fn compose_budget(
         available,
         unlock_points,
         promotion_scrolls,
+        scroll_sources: [None; 5],
         task_board,
         pilgrimage,
     })
@@ -55,7 +57,16 @@ pub(super) async fn read_budget(
     let task =
         super::super::task_board::read_promotion_points_in_transaction(tx, character).await?;
     let scrolls = super::super::item_use::promotion_scroll::read_points(tx, character).await?;
-    compose_budget(level, task, scrolls, pilgrimage, pilgrimage_points, grade_iv)
+    let mut budget = compose_budget(
+        level,
+        task,
+        scrolls.total,
+        pilgrimage,
+        pilgrimage_points,
+        grade_iv,
+    )?;
+    budget.scroll_sources = scrolls.sources;
+    Ok(budget)
 }
 #[derive(Clone, Debug)]
 pub struct WheelPresentationRead {
@@ -198,6 +209,7 @@ mod tests {
                 unlock_points: 69,
                 available: 73,
                 promotion_scrolls: 4,
+                scroll_sources: [None; 5],
                 task_board: 5,
                 pilgrimage: 10,
             }

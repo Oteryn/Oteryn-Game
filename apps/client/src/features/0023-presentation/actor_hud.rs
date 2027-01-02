@@ -4,6 +4,32 @@ use oteryn_client_runtime::party_skull::PartyIcon;
 use oteryn_session::guild_emblem::GuildEmblem;
 use oteryn_session::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
 
+fn npc_badge(service: Option<oteryn_session::NpcServiceIcon>) -> [u8; 4] {
+    use oteryn_session::NpcServiceIcon;
+    match service {
+        None => [7, 5, 7, 2],
+        Some(NpcServiceIcon::Trade) => [2, 7, 5, 7],
+        Some(NpcServiceIcon::Travel) => [2, 3, 7, 2],
+        Some(NpcServiceIcon::Hireling) => [2, 7, 5, 5],
+    }
+}
+
+#[test]
+fn npc_badges_distinguish_services() {
+    use oteryn_session::NpcServiceIcon;
+    let badges = [
+        None,
+        Some(NpcServiceIcon::Travel),
+        Some(NpcServiceIcon::Trade),
+        Some(NpcServiceIcon::Hireling),
+    ]
+    .map(npc_badge);
+    assert_eq!(badges[0], [7, 5, 7, 2]);
+    for (index, badge) in badges.iter().enumerate() {
+        assert!(!badges[..index].contains(badge));
+    }
+}
+
 /// OTClient Creature::setHealthPercent uses strict thresholds, including >3%.
 pub(crate) fn health_rgb(percent: u8) -> [u8; 3] {
     match percent {
@@ -180,7 +206,7 @@ pub(super) fn draw(
             }
         }
         if options.npc && entity.kind == EntityKind::Npc {
-            for (row, bits) in [7_u8, 5, 7, 2].into_iter().enumerate() {
+            for (row, bits) in npc_badge(entity.display_name.and_then(|name| name.npc_service)).into_iter().enumerate() {
                 for col in 0..3 {
                     if bits & (4 >> col) != 0 {
                         pixel(

@@ -145,8 +145,9 @@ mod tests {
                     .with("npc.b", NpcTalkEntry::new("Bob", None).with_offers(vec![sell]))
                     .with("npc.a", NpcTalkEntry::new("Amy", None).with_offers(vec![buy]));
                 let mut detail = reply.items[0].clone();
-                oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::add_merchants(native, &book, gold, &mut detail);
-                assert!(detail.attributes.contains(&("NPC offers".into(), "Amy buys for 25 gold (count 5)\r\nBob sells for 8 gold".into())));
+                let places = [("npc.a".into(), ["Thais".into(), "Carlin".into()].into())].into();
+                oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::add_merchants(native, &book, gold, &mut detail, &places);
+                assert!(detail.attributes.contains(&("NPC offers".into(), "Amy buys for 25 gold (count 5) (Carlin)\r\nAmy buys for 25 gold (count 5) (Thais)\r\nBob sells for 8 gold".into())));
                 Ok(())
             })?
             .join()

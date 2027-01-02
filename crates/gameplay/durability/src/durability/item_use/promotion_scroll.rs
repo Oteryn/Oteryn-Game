@@ -223,10 +223,16 @@ async fn redeem(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::durability) struct RedeemedScrolls {
+    pub total: u32,
+    pub sources: [Option<(&'static str, u32)>; 5],
+}
+
 pub(in crate::durability) async fn read_points(
     connection: &mut PgConnection,
     character: CharacterId,
-) -> std::result::Result<u32, DurabilityError> {
+) -> std::result::Result<RedeemedScrolls, DurabilityError> {
     // Migration 3358 constrains the keys and stores at most one of each per Character.
     let keys: Vec<String> = sqlx::query_scalar(
         "SELECT source_definition_production_key FROM game_item_use_records \
@@ -235,7 +241,43 @@ pub(in crate::durability) async fn read_points(
     .bind(character.as_bytes().as_slice())
     .fetch_all(connection)
     .await?;
-    keys.iter()
-        .map(|key| points("Item", key).ok_or(DurabilityError::InvalidStoredState))
-        .sum()
+    redeemed(&keys)
+}
+
+fn redeemed(keys: &[String]) -> std::result::Result<RedeemedScrolls, DurabilityError> {
+    let mut result = RedeemedScrolls::default();
+    for key in keys {
+        let (index, &(item, points)) = PROMOTION_SCROLLS
+            .points
+            .iter()
+            .enumerate()
+            .find(|(_, (item, _))| *item == key.as_str())
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        if result.sources[index]
+            .replace((item, points.get()))
+            .is_some()
+        {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        result.total = result
+            .total
+            .checked_add(points.get())
+            .ok_or(DurabilityError::InvalidStoredState)?;
+    }
+    Ok(result)
+}
+
+#[test]
+fn redeemed_scrolls_preserve_individual_grants_in_catalogue_order()
+-> std::result::Result<(), DurabilityError> {
+    let first = PROMOTION_SCROLLS.points[0];
+    let last = PROMOTION_SCROLLS.points[4];
+    let result = redeemed(&[last.0.into(), first.0.into()])?;
+    assert_eq!(result.total, first.1.get() + last.1.get());
+    assert_eq!(result.sources[0], Some((first.0, first.1.get())));
+    assert_eq!(result.sources[4], Some((last.0, last.1.get())));
+    assert_eq!(result.sources.iter().flatten().count(), 2);
+    assert!(redeemed(&[first.0.into(), first.0.into()]).is_err());
+    assert!(redeemed(&["unknown".into()]).is_err());
+    Ok(())
 }
