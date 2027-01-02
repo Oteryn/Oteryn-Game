@@ -214,7 +214,7 @@ fn named_creature(name: &str) -> Option<String> {
     (!words.is_empty()).then(|| format!("oteryn:creature.{}", words.join("_")))
 }
 
-pub(super) fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<Entry> {
+pub fn filtered(panel: &TaskBoardPanel, tab: Tab, state: &State) -> Vec<Entry> {
     let (category, shown) = (state.category, state.list);
     let search = state.search.trim().to_lowercase();
     let mut rows = Vec::new();

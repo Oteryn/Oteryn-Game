@@ -13,7 +13,7 @@ pub mod conversation;
 pub mod frame;
 pub mod goods;
 mod menu;
-mod sales;
+pub mod sales;
 mod submission;
 pub mod widgets;
 #[derive(Component)]

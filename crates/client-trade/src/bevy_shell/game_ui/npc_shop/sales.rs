@@ -27,7 +27,7 @@ impl Sale {
     }
 }
 
-pub(super) fn eligible(
+pub fn eligible(
     panel: &oteryn_client_ui::npc_shop::NpcShopPanel,
 ) -> impl Iterator<Item = Quote> + '_ {
     panel.live.quotes().into_iter().filter(|q| {

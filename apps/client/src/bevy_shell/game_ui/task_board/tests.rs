@@ -389,7 +389,7 @@ fn taskboard_browses_species_outside_current_offers() -> Result<(), &'static str
     }];
     let race = "oteryn:creature.cave_rat";
     assert!(!model::creature_choices(&p).iter().any(|key| key == race));
-    let query = model::full_request(&mut p, FullIntent::Creatures(1, "rat".into()))
+    let query = model::full_request(&mut p, model::FullIntent::Creatures(1, "rat".into()))
         .ok_or("catalogue command")?;
     let request = decode_request(&query.payload).map_err(|_| "decode")?;
     assert_eq!(request.action, catalogue::ACTION);
@@ -401,7 +401,11 @@ fn taskboard_browses_species_outside_current_offers() -> Result<(), &'static str
         search: "rat".into(),
         races: vec![race.into()],
     });
-    let rows = extras::filtered(&p, Tab::Preferences, "rat", None);
+    let state = State {
+        search: "rat".into(),
+        ..State::default()
+    };
+    let rows = extras::filtered(&p, Tab::Preferences, &state);
     assert!(
         rows.iter()
             .any(|row| matches!(row.action, Some(Kind::Creatures(0))))

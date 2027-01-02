@@ -231,11 +231,12 @@ pub(super) fn check_actions() -> TestResult {
                 })
                 .ok_or("sell offers")?;
             let cell = app.world_mut().spawn(Node::default()).id();
-            app.world_mut().trigger(super::super::parts::FillCell {
-                list,
-                index: 0,
-                cell,
-            });
+            app.world_mut()
+                .trigger(crate::bevy_shell::game_ui::parts::FillCell {
+                    list,
+                    index: 0,
+                    cell,
+                });
             app.world_mut().flush();
             let labels: Vec<_> = app
                 .world_mut()

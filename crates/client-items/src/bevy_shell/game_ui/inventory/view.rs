@@ -7,7 +7,7 @@ use crate::bevy_shell::ui::sheet;
 use bevy::ui_widgets::Button;
 use oteryn_client_ui_bevy as source;
 
-pub(super) const LOCKED_BORDER: Color = Color::srgb(1.0, 0.0, 0.0);
+pub const LOCKED_BORDER: Color = Color::srgb(1.0, 0.0, 0.0);
 
 #[derive(PartialEq)]
 pub struct Snapshot {

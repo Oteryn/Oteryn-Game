@@ -46,7 +46,7 @@ pub fn actions() -> [(u8, &'static str); 3] {
         (2, "Bot"),
     ]
 }
-fn suggestions() -> [(wire::SanctionSuggestion, &'static str); 6] {
+pub fn suggestions() -> [(wire::SanctionSuggestion, &'static str); 6] {
     use wire::SanctionSuggestion::{AccountBan, FinalWarning, IpBan, Namelock, None, Notation};
     [
         (None, tr("No suggestion", "Bez sugestii")),
