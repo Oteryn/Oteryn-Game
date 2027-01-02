@@ -249,20 +249,23 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
     // The window's reads wait in its own queue until the session asks for its next command.
     let (_, idle) = tokio::sync::mpsc::unbounded_channel();
     let mut commands = std::mem::replace(&mut client.commands, idle);
+    let store = Tab::Character(CharacterTab::StoreSummary);
     let mut found = None;
     let sent = client.wait(&format!("the read of {tab:?}"), |_| {
         while let Ok(command) = outbox.poll_cyclopedia_command(&mut commands) {
-            if let PlayCommand::Feature(command) = command
-                && (command.capability, command.kind) == (capability, kind)
+            let PlayCommand::Feature(command) = command else {
+                continue;
+            };
+            if tab != store
+                && (command.capability, command.kind, command.payload.as_slice()) == read(store)
             {
-                let store = Tab::Character(CharacterTab::StoreSummary);
-                if tab != store && command.payload == read(store).2 {
-                    // The Blessings button of the side panel reads on its own.
-                    if let Ok(payload) = answer(store) {
-                        outbox.bevy_cyclopedia_result(&result(CommandStatus::Accepted, payload));
-                    }
-                    continue;
+                // The Blessings button of the side panel reads on its own, between any two tabs.
+                if let Ok(payload) = answer(store) {
+                    outbox.bevy_cyclopedia_result(&result(CommandStatus::Accepted, payload));
                 }
+                continue;
+            }
+            if (command.capability, command.kind) == (capability, kind) {
                 // The tab before may still ask again; its command has another kind.
                 found = Some(command);
                 return true;
