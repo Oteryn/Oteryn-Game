@@ -89,6 +89,18 @@ pub async fn settle(
             }
         }
         let mut death = recipient.death.clone();
+        if oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+            .is_some_and(|rule| rule.highest_experience_only)
+        {
+            use crate::durability::quest_state::native_kills::NativeDeathSource;
+            let NativeDeathSource::Source(source) = &mut death.source else {
+                continue;
+            };
+            if frozen.highest_experience.get() != Some(&Some(recipient.character)) {
+                continue;
+            }
+            source.top_damage_character = Some(recipient.character);
+        }
         if !death.qualify_outfit(
             catalogue,
             owner

@@ -449,6 +449,9 @@ async fn exercise(
             .map_err(debug)?;
         let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
         assert_eq!((progress.realized_total, progress.remaining), (1, 0));
+        // A tomb visit admits the defender. Boot only registers the dormant point.
+        assert!(runtime.creature_spawn_actor(CREATURE, CORPSE).is_none());
+        runtime.admit_visit_defender(CORPSE).map_err(debug)?;
         runtime
             .positioned_melee_census()
             .map_err(debug)?
@@ -556,7 +559,7 @@ async fn exercise(
     assert_eq!(aged, "oteryn:item.tibia.i7537");
     refuse(&mut owner, &mut admitted, h, &payload, amulet, Some(other)).await?;
 
-    // Drive the ordinary delay, warning and admission windows with no nearby viewers.
+    // Ordinary respawn windows cannot repopulate a visit-gated tomb.
     let respawned = {
         let mut runtime = runtime.lock().await;
         let mut reports = Vec::new();
@@ -567,16 +570,13 @@ async fn exercise(
                     .map_err(debug)?,
             );
         }
-        runtime
-            .positioned_melee_census()
-            .map_err(debug)?
-            .into_iter()
-            .find_map(|(actor, pos, session)| {
-                (session.is_none() && pos.position() == CORPSE && actor != spawned).then_some(actor)
-            })
-            .ok_or_else(|| {
-                format!("Koshei did not respawn from the shipped encounter: {reports:?}")
-            })?
+        assert!(
+            runtime.creature_spawn_actor(CREATURE, CORPSE).is_none(),
+            "timer admitted a gated defender: {reports:?}"
+        );
+        let defender = runtime.admit_visit_defender(CORPSE).map_err(debug)?;
+        assert_ne!(defender, spawned);
+        defender
     };
     owner.clock_origin -= std::time::Duration::from_secs(120);
     composed_test_owner::defeat_spawned_creature(&owner, &admitted, respawned, 901, CREATURE)

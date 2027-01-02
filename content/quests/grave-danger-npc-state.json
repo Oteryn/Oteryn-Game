@@ -187,7 +187,7 @@
   ],
   "counts": {
     "quests": 1,
-    "tracks": 15,
+    "tracks": 18,
     "transitions": 2
   },
   "quests": [
@@ -330,6 +330,33 @@
           "max": 2,
           "bounds_basis": "source_closed_values_with_canonical_initial",
           "source_key": "storage:Quest.U12_20.GraveDanger.Graves.IceIslands"
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/custodian",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "initial": 0,
+          "min": 0,
+          "max": 1,
+          "bounds_basis": "source_closed_values_with_canonical_initial",
+          "source_key": "oteryn:quest-death/questpc7-grave-cobra-custodian"
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/quaid",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "initial": 0,
+          "min": 0,
+          "max": 1,
+          "bounds_basis": "source_closed_values_with_canonical_initial",
+          "source_key": "oteryn:quest-death/questpc7-grave-cobra-quaid"
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/scarlett",
+          "quest": "oteryn:quest.grave_danger_quest",
+          "initial": 0,
+          "min": 0,
+          "max": 1,
+          "bounds_basis": "source_closed_values_with_canonical_initial",
+          "source_key": "oteryn:quest-death/questpc7-grave-cobra-scarlett"
         }
       ],
       "transitions": [

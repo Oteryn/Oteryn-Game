@@ -34,7 +34,8 @@ pub struct Rank {
 #[derive(Deserialize)]
 pub struct Election {
     pub key: String,
-    period_seconds: i64,
+    period_days: i64,
+    anchor_unix_day: i64,
     pub quest: String,
     pub npc: String,
     pub rights: String,
@@ -79,8 +80,18 @@ impl Election {
             .filter(|next| spent >= next.threshold)
     }
 
-    pub fn period(&self, unix_seconds: i64) -> Option<i64> {
-        (self.period_seconds > 0 && unix_seconds >= 0).then(|| unix_seconds / self.period_seconds)
+    /// Civil day of the last server save, counted from 1970-01-01.
+    /// Number the interval by the old epoch boundary it contains. Moving
+    /// the cutoff earlier can close a period, but never reopens a tally.
+    pub fn period(&self, save_day: i64) -> Option<i64> {
+        if self.period_days <= 0 || save_day < 0 {
+            return None;
+        }
+        let offset = self
+            .anchor_unix_day
+            .checked_neg()?
+            .rem_euclid(self.period_days);
+        Some(save_day.checked_add(offset)? / self.period_days)
     }
 
     pub fn winner<'a>(
@@ -123,9 +134,14 @@ mod tests {
     #[test]
     fn civic_election_uses_previous_period_and_deterministic_ties() -> Result<(), String> {
         let election = rathleton().ok_or("Rathleton election")?;
-        assert_eq!(election.period(14 * 86400 - 1), Some(0));
-        assert_eq!(election.period(14 * 86400), Some(1));
+        assert_eq!(election.period(10), Some(0));
+        assert_eq!(election.period(11), Some(1));
         assert_eq!(election.period(-1), None);
+        // First Monday after the July 14, 2021 Tibiadrome reset.
+        assert_eq!(election.period(18826), Some(1344));
+        assert_eq!(election.period(18827), Some(1345));
+        assert_eq!(election.period(18834), Some(1345));
+        assert_eq!(election.period(18841), Some(1346));
         let mut totals = vec![
             ("shortcut".into(), "minotaur".into(), 2),
             ("shortcut".into(), "fungi".into(), 2),

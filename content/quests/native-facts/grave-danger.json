@@ -17,5 +17,9 @@
   "ADMITTED": 3,
   "FINAL_REPORT": 4,
   "KEYWORDS": 33,
-  "MAX_REPLY_LINES": 6
+  "MAX_REPLY_LINES": 6,
+  "SCARLETT_LEVER": "oteryn:quest-callback/questpc7-grave-scarlett-lever",
+  "QUAID": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/quaid",
+  "LEGACY_PROGRAMME": "oteryn:quest-progress/questpc7/grave/programme",
+  "LEGACY_COBRA": 3
 }

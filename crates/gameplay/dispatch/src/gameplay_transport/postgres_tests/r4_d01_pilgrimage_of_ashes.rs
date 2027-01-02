@@ -51,7 +51,9 @@ async fn exercise(h: &Harness) -> TestResult {
             Trigger::NpcDialogue {
                 callback,
                 alternatives,
-            } if alternatives.is_empty() => Ok(callback),
+            } if alternatives.is_empty() || (stage.key == "s1" && alternatives.len() == 2) => {
+                Ok(callback)
+            }
             _ => Err("expected unambiguous NPC dialogue"),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -166,6 +168,26 @@ async fn exercise(h: &Harness) -> TestResult {
 
     let character = fence.character_id.as_bytes();
     let initial = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
+    // Fandom's transcript names the marked stops. Coordinates come from
+    // the corresponding retained NPC placements, including both temples.
+    let marks = async || -> TestResult<Vec<(i32, i32, i16)>> {
+        Ok(sqlx::query_as(
+            "SELECT x,y,floor FROM game_character_quest_map_marks
+            WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2
+            ORDER BY committed_character_revision,source_key",
+        )
+        .bind(character)
+        .bind(&quest.quest)
+        .fetch_all(&h.pool)
+        .await?)
+    };
+    let expected = [
+        (32345, 32363, -6),
+        (32358, 31688, -6),
+        (32643, 31969, -12),
+        (32650, 31894, -11),
+        (33327, 31882, -7),
+    ];
     let wrong_visit = visits.get(1).ok_or("Norf visit")?;
     let wrong_actor = *actors.get(1).ok_or("Norf actor")?;
     talk(&mut owner, &admitted, wrong_actor, 1097, "hi").await?;
@@ -182,22 +204,44 @@ async fn exercise(h: &Harness) -> TestResult {
         initial
     );
     talk(&mut owner, &admitted, wrong_actor, 1099, "bye").await?;
+    assert!(marks().await?.is_empty());
     let gold = total_gold(
         visits.iter().map(|callback| &***callback),
         INITIAL_CHARACTER_LEVEL,
     )?;
     seed_purse(h, character, &reward.item, u32::try_from(gold / 100)?).await?;
     for (visit, (callback, npc)) in visits.iter().zip(actors).enumerate() {
-        let command = 1100 + u64::try_from(visit)? * 4;
+        let command = 1100 + u64::try_from(visit)? * 5;
         talk(&mut owner, &admitted, npc, command, "hi").await?;
-        let opening = talk(
-            &mut owner,
-            &admitted,
-            npc,
-            command + 1,
-            &callback.keywords[0],
-        )
-        .await?;
+        let opening = if visit == 0 {
+            let question = talk(&mut owner, &admitted, npc, command + 1, "mission").await?;
+            assert!(
+                question[0].contains("guided Pilgrimage of Ashes"),
+                "{question:?}"
+            );
+            let terms = talk(&mut owner, &admitted, npc, command + 2, "yes").await?;
+            assert_eq!(terms.len(), 2);
+            assert!(terms[0].contains("1000 gold coins less each"));
+            assert!(terms[1].contains("are you still interested?"));
+            let pending = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
+            assert_eq!(
+                (pending.0, pending.1, pending.3, pending.4),
+                (0, None, 0, initial.4 + i64::try_from(gold / 100)?)
+            );
+            assert!(marks().await?.is_empty());
+            let accepted = talk(&mut owner, &admitted, npc, command + 3, "yes").await?;
+            assert!(accepted[0].contains("Whiteflower Temple"));
+            accepted
+        } else {
+            talk(
+                &mut owner,
+                &admitted,
+                npc,
+                command + 1,
+                &callback.keywords[0],
+            )
+            .await?
+        };
         if callback.blessing_purchase.is_some() {
             // The first keyword only opens the offer; the confirmed purchase moves the route.
             let confirmation = talk(&mut owner, &admitted, npc, command + 2, "yes").await?;
@@ -211,7 +255,9 @@ async fn exercise(h: &Harness) -> TestResult {
         } else {
             assert_eq!(opening, callback.reply);
         }
-        talk(&mut owner, &admitted, npc, command + 3, "bye").await?;
+        let count = [1, 2, 2, 4, 4, 5, 5][visit];
+        assert_eq!(marks().await?, &expected[..count], "visit {visit}");
+        talk(&mut owner, &admitted, npc, command + 4, "bye").await?;
     }
     let before = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
     assert_eq!(
@@ -219,7 +265,7 @@ async fn exercise(h: &Harness) -> TestResult {
         (
             track.maximum - 1,
             None,
-            i64::try_from(visits.len())?,
+            i64::try_from(visits.len())? + 2,
             0,
             initial.4
         )
@@ -285,6 +331,7 @@ async fn exercise(h: &Harness) -> TestResult {
         outcome(h, character, &quest.quest, &track.key, &reward.item).await?,
         completed
     );
+    assert_eq!(marks().await?, expected);
     Ok(())
 }
 

@@ -681,21 +681,22 @@
           "completes": false,
           "effects": [
             {
-              "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+              "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
               "from": {
                 "op": "EQ",
-                "value": 4
+                "value": 8
               },
               "from_exact": true,
               "effect": {
                 "kind": "SET",
-                "value": 4
+                "value": 8
               }
             },
             {
               "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
               "from": {
-                "op": "ANY"
+                "op": "EQ",
+                "value": 0
               },
               "from_exact": true,
               "effect": {

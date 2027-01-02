@@ -177,7 +177,7 @@ pub(super) fn apply(
             8 * 1024 * 1024,
         )?;
         let quest: Value = serde_json::from_slice(&quest).map_err(|_| bad("quest source"))?;
-        let recipe = quest["records"]
+        let (recipe, claims) = quest["records"]
             .as_array()
             .and_then(|rows| {
                 rows.iter()
@@ -187,12 +187,12 @@ pub(super) fn apply(
                 let definition = &r["definition"];
                 let prior = &definition["oteryn_recipe"]["payload"]["recipe"];
                 if prior.is_object() {
-                    Some(prior)
+                    Some((prior, &definition["claims"]))
                 } else {
                     (definition["classification"] == "OTERYN_AUTHORED_APPROXIMATION"
                         && definition["data_complete"] == true
                         && definition["recipe"].is_object())
-                    .then_some(&definition["recipe"])
+                    .then_some((&definition["recipe"], &definition["claims"]))
                 }
             })
             .ok_or_else(|| bad("quest identity"))?;
@@ -203,6 +203,17 @@ pub(super) fn apply(
             .filter_map(|s| s["targets"].as_array())
             .flatten()
             .filter_map(Value::as_str)
+            // Native chests can be bound to an exact reward claim in the
+            // pinned quest even when the stage describes a wider objective.
+            .chain(
+                claims
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|claim| claim["family"] == "RewardClaim")
+                    .filter_map(|claim| claim["key"].as_str())
+                    .filter(|key| key.starts_with("oteryn:reward-claim.")),
+            )
             .collect();
         for prop in doc.props {
             if !prop.key.starts_with("oteryn:world-prop/")

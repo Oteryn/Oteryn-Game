@@ -6,6 +6,7 @@ use oteryn_simulation_determinism::{
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+mod visit;
 mod world_projection;
 pub use world_projection::WorldSpawnProjection;
 
@@ -1076,6 +1077,7 @@ impl ChannelRuntimeV1 {
             let gate = self.carrier.spawn_kill_gate(spawn.source);
             if gone
                 && spawn.definition.points[cell].enabled
+                && !visit::gated(&spawn.definition.points[cell].base_creature)
                 && gate.is_none_or(SpawnKillGate::open)
                 && self.spawn_schedule.pending(point).is_none()
             {
@@ -1662,7 +1664,7 @@ impl ChannelActorCarrier {
         if realization.cells.len() != ordinal {
             return Err(CarrierError::PlanConflict);
         }
-        if !gate_open {
+        if !gate_open || visit::gated(&realization.definition.point(ordinal)?.base_creature) {
             realization.cells.push(SpawnCellState {
                 live: None,
                 attempt: 0,

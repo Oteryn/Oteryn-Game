@@ -5,6 +5,31 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 
+pub(super) async fn initial_experience(
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<(i64, i64)> {
+    let initial_level = 130_u32;
+    let policy = native.progression()
+        .ok_or("native progression")?
+        .policy_for("profile-1", "ruleset-1", "content-1")
+        .map_err(debug)?;
+    let binding = crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
+    let xp = binding
+        .policy
+        .thresholds
+        .iter()
+        .find(|t| t.level == initial_level)
+        .ok_or("native initial level threshold")?
+        .minimum_experience
+        .get();
+    let inserted = sqlx::query("INSERT INTO game_character_progression_state VALUES(encode($1,'hex')::uuid,1,$2,$3,'profile-1','ruleset-1','content-1',$4,$5,$6,$7,$8)")
+                .bind(super::fixture::id(41).as_slice()).bind(i64::from(initial_level)).bind(xp).bind(&binding.context.simulation).bind(&binding.context.evidence)
+                .bind(&binding.context.declaration).bind(&binding.policy_revision).bind(&binding.reward_revision).execute(&h.pool).await?;
+    assert_eq!(inserted.rows_affected(), 1);
+    Ok((xp, xp + i64::from(initial_level) * 50))
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,

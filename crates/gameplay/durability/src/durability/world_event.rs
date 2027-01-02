@@ -61,6 +61,7 @@ mod board;
 pub mod changes;
 pub mod competition;
 pub(super) mod minigame;
+pub mod news;
 pub mod production;
 pub(crate) mod timed_objects;
 pub mod vintage;

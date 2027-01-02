@@ -50,7 +50,7 @@
     "outfit": "oteryn:outfit.poltergeist",
     "outfit_grant": "oteryn:item-grant.outfit.1270-1271.base",
     "outfit_provenance": "crystal-item-cosmetics-201189f-v1",
-    "achievement": "oteryn:achievement/beyonder",
+    "achievement": null,
     "notification": "You unlocked the Poltergeist Outfit."
   }
 ]

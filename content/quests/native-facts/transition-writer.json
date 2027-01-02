@@ -2,8 +2,6 @@
   "grizzly": "oteryn:quest.killing_in_the_name_of_quest",
   "inquisition": "oteryn:quest.the_inquisition_quest",
   "inquisition_track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
-  "orchid_count": "oteryn:quest-progress/engenc/asura/orchid/count",
-  "lost_brother": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
   "iceberg_world": "raid:porthope.chakoya_iceberg",
   "iceberg": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
   "crossing": "oteryn:quest-callback/q115/chakoya-iceberg/s2/crossing",
@@ -20,5 +18,14 @@
   "chest": "oteryn:quest-callback/captain-iglues-left-chest",
   "brooch": "oteryn:quest-callback/authored-within-the-tides/lovers-kusuma-brooch",
   "entered": "oteryn:quest-progress/authored/within-the-tides/lovers-kusuma-entered",
-  "redeemed": "oteryn:quest-progress/bewitched/redeemed-"
+  "redeemed": "oteryn:quest-progress/bewitched/redeemed-",
+  "palace": {
+    "report": "oteryn:quest-npc/lost-brother/tarun/report",
+    "orchid": "oteryn:quest-transition/native-kills/engenc-asura-orchid",
+    "orchid_count": "oteryn:quest-progress/engenc/asura/orchid/count",
+    "orchid_minimum": 1,
+    "lost_brother": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+    "report_minimum": 3,
+    "event": "oteryn:lost-palace-raider"
+  }
 }

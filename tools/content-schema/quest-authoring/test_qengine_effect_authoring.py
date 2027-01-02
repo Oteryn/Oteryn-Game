@@ -32,6 +32,36 @@ class SharedEffectAuthoring(unittest.TestCase):
         for row in qengine_access.document()['callbacks']:
             quest_batch4.validate_effects(row, row['key'])
 
+    def test_vocation_step_requires_exact_native_teleport_and_rollback(self):
+        source = next(row for row in qengine_access.document()['callbacks']
+                      if row['key'].endswith('isle-of-the-mists-entry'))
+        quest_batch4.validate_effects(source, 'vocation gate')
+        for change in ('wrong_destination', 'wrong_source', 'unknown_transition', 'missing_gate',
+                       'no_return', 'other_actor', 'use', 'other_effect', 'bad_ordinal', 'write'):
+            row = copy.deepcopy(source)
+            if change == 'wrong_destination':
+                row['teleport'] = row['selector']['position']
+            elif change == 'wrong_source':
+                row['selector']['native']['position'] = row['teleport']
+            elif change == 'unknown_transition':
+                row['effects']['step_in_transition']['unknown'] = True
+            elif change == 'missing_gate':
+                del row['effects']['base_vocation']
+            elif change == 'no_return':
+                row['return_on_failure'] = False
+            elif change == 'other_actor':
+                row['actor_kind'] = 'monster'
+            elif change == 'use':
+                row['trigger'] = 'use'
+            elif change == 'bad_ordinal':
+                row['selector']['native']['ordinal'] = 256
+            elif change == 'other_effect':
+                row['effects']['scripted_teleport'] = True
+            else:
+                row['storage'] = [{'set': 1}]
+            with self.assertRaises(ValueError, msg=change):
+                quest_batch4.validate_effects(row, 'vocation gate')
+
     def test_scripted_landing_requires_explicit_native_player_destination(self):
         document = json.loads((qengine_access.ROOT / 'content/quests/authored-bindings/m03-25-years-time-machine.json').read_text())
         source = document['quests'][0]['stages'][0]['trigger']['callback']

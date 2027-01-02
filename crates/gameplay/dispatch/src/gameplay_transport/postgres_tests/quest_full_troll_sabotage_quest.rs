@@ -153,23 +153,34 @@ async fn mountain(w: &mut Walk<'_, '_, '_, '_>, quest: &str) -> TestResult {
     let mut approach = trigger(run)?;
     // The stairs are east of the run-up. There is no tile south of it.
     approach.x += 1;
-    w.stand(approach).await?;
     let timer = &run.operations().next().ok_or("jump timer")?.track;
     assert!(w.track(timer).await?.is_none());
     // The donor compares whole wall-clock seconds, so the run-up window is one
     // to two seconds long. Start on a fresh second, as three paced steps last
-    // about 1.3 seconds.
-    let part = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .subsec_millis();
-    tokio::time::sleep(std::time::Duration::from_millis((1_000 - part).into())).await;
-    w.step(West).await?;
-    assert!(w.is_at(trigger(run)?).await?);
-    assert!(w.track(timer).await?.is_some_and(|v| v > 0));
-    for _ in trigger(leap)?.y..trigger(run)?.y {
-        w.step(North).await?;
+    // about 1.3 seconds. A slow runner can still miss the window. Only then is
+    // the whole run-up repeated: a jump refused inside one second is a failure.
+    for attempt in 1.. {
+        w.stand(approach).await?;
+        let part = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .subsec_millis();
+        tokio::time::sleep(std::time::Duration::from_millis((1_000 - part).into())).await;
+        let started = Instant::now();
+        w.step(West).await?;
+        assert!(w.is_at(trigger(run)?).await?);
+        for _ in trigger(leap)?.y..trigger(run)?.y {
+            w.step(North).await?;
+        }
+        let elapsed = started.elapsed();
+        assert!(w.track(timer).await?.is_some_and(|v| v > 0));
+        if w.is_at(landing(leap)?).await? {
+            break;
+        }
+        assert!(
+            attempt < 10 && elapsed > std::time::Duration::from_secs(1),
+            "timed jump, attempt {attempt}, run-up {elapsed:?}"
+        );
     }
-    assert!(w.is_at(landing(leap)?).await?, "timed jump");
     assert_eq!(
         landing(leap)?,
         TilePos {

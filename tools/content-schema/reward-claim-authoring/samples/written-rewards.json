@@ -1,0 +1,763 @@
+{
+  "schema": "OTERYN_WRITTEN_REWARD_OVERLAY/v1",
+  "rewards": [
+    {
+      "claim": "oteryn:reward-claim.kv.crystalwand1",
+      "baseline": {
+        "placements": [
+          {
+            "appearance_tibia_id": 2472,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3068",
+                    "revision": "definition-r1"
+                  }
+                }
+              ]
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6124
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6124
+                }
+              ],
+              "project_position": {
+                "x": 32479,
+                "y": 31611,
+                "z": 15
+              }
+            }
+          }
+        ]
+      },
+      "fields": {
+        "placements": [
+          {
+            "appearance_tibia_id": 2472,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3068",
+                    "revision": "definition-r1"
+                  }
+                }
+              ]
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6125
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6125
+                }
+              ],
+              "project_position": {
+                "x": 32481,
+                "y": 31611,
+                "z": 15
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.crystalwand2",
+      "baseline": {
+        "placements": [
+          {
+            "appearance_tibia_id": 2472,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i11609",
+                    "revision": "definition-r1"
+                  }
+                }
+              ]
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6125
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6125
+                }
+              ],
+              "project_position": {
+                "x": 32481,
+                "y": 31611,
+                "z": 15
+              }
+            }
+          }
+        ]
+      },
+      "fields": {
+        "native_contents": {
+          "placements": [
+            {
+              "capacity": 8,
+              "completion": {
+                "key": "crystalwand2",
+                "kind": "quest_kv"
+              },
+              "contents": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i11609",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i2835",
+                    "revision": "definition-r1"
+                  },
+                  "text": "Twinkiller Rune\n\nDear Gelunidas,\nI request that you send me the twinkiller-rune I ordered some months ago immediately. If I am convinced that they work as promised I will order them in greater numbers. They might be handy in my next schemes. As this letter should show you, the tales of my death are wildly exagerated. I hope you and your warlock brethren did not think you get off the hook that easy? If you don't work on the stuff I ordered and I do not receive the stuff I ordered in time, be prepared for a visit. You won't like my new friends that I would introduce to you.\n\nFerumbras"
+                }
+              ],
+              "line": 1541,
+              "root": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2853",
+                "revision": "definition-r1"
+              },
+              "unique_id": 6124
+            }
+          ],
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "schema": "OTERYN_NATIVE_CONTAINER_REWARD/v1",
+          "source_difference": "https://tibia.fandom.com/wiki/Twinkiller_Rune_(Book)",
+          "source_sha256": "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757"
+        },
+        "placements": [
+          {
+            "appearance_tibia_id": 2472,
+            "reward": {
+              "container": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2853",
+                "revision": "definition-r1"
+              },
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i11609",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i2835",
+                    "revision": "definition-r1"
+                  }
+                }
+              ],
+              "written_text": {
+                "item": {
+                  "family": "Item",
+                  "key": "oteryn:item.tibia.i2835",
+                  "revision": "definition-r1"
+                },
+                "text_ref": {
+                  "length": 589,
+                  "placeholders": [],
+                  "sha256": "bb1dd16ea64679bc258196c8c0f3dab0cd95758313848da26453134556d5240f"
+                }
+              }
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6124
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6124
+                }
+              ],
+              "project_position": {
+                "x": 32479,
+                "y": 31611,
+                "z": 15
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.purpletome1",
+      "baseline": {
+        "placements": [
+          {
+            "appearance_tibia_id": 2436,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i2822",
+                    "revision": "definition-r1"
+                  }
+                }
+              ]
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6128
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6128
+                }
+              ],
+              "project_position": {
+                "x": 32424,
+                "y": 31591,
+                "z": 15
+              }
+            }
+          }
+        ]
+      },
+      "fields": {
+        "native_contents": {
+          "placements": [
+            {
+              "capacity": null,
+              "completion": {
+                "key": "purpletome1",
+                "kind": "quest_kv"
+              },
+              "contents": [],
+              "line": 1571,
+              "root": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2822",
+                "revision": "definition-r1"
+              },
+              "root_text": "*You see a map of our world Tibia*",
+              "unique_id": 6128
+            }
+          ],
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "schema": "OTERYN_NATIVE_CONTAINER_REWARD/v1",
+          "source_difference": "https://tibia.fandom.com/wiki/Tibia_Map_(Book)",
+          "source_sha256": "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757"
+        },
+        "placements": [
+          {
+            "appearance_tibia_id": 2436,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i2822",
+                    "revision": "definition-r1"
+                  }
+                }
+              ],
+              "written_text": {
+                "item": {
+                  "family": "Item",
+                  "key": "oteryn:item.tibia.i2822",
+                  "revision": "definition-r1"
+                },
+                "text_ref": {
+                  "length": 34,
+                  "placeholders": [],
+                  "sha256": "15e441d164b65084d4d35ec3382322a5c099ba72aeef349b77b174b2db70658c"
+                }
+              }
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6128
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6128
+                }
+              ],
+              "project_position": {
+                "x": 32424,
+                "y": 31591,
+                "z": 15
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.purpletome2",
+      "baseline": {
+        "placements": [
+          {
+            "appearance_tibia_id": 2436,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i2823",
+                    "revision": "definition-r1"
+                  }
+                }
+              ]
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6129
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6129
+                }
+              ],
+              "project_position": {
+                "x": 32427,
+                "y": 31591,
+                "z": 15
+              }
+            }
+          }
+        ]
+      },
+      "fields": {
+        "native_contents": {
+          "placements": [
+            {
+              "capacity": null,
+              "completion": {
+                "key": "purpletome2",
+                "kind": "quest_kv"
+              },
+              "contents": [],
+              "line": 1578,
+              "root": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2823",
+                "revision": "definition-r1"
+              },
+              "root_text": "*You see a map of the surface of the Fields of Glory. There are many red lines and two golden points on it. You wonder what their meaning is.*",
+              "unique_id": 6129
+            }
+          ],
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "schema": "OTERYN_NATIVE_CONTAINER_REWARD/v1",
+          "source_difference": "https://tibia.fandom.com/wiki/Fields_of_Glory_Map_(Book)",
+          "source_sha256": "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757"
+        },
+        "placements": [
+          {
+            "appearance_tibia_id": 2436,
+            "reward": {
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i2823",
+                    "revision": "definition-r1"
+                  }
+                }
+              ],
+              "written_text": {
+                "item": {
+                  "family": "Item",
+                  "key": "oteryn:item.tibia.i2823",
+                  "revision": "definition-r1"
+                },
+                "text_ref": {
+                  "length": 142,
+                  "placeholders": [],
+                  "sha256": "4f42afe6c105991be566f86fdeed4baf845487993bec561acf3e797602cb260d"
+                }
+              }
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6129
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6129
+                }
+              ],
+              "project_position": {
+                "x": 32427,
+                "y": 31591,
+                "z": 15
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "claim": "oteryn:reward-claim.kv.ironhelmet",
+      "baseline": {
+        "native_contents": {
+          "schema": "OTERYN_NATIVE_CONTAINER_REWARD/v1",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "source_sha256": "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757",
+          "placements": [
+            {
+              "unique_id": 6168,
+              "line": 1895,
+              "root": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2854",
+                "revision": "definition-r1"
+              },
+              "capacity": 20,
+              "contents": [
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3123",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3155",
+                    "revision": "definition-r1"
+                  },
+                  "count": 3
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3361",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3353",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3285",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3506",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                }
+              ],
+              "completion": {
+                "kind": "quest_kv",
+                "key": "ironhelmet"
+              }
+            }
+          ]
+        },
+        "placements": [
+          {
+            "appearance_tibia_id": 4240,
+            "source_binding": {
+              "project_position": {
+                "x": 32769,
+                "y": 32225,
+                "z": 7
+              },
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6168
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6168
+                }
+              ]
+            },
+            "reward": {
+              "items": [
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3123",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3155",
+                    "revision": "definition-r1"
+                  },
+                  "count": 3
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3361",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3353",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3285",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                },
+                {
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3506",
+                    "revision": "definition-r1"
+                  },
+                  "count": 1
+                }
+              ],
+              "container": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2854",
+                "revision": "definition-r1"
+              }
+            }
+          }
+        ]
+      },
+      "fields": {
+        "native_contents": {
+          "placements": [
+            {
+              "capacity": 20,
+              "completion": {
+                "key": "ironhelmet",
+                "kind": "quest_kv"
+              },
+              "contents": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3123",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 3,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3155",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3361",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3353",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3285",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3506",
+                    "revision": "definition-r1"
+                  },
+                  "text": "Dear Muriel!\nMy apprentice behaves strangely lately.\nI fear he has something evil in mind.\nHe must have stolen the books about\nnecromancy you were missing after\nour last visit but I have no proof yet.\nThank the gods he does not know about\nthe fountain of life and the caves of\ninferno yet. I will send Laira to town in\nsome days. I think she's in danger \nif I'm right about Porgol.\n\nYour friend,\nArcian"
+                }
+              ],
+              "line": 1895,
+              "root": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2854",
+                "revision": "definition-r1"
+              },
+              "unique_id": 6168
+            }
+          ],
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "schema": "OTERYN_NATIVE_CONTAINER_REWARD/v1",
+          "source_sha256": "b073d546930a60adf511677f932e6e0d37df3a230313dc85c4b9253742325757"
+        },
+        "placements": [
+          {
+            "appearance_tibia_id": 4240,
+            "reward": {
+              "container": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2854",
+                "revision": "definition-r1"
+              },
+              "items": [
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3123",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 3,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3155",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3361",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3353",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3285",
+                    "revision": "definition-r1"
+                  }
+                },
+                {
+                  "count": 1,
+                  "item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i3506",
+                    "revision": "definition-r1"
+                  }
+                }
+              ],
+              "written_text": {
+                "item": {
+                  "family": "Item",
+                  "key": "oteryn:item.tibia.i3506",
+                  "revision": "definition-r1"
+                },
+                "text_ref": {
+                  "length": 402,
+                  "placeholders": [],
+                  "sha256": "740df1e5749a516c93b3284e0e59ea87ee35e49331300066119b6455a51cd430"
+                }
+              }
+            },
+            "source_binding": {
+              "legacy_unique_ids": [
+                {
+                  "server": "canary",
+                  "unique_id": 6168
+                },
+                {
+                  "server": "crystalserver",
+                  "unique_id": 6168
+                }
+              ],
+              "project_position": {
+                "x": 32769,
+                "y": 32225,
+                "z": 7
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

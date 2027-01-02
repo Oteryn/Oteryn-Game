@@ -138,7 +138,7 @@ REWARD_CLAIM_COUNT += len(engclaim_native.CASES) + len(nrwicked_native.records()
 STARTER_KIT_COUNT = 1
 SERVICE_FAMILY_COUNTS = {
     # Coco, Jimbin and his beer variant add three trade services.
-    "Service.Trade": 345,
+    "Service.Trade": 346,
     "Service.Travel": 59,
     "Service.Bank": 2,
     "Service.Promotion": 7,
@@ -460,7 +460,7 @@ def validate_item_authoring_targets(legacy_authoring, staged_items):
     ).read_bytes()
     require(
         hashlib.sha256(raw).hexdigest()
-        == "1a15c4985726a20564db682b0973ea15834d1a5db38e6616b64351981f51d5b3",
+        == "3919b9a5a5e95961435cd0bb5f3da36e8c5cd9d9e6a9a79cb3d83d2fdd47ce5c",
         "HIT_MAGIC_PACKET_DIGEST",
     )
     magic = {
@@ -492,7 +492,7 @@ def validate_item_authoring_targets(legacy_authoring, staged_items):
     ).read_bytes()
     require(
         hashlib.sha256(raw).hexdigest()
-        == "352070de19ae017d93283a71c6ebcf6b72e72a6bd62249941ebd4bfacd15fba5",
+        == "83e55bec010bba6e5b8736e694d89dd021c2678fdca8857debb63713db58ab22",
         "USE_OBSERVATION_PACKET_DIGEST",
     )
     packet = json.loads(raw)
@@ -578,7 +578,7 @@ def use_relation_targets():
     ).read_bytes()
     require(
         hashlib.sha256(raw).hexdigest()
-        == "352070de19ae017d93283a71c6ebcf6b72e72a6bd62249941ebd4bfacd15fba5",
+        == "83e55bec010bba6e5b8736e694d89dd021c2678fdca8857debb63713db58ab22",
         "USE_OBSERVATION_PACKET_DIGEST",
     )
     return {target_id(p["target"]) for p in json.loads(raw)["promotions"]}

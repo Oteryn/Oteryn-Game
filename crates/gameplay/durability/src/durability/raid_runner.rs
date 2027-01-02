@@ -394,6 +394,9 @@ impl DurabilityRoot {
                             });
                         }
                     }
+                    super::world_event::rounds::select_wave(
+                        &mut tx, firing.try_get("raid_key")?, firing_id, fired_at_ms, &mut creatures,
+                    ).await?;
                     CommittedRaidAction::Wave {
                         wave: *wave,
                         inserted: u32::try_from(creatures.len()).map_err(|_| DurabilityError::InvalidStoredState)?,
@@ -576,6 +579,38 @@ impl DurabilityRoot {
         channel: ChannelId,
     ) -> Result<Vec<([u8; 16], ProductionKey)>, DurabilityError> {
         Ok(self.page_raid_firings(channel, None).await?.firings)
+    }
+
+    /// Whether `channel` committed the announcement `text` in any firing of `key` since the
+    /// active World reset. The step stands whatever became of its run afterwards, so a
+    /// restarted owner restores the World state it left behind.
+    pub async fn raid_announcement_committed(
+        &self,
+        channel: ChannelId,
+        key: &str,
+        text: &str,
+    ) -> Result<bool, DurabilityError> {
+        let deadline = tokio::time::Instant::now() + super::db::DB_PASS_DEADLINE;
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut reader = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        let read = tokio::time::timeout_at(deadline, async {
+            let mut tx = begin_semantic_transaction(&mut reader, deadline).await?;
+            let committed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_raid_effects e JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=e.channel_id AND a.scope_kind=1 AND a.state=1 JOIN game_world_reset_active active ON active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch WHERE e.channel_id=encode($1,'hex')::uuid AND f.raid_key=$2 AND e.action_kind=1 AND e.announcement_text=$3)")
+                .bind(channel.as_bytes().as_slice())
+                .bind(key)
+                .bind(text)
+                .fetch_one(&mut *tx)
+                .await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(committed)
+        })
+        .await;
+        read.unwrap_or_else(|_| {
+            reader.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        })
     }
 
     /// Terminal persistent runs remain visible until their actual actor deaths

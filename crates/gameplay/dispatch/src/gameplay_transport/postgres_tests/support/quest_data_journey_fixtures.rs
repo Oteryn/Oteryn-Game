@@ -1028,6 +1028,7 @@ async fn reward(
 ) -> TestResult {
     let before = snapshot(owner, admitted, harness, chest).await?;
     assert_eq!(before.grants, (0, 0));
+    super::quest_container_chests_fixtures::expose_reward(owner, admitted, target).await?;
     let command = admitted.continuity.next_command_id;
     let send = super::quest_callbacks_fixtures::wire_use_targets_retained;
     let granted = (CommandStatus::Accepted, UseDisposition::Committed);

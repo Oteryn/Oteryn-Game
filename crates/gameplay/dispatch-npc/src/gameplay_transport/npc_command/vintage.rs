@@ -46,8 +46,6 @@ pub(super) fn prepare<H: NpcHost>(
     ) {
         (_, "status") => Order::Status,
         (EMILIE, "join vintage") => Order::Work(Action::Join),
-        (GRUFFY, "add sugar") => Order::Work(Action::Sugar),
-        (GRUFFY, "add water") => Order::Work(Action::Water),
         (GRUFFY, "ship vintage") => Order::Work(Action::Ship),
         (GRUFFY, "claim vintage") => Order::Work(Action::Claim),
         _ => return None,
@@ -88,7 +86,15 @@ pub(super) async fn apply<H: NpcHost>(
     };
     let Order::Work(action) = order else {
         return match world_status().await {
-            Ok(Some(state)) => reply(status(state)),
+            Ok(Some(mut state)) => {
+                if state.batch.phase == Phase::Treading {
+                    let runtime = admission.runtime.lock().await;
+                    if !crate::durability::world_event::vintage::clear_for_treading(&runtime) {
+                        state.batch.phase = Phase::Interrupted(Supply::Pests);
+                    }
+                }
+                reply(status(state))
+            }
             Ok(None) => reply(LINES.vintage_closed.into()),
             Err(_) => rejected(),
         };

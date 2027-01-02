@@ -75,13 +75,28 @@ fn classic_quest_caches_grant_and_replay_from_committed_sources() -> TestResult 
 }
 
 #[test]
+fn classic_quest_terrain_picks_use_committed_sources() -> TestResult {
+    terrain_access(0..4)
+}
+
+#[test]
+fn classic_quest_terrain_shovels_and_rope_use_committed_sources() -> TestResult {
+    terrain_access(4..7)
+}
+
+#[test]
 fn classic_quest_terrain_tools_well_and_lamp_use_committed_sources() -> TestResult {
+    terrain_access(7..super::classic_quest_parity_fixtures::ACCESS.len())
+}
+
+// Each access case boots a separate world. Bound the number of boots per nextest timeout.
+fn terrain_access(range: std::ops::Range<usize>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     use super::classic_quest_parity_fixtures::{ACCESS, ACCESS_PREFIX};
-    super::kill_reward_e2e_fixtures::scenario_thread::run("classic-quest-access", || {
-        for case in ACCESS {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("classic-quest-access", move || {
+        for case in &ACCESS[range] {
             super::quest_world_callbacks_fixtures::scenario(
                 &format!("{ACCESS_PREFIX}{}", case.name),
                 case.source,
@@ -107,7 +122,8 @@ fn explorer_society_ice_delivery_retains_its_selected_pick() -> TestResult {
     use super::classic_quest_parity_fixtures::ICE_DELIVERY;
     super::kill_reward_e2e_fixtures::scenario_thread::run("explorer-society-ice-delivery", || {
         for name in ICE_DELIVERY {
-            let access = super::classic_quest_parity_fixtures::access(name).ok_or("icicle access")?;
+            let access =
+                super::classic_quest_parity_fixtures::access(name).ok_or("icicle access")?;
             super::quest_world_callbacks_fixtures::scenario(name, access.source, false)?;
         }
         Ok(())

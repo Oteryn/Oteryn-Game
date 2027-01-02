@@ -8,6 +8,8 @@ use crate::quest::world_callbacks::{self, Callback, Storage};
 use crate::r4_entries::{
     R4_NATIVE_COUNTERPARTS, R4_NATIVE_REWARD_CALLBACKS, R4_NPC_CALLBACKS, R4_WORLD_CALLBACKS,
 };
+#[path = "shared_events/dialogue.rs"]
+mod dialogue;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -113,7 +115,7 @@ fn insert_shared<'a, R: Row>(
     pairs: &mut BTreeSet<(&'static str, &'a str, &'a str)>,
 ) {
     each_bound_pair(source, rows, |left, right, one_record| {
-        if left.shares_event(right) && !(one_record && disjoint(left.storage(), right.storage())) {
+        if left.shares_event(right) && !(one_record && left.disjoint_gates(right)) {
             let (left, right) = (left.key(), right.key());
             pairs.insert((R::REGISTRY, left.min(right), left.max(right)));
         }
@@ -185,6 +187,9 @@ trait Row {
     fn quest(&self) -> &str;
     fn storage(&self) -> &[Storage];
     fn shares_event(&self, other: &Self) -> bool;
+    fn disjoint_gates(&self, other: &Self) -> bool {
+        disjoint(self.storage(), other.storage())
+    }
 }
 
 impl Row for Callback {
@@ -206,10 +211,18 @@ impl Row for Callback {
     }
     fn shares_event(&self, other: &Self) -> bool {
         world_callbacks::shares_event(self, other)
+            && !(self.quest == other.quest && world_callbacks::separate_bands(self, other))
     }
 }
 
+#[path = "disjoint_rewards.rs"]
+mod disjoint_rewards;
+
 impl Row for RewardCallback {
+    fn disjoint_gates(&self, other: &Self) -> bool {
+        disjoint(&self.storage, &other.storage) || disjoint_rewards::counts(self, other)
+    }
+
     const REGISTRY: &'static str = "reward";
     fn bound_keys(source: &Bindings) -> BTreeSet<&str> {
         source
@@ -228,6 +241,7 @@ impl Row for RewardCallback {
     }
     fn shares_event(&self, other: &Self) -> bool {
         reward_callbacks::same_callback_event(self, other)
+            && !dialogue::mutually_exclusive(self, other)
     }
 }
 

@@ -1,8 +1,9 @@
-//! The original Magnolia's first lethal commits a revival instead of a death.
+//! The first hit into red health revives the armed defender before death settlement.
 use super::*;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/creatures/moonsnow-revival.json"),
     magnolia: Key,
+    red_percent: i64,
     revived_health: i64,
     spawn: (i32,i32,i16),
 );
@@ -25,10 +26,23 @@ pub(super) enum Revival {
 }
 
 impl Revival {
-    pub(super) fn cancel_damage(self, lethal: bool, health: i64) -> Option<(Self, i64)> {
-        match (self, lethal) {
-            (Self::FirstLife, true) => Some((Self::BurstOwed, REVIVED_HEALTH)),
-            (Self::BurstOwed, _) => Some((Self::BurstOwed, health)),
+    pub(super) fn cancel_damage(
+        self,
+        damage: i64,
+        health: i64,
+        maximum: i64,
+    ) -> Option<(Self, i64)> {
+        match self {
+            // Match the whole percentage projected to the creature bar, including overkill.
+            Self::FirstLife
+                if damage > 0
+                    && maximum > 0
+                    && i128::from(health.saturating_sub(damage)) * 100 / i128::from(maximum)
+                        <= i128::from(PROFILE.red_percent) =>
+            {
+                Some((Self::BurstOwed, REVIVED_HEALTH))
+            }
+            Self::BurstOwed => Some((Self::BurstOwed, health)),
             _ => None,
         }
     }

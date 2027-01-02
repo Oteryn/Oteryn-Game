@@ -188,6 +188,15 @@ impl QualifiedRottenAreaTarget {
     pub fn source_position(&self) -> [i32; 3] {
         self.source.position
     }
+    pub fn charge_area(
+        &self,
+    ) -> Option<oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss> {
+        oteryn_gameplay_quests::quest::rotten_blood::charges::area(
+            self.player_source_position()?,
+            &self.source.key,
+        )
+    }
+
     pub fn player_source_position(&self) -> Option<[i32; 3]> {
         let p = self.pose.position();
         self.source.frame.source_position((p.x, p.y, p.floor))
@@ -248,8 +257,7 @@ impl QualifiedRottenAreaThink {
         let now = current.taint().observed_at_seconds;
         let mask = u8::from(now.saturating_sub(clocks[0]) >= rule::SECONDS[0])
             | (u8::from(
-                rule::in_upper_left_source_cell(x, y, z)
-                    && now.saturating_sub(clocks[1]) >= rule::SECONDS[1],
+                target.charge_area().is_some() && now.saturating_sub(clocks[1]) >= rule::SECONDS[1],
             ) << 1)
             | (u8::from(
                 rule::in_lower_left_source_cell(x, y, z)
@@ -268,6 +276,7 @@ impl QualifiedRottenAreaThink {
             fence: current.fence(),
             cause: SourceThinkOccurrence::from_bytes(target.event)?,
             mask,
+            charge: target.charge_area().filter(|_| mask & 2 != 0),
             clocks_before: clocks,
             original_binding: hash.finalize().into(),
         })

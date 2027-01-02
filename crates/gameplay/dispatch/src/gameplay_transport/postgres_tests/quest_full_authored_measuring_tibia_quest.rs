@@ -127,6 +127,7 @@ fn surveys_to_final_charos_report() -> TestResult {
             let mut stage = 0;
             let mut completed = BTreeSet::new();
             let mut surveyed = 0;
+            let mut notices = 0;
             let targets = [
                 (0, "twenty"),
                 (10, "ten"),
@@ -201,9 +202,58 @@ fn surveys_to_final_charos_report() -> TestResult {
                                 now: 1,
                             };
                             let commit = slot
-                                .cyclopedia(&h.root, &authority, &h.node, fence, request, &Premium)
+                                .cyclopedia(
+                                    &h.root,
+                                    &authority,
+                                    &h.node,
+                                    fence,
+                                    request.clone(),
+                                    &Premium,
+                                )
                                 .await
                                 .map_err(debug)?;
+                            if let Some(text) = commit.area_notice {
+                                assert!(commit.discovered_now);
+                                assert_eq!(completed.len(), 9);
+                                assert_eq!(
+                                    text,
+                                    "Awesome! You have already discovered 10 areas completely! Go and find Charos. He might have a little reward for such an ambitious discoverer like you."
+                                );
+                                notices += 1;
+                                let replay = slot
+                                    .cyclopedia(
+                                        &h.root,
+                                        &authority,
+                                        &h.node,
+                                        fence,
+                                        request.clone(),
+                                        &Premium,
+                                    )
+                                    .await
+                                    .map_err(debug)?;
+                                assert_eq!(replay.bytes, commit.bytes);
+                                assert!(replay.area_notice.is_none());
+                                let refused = slot
+                                    .cyclopedia(
+                                        &h.root,
+                                        &authority,
+                                        &h.node,
+                                        fence,
+                                        MapRequest {
+                                            command: command()?,
+                                            action: MapAction::Start,
+                                            ..request
+                                        },
+                                        &Premium,
+                                    )
+                                    .await
+                                    .map_err(debug)?;
+                                assert_ne!(
+                                    decode_retained_result(&refused.bytes).map_err(debug)?.code,
+                                    0
+                                );
+                                assert!(refused.area_notice.is_none());
+                            }
                             let result = decode_retained_result(&commit.bytes).map_err(debug)?;
                             assert_eq!(result.code, 0, "subarea {subarea}");
                             assert_eq!(usize::from(result.found), index);
@@ -220,6 +270,7 @@ fn surveys_to_final_charos_report() -> TestResult {
                         }
                     }
                     completed.insert(area);
+                    assert_eq!(notices, usize::from(completed.len() >= 10));
                     // Advisory reads use the caller’s revision directly, unlike sequenced writes.
                     fence.expected_character_revision = slot
                         .cursor(owner.root, owner.character)

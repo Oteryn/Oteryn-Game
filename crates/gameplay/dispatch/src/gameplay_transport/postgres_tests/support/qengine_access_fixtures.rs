@@ -513,6 +513,10 @@ async fn encounter(
             members.push((who, session));
         }
     }
+    owner.admit_premium(id(40), admitted.game_session_id);
+    for (n, (_, session)) in members.iter().enumerate().skip(1) {
+        owner.admit_premium(id(90 + u8::try_from(n)?), *session);
+    }
     set_levels(owner, &members, 99).await?;
     assert_eq!(
         use_lever(owner, admitted, 2, trigger, 0).await?,

@@ -2195,6 +2195,7 @@ pub async fn prepare_source_self_from_owners(
         .as_ref()
         .map_or_else(Vec::new, |p| p.player_predecessors());
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
@@ -2433,6 +2434,7 @@ pub async fn prepare_named_failure(
             "spell":format!("{spell:?}"),"before":format!("{before:?}"),"paid":format!("{:?}",paid.next),"owned":format!("{owned:?}")})).map_err(|_|SpellCastDisposition::Rejected)?};
     let roster = cast_roster(runtime, actor)?;
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),

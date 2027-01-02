@@ -381,8 +381,26 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 };
                 outcomes
             }
-            CommittedRaidAction::Announcement { .. } => {
+            CommittedRaidAction::Announcement { text, .. } => {
                 self.broadcast_raid_notice(step).await?;
+                use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+                if siege::gate().is_some_and(|gate| {
+                    gate.breach == *text
+                        && progress
+                            .retries
+                            .get(&step.identity.firing_id)
+                            .is_some_and(|retry| retry.key.as_str() == gate.raid)
+                }) {
+                    let (runtime, mut spells) = oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+                    runtime.owner_fence().map_err(|_| ())?;
+                    if runtime.binding().scope_generation() != step.identity.generation {
+                        return Err(());
+                    }
+                    spells.siege_access = Some(siege::Access {
+                        generation: step.identity.generation,
+                        epoch: self.reset_epoch,
+                    });
+                }
                 Vec::new()
             }
             CommittedRaidAction::Complete { cleanup } => {
@@ -896,6 +914,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 progress.completed(firing);
             }
         }
+        // A resumed owner may see an already acknowledged breach. Derive the
+        // same access from the retained firing and its selected announcement.
+        if let Some(&start) = progress.fired_at.get(&firing) {
+            self.open_breached_gate(key, &selected, generation, start, now_ms)
+                .await?;
+        }
         // Feroxa's map and the Pale Count's lair project their own clocks on
         // every drive. Every other firing sleeps until its next source time.
         if settled
@@ -905,6 +929,78 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             let due = next_source_time(&selected.definition, fired_at_ms, now_ms);
             progress.wait(firing, generation, due);
+        }
+        Ok(())
+    }
+
+    /// Opens the siege gate once the firing's own breach announcement is due.
+    async fn open_breached_gate(
+        &self,
+        key: &crate::content::ProductionKey,
+        selected: &SelectedRaid,
+        generation: crate::foundation::ScopeOwnershipGeneration,
+        fired_at_ms: i64,
+        now_ms: i64,
+    ) -> Result<(), ()> {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        let breached = siege::gate().is_some_and(|gate| {
+            key.as_str() == gate.raid
+                && selected.definition.announcements.iter().any(|notice| {
+                    notice.text == gate.breach
+                        && fired_at_ms
+                            .checked_add(i64::from(notice.delay_ms))
+                            .is_some_and(|due| now_ms >= due)
+                })
+        });
+        if breached {
+            self.open_siege_gate(generation).await?;
+        }
+        Ok(())
+    }
+
+    async fn open_siege_gate(
+        &self,
+        generation: crate::foundation::ScopeOwnershipGeneration,
+    ) -> Result<(), ()> {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        let (runtime, mut spells) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
+        runtime.owner_fence().map_err(|_| ())?;
+        if runtime.binding().scope_generation() != generation {
+            return Err(());
+        }
+        spells.siege_access = Some(siege::Access {
+            generation,
+            epoch: self.reset_epoch,
+        });
+        Ok(())
+    }
+
+    /// The breach lasts until the World resets, also when its raid has settled or was lost
+    /// with the node. Only the committed breach step decides, so read it once per owner.
+    #[allow(clippy::result_unit_err)]
+    pub async fn restore_siege_gate(&self) -> Result<(), ()> {
+        let Some(gate) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege::gate()
+        else {
+            return Ok(());
+        };
+        let generation = {
+            let runtime = self.runtime.lock().await;
+            runtime.owner_fence().map_err(|_| ())?;
+            runtime.binding().scope_generation()
+        };
+        if self
+            .root
+            .raid_announcement_committed(self.channel_id, &gate.raid, &gate.breach)
+            .await
+            .map_err(|_| ())?
+        {
+            self.open_siege_gate(generation).await?;
         }
         Ok(())
     }
@@ -969,6 +1065,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut pause = RoundPause::new();
         let mut pending_page = VecDeque::new();
         let mut progress = RaidEffectProgress::default();
+        let mut gate_restored = false;
         loop {
             let mut refused = false;
             let mut source_clock = false;
@@ -995,6 +1092,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                                 if self.publish_raid_activity(now_ms).await.is_err() {
                                     refused = true;
                                     oteryn_gameplay_dispatch_core::gameplay_transport::operator_event("raid_activity_projection_retry");
+                                }
+                                if !gate_restored {
+                                    gate_restored = self
+                                        .restore_siege_gate()
+                                        .await
+                                        .is_ok();
+                                    refused |= !gate_restored;
                                 }
                                 if pending_page.is_empty()
                                     && progress.retries.len() < MAX_CANDIDATES

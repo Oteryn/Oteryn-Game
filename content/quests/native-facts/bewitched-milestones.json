@@ -1,0 +1,47 @@
+[
+  {
+    "track": "oteryn:quest-progress/bewitched/ingredients",
+    "minimum": 1,
+    "achievement": "oteryn:achievement/witches_lil_helper"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/ingredients",
+    "minimum": 50,
+    "achievement": "oteryn:achievement/banebringers_bane"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/ingredients",
+    "minimum": 500,
+    "achievement": "oteryn:achievement/honorary_witch"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/wood",
+    "minimum": 1,
+    "achievement": "oteryn:achievement/fire_lighter"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/wood",
+    "minimum": 100,
+    "achievement": "oteryn:achievement/fire_devil"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/wood",
+    "minimum": 500,
+    "achievement": "oteryn:achievement/pyromaniac"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/favour",
+    "minimum": 750,
+    "achievement": "oteryn:achievement/bewitcher"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/ingredients",
+    "minimum": 1,
+    "achievement": "oteryn:achievement/i_did_my_part"
+  },
+  {
+    "track": "oteryn:quest-progress/bewitched/wood",
+    "minimum": 1,
+    "achievement": "oteryn:achievement/i_did_my_part"
+  }
+]

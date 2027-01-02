@@ -1223,9 +1223,11 @@ impl ChannelActorCarrier {
                 forms.limit_damage(damage_phase_health, actual_damage, now_ms.unwrap_or(0));
         }
         let revival = match &self.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => spell_combat
-                .moonsnow
-                .cancel_damage(effective_damage >= original_health, original_health),
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat.moonsnow.cancel_damage(
+                actual_damage,
+                damage_phase_health,
+                spell_combat.maximum_health,
+            ),
             _ => None,
         };
         if let Some((_, restored)) = revival {

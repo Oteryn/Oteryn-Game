@@ -114,6 +114,24 @@ async fn journey(
         assert_eq!(stage(h, track).await?, 1);
     }
 
+    talk(owner, admitted, smith, next(), "soul orb").await?;
+    super::classic_quests_fixtures::talk_expecting(
+        owner,
+        admitted,
+        smith,
+        next(),
+        "yes",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(carried(h, 6528).await?, 0);
+    mint(owner, admitted, 5944, 2, 24001).await?;
+    talk(owner, admitted, smith, next(), "soul orb").await?;
+    talk(owner, admitted, smith, next(), "yes").await?;
+    assert_eq!(carried(h, 5944).await?, 0);
+    assert_eq!(carried(h, 6528).await?, 6);
+    assert_eq!(stage(h, track).await?, 1);
+
     talk(owner, admitted, marina, next(), "hi").await?;
     for (word, fragment) in [
         ("silk yarn", "pretty"),

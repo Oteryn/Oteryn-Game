@@ -1,6 +1,7 @@
 //! Core part of `gameplay_transport::chat_intent`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 pub mod cake_speech;
+mod dismissal;
 pub mod egress_acceptance;
 pub mod host;
 pub mod item_actions;
@@ -137,6 +138,7 @@ pub struct ChatSession {
     /// When the session joined its NPC's customer queue: the newest customer has the highest
     /// (NPC-TALK-2, NPC-BEHAVIOUR-0 §7).
     pub joined: u64,
+    dismissal: Option<(u64, tokio::time::Instant)>,
     /// The walk-away lines of the conversations moves closed, oldest first, for the next domain 7
     /// payload.
     walked_away: Vec<String>,
@@ -307,6 +309,7 @@ impl ChatRuntime {
                 relay_wake: Arc::new(tokio::sync::Notify::new()),
                 engaged: None,
                 joined: 0,
+                dismissal: None,
                 walked_away: Vec::new(),
                 npc_service: false,
                 female_npc_speaker: false,
@@ -564,7 +567,7 @@ impl ChatRuntime {
         self.sessions
             .lock()
             .ok()
-            .and_then(|sessions| sessions.get(&session).and_then(|entry| entry.engaged))
+            .and_then(|sessions| sessions.get(&session).and_then(ChatSession::focus))
     }
 
     /// Ends the conversation of `session` when it is held with `npc`.
@@ -573,7 +576,7 @@ impl ChatRuntime {
             return false;
         };
         match sessions.get_mut(&session) {
-            Some(entry) if entry.engaged == Some(npc) => {
+            Some(entry) if entry.focus() == Some(npc) => {
                 entry.engaged = None;
                 true
             }
@@ -590,6 +593,7 @@ impl ChatRuntime {
     ) -> Option<R> {
         let mut sessions = self.sessions.lock().ok()?;
         let entry = sessions.get_mut(&session)?;
+        entry.engaged = entry.focus();
         let prior = entry.engaged;
         let result = step(&mut entry.engaged);
         if let Some(npc) = entry.engaged
@@ -614,7 +618,7 @@ impl ChatRuntime {
         let sessions = self.sessions.lock().ok()?;
         sessions
             .iter()
-            .filter(|(_, entry)| entry.engaged == Some(npc))
+            .filter(|(_, entry)| entry.focus() == Some(npc))
             .max_by_key(|(_, entry)| entry.joined)
             .map(|(session, _)| *session)
     }
@@ -652,7 +656,7 @@ impl ChatRuntime {
     ) -> Option<R> {
         let sessions = self.sessions.lock().ok()?;
         Some(consume(
-            sessions.values().any(|entry| entry.engaged == Some(npc)),
+            sessions.values().any(|entry| entry.focus() == Some(npc)),
         ))
     }
 
@@ -665,7 +669,7 @@ impl ChatRuntime {
             .map(|sessions| {
                 sessions
                     .iter()
-                    .filter(|(_, entry)| entry.engaged == Some(npc))
+                    .filter(|(_, entry)| entry.focus() == Some(npc))
                     .map(|(session, _)| *session)
                     .collect::<Vec<_>>()
             })
@@ -744,7 +748,7 @@ impl ChatRuntime {
             return false;
         };
         match sessions.get_mut(&session) {
-            Some(entry) if entry.engaged == Some(npc) => {
+            Some(entry) if entry.focus() == Some(npc) => {
                 entry.engaged = None;
                 if let Some(line) = line.filter(|line| !line.is_empty()) {
                     let rendered = oteryn_gameplay_npc::quest_greetings::render_player_name(
@@ -977,7 +981,7 @@ pub fn crowded(
 ) -> bool {
     let others = sessions
         .iter()
-        .filter(|(id, entry)| **id != session && entry.engaged == Some(npc))
+        .filter(|(id, entry)| **id != session && entry.focus() == Some(npc))
         .count();
     others >= MAX_OPEN_CONVERSATIONS_PER_NPC as usize
 }

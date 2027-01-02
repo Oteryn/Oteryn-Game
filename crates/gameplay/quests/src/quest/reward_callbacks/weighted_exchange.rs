@@ -8,6 +8,9 @@ pub struct WeightedExchange {
     /// An active save-scoped world change permits one exchange per character and occurrence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_change: Option<String>,
+    /// One guaranteed, once-per-character alternative outside the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inactive_outcome: Option<usize>,
     pub outcomes: Vec<WeightedOutcome>,
 }
 
@@ -57,6 +60,9 @@ impl WeightedExchange {
             && callback.achievement.is_none()
             && callback.achievement_progress.is_empty()
             && !callback.storage.is_empty()
+            && self
+                .inactive_outcome
+                .is_none_or(|index| self.world_change.is_some() && index < self.outcomes.len())
             && match &self.world_change {
                 Some(change) => {
                     !change.is_empty()

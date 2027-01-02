@@ -35,11 +35,12 @@ pub(super) const JIMMY_STOP: Position = Position {
 const BRIDGE_WEST_NORTH: Cell = (32834, 31314, 6);
 const BRIDGE_WEST_SOUTH: Cell = (32834, 31315, 6);
 const BRIDGE_SOUTH_EAST: Cell = (32827, 31324, 6);
-const UPPER_BRIDGES: [Cell; 6] = [
-    (32820, 31346, 5),
+const UPPER_BRIDGES: [Cell; 7] = [
+    (32821, 31346, 5),
     (32823, 31351, 5),
+    (32821, 31358, 5),
     (32827, 31363, 5),
-    (32834, 31360, 5),
+    (32835, 31360, 5),
     (32837, 31355, 5),
     (32843, 31359, 5),
 ];

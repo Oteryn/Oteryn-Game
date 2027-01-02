@@ -287,7 +287,7 @@ async fn exercise(h: &Harness) -> TestResult {
             progress(owner, admitted, owner.character, barbarian_mead::TRACKS[3]).await?,
             0
         );
-        for _ in 0..22 {
+        for _ in 0..21 {
             assert_eq!(
                 use_object(owner, admitted, barrel, 2).await?,
                 UseDisposition::Committed
@@ -304,7 +304,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 3);
     assert_eq!(
         progress(owner, admitted, owner.character, barbarian_mead::TRACKS[2]).await?,
-        9
+        10
     );
     speak(owner, admitted, sven, &["hi", "barbarian mead"]).await?;
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 4);

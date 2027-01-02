@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/dark-trails-doubleday-probe-report-device",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.doubleday",
+      "keywords": [
+        "probe"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i21192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+        "Feel free to help me deploy more probes whenever you like."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:115-122:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Probing"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ]
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i21192",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "item": "oteryn:item.tibia.i21301",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-doubleday-probe-report-printout",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.doubleday",
+      "keywords": [
+        "probe"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i21301",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+        "Feel free to help me deploy more probes whenever you like."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:115-122:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Probing"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ]
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i21192",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "item": "oteryn:item.tibia.i21301",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dark-trails-doubleday-probe-report-both",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.doubleday",
+      "keywords": [
+        "probe"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i21192",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i21301",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+        "Feel free to help me deploy more probes whenever you like."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:115-122:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Probing"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ]
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i21192",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "item": "oteryn:item.tibia.i21301",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ]
+    }
+  ]
+}

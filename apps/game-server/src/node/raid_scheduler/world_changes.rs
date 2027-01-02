@@ -14,6 +14,8 @@ use oteryn_gameplay_world_change::counter::{PERSONAL_PHASE_GATES, PersonalPhaseG
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 
 mod escort;
+mod phase_notices;
+use crate::gameplay_transport::ChannelMessages;
 
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
@@ -21,7 +23,10 @@ pub(in crate::node) fn project(
     ordered: State,
 ) -> Result<(), crate::foundation::CarrierError> {
     runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
+    use oteryn_gameplay_dispatch::gameplay_transport::world_change_reward::RewardSpawns;
+    let rewards = RewardSpawns::new(runtime, ordered, day)?;
     if !day.world_counters {
+        runtime.project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))?;
         return Ok(());
     }
     let bindings = counters::bindings()
@@ -79,6 +84,9 @@ pub(in crate::node) fn project(
         }
     }
     runtime.project_world_spawn_cohorts(|base, at, cohort| {
+        if let Some(reward) = rewards.point(base, at) {
+            return Some(reward);
+        }
         if cohort.is_some_and(|(key, _)| key == mummy::KEY) {
             let member = mummy.death((at.x, at.y, at.floor), base)?;
             let creature = profiles
@@ -201,6 +209,7 @@ fn spectators(
 }
 
 fn eject(
+    messages: &ChannelMessages,
     runtime: &mut ChannelRuntimeV1,
     gate: PersonalPhaseGate,
     qualified: &SpectatorQualification,
@@ -211,12 +220,13 @@ fn eject(
     let (x, y, floor) = gate.exit;
     let exit = MovementLocalPosition { x, y, floor };
     let mut moves = Vec::new();
+    let mut refused = Vec::new();
     // Read current positions and sessions after the database read. A new arrival
     // whose credit was not observed retries before the gated spawn can publish.
     for spectator in spectators(runtime, gate)? {
         match qualified.get(&(gate.kind, *spectator.character.as_bytes())) {
             Some(true) => continue,
-            Some(false) => {}
+            Some(false) => refused.push(spectator.session),
             None => return Err(DurabilityError::Unavailable),
         }
         moves.push(
@@ -236,6 +246,7 @@ fn eject(
         runtime
             .commit_quest_relocation(moves, || true)
             .map_err(|_| DurabilityError::Unavailable)?;
+        phase_notices::refuse(messages, gate, refused);
     }
     Ok(())
 }
@@ -244,6 +255,7 @@ fn eject(
 #[derive(Default)]
 pub(super) struct Shown {
     inputs: Option<WorldChangeInputs>,
+    last_day: Option<DailyWorldChanges>,
     /// When it was projected, and what. `None` while the World has no counters.
     projected: Option<(std::time::Instant, Option<(DailyWorldChanges, Projection)>)>,
 }
@@ -254,9 +266,12 @@ pub(super) async fn observe(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
     shown: &mut Shown,
+    messages: &ChannelMessages,
 ) -> Result<(), DurabilityError> {
     if !super::watch::reads_first() {
-        return project_from_database(scheduler, generation).await.map(drop);
+        let projection = project_from_database(scheduler, generation, messages).await?;
+        shown.notice(messages, projection.as_ref());
+        return Ok(());
     }
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     // Read before the pass, so a write between the two reads as a change on the next tick.
@@ -282,11 +297,10 @@ pub(super) async fn observe(
     }
     shown.projected = None;
     let started = std::time::Instant::now();
-    let projection = project_from_database(scheduler, generation).await?;
-    *shown = Shown {
-        inputs,
-        projected: Some((started, projection)),
-    };
+    let projection = project_from_database(scheduler, generation, messages).await?;
+    shown.notice(messages, projection.as_ref());
+    shown.inputs = inputs;
+    shown.projected = Some((started, projection));
     Ok(())
 }
 
@@ -385,6 +399,7 @@ fn show(
 async fn project_from_database(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
+    messages: &ChannelMessages,
 ) -> Result<Option<(DailyWorldChanges, Projection)>, DurabilityError> {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     // Database fences surround the projection. No DB await holds the runtime mutex.
@@ -395,6 +410,7 @@ async fn project_from_database(
         scheduler.npc_talk,
         scheduler.movement_cells,
         None,
+        messages,
     );
     let projected = scheduler
         .root
@@ -436,7 +452,7 @@ async fn project_from_database(
                 if let Some(map) = context.1 {
                     for gate in PERSONAL_PHASE_GATES {
                         if open(day, gate) {
-                            eject(&mut runtime, gate, qualified, context.4, map)?;
+                            eject(context.6, &mut runtime, gate, qualified, context.4, map)?;
                         }
                     }
                 }

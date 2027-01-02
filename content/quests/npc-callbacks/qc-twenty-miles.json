@@ -17,6 +17,7 @@
   "callbacks": [
     {
       "key": "oteryn:quest-reward/qc-twenty-miles-brandon-yes",
+      "requires_premium": true,
       "quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
       "npc": "oteryn:npc.mr_brandon",
       "keywords": [

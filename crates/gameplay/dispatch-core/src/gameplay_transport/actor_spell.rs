@@ -53,8 +53,10 @@ pub mod house_transfer;
 pub mod native_combat_cast;
 pub mod non_player_field_contact;
 pub mod novelty_item_owner;
+pub mod npc_hazard;
 pub mod owner_commit;
 pub mod parameter_cast;
+mod quest_damage;
 pub mod rotten_blood;
 pub mod shield_slam;
 pub mod soul_war_attacks;
@@ -121,6 +123,7 @@ pub const PENDING_TRAINING: &str = "training";
 #[derive(Debug)]
 pub struct ChannelSpellStates {
     pub pale_count_access: Option<super::raid_live_world::PaleCountAccess>,
+    pub siege_access: Option<super::raid_live_world::siege::Access>,
     /// A player keeps at most one cast of each kind with an unknown durable outcome.
     pub player_limit: super::ChannelPlayerLimit,
     #[cfg(any(test, feature = "test-support"))]
@@ -429,6 +432,7 @@ impl Default for ChannelSpellStates {
     fn default() -> Self {
         Self {
             pale_count_access: None,
+            siege_access: None,
             player_limit: Default::default(),
             #[cfg(any(test, feature = "test-support"))]
             drunk_seed_fixture: None,
@@ -3138,6 +3142,7 @@ impl ChannelSpellStates {
                         &tick.provenance,
                     ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
                     && !super::encounter_phases::is_curse(&tick.provenance)
+                    && !npc_hazard::is_greeting_damage(&tick.provenance)
                     && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance

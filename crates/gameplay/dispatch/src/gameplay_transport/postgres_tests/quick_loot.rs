@@ -2370,11 +2370,12 @@ async fn quick_loot_destination_management(
     let (replies, _) =
         super::parameter_spell_fixtures::exchange(owner, admitted, &commands, false, false).await?;
     assert_eq!(replies.len(), commands.len());
-    for ((kind, _), (status, _)) in commands.iter().zip(&replies) {
+    for ((kind, _), (status, payload)) in commands.iter().zip(&replies) {
         assert_eq!(
             *status,
             CommandStatus::Accepted,
-            "quick-loot command {kind}"
+            "quick-loot command {kind}: {:?}",
+            oteryn_protocol_oteryn::quick_loot::decode_quick_loot_refusal(payload)
         );
     }
     let first = decode_quick_loot_destinations(&replies[1].1).map_err(debug)?;

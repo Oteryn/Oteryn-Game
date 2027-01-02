@@ -369,6 +369,30 @@ async fn initialize_caster(
     Ok(())
 }
 
+async fn refused_greeting_expires(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+) -> TestResult {
+    let session = admitted.game_session_id;
+    let greeting = super::qengine_rewards_fixtures::talk(
+        owner,
+        admitted,
+        npc,
+        admitted.continuity.next_command_id,
+        "hi",
+    )
+    .await?;
+    assert_eq!(greeting, NpcIntentDisposition::Ok);
+    assert!(owner.states.chat.engaged(session).is_some());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        owner.states.chat.engaged(session).is_none(),
+        "failed greeting retained NPC focus"
+    );
+    Ok(())
+}
+
 async fn open_vescu(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -397,11 +421,27 @@ async fn open_vescu(
         super::m39_bone_journey_fixtures::stage(h, BODY).await?,
         None
     );
+    // Exercise the condition refusal inside the greeting window. The paced wire
+    // conversation below crosses the one-second deadline before its fifth word.
+    let talk = super::qengine_rewards_fixtures::talk;
+    let first = admitted.continuity.next_command_id;
+    for (id, word) in (first..).zip(["hi", "sober", "potion", "yes"]) {
+        assert_eq!(
+            talk(owner, admitted, vescu, id, word).await?,
+            NpcIntentDisposition::Ok
+        );
+    }
+    assert_eq!(
+        talk(owner, admitted, vescu, first + 4, "yes").await?,
+        NpcIntentDisposition::Rejected
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(owner.states.chat.engaged(session).is_none());
     assert_eq!(
         super::qengine_rewards_fixtures::wire_reward(owner, admitted, vescu, &callback, false)
             .await?
             .0,
-        NpcIntentDisposition::Rejected
+        NpcIntentDisposition::NoConversation
     );
     owner
         .runtime
@@ -567,6 +607,7 @@ impl Journey<'_, '_, '_, '_> {
         self.appearance(1).await?;
 
         self.seat(ATRAD_APPROACH).await?;
+        refused_greeting_expires(self.owner, self.admitted, atrad).await?;
         self.command(
             atrad,
             callback("second-start")?,

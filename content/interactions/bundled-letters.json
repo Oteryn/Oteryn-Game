@@ -1,0 +1,8 @@
+[
+  {
+    "claim": "oteryn:reward-claim.kv.crystalwand2",
+    "previous_item": "oteryn:item.tibia.i11609",
+    "letter": "oteryn:item.tibia.i2835",
+    "standalone": "oteryn:quest-callback/crystal-wand-twinkiller"
+  }
+]

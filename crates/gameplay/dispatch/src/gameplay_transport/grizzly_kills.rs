@@ -5,6 +5,7 @@
 #[cfg(test)]
 use std::sync::Arc;
 mod encounters;
+mod experience;
 mod guardians;
 pub(super) use guardians::note_projected_death as note_guardian_death;
 pub(super) mod native_goals;
@@ -55,6 +56,7 @@ pub(super) async fn settle(
     entry: &PendingKillSettlement,
     ordinary: impl std::future::Future<Output = Result<SettleReport, DurabilityError>>,
 ) -> Result<SettleReport, DurabilityError> {
+    experience::freeze(admission, entry).await?;
     oteryn_gameplay_dispatch_quests::gameplay_transport::grizzly_kills::settle(
         &admission.quests(),
         entry,

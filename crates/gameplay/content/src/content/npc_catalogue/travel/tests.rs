@@ -691,7 +691,7 @@ fn crystal_remaining_captain_routes_resolve_through_native_overlay()
         ("captain_greyhound", "yalahar", 185, (32_816, 31_272, 6)),
         ("captain_max", "calassa", 200, (31_911, 32_710, 6)),
         ("captain_sinbeard", "yalahar", 230, (32_816, 31_272, 6)),
-        ("captain_seahorse", "oramond", 200, (33_479, 31_985, 7)),
+        ("captain_seahorse", "oramond", 110, (33_479, 31_985, 7)),
         ("charles", "liberty_bay", 50, (32_285, 32_892, 6)),
         ("jack_fate", "goroma", 0, (32_161, 32_558, 6)),
         ("karith", "port_hope", 260, (32_527, 32_784, 6)),
@@ -783,7 +783,7 @@ fn regional_captain_routes_resolve_to_donor_fares_and_premium()
     let rows = source["rows"].as_array().ok_or("travel source rows")?;
     for (npc, slug, held) in [
         ("captain_gulliver", "issavi", false),
-        ("captain_gulliver", "krailos", true),
+        ("captain_gulliver", "krailos", false),
         ("captain_gulliver", "thais", false),
         ("petros", "issavi", false),
     ] {
@@ -811,7 +811,11 @@ fn regional_captain_routes_resolve_to_donor_fares_and_premium()
                 route.postman
             ),
             (
-                donor["donor_cost"].as_u64().ok_or("donor fare")?,
+                match (npc, slug) {
+                    ("captain_gulliver", "krailos") => 60,
+                    ("captain_gulliver", "issavi") => 120,
+                    _ => donor["donor_cost"].as_u64().ok_or("donor fare")?,
+                },
                 npc == "petros" || donor["donor_premium"].as_bool().ok_or("donor premium")?,
                 held,
                 true
@@ -912,6 +916,52 @@ fn remaining_captain_routes_preserve_unlocks_and_custom_fares()
         assert!(!passage.held, "{key}");
         assert_eq!(passage.price, super::TARGUNA_CASH_FARE, "{key}");
         assert!(!passage.postman, "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn citizen_passages_and_ticket_return_preserve_the_departure_port()
+-> Result<(), Box<dyn std::error::Error>> {
+    let model = production_travel_model()?;
+    for (npc, slug, price) in [
+        ("captain_gulliver", "edron", 110),
+        ("captain_gulliver", "issavi", 120),
+        ("captain_gulliver", "krailos", 60),
+        ("captain_gulliver", "port_hope", 200),
+        ("captain_gulliver", "travora", 0),
+        ("captain_gulliver", "venore", 130),
+        ("captain_fearless", "oramond", 130),
+        ("captain_seahorse", "oramond", 110),
+        ("charles", "oramond", 200),
+    ] {
+        let passage = production_route(&model, npc, slug)?.ok_or(slug)?;
+        assert!(!passage.held);
+        assert_eq!(passage.route.price, price);
+        let [gate] = passage.route.required_quest_tracks.as_slice() else {
+            return Err("one rank check".into());
+        };
+        assert_eq!(gate.track, "oteryn:quest-progress/rathleton/rank");
+        assert_eq!((gate.minimum, gate.maximum), (3, Some(4)));
+        assert_eq!(passage.ticket.is_some(), slug == "travora");
+    }
+    let public = production_route(&model, "captain_gulliver", "thais")?.ok_or("thais")?;
+    assert!(public.route.required_quest_tracks.is_empty() && !public.held);
+    for slug in ["thais", "oramond"] {
+        let policy = production_route(&model, "captain_tiberius", slug)?
+            .ok_or(slug)?
+            .return_origin
+            .ok_or("last port")?;
+        assert!(
+            policy
+                .inbound_routes
+                .iter()
+                .any(|key| key == "oteryn:service.travel.captain_gulliver/travora")
+        );
+        assert_eq!(
+            policy.permits_latest_completed(Some("oteryn:service.travel.captain_gulliver/travora")),
+            slug == "oramond"
+        );
     }
     Ok(())
 }

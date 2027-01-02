@@ -64,9 +64,11 @@ use crate::domain::progression::FiniteProgressionPolicy;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
+pub(in crate::durability) mod blessing_marks;
 mod competitive_trial;
 mod counter_alias;
 pub mod escort;
+pub mod greeting_access;
 mod map_marks;
 pub use map_marks::{PersonalQuestMapMark, QuestMapMarksSnapshot};
 pub mod npc_program;
@@ -556,12 +558,15 @@ impl QuestStateCopy {
         }
         static BINDINGS: std::sync::OnceLock<Vec<Binding>> = std::sync::OnceLock::new();
         let bindings = BINDINGS.get_or_init(|| {
-            serde_json::from_str::<Bindings>(include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../tools/content-schema/world-authoring/samples/quest-door-bindings.json"
-            )))
-            .map(|document| document.bindings)
-            .unwrap_or_default()
+            // Current authored track names take precedence over imported storage aliases.
+            [
+                include_str!("../../../../../content/quests/native-facts/door-access.json"),
+                include_str!("../../../../../tools/content-schema/world-authoring/samples/quest-door-bindings.json"),
+            ]
+            .into_iter()
+            .filter_map(|source| serde_json::from_str::<Bindings>(source).ok())
+            .flat_map(|document| document.bindings)
+            .collect()
         });
         let binding = bindings.iter().find(|binding| binding.action == action);
         if let Some(binding) = binding
@@ -1045,6 +1050,7 @@ pub(crate) mod native_events;
 pub mod rotten_area;
 pub mod rotten_blood;
 pub mod rotten_blood_access;
+pub(super) mod rotten_charges;
 pub mod rotten_essence;
 pub mod rotten_flame;
 pub mod soul_war;

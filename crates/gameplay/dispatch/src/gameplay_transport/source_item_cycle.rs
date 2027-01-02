@@ -218,6 +218,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let now = self.owner_now().get();
                     map.facts.expire_movement_items(now);
                     if let Some(cycle) = &mut startup_transforms {
+                        cycle.tick_epoch(map, self.world_id.as_bytes(), self.reset_epoch);
                         cycle.tick(map, now, || {
                             super::SecureIdentifiers::random::<8>().map(u64::from_le_bytes)
                         });

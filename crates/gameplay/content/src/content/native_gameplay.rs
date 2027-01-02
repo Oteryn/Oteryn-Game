@@ -4271,6 +4271,7 @@ mod tests {
                 + 3
                 + 6 // Four searing fires and two traps from campfire_item_profiles.MAP_IDS.
                 + 2 // client-item-admissions.json adds i8903 and i908.
+                + 4 // Additional portable profiles in the quest content train.
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
@@ -4283,11 +4284,20 @@ mod tests {
                     .contains(&NativeItemDestination::CharacterInventory),
                 "{key}"
             );
-            assert!(
-                matches!(&record.semantics.classification, F::Known(value)
-                if matches!(value.item_type, F::NotApplicable | F::Known(ReferenceItemType::Container))),
-                "{key}"
-            );
+            let F::Known(classification) = &record.semantics.classification else {
+                panic!("missing classification for {key}");
+            };
+            if key == "oteryn:item.tibia.i22682" {
+                assert_eq!(classification.item_type, F::Known(ReferenceItemType::Key));
+            } else {
+                assert!(
+                    matches!(
+                        classification.item_type,
+                        F::NotApplicable | F::Known(ReferenceItemType::Container)
+                    ),
+                    "{key}"
+                );
+            }
             assert!(
                 matches!(record.semantics.temporal, F::NotApplicable | F::Known(_)),
                 "{key}"

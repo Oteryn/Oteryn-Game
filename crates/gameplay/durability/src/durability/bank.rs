@@ -303,6 +303,7 @@ impl BankRequest {
 }
 
 mod hireling;
+mod service_access;
 
 /// Historical provenance of a native Bank owner's accepted command. It supplies no current
 /// NPC, session, node, Content or money authority. The NPC owner checks those facts when enqueueing.
@@ -561,6 +562,7 @@ impl DurabilityRoot {
             }
             let Some(acting) = hireling::acting_npc_fence(&mut tx, &node, &fence, Some(&source.npc_key), Facts::Locked).await? else { return Ok(Err(BankError::AuthorityRejected)); };
             if let Err(error) = lock_acting_root(&mut tx, &acting, Facts::Locked).await { return nested_bank_error(error); }
+            if !service_access::permitted(&mut tx, &fence, Some(&source.npc_key)).await? { return Ok(Err(BankError::AuthorityRejected)); }
             let world_id=acting.world_id; let channel_id=acting.channel_id;
             sqlx::query("INSERT INTO game_npc_bank_confirmations (game_session_id, command_id, character_id, world_id, npc_identity, npc_generation, catalogue_revision, prompt_generation, operation_occurrence_id, request_binding, frozen_request, recipient_name, npc_key, origin_channel_id, origin_scope_generation, origin_connection_generation, origin_character_lease_generation, origin_node_id, origin_node_registration_revision) VALUES (encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6::text::numeric,$7::text::numeric,$8::text::numeric,encode($9,'hex')::uuid,$10,$11,$12,$13,encode($14,'hex')::uuid,$15::text::numeric,$16::text::numeric,$17::text::numeric,encode($18,'hex')::uuid,$19::text::numeric)")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(source.command.command_id().get().to_string())
@@ -929,6 +931,9 @@ async fn read_preview(
     if let Err(error) = lock_acting_root(tx, &acting, facts).await {
         return nested_bank_error(error);
     }
+    if !service_access::permitted(tx, fence, npc_key).await? {
+        return Ok(Err(BankError::AuthorityRejected));
+    }
     let eligible_coins = if let Some(coins) = coins {
         let backpack = match lock_backpack(tx, &acting, coins, true, facts).await {
             Ok(backpack) => backpack,
@@ -1224,6 +1229,9 @@ async fn bank_operation_with_npc(
     .await?;
     if let Some(record) = load_operation(tx, occurrence, &binding).await? {
         return Ok(BankOperationOutcome::Replayed(record));
+    }
+    if !service_access::permitted(tx, fence, npc_key).await? {
+        return Err(BankError::AuthorityRejected);
     }
     let suspended = robbery_suspended(tx, fence, npc_key, Facts::Locked).await?;
     let Some(acting) = hireling::acting_npc_fence(tx, node, fence, npc_key, Facts::Locked).await?

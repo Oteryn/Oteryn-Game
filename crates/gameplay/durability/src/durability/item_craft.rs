@@ -505,6 +505,11 @@ async fn write<C: ItemLoopContent>(
         production_key: source.try_get("definition_production_key")?,
         revision_ref: source.try_get("definition_revision_ref")?,
     };
+    use super::quest_world_callback::charged_items;
+    let charge=charged_items::CHARGE.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+    if definition.production_key == charge.source && !charged_items::live(tx,&sqlx::types::Uuid::from_bytes(request.source).to_string()).await? {
+        return Ok(UseDisposition::Rejected);
+    }
     let sculpture_station = source_item_id(&definition)
         .zip(sculpture_target)
         .is_some_and(|(tool, target)| fishing::is_sculpture(tool, target));
@@ -1296,6 +1301,9 @@ async fn write<C: ItemLoopContent>(
         } else {
             sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,($1->>'ordinal')::numeric,$5::uuid)")
             .bind(&output).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(&transaction).execute(&mut ***tx).await?;
+        }
+        if conversion.recipe == charge.recipe && output["key"] == charge.output {
+            charged_items::start(tx,charge,&transaction,native.source_digest().as_slice()).await?;
         }
         if conversion.recipe == thornfire::REFILL {
             super::spell_item_temporal::schedule_action_item_in_transaction(

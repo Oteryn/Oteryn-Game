@@ -1,0 +1,7 @@
+{
+  "service": "oteryn:service.travel.buddel",
+  "item": "oteryn:item.tibia.i3097",
+  "recipe": "oteryn:npc-handoff.dwarven-ring",
+  "offer": "Ohh, you got a nice ring there! Ya don't have to pay if you gimme the ring and I promise you I will bring you to the correct spot!*HICKS* Alright?",
+  "cash": "Give me {fare} gold and I bring you to {destination}. 'kay?"
+}

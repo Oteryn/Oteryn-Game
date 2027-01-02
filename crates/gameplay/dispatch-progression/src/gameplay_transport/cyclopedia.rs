@@ -416,6 +416,14 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                         ),
                     );
                 }
+                if let Some(message) = commit.area_notice {
+                    self.states.tutorial_sessions.notice(
+                        admitted.game_session_id,
+                        oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                            message.into(),
+                        ),
+                    );
+                }
                 drop(slot);
                 // The donation is complete; respawn initialization acquires its own lane.
                 drop(trade_permit);

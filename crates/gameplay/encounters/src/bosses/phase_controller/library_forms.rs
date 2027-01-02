@@ -24,6 +24,7 @@ static MAZZINOR_ROLES: LazyLock<[Role; 1]> = LazyLock::new(|| {
 #[derive(Debug)]
 enum Form {
     Base,
+    Prepared,
     Surge {
         ends: u64,
     },
@@ -137,8 +138,12 @@ impl FormFight {
         matches!(self.form, Form::Trap { ready: true, .. })
     }
 
-    pub(super) fn unleash(&mut self) -> bool {
-        if !self.waits_for_desk() {
+    pub(super) fn use_desk(&mut self, applying: bool) -> bool {
+        if applying && self.waits_for_desk() {
+            self.form = Form::Prepared;
+            return true;
+        }
+        if applying || !matches!(self.form, Form::Prepared) {
             return false;
         }
         // The next native cadence performs the atomic change.

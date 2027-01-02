@@ -228,6 +228,10 @@ async fn journey(admin: String, case: Journey) -> TestResult {
         .ok_or("native endgame capabilities")?;
     super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 1999).await?;
     activate_quest(&h, &mut owner, &mut admitted, soul_war).await?;
+    if !soul_war {
+        let first = chain.first().ok_or("first Rotten Blood boss")?;
+        super::srx3_rotten_area_think_fixtures::import_area_charges(&h, first.1).await?;
+    }
     let origin = admitted.item_fence.ok_or("origin fence")?.runtime_scope;
 
     // One assignment per fight. The unused final assignment crosses the

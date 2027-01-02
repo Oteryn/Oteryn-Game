@@ -554,8 +554,10 @@ def outputs(
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"
         ).encode()
         import alawar_static
+        import quest_route_terrain
 
         files[alawar_static.SHARD] = alawar_static.output()
+        files[quest_route_terrain.SHARD] = quest_route_terrain.output()
     return files, world_objects.census_document_bytes(result)
 
 
@@ -610,6 +612,7 @@ def qualified_shards():
     import crystal_delta_ground
     import crystal_ground
     import feroxa_static
+    import quest_route_terrain
     import spawn_ground
     import spawn_map_ground
     from scoped_spawn_ground import SHARD as SCOPED_SPAWN_GROUND_SHARD
@@ -628,6 +631,7 @@ def qualified_shards():
             "content/world/objects/objects-12917-12931.json",
             *activity_static.SHARDS.values(),
             alawar_static.SHARD,
+            quest_route_terrain.SHARD,
             crystal_delta_ground.SHARD,
             crystal_ground.SHARD,
             *activity_static.TRAVERSAL_SHARDS.values(),

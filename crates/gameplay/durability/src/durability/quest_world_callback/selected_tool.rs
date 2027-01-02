@@ -25,8 +25,12 @@ pub struct QuestWorldToolContext {
     pub(super) selected_tool: Option<SelectedQuestTool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) survey: Option<SurveyUse>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) scene_inputs: Vec<[u8; 16]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) timira_group: Option<([u8; 16], u64)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) floor_reward_position: Option<super::Position>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) phosphorus: Option<super::phosphorus_world::PhosphorusSelection>,
 }
@@ -64,13 +68,25 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             selected_tool: None,
             survey: None,
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
         }
     }
 }
 impl QuestWorldToolContext {
+    pub fn with_floor_reward_position(mut self, position: super::Position) -> Self {
+        self.floor_reward_position = Some(position);
+        self
+    }
+
     pub fn with_survey(mut self, survey: SurveyUse) -> Self {
         self.survey = Some(survey);
+        self
+    }
+
+    pub fn with_scene_inputs(mut self, items: Vec<[u8; 16]>) -> Self {
+        self.scene_inputs = items;
         self
     }
 
@@ -175,7 +191,9 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
                 recipe_target,
@@ -222,7 +240,9 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source: target,
                 recipe_target: None,
@@ -267,7 +287,9 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
                 recipe_target: None,

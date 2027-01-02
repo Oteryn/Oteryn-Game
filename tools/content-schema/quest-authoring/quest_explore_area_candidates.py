@@ -199,10 +199,10 @@ def expected(root: Path):
     counts = Counter(row["status"] for row in records)
     expected_counts = Counter(
         {
-            "EXACT_SINGLE_AREA_ONLY_TARGET": 10,
+            "EXACT_SINGLE_AREA_ONLY_TARGET": 11,
             "EXACT_SINGLE_AREA_WITH_OTHER_TARGETS": 10,
             "AMBIGUOUS_MULTIPLE_AREAS": 36,
-            "NO_EXACT_AREA": 191,
+            "NO_EXACT_AREA": 190,
         }
     )
     if len(records) != 247 or counts != expected_counts:

@@ -17,6 +17,8 @@ pub mod boss_reward_settlement;
 pub mod late_prey;
 pub mod list_experience;
 pub mod list_kill;
+mod party_reward;
+mod seasonal_experience;
 
 use crate::combat::{
     CapturedRewardPrincipal, CombatDeathRewardBestiaryError, CombatDeathRewardLootError,
@@ -936,6 +938,10 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
                     // when the corpse is unqualified. This grants no ordinary XP.
                     0
                 };
+                let Some(amount) = seasonal_experience::apply(runtime, &creature, amount) else {
+                    refuse("seasonal_xp_overflow", &creature);
+                    return;
+                };
                 let amount = if daily_boost
                     .as_ref()
                     .is_some_and(|choice| choice.creature == creature)
@@ -979,6 +985,13 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
             return;
         }
     };
+    let Some(amount) = seasonal_experience::apply(runtime, &creature, row.xp_amount.get()) else {
+        refuse("seasonal_xp_overflow", &creature);
+        return;
+    };
+    if amount != row.xp_amount.get() {
+        Arc::make_mut(&mut row).xp_amount = oteryn_simulation_determinism::ExactI64::new(amount);
+    }
     let world_loot_exclusion = runtime.world_loot_exclusion(&creature);
     exclude_world_loot(&mut row, world_loot_exclusion);
     let mut loot_reasons = oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::LootReasons::default();
@@ -1281,7 +1294,7 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
         }
     }
     let boss_reward = if let Some(reward) = personal_reward_row {
-        let Some(frozen) =
+        let Some(mut frozen) =
             sink.queue
                 .freeze_boss_death(runtime, target, &damage_shares, reward, |member| {
                     creature != cradle_boss()
@@ -1295,6 +1308,10 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
             refuse("boss_contribution_unavailable", &creature);
             return;
         };
+        if !party_reward::capture(runtime, sink.prey, target, &creature, &mut frozen) {
+            refuse("boss_party_unavailable", &creature);
+            return;
+        }
         // A reward boss has exactly one loot route: the private chests. XP/Bosstiary and
         // the empty physical corpse keep their existing independent owner paths.
         Arc::make_mut(&mut row).loot_table.entries.clear();

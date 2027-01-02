@@ -606,10 +606,12 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         for (_, id) in starts.into_iter().take(COMBINE_LIMIT) {
             // Effect order is not action order. Candra must receive the water
             // before the pearl is collected, even though the pearl guard comes first.
-            if self.combine_from(id, goal, enabled, false)
-                || self.combine_from(id, goal, enabled, true)
-            {
-                return;
+            // A donor run may also enter a journey by a jump from another value, so
+            // the last turns fire every step that still changes the base state.
+            for (reverse, jumps) in [(false, false), (true, false), (false, true), (true, true)] {
+                if self.combine_from(id, goal, enabled, reverse, jumps) {
+                    return;
+                }
             }
         }
     }
@@ -620,6 +622,7 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         goal: &'a QuestTransition,
         enabled: &mut BTreeSet<&'a String>,
         reverse: bool,
+        jumps: bool,
     ) -> bool {
         let catalogue = self.catalogue;
         for index in 0..goal.effects.len() {
@@ -635,7 +638,7 @@ impl<'c, 'a> Witnesses<'c, 'a> {
                 && let Some(donor) =
                     (0..self.reached.len()).find(|&donor| meets(&self.reached[donor].0))
             {
-                id = self.replay(id, donor, enabled);
+                id = self.replay(id, donor, enabled, jumps);
             }
         }
         let (state, now, _) = &self.reached[id];
@@ -650,7 +653,14 @@ impl<'c, 'a> Witnesses<'c, 'a> {
     // tracks still hold the values that step saw, so the steps of other
     // journeys and those `base` already took are left out. Each step is
     // evaluated again, so the last state, which it returns, has a concrete run.
-    fn replay(&mut self, base: usize, donor: usize, enabled: &mut BTreeSet<&'a String>) -> usize {
+    // With `jumps` a step is left out only when `base` already holds its results.
+    fn replay(
+        &mut self,
+        base: usize,
+        donor: usize,
+        enabled: &mut BTreeSet<&'a String>,
+        jumps: bool,
+    ) -> usize {
         let catalogue = self.catalogue;
         let mut steps = Vec::new();
         let mut after = donor;
@@ -669,7 +679,13 @@ impl<'c, 'a> Witnesses<'c, 'a> {
                 let value = stored(catalogue, old, track);
                 value == stored(catalogue, new, track) || value == stored(catalogue, state, track)
             });
-            if !unchanged {
+            let changes_base = jumps
+                && old.keys().chain(new.keys()).any(|track| {
+                    let value = stored(catalogue, new, track);
+                    value != stored(catalogue, old, track)
+                        && value != stored(catalogue, state, track)
+                });
+            if !unchanged && !changes_base {
                 continue;
             }
             if let Some((at, next)) = fire(catalogue, transition, state, self.reached[id].1) {

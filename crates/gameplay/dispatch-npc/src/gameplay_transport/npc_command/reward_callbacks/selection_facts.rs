@@ -48,7 +48,9 @@ pub(in crate::gameplay_transport::npc_command) fn needs_facts<H: NpcHost>(
         document.iter().any(|offer| {
             offer.matches_npc(&context.2)
                 && offer.matches_keyword(&text)
-                && (offer.minimum_level.is_some() || !offer.inventory.is_empty())
+                && (offer.account_mount.is_some()
+                    || offer.minimum_level.is_some()
+                    || !offer.inventory.is_empty())
         })
     })
 }

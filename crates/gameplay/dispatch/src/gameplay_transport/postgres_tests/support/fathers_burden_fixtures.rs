@@ -29,6 +29,7 @@ pub(super) async fn exercise(
     tereban: EntityRef,
 ) -> TestResult {
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let initial_platinum = carried(h, 3035).await?;
     let mut initial_xp = experience(h).await?;
     for (index, (keyword, track, source)) in MATERIALS.into_iter().enumerate() {
         let command = 2700 + u64::try_from(index)? * 10;
@@ -129,6 +130,7 @@ pub(super) async fn exercise(
             i64::try_from(index + 1)?
         );
     }
+    assert_eq!(carried(h, 3035).await?, initial_platinum);
     super::classic_quests_fixtures::talk(owner, admitted, tereban, 2800, "mission").await?;
     assert_eq!(
         super::classic_quests_fixtures::progress(
@@ -144,9 +146,11 @@ pub(super) async fn exercise(
     let actual: (i64, i64) = sqlx::query_as("SELECT (SELECT total_experience FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i11701')")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(actual, (expected, 1));
+    assert_eq!(carried(h, 3035).await?, initial_platinum + 80);
     super::classic_quests_fixtures::talk(owner, admitted, tereban, 2801, "mission").await?;
     let again: (i64, i64) = sqlx::query_as("SELECT (SELECT total_experience FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i11701')")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(carried(h, 3035).await?, initial_platinum + 80);
     assert_eq!(again, actual, "completed quest must not grant twice");
     Ok(())
 }

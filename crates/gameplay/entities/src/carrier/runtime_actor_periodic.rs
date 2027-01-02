@@ -586,7 +586,12 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
-                    if settle_moonsnow_periodic_damage(&mut moonsnow, &mut health_after, damage) {
+                    if settle_moonsnow_periodic_damage(
+                        &mut moonsnow,
+                        &mut health_after,
+                        before.maximum_health,
+                        damage,
+                    ) {
                         continue;
                     }
                     if let Some(rebirth) = &mut encounter_rebirth
@@ -680,7 +685,12 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
-                    if settle_moonsnow_periodic_damage(&mut moonsnow, &mut health_after, damage) {
+                    if settle_moonsnow_periodic_damage(
+                        &mut moonsnow,
+                        &mut health_after,
+                        before.maximum_health,
+                        damage,
+                    ) {
                         continue;
                     }
                     if let Some(rebirth) = &mut encounter_rebirth
@@ -1083,15 +1093,14 @@ impl ChannelRuntimeV1 {
     }
 }
 
-/// The armed Magnolia's first lethal DoT or agony tick revives it like a
-/// direct hit (Crystal the_moonsnow_magnolia_mechanics.lua:31-78); while the
-/// ice burst is owed every tick is cancelled.
+/// DoT and agony use the same red-health transition and burst protection as direct hits.
 fn settle_moonsnow_periodic_damage(
     revival: &mut super::moonsnow::Revival,
     health: &mut i64,
+    maximum: i64,
     damage: i64,
 ) -> bool {
-    match revival.cancel_damage(damage >= *health, *health) {
+    match revival.cancel_damage(damage, *health, maximum) {
         Some((stage, restored)) => {
             *revival = stage;
             *health = restored;

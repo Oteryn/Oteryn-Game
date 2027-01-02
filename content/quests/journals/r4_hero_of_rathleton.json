@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.hero_of_rathleton_quest",
+      "replaces_source": true,
+      "title": "Hero of Rathleton Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/hero_rathleton/access_door",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Hero of Rathleton",
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "start_value": -1,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": -1,
+              "text": "A voice in the darkness"
+            },
+            {
+              "value": 0,
+              "text": "The plot thickens"
+            },
+            {
+              "value": 1,
+              "text": "Into the fire"
+            },
+            {
+              "value": 2,
+              "text": "The root of all evil"
+            },
+            {
+              "value": 3,
+              "text": "Justice served"
+            },
+            {
+              "value": 4,
+              "text": "Justice served"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

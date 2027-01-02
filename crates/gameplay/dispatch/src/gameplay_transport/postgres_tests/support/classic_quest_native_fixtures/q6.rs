@@ -51,6 +51,15 @@ pub(super) async fn exercise(
             step(owner, admitted, StepDirection::South).await?;
             assert_eq!(at(owner, admitted).await?, p(32361, 32265, 12));
             relocate(owner, admitted, p(32368, 32262, 12)).await?;
+            // The fire field on the chest closes it. quest_full_six_rubies burns a Destroy Field
+            // rune here; this route takes the field away itself and goes on to the claim.
+            let chest = p(32371, 32262, 12);
+            walk_to(owner, admitted, chest, 1).await?;
+            assert_eq!(
+                use_object(owner, admitted, chest, 0).await?,
+                UseDisposition::NothingToUse
+            );
+            remove_field(owner, chest)?;
             claim(
                 owner,
                 admitted,
@@ -230,5 +239,20 @@ async fn reload(
         "{}",
         claim.claim
     );
+    Ok(())
+}
+
+pub(super) fn remove_field(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> TestResult {
+    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+    let map = owner.bundle_map().ok_or("covered reward map")?;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("active gameplay")?;
+    let field = BaseField::visible(map, native, tile(at))
+        .map_err(debug)?
+        .ok_or("field on the chest")?;
+    let key = field.fact.instance_key.clone();
+    field.reserve(&key).ok_or("free field")?.publish();
     Ok(())
 }

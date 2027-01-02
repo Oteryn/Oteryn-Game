@@ -145,14 +145,6 @@
       "require": [
         {
           "check": {
-            "level": {
-              "minimum": 150
-            }
-          },
-          "message": "You need to be at least level 150 to enter."
-        },
-        {
-          "check": {
             "track": {
               "track": "oteryn:quest-progress/fa/access",
               "minimum": 1
@@ -35592,16 +35584,7 @@
       "on": {
         "callback": "oteryn:quest-callback/authored-ferumbras-return"
       },
-      "require": [
-        {
-          "check": {
-            "level": {
-              "minimum": 150
-            }
-          },
-          "message": "You need to be at least level 150 to enter."
-        }
-      ],
+      "require": [],
       "then": [
         {
           "after_ms": 0,

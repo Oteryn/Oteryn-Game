@@ -1,4 +1,4 @@
-use super::alawars_vault_journey_fixtures::{hidden_journal, reconnect};
+use super::alawars_vault_journey_fixtures::reconnect;
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::{carried, stage};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -48,6 +48,7 @@ const DOOR_TRACK: &str = "oteryn:quest-progress/quest/u8_6/an_interest_in_botany
 const CHEST_CLAIM: &str = "oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach";
 const FINISH: &str = "oteryn:quest-reward/an-interest-in-botany/s4";
 const KNIFE: u32 = 5908;
+const SWORD: u32 = 3264;
 const FIRE_BUG: u32 = 5467;
 const ALMANACH: u32 = 11699;
 const SEDGE_HAT: u32 = 11700;
@@ -248,7 +249,7 @@ fn journey(web_already_burned: bool, replace_almanach: bool) -> TestResult {
                 quest_fence,
             ));
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
-            for (index, tool) in [KNIFE, FIRE_BUG].into_iter().enumerate() {
+            for (index, tool) in [KNIFE, FIRE_BUG, SWORD].into_iter().enumerate() {
                 input_item(&owner, fence, &Offering {
                     position: START, item: format!("oteryn:item.tibia.i{tool}"), count: 1,
                 }, 600 + u64::try_from(index)?, true).await?;
@@ -262,7 +263,9 @@ fn journey(web_already_burned: bool, replace_almanach: bool) -> TestResult {
             checkpoint(&h, Some(5), 0, 1, 1000).await?;
             assert_eq!(finish_receipts(&h).await?, 1);
             terminal_rewards(&h).await?;
-            assert_eq!(log(&owner, &mut admitted).await?, initial_log, "the completed quest stays hidden");
+            let completed_log = log(&owner, &mut admitted).await?;
+            assert_ne!(completed_log, initial_log, "Tibia Tales survives relog");
+            botany_journal(&owner, &mut admitted, true).await?;
 
             conversation(
                 &mut owner, &mut admitted, npc, &h, (Some(5), 0, 1, 1000),
@@ -275,7 +278,7 @@ fn journey(web_already_burned: bool, replace_almanach: bool) -> TestResult {
             assert_eq!(use_object(&mut owner, &mut admitted, CHEST, 1, None).await?, UseDisposition::NothingToUse);
             checkpoint(&h, Some(5), 0, 1, 1000).await?;
             terminal_rewards(&h).await?;
-            assert_eq!(log(&owner, &mut admitted).await?, initial_log, "the completed quest stays hidden after both refusals");
+            assert_eq!(log(&owner, &mut admitted).await?, completed_log, "both refusals preserve the completed mission");
             if replace_almanach {
                 almanach_replacement(&mut owner, &mut admitted, &h, cooldown_hours.get()).await?;
             }
@@ -411,7 +414,7 @@ async fn exercise(
     .await?;
     checkpoint(h, Some(1), 0, 0, 0).await?;
     assert_eq!(stage(h, DOOR_TRACK).await?, Some(0));
-    hidden_journal(owner, admitted).await?;
+    botany_journal(owner, admitted, false).await?;
 
     walk_to_chest(owner, admitted, h, true).await?;
     checkpoint(h, Some(1), 0, 0, 0).await?;
@@ -420,7 +423,7 @@ async fn exercise(
         UseDisposition::Committed
     );
     checkpoint(h, Some(1), 1, 0, 0).await?;
-    hidden_journal(owner, admitted).await?;
+    botany_journal(owner, admitted, false).await?;
 
     arrive(
         owner,
@@ -436,7 +439,7 @@ async fn exercise(
         UseDisposition::Committed
     );
     checkpoint(h, Some(2), 1, 0, 0).await?;
-    hidden_journal(owner, admitted).await?;
+    botany_journal(owner, admitted, false).await?;
 
     arrive(owner, admitted, Position { y: 31377, ..WEB }).await?;
     if web_already_burned {
@@ -444,7 +447,7 @@ async fn exercise(
         let key = crate::map::view::placement_key(tile(WEB), 4).ok_or("web placement")?;
         assert!(map.facts.transform_movement_item(key, 188));
         checkpoint(h, Some(2), 1, 0, 0).await?;
-        hidden_journal(owner, admitted).await?;
+        botany_journal(owner, admitted, false).await?;
     } else {
         let before = target(owner, WEB, 4)?.expected_revision;
         assert_eq!(
@@ -456,7 +459,7 @@ async fn exercise(
             "the real web changed on the map"
         );
         checkpoint(h, Some(3), 1, 0, 0).await?;
-        hidden_journal(owner, admitted).await?;
+        botany_journal(owner, admitted, false).await?;
 
         let burned = target(owner, WEB, 4)?.expected_revision;
         owner.clock_origin -= Duration::from_secs(61);
@@ -470,8 +473,34 @@ async fn exercise(
             "a fresh Fire Bug USE burns the regrown web at stage 3"
         );
         assert!(target(owner, WEB, 4)?.expected_revision > regrown);
+
+        owner.clock_origin -= Duration::from_secs(61);
+        owner
+            .bundle_map()
+            .ok_or("Botany map")?
+            .facts
+            .expire_movement_items(owner.owner_now().get());
+        let closed = target(owner, WEB, 4)?.expected_revision;
+        assert_ne!(
+            use_object(owner, admitted, WEB, 4, Some(KNIFE)).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(target(owner, WEB, 4)?.expected_revision, closed);
+        for _ in 0..128 {
+            assert_eq!(
+                use_object(owner, admitted, WEB, 4, Some(SWORD)).await?,
+                UseDisposition::Committed
+            );
+            if target(owner, WEB, 4)?.expected_revision > closed {
+                break;
+            }
+        }
+        assert!(
+            target(owner, WEB, 4)?.expected_revision > closed,
+            "a melee strike cut the regrown web"
+        );
         checkpoint(h, Some(3), 1, 0, 0).await?;
-        hidden_journal(owner, admitted).await?;
+        botany_journal(owner, admitted, false).await?;
     }
 
     arrive(
@@ -488,7 +517,7 @@ async fn exercise(
         UseDisposition::Committed
     );
     checkpoint(h, Some(4), 1, 0, 0).await?;
-    hidden_journal(owner, admitted).await?;
+    botany_journal(owner, admitted, false).await?;
 
     arrive(owner, admitted, START).await?;
     assert_eq!(quest_xp(h).await?, (0, 0));
@@ -530,7 +559,7 @@ async fn exercise(
         reward
     );
     checkpoint(h, Some(5), 0, 1, 1000).await?;
-    hidden_journal(owner, admitted).await?;
+    botany_journal(owner, admitted, true).await?;
     assert_eq!(quest_xp(h).await?, (1, 3000), "replay cannot award more XP");
     assert_eq!(
         finish_receipts(h).await?,
@@ -865,6 +894,22 @@ async fn conversation(
         .ok_or_else(|| "missing Rabaz confirmation".into())
 }
 
+async fn botany_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    done: bool,
+) -> TestResult {
+    super::quest_world_callbacks_fixtures::native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Tibia Tales",
+        "An Interest In Botany",
+        done,
+    )
+    .await?;
+    Ok(())
+}
+
 async fn log(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -894,6 +939,7 @@ async fn checkpoint(
         (GOLD_COIN, gold),
         (KNIFE, 1),
         (FIRE_BUG, 1),
+        (SWORD, 1),
         (3035, 0),
     ] {
         assert_eq!(
@@ -958,6 +1004,7 @@ async fn terminal_rewards(h: &Harness) -> TestResult {
             ("oteryn:item.tibia.i11700".into(), 1),
             ("oteryn:item.tibia.i2854".into(), 1),
             ("oteryn:item.tibia.i3031".into(), 1000),
+            ("oteryn:item.tibia.i3264".into(), 1),
             ("oteryn:item.tibia.i5467".into(), 1),
             ("oteryn:item.tibia.i5908".into(), 1),
         ]

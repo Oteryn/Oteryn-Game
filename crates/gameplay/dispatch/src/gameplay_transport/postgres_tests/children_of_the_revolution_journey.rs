@@ -215,13 +215,29 @@ async fn exercise_trial(h: &Harness) -> TestResult {
         rows, 0,
         "refusing the trial leaves all six missions unopened"
     );
-    // The prison is a fixture arrival. The note, secret door and Ztiss deal
-    // each go through their production map or NPC command and write their own state.
+    // The prison is a fixture arrival with the stages its trap writes. The note, secret door and
+    // Ztiss deal each go through their production map or NPC command and write their own state.
+    // Commit the prerequisite revision first. Even preserved stages must be written
+    // at a later revision when the hidden note is collected.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        &owner,
+        &admitted,
+        &[
+            (format!("{FRONTIER}questline"), 22),
+            (format!("{FRONTIER}mission08"), 1),
+        ],
+        106,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     arrive(&owner, &admitted, at(33165, 31250, -11)).await?;
     use_object(&mut owner, &mut admitted, at(33165, 31249, -11), 1).await?;
     assert_eq!(progress(h, FRONTIER, "mission07/hidden_note").await?, 1);
     assert_eq!(quantity(h, 8747).await?, 1);
-    assert_eq!(progress(h, FRONTIER, "mission08").await?, 0);
+    assert_eq!(progress(h, FRONTIER, "mission08").await?, 1);
 
     arrive(&owner, &admitted, at(33169, 31249, -11)).await?;
     use_object(&mut owner, &mut admitted, at(33170, 31248, -11), 2).await?;

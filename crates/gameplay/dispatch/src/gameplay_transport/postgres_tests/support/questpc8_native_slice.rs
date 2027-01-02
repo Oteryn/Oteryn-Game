@@ -59,8 +59,20 @@ fn slice(
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
     data.manifest.palette.clear();
-    if patches.is_empty() || patches.len() > 16 {
+    // Explorer Society visits 29 seven-by-seven sites plus the Calassa jump pads.
+    // Permit that route only within a bounded footprint, retaining the usual 16-site limit.
+    if patches.is_empty() || patches.len() > 30 || (patches.len() > 16 && !production_items) {
         return Err("native patch bounds".into());
+    }
+    if patches.len() > 16 {
+        let tiles = patches.iter().try_fold(0_u64, |total, &(x0, y0, x1, y1, _)| {
+            let width = u64::from(x1.checked_sub(x0)?) + 1;
+            let height = u64::from(y1.checked_sub(y0)?) + 1;
+            Some(total + width * height)
+        });
+        if tiles.is_none_or(|count| count > 1_536) {
+            return Err("native patch footprint".into());
+        }
     }
     let mut palette = BTreeMap::<String, u32>::new();
     let mut add = |key: &str| -> TestResult<u32> {

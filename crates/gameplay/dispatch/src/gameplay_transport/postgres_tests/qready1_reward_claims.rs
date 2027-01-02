@@ -748,8 +748,8 @@ fn qready1_crystal_wand_quest_exact_reward_once() -> TestResult {
         .spawn(|| -> Result<(), String> {
             claim_case(
                 "oteryn:reward-claim.kv.crystalwand1",
-                (32479, 31611, -15),
-                &[(32479, 6124)],
+                (32481, 31611, -15),
+                &[(32481, 6125)],
                 2472,
                 "oteryn:item.tibia.i3068",
                 1,
@@ -757,10 +757,10 @@ fn qready1_crystal_wand_quest_exact_reward_once() -> TestResult {
             .map_err(|e| e.to_string())?;
             claim_case(
                 "oteryn:reward-claim.kv.crystalwand2",
-                (32481, 31611, -15),
-                &[(32481, 6125)],
+                (32479, 31611, -15),
+                &[(32479, 6124)],
                 2472,
-                "oteryn:item.tibia.i11609",
+                "oteryn:item.tibia.i2853",
                 1,
             )
             .map_err(|e| e.to_string())?;

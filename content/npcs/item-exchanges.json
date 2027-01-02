@@ -1,8 +1,9 @@
 {
-  "source": "Al Dee npc-br revid420190, Uzgod and Seymour saved quest Wiki transcripts (npc_item_exchanges.rs:26-52); missing: Crystal 201189f8 al_dee.lua:162, uzgod.lua:71-73, seymour.lua:107",
+  "source": "Al Dee https://tibia.fandom.com/wiki/Al_Dee/Transcripts and npc-br revid420190, Uzgod and Seymour saved quest Wiki transcripts (npc_item_exchanges.rs:26-52); missing: Crystal 201189f8 al_dee.lua:162, uzgod.lua:71-73, seymour.lua:107",
   "pick": {
     "npc": "oteryn:npc.al_dee",
     "keyword": "pick",
+    "aliases": ["small axe"],
     "output": "oteryn:item.tibia.i3456",
     "prompt": "Picks are hard to come by. I trade them only in exchange for high quality small axes. Would you like to make that deal?",
     "success": "Splendid! Here, take your pick.",

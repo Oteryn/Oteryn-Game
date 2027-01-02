@@ -78,6 +78,14 @@ pub(super) async fn exercise(
          WHERE election_key=$1 AND topic='shortcut' AND choice='fungi'",
     ).bind(&election.key).fetch_one(&h.pool).await?;
     assert_eq!(votes, spent);
+    // Tibiadrome/Rotation starts Wed 14 July 2021. The next Monday save
+    // opens the fortnight numbered for the Thursday it contains.
+    let current: bool = sqlx::query_scalar(
+        "SELECT bool_and(period = 1345 + floor((game_server_save_day(clock_timestamp())
+            - DATE '2021-07-19')::numeric / 14)::bigint)
+         FROM game_world_civic_ballot_totals WHERE election_key=$1",
+    ).bind(&election.key).fetch_one(&h.pool).await?;
+    assert!(current, "ballot outside Monday server-save period");
     if !replay {
         assert!(state.states().get(&election.quest).is_some_and(|state| state.completed));
         let achievements: i64 = sqlx::query_scalar(

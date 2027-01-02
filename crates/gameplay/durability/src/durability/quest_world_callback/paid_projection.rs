@@ -194,6 +194,7 @@ impl super::super::DurabilityRoot {
                                 AND (before_ground->>'map_revision')=$3
                                 AND (before_ground->>'native_room_placement_context')=(to_jsonb($4::bytea)#>>'{}')
                                 AND paid.proof_json #> '{callback,effects,scene,open}' IS NOT NULL
+                                AND paid.proof_json->'portable_output' IS NULL
                                 AND ($5::uuid IS NULL OR transaction_id > $5::uuid)
                               ORDER BY game_quest_callback_consumptions.transaction_id LIMIT 128",
                         )

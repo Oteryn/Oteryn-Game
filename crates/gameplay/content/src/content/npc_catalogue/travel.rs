@@ -11,6 +11,8 @@ use crate::content::{
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+#[path = "ferry_network.rs"]
+pub mod ferry_network;
 #[path = "travel_return.rs"]
 mod return_policy;
 pub use return_policy::TravelReturnRequirement;
@@ -171,6 +173,7 @@ fn corrections() -> &'static [Correction] {
         if let Ok(routes) = serde_json::from_str::<Vec<Correction>>(NIMMERSATT_PASSAGE) {
             historical.extend(routes);
         }
+        return_policy::share_ports(&mut historical);
         historical
     })
 }
@@ -221,6 +224,15 @@ pub fn is_carpet_route(key: &str) -> bool {
 }
 
 pub fn resolve(
+    model: &NpcServiceModel,
+    npc_key: &str,
+    services: &[ProjectV2DefinitionRef],
+) -> Vec<TravelRoute> {
+    ferry_network::passages(model, npc_key)
+        .unwrap_or_else(|| direct_routes(model, npc_key, services))
+}
+
+fn direct_routes(
     model: &NpcServiceModel,
     npc_key: &str,
     services: &[ProjectV2DefinitionRef],

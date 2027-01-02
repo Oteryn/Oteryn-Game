@@ -1,0 +1,6 @@
+{
+  "oteryn:quest.thais_lighthouse_quest": {
+    "track": "oteryn:quest-progress/authored/thais-lighthouse/book",
+    "transition": "oteryn:quest-callback/lighthouse-imprisoned-cyclops"
+  }
+}

@@ -11,7 +11,7 @@ pub const ITEM_NAME15_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-name15-promotion-v1.json"
 );
 pub const ITEM_NAME15_PACKET_SHA256: &str =
-    "b7aeeeb4fb8f759565a4aa8c11ff383661fdcc5c492dafd68d2d0499a098ae14";
+    "bc8e3989a846aa953ab48ea2be5fc6f7319ac21b6211b3b2fc9000f2f1a3eab3";
 // Use the embedded evidence as the baseline even when qualifying candidate bytes.
 // A malformed pinned packet is a build defect.
 #[allow(clippy::expect_used)]

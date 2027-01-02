@@ -7,6 +7,16 @@
   "addon_quest": "oteryn:quest.outfit_and_addon_quests",
   "addon_mission": "assassin_addon_the_red_death",
   "addon_progress": "canary:quest-progress/quest/u7_8/assassin_outfits/assassin_second_addon",
+  "stage_projections": {
+    "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start": {
+      "source": "oteryn:quest-progress/an-interest-in-botany/stage",
+      "values": [0, 1, 1, 1, 1, 1]
+    },
+    "oteryn:quest-progress/quest/u8_6/an_interest_in_botany/questline": {
+      "source": "oteryn:quest-progress/an-interest-in-botany/stage",
+      "values": [0, 1, 2, 2, 3, 4]
+    }
+  },
   "sword_stage": "oteryn:quest-progress/chosen/magic_sword/stage",
   "sword_credit": 1,
   "sword_thresholds": [

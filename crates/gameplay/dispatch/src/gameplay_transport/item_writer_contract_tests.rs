@@ -122,6 +122,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("raid_runner/feroxa_ground.rs", 0, 1, Elsewhere),
     ("reward_claim_mint.rs", 2, 0, Command),
     ("reward_claim_mint/backpack_outputs.rs", 1, 0, Command),
+    ("reward_claim_mint/belt.rs", 1, 0, Command),
     ("reward_claim_mint/boss_reward/delivery.rs", 3, 0, Command),
     ("reward_claim_mint/charges.rs", 1, 0, Command),
     ("reward_claim_mint/contents.rs", 3, 0, Command),

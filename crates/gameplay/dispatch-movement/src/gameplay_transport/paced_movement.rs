@@ -1,10 +1,12 @@
 //! One paced step around the existing owner movement path and the publications it owes.
 
+mod ambient;
 pub mod autowalk;
 mod blocking;
 pub mod cave_rope;
 pub mod drunk;
 mod field_step_turn;
+mod height_ground;
 pub mod monster_trap;
 mod slowest_stage;
 pub mod special_movement;
@@ -244,14 +246,15 @@ impl StepPublication<'_> {
             phase: StepCallback::Local,
             trial: None,
         };
+        let _ = ambient::publish(owner, runtime, self.actor, self.session, translated);
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
         }
-        owner.states.quest_callbacks.retire_koshei_visit(
+        owner.states.quest_callbacks.leave_native_visit(
             runtime,
             self.actor,
             self.session,
-            Some(translated.position()),
+            translated.position(),
         );
         owner.states.chat.close_out_of_range(runtime, self.session);
         if !field_receipt_pending {
@@ -417,6 +420,14 @@ impl PendingStepReward for PendingStepPublication {
             self.at = arrival;
         }
         if let Some(map) = owner.host.bundle_map() {
+            owner.states.quest_callbacks.step_on_reinforcement_portal(
+                runtime,
+                map,
+                self.actor,
+                self.session,
+                self.at.position(),
+                self.now,
+            );
             states.stage_special_movement_step(
                 runtime,
                 map,
@@ -771,6 +782,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 return super::park_step(busy);
             }
         };
+        let ledge = self.host.bundle_map().filter(|_| {
+            position.is_some_and(|at| {
+                crate::map::floor::near_ledge(&self.movement_cells, at.position())
+            })
+        });
+        if let Some(map) = ledge
+            && let Some(native) = self.active_generation.and_then(|g| g.native_gameplay())
+        {
+            // Populate the projection outside the runtime lock. Only a still-current
+            // scope and generation may contribute portable items to the sealed step.
+            let index = native.item_index().map(AsRef::as_ref);
+            let _ = Box::pin(super::loop_move::loop_ground(
+                self,
+                map.overlay.base(),
+                index,
+            ))
+            .await;
+        }
         use crate::durability::spell_field_policy::FieldWorldType;
         let optional_pvp = world_mode.map(|mode| mode == FieldWorldType::NoPvp);
         let erayo_approach = self
@@ -1051,6 +1080,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         let pvp_blocked = pz_blocked(&states, actor, session, self.host.owner_now());
         let pvp_blocking = self.host.pvp_blocker(blocking, pvp_blocked);
         let origin = runtime.read_actor_position(actor).ok();
+        if origin.is_some_and(|from| {
+            states.encounter_phases.annex_blocked(
+                &runtime,
+                session,
+                from.position(),
+                direction.delta(),
+            )
+        }) {
+            drop((states, runtime, objects, permit));
+            let _ = return_unused_field_step_pass(field_pass).await;
+            return (
+                StepOutcome {
+                    disposition: StepDisposition::Blocked,
+                    moved_to: None,
+                },
+                None,
+            );
+        }
         let blocked_callback = origin.and_then(|origin| {
             let map = self.host.bundle_map()?;
             let cells = &self.movement_cells;
@@ -1108,7 +1155,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 Some(FieldWorldType::NoPvp | FieldWorldType::Pvp)
             ),
         );
-        let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        let siege_access = siege::Barrier {
+            inner: &raid_access,
+            open: states.siege_access
+                == Some(siege::Access {
+                    generation: runtime.binding().scope_generation(),
+                    epoch: self.reset_epoch,
+                }),
+        };
+        let height = height_ground::WithHeight {
+            inner: &siege_access,
+            ground: ledge.and_then(|map| {
+                self.states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())
+            }),
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &height;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));

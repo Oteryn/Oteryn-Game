@@ -20,9 +20,10 @@ fn corpse_sampling_requires_bounded_freshness_and_an_exact_species() -> Result<(
         gated_binding(&parse(&document.to_string())?.remove(0))?,
         Some(binding)
     );
-    for mutation in 0..4 {
+    for mutation in 0..5 {
         let mut invalid = document.clone();
         match mutation {
+            4 => invalid["callbacks"][0]["corpse_target"]["minimum_age_ms"] = 9999.into(),
             0 => invalid["callbacks"][0]["corpse_target"]["maximum_age_ms"] = 0.into(),
             1 => invalid["callbacks"][0]["corpse_target"]["appearance"] = 0.into(),
             2 => invalid["callbacks"][0]["creature_target"] = serde_json::Value::Null,

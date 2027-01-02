@@ -10,6 +10,7 @@ use super::shards_research_fixtures::{enable_native_views, interact_from, quanti
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
 use crate::map::overlay::TilePos;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::FLOCK;
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
@@ -38,6 +39,11 @@ const SHAFT: Position = pos(33929, 32745, -9);
 const SHAFT_APPROACH: Position = pos(33929, 32746, -9);
 const NILAVARNA: Position = pos(33729, 32825, -6);
 pub(super) const ROUTE_SECTORS: [Position; 4] = [START, ROOM, WALL, NILAVARNA];
+
+pub(super) fn full_journey_capacity() -> usize {
+    // The journey retains its nine NPCs and earlier defeats alongside the live encounter.
+    16 + FLOCK.flock_limit
+}
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -149,6 +155,79 @@ pub(super) async fn exercise(
     finish(owner, admitted, h, nilavarna).await
 }
 
+async fn suppress_reinforcement(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::map::view::MapFacts;
+
+    let cell = |i: usize| -> TestResult<Position> {
+        let (x, y) = FLOCK.flock_cells[i];
+        Ok(pos(
+            x.try_into()?,
+            y.try_into()?,
+            (-FLOCK.floor).try_into()?,
+        ))
+    };
+    let visible = |owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position| -> TestResult<bool> {
+        Ok(owner
+            .bundle_map()
+            .ok_or("portal map")?
+            .facts
+            .movement_items(TilePos {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            })
+            .iter()
+            .any(|entry| entry.facts.appearance_id == FLOCK.portal))
+    };
+    owner.drain_quest_encounter_deadlines().await;
+    let closed = cell(0)?;
+    let open = cell(1)?;
+    assert!(visible(owner, closed)? && visible(owner, open)?);
+    travel(
+        owner,
+        admitted,
+        Position {
+            x: closed.x + 1,
+            ..closed
+        },
+    )
+    .await?;
+    for _ in 0..2 {
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, StepDirection::West).await?;
+        assert!(!visible(owner, closed)?);
+        assert!(
+            visible(owner, open)?,
+            "a repeated step cannot close another portal"
+        );
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, StepDirection::East).await?;
+    }
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_micros(FLOCK.flock_delay_us))
+        .ok_or("reinforcement clock")?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert!(creature(owner, BIRD, closed).await.is_err());
+    creature(owner, BIRD, open).await?;
+    let runtime = owner.runtime.lock().await;
+    let birds = runtime
+        .positioned_melee_census()
+        .map_err(debug)?
+        .iter()
+        .filter(|(actor, _, _)| runtime.matches_live_creature_identity(*actor, BIRD.as_bytes()))
+        .count();
+    assert_eq!(
+        birds,
+        FLOCK.flock_limit - 1,
+        "no substitute spawn for a sealed portal"
+    );
+    Ok(())
+}
+
 pub(super) async fn finish(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -186,29 +265,42 @@ pub(super) async fn finish(
         )
         .await?;
     }
+    suppress_reinforcement(owner, admitted).await?;
     let initial_health = {
         let mut runtime = owner.runtime.lock().await;
         let health = runtime
             .live_creature_health(boss)
             .ok_or("living princess")?;
-        runtime
-            .borrow_exact_actor_commit_at(owner.owner_now().get() / 1000)
-            .commit_swing_damage_for_bound_attacker(
-                boss,
-                player,
-                CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(7442).map_err(debug)?,
-                ),
-                1,
-                OwnerDamageCommand {
-                    target: BOSS.as_bytes(),
-                    occurrence: admitted.game_session_id.as_bytes(),
-                    binding: b"magnolia-first-life",
-                    damage: i64::try_from(health)?,
-                },
-            )
-            .map_err(debug)?;
+        let yellow = health * 31 / 100;
+        let red = health * 30 / 100;
+        for (ordinal, damage, expected) in [
+            (1, health - yellow, yellow),
+            (2, yellow - red, health),
+            (2, yellow - red, health),
+            (3, health, health),
+        ] {
+            let damage = i64::try_from(damage)?;
+            runtime
+                .borrow_exact_actor_commit_at(owner.owner_now().get() / 1000)
+                .commit_swing_damage_for_bound_attacker(
+                    boss,
+                    player,
+                    CommandRef::new(
+                        admitted.game_session_id,
+                        CommandId::new(7442).map_err(debug)?,
+                    ),
+                    ordinal,
+                    OwnerDamageCommand {
+                        target: BOSS.as_bytes(),
+                        occurrence: admitted.game_session_id.as_bytes(),
+                        binding: b"magnolia-first-life",
+                        damage,
+                    },
+                )
+                .map_err(debug)?;
+            assert_eq!(runtime.live_creature_health(boss), Some(expected));
+            assert_eq!(runtime.moonsnow_revival_due(boss), ordinal != 1);
+        }
         assert_eq!(runtime.live_creature_health(boss), Some(52_000));
         assert!(runtime.moonsnow_revival_due(boss));
         health
@@ -217,7 +309,7 @@ pub(super) async fn finish(
     assert_eq!(
         track().await?,
         17,
-        "the first lethal cannot advance the quest"
+        "neither the revival nor a lethal hit before the burst can advance the quest"
     );
     owner.drain_quest_encounter_deadlines().await;
     assert!(!owner.runtime.lock().await.moonsnow_revival_due(boss));

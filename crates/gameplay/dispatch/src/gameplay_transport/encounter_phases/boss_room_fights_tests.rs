@@ -51,6 +51,13 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
     }
     let broken = |_| CarrierError::PlanConflict;
     let mut file: File = serde_json::from_str(ROWS).map_err(broken)?;
+    if row == "count-vlarkorth" {
+        file.callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()
+            .map_err(|_| CarrierError::PlanConflict)?
+            .into_iter()
+            .filter(|callback| callback.key.ends_with("boss-fight-count-vlarkorth"))
+            .collect();
+    }
     if row == "ugly-monster" {
         file.callbacks.push(
             oteryn_gameplay_quests::quest::world_callbacks::boss_room::ugly_monster_callback()

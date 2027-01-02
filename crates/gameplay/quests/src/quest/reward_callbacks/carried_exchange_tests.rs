@@ -92,3 +92,21 @@ fn secret_service_packages_open_into_their_agent_tools() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn exchange_all_binds_rate_and_stack_size_to_the_rule() -> Result<(), String> {
+    let mut callback = load()?
+        .into_iter()
+        .find(|row| row.key.ends_with("/qc-friends-soul-orbs"))
+        .ok_or("cyclops exchange")?;
+    assert!(callback.exact_take);
+    let key = reward_rule_key(&callback)?;
+    let limit = callback.exchange_all_stack_size.take().ok_or("limit")?;
+    assert_ne!(key, reward_rule_key(&callback)?);
+    callback.exchange_all_stack_size = Some(limit);
+    let output = callback.give.as_mut().ok_or("bolts")?;
+    assert_eq!(output.count, 3);
+    output.count = 4;
+    assert_ne!(key, reward_rule_key(&callback)?);
+    Ok(())
+}

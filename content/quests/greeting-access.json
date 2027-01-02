@@ -1,0 +1,19 @@
+[
+  {
+    "npc": "oteryn:npc.mazarius",
+    "portals": [
+      "oteryn:quest-callback/authored-ferumbras-entrance",
+      "oteryn:quest-callback/authored-ferumbras-return"
+    ],
+    "quest": "oteryn:quest.ferumbras_ascension_quest",
+    "grant": "oteryn:quest-reward/ferumbras-mazarius/exchange",
+    "access": "oteryn:quest-progress/fa/access",
+    "value": 1,
+    "minimum_level": 150,
+    "before_ms": 1532995200000,
+    "sources": [
+      "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Opening the gates of hell",
+      "https://www.tibia.com/news/?subtopic=newsarchive&id=4670"
+    ]
+  }
+]

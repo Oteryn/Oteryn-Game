@@ -6,6 +6,7 @@ oteryn_gameplay_world_change::content_constants! {
     draconia: [(u16,u16,i8,u16); 6],
     gate: (u16,u16,i8,u16),
     gate_action: u16,
+    level_gates: [(u16,u16,i8,u16,u16,u16); 2],
 }
 
 use super::{Attrs, TilePos};
@@ -70,6 +71,10 @@ pub(super) fn apply(position: TilePos, appearance: u16, house: u32, attrs: &mut 
         )).ok()?;
         capture.bindings.extend(classic_quests.bindings);
         capture.bindings.extend(key_doors.bindings);
+        let supplemental: Capture = serde_json::from_str(include_str!(
+            "../../../../../../content/movement/r4_secret_library.json"
+        )).ok()?;
+        capture.bindings.extend(supplemental.bindings);
         Some(capture)
     }) else {
         return;
@@ -81,6 +86,15 @@ pub(super) fn apply(position: TilePos, appearance: u16, house: u32, attrs: &mut 
     // The retained B3 tile has the closed gate at ordinal 1 without its action.
     if (position.x, position.y, position.floor, appearance) == FACTS.gate {
         attrs.action.get_or_insert(FACTS.gate_action);
+    }
+    // Fandom Mal'ouquah specifies level 30 for both doors. Apply exact
+    // overrides to both untagged tiles and the compiler’s donor action.
+    for (x, y, floor, item, donor, action) in FACTS.level_gates {
+        if (position.x, position.y, position.floor, appearance) == (x, y, floor, item)
+            && attrs.action.is_none_or(|existing| existing == donor)
+        {
+            attrs.action = Some(action);
+        }
     }
     for binding in &capture.bindings {
         if binding.item != appearance
@@ -150,6 +164,8 @@ mod tests {
             (31974, 32907, -8, 4285, Some(40001), None),
             (32031, 32914, -8, 4285, Some(40001), None),
             (32022, 32918, -10, 21572, Some(40002), None),
+            (33050, 32622, -6, 1678, Some(1030), None),
+            (33050, 32623, -6, 1678, Some(1030), None),
             (33109, 32530, -3, 1928, Some(12105), None),
             (33094, 32524, -1, 3263, None, Some(2285)),
         ] {
@@ -189,6 +205,20 @@ mod tests {
             assert_eq!(untouched.unique, None);
         }
     }
+    #[test]
+    fn level_gate_replaces_only_the_compiled_donor_action() {
+        for (x, y, floor, item, donor, action) in FACTS.level_gates {
+            for (before, after) in [(donor, action), (action, action), (42, 42)] {
+                let mut attrs = Attrs {
+                    action: Some(before),
+                    ..Attrs::default()
+                };
+                apply(TilePos { x, y, floor }, item, 0, &mut attrs);
+                assert_eq!(attrs.action, Some(after));
+            }
+        }
+    }
+
     #[test]
     fn conflicting_native_selector_is_preserved() {
         let mut attrs = Attrs {

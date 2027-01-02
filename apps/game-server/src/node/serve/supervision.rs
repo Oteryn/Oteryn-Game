@@ -207,6 +207,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         raids.push(Box::pin(super::super::raid_scheduler::run(
             raid,
             config.admin.as_ref(),
+            drain.messages(),
             &loops_stop,
             drains.len() > 1,
         )));

@@ -188,6 +188,11 @@
           "count": 1
         },
         {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 80
+        },
+        {
           "kind": "experience",
           "amount": 8000
         }

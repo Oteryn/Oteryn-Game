@@ -110,14 +110,15 @@ def check_callback_inventory(root=ROOT):
         *(f'oteryn:quest-callback/authored-smith-cache-reward-{box}{suffix}'
           for box in ('talon','hammer','gold') for suffix in ('','-last')),
     }
-    # Hero of Rathleton shared machines add 45 main-owner callbacks.
-    expected = 151 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
+    # Hero of Rathleton shared machines add 46 main-owner callbacks: the eighth lava
+    # machine joined them.
+    expected = 152 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main - blood_brothers - train3 - boss_levers - ways_back), len(phase), len(present)) != (163, 2, expected)
-            or expected != 165):
+            or (len(main - blood_brothers - train3 - boss_levers - ways_back), len(phase), len(present)) != (164, 2, expected)
+            or expected != 166):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
-    if len(residual) != 148:
+    if len(residual) != 149:
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_RESIDUAL')
     # Accepted b7ccd5ad callback identities, independent of the generated split.
     # Sorted UTF-8 keys with a newline after every key retain the complete closed
@@ -126,8 +127,8 @@ def check_callback_inventory(root=ROOT):
     # Hero of Rathleton shared machines are a separately pinned closed keyset.
     hero = {key for key in present if key.startswith('oteryn:quest-callback/hero-shared-')}
     hero_bytes = ('\n'.join(sorted(hero)) + '\n').encode('utf-8')
-    if (len(hero) != 45 or hashlib.sha256(hero_bytes).hexdigest()
-            != '4790186f8fa715eeb595e168c7fd02fa991acd46c812beecb67d33d1a9a6dd2c'):
+    if (len(hero) != 46 or hashlib.sha256(hero_bytes).hexdigest()
+            != 'fbafd8d7198fe785c2c856a755b0ab0cc2a652342a136878e3bae848f86d6392'):
         raise ValueError('QUESTPC7_CALLBACK_HERO_KEYSET')
     baseline = (present - hero - {key for key in smith_keys if key.startswith(retired_smith)}
                 - {key for key in trunk_keys if key.endswith('-last')}) | {retired_smith}
@@ -151,9 +152,9 @@ def check_callback_inventory(root=ROOT):
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
         # The Rust counts include the 55 q115 train 3 callbacks, five boss levers and
         # the thirteen Grave Danger ways back.
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (256, 2));',
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (257, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 258);',
+        'assert_eq!(keys.len() + phase_keys.len(), 259);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')

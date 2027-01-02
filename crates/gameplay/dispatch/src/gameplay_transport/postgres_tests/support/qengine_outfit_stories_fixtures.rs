@@ -58,6 +58,8 @@ async fn actor_condition_fixture(
         .get_mut(&runtime, actor, admitted.game_session_id)
         .ok_or("current condition owner")?;
     let condition_type = match kind {
+        ActorConditionRequirement::Outfit(_) => return Err("use a costume through USE".into()),
+        ActorConditionRequirement::LookType(_) => ConditionType::Outfit,
         ActorConditionRequirement::Fire => ConditionType::DamageOverTime(DotElement::Fire),
         ActorConditionRequirement::Poison => ConditionType::DamageOverTime(DotElement::Poison),
         ActorConditionRequirement::Drunk => ConditionType::Status(StatusKind::Drunk),
@@ -67,6 +69,15 @@ async fn actor_condition_fixture(
         return Ok(());
     }
     let definition = match kind {
+        ActorConditionRequirement::Outfit(_) => return Err("use a costume through USE".into()),
+        ActorConditionRequirement::LookType(look_type) => ConditionDefinition::new(
+            "qengine2.fixture.outfit",
+            1,
+            ConditionValues::Outfit {
+                look_type,
+                duration_ms: 300_000,
+            },
+        ),
         ActorConditionRequirement::Drunk => ConditionDefinition::new(
             "qengine2.fixture.drunk",
             1,
@@ -1481,7 +1492,7 @@ pub(super) async fn exercise(
                 ("language", None, None, None),
                 ("hat-female", None, None, Some(2)),
             ],
-            148,
+            148, // Female Druid, matching the hat-female reward.
         ),
         "qengine-rewards-l7-assassin-story" => (
             "assassin",
@@ -2443,7 +2454,8 @@ pub(super) async fn exercise(
         }
     }
     let mut checked_stale = false;
-    let mut earned_base = false;
+    // A Premium base is already wearable. Its addon claims must not mint it again.
+    let mut earned_base = family == "druid";
     let mut qualified_keys = std::collections::BTreeSet::new();
     let mut qualified_masks = BTreeMap::<String, u8>::new();
     let mut bags = Vec::new();
@@ -2719,6 +2731,27 @@ pub(super) async fn exercise(
         }
         let required = requirements(callback)?;
         let other_addon = outfit_requirements.get(&callback.key);
+        if callback.key == "oteryn:quest-reward/l2-battle-mage-report-isle" {
+            use super::quest_collect_owed_fixtures::{gameplay_fence, mint_bundle, reward_request};
+
+            // Dedoras checks the actual Small Islands chest receipt, not just the mission stage.
+            let claim = "oteryn:reward-claim.quest.u11_80.the_secret_library.small_islands.parchment";
+            assert_eq!(callback.required_claims, [claim]);
+            let before = counts(h).await?;
+            let (result, _, _) =
+                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false)
+                    .await?;
+            assert_eq!(result, NpcIntentDisposition::Rejected);
+            assert_eq!(counts(h).await?, before);
+
+            let fence = gameplay_fence(owner, admitted.game_session_id).await?.item_fence();
+            let mut request = reward_request(owner, fence, 9301, "oteryn:item.tibia.i28650")?;
+            request.claim.production_key = claim.into();
+            request.claim.revision_ref = "reward-claim-r1".into();
+            request.source_placement = "oteryn:world-prop/secret-library/sealed-scroll-chest".into();
+            mint_bundle(owner, fence, request).await?;
+            owner.refresh_quest_session(admitted.game_session_id, false).await;
+        }
         if !checked_stale && required.iter().any(|state| Some(state) != other_addon) {
             owner
                 .refresh_quest_session(admitted.game_session_id, false)
@@ -2920,9 +2953,22 @@ pub(super) async fn exercise(
             }
             let before = counts(h).await?;
             let money = coin_worth(h).await?;
-            let (result, _, _) =
+            let result = if callback.key == "oteryn:quest-reward/l7-assassin-base-start" {
+                // A sober Vescu greeting expires before the paced fifth wire frame.
+                // Exercise the refusal inside that window, as in the full Assassin journey.
+                use super::qengine_rewards_fixtures::talk;
+                let first = admitted.continuity.next_command_id;
+                for (id, word) in (first..).zip(["hi", "sober", "potion", "yes"]) {
+                    assert_eq!(talk(owner, admitted, npc, id, word).await?, NpcIntentDisposition::Ok);
+                }
+                let refused = talk(owner, admitted, npc, first + 4, "yes").await?;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                assert!(owner.states.chat.engaged(admitted.game_session_id).is_none());
+                refused
+            } else {
                 super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false)
-                    .await?;
+                    .await?.0
+            };
             assert_eq!(
                 result,
                 NpcIntentDisposition::Rejected,
@@ -2945,15 +2991,27 @@ pub(super) async fn exercise(
             let current = owner.premium_coordinator.take();
             let before = counts(h).await?;
             let coins = coin_worth(h).await?;
-            let (result, _, _) =
-                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, false)
-                    .await?;
+            if callback.key == "oteryn:quest-reward/l7-knight-helmet-start" {
+                // Gregor answers the task request directly when Premium is missing.
+                use super::classic_quests_fixtures::talk;
+                talk(owner, admitted, npc, 8100, "hi").await?;
+                assert_eq!(
+                    talk(owner, admitted, npc, 8101, "task").await?,
+                    ["Sorry, but our tasks are only for premium warriors."]
+                );
+                talk(owner, admitted, npc, 8102, "bye").await?;
+            } else {
+                let (result, _, _) = super::qengine_rewards_fixtures::wire_reward(
+                    owner, admitted, npc, callback, false,
+                )
+                .await?;
+                assert_eq!(
+                    result,
+                    NpcIntentDisposition::Rejected,
+                    "absent premium owner fails closed"
+                );
+            }
             owner.premium_coordinator = current;
-            assert_eq!(
-                result,
-                NpcIntentDisposition::Rejected,
-                "absent premium owner fails closed"
-            );
             assert_eq!(
                 counts(h).await?,
                 before,
@@ -2974,10 +3032,24 @@ pub(super) async fn exercise(
             None
         };
         let before = counts(h).await?;
-        let (result, catalogues, command) =
+        let (result, catalogues, command) = if callback.key == "oteryn:quest-reward/l7-knight-helmet-start" {
+            // Gregor selects the task offer from the in-memory Premium projection.
+            owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            super::qengine_rewards_fixtures::wire_conversation(
+                owner, admitted, npc, callback, true, vec!["hi", "outfit", "task", "yes", "yes"],
+            )
+            .await?
+        } else {
             super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, callback, true)
-                .await?;
-        assert_eq!(result, NpcIntentDisposition::Ok);
+                .await?
+        };
+        assert_eq!(result, NpcIntentDisposition::Ok, "hand-in {}", callback.key);
         let after = counts(h).await?;
         assert_eq!(
             after.0,
@@ -3333,13 +3405,14 @@ pub(super) async fn exercise(
         tx.rollback().await?;
     }
     let root: (i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE $1),(SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key LIKE $1)").bind(format!("oteryn:outfit.{outfit_family}/quest-grant/%")).fetch_one(&h.pool).await?;
-    let facts = if family == "hunter" {
+    let facts = if family == "druid" {
+        // Every druid already owns the base outfit; the hand-ins grant the addons alone.
+        assert_eq!(expected_addons, 3);
+        2
+    } else if family == "hunter" {
         6
     } else if family == "mage" {
         3
-    } else if family == "druid" {
-        // Every druid already owns the base outfit; the hand-ins grant the addons alone.
-        2
     } else {
         1 + i64::from(expected_addons.count_ones())
     };
@@ -3355,7 +3428,7 @@ pub(super) async fn exercise(
     assert_eq!(
         root,
         (facts, facts),
-        "one base plus exactly the source-earned immutable addon facts"
+        "exactly the source-earned base and addon facts"
     );
     if family == "citizen-rook" {
         let value:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/outfit_quest/ref' AND quest_key='oteryn:quest.outfit_and_addon_quests'").fetch_one(&h.pool).await?;

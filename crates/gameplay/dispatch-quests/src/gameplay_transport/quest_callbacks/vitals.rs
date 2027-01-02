@@ -68,6 +68,7 @@ pub fn choose_band(
     selected: &mut Vec<&Callback>,
     (session, command): (GameSessionId, u64),
     source: u64,
+    #[cfg(any(test, feature = "test-support"))] fixture: u8,
 ) {
     let Some(of) = selected
         .iter()
@@ -82,6 +83,8 @@ pub fn choose_band(
         (1, i64::from(of)),
     )
     .and_then(|sample| u8::try_from(sample).ok());
+    #[cfg(any(test, feature = "test-support"))]
+    let sample = if fixture == 0 { sample } else { Some(fixture) };
     selected.retain(|row| {
         row.effects
             .chance_band

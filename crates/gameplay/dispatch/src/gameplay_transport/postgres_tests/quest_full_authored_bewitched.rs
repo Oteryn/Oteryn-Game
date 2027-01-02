@@ -1,5 +1,5 @@
 //! Free character, travel between the two cauldrons, purchased ingredients and
-//! event clock prepared. The historical ground offering is disabled by the writer.
+//! event time prepared for the journey.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
     fixture::{Harness, debug, id},
@@ -247,7 +247,7 @@ async fn play(
         "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
     )
         .bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
-    h.root.set_test_quest_clock(start - 1)?;
+    let event_clock = h.root.scoped_test_quest_clock(start - 1)?;
     step(owner, a, -1, 0).await?;
     assert_eq!(stage(h, &fangs.storage[0].track).await?, Some(1));
     eprintln!("POSTGRES_DATABASE_READY Bewitched survey credited");
@@ -303,6 +303,11 @@ async fn play(
         }),
     )
     .await?;
+    let grants = || {
+        sqlx::query_scalar::<_, String>(
+        "SELECT achievement_key FROM game_account_achievement_grant_requests WHERE source_kind='oteryn:quest-world-reward' ORDER BY achievement_key"
+    ).fetch_all(&h.pool)
+    };
     let mut favour = 0;
     for collection in ingredients {
         let item = &collection.items[0];
@@ -324,6 +329,7 @@ async fn play(
                 UseDisposition::Rejected
             );
             assert_eq!(carried(h, id).await?, i64::from(item.count));
+            assert!(grants().await?.is_empty());
             h.root.advance_test_quest_clock(1)?;
         }
         for remaining in (0..item.count).rev() {
@@ -337,6 +343,69 @@ async fn play(
         }
         assert_eq!(stage(h, &callback.state_ops[1].track).await?, Some(start));
     }
+    assert_eq!(
+        grants().await?,
+        [
+            "oteryn:achievement/fire_lighter",
+            "oteryn:achievement/i_did_my_part",
+            "oteryn:achievement/witches_lil_helper"
+        ]
+    );
+    // Resume just below each cumulative milestone. Actual USE commands must
+    // cross it and issue the grants, including a favour jump over 750.
+    let mut ordinal = 7100;
+    for (ingredient, fuel) in [(49_i64, 99_i64), (499, 499)] {
+        let mut prior = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *prior)
+            .await?;
+        for (track, total) in [
+            ("oteryn:quest-progress/bewitched/ingredients", ingredient),
+            ("oteryn:quest-progress/bewitched/wood", fuel),
+            (bewitched::FAVOUR, 749),
+        ] {
+            assert_eq!(
+                sqlx::query("UPDATE game_character_quest_tracks SET value=$1 WHERE track_key=$2")
+                    .bind(total)
+                    .bind(track)
+                    .execute(&mut *prior)
+                    .await?
+                    .rows_affected(),
+                1
+            );
+        }
+        prior.commit().await?;
+        owner.refresh_quest_session(session, false).await;
+        for collection in ingredients {
+            let item = collection.items[0]
+                .item
+                .rsplit_once(".i")
+                .ok_or("offering")?
+                .1
+                .parse::<u16>()?;
+            super::qengine_voucher_stories_fixtures::mint(owner, a, item, 1, &mut ordinal).await?;
+            assert_eq!(
+                use_tool_at(owner, a, site, brew.ordinal, u32::from(item)).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(carried(h, u32::from(item)).await?, 0);
+        }
+    }
+    favour = stage(h, bewitched::FAVOUR).await?.ok_or("earned favour")?;
+    assert!(favour > 750);
+    assert_eq!(
+        grants().await?,
+        [
+            "oteryn:achievement/banebringers_bane",
+            "oteryn:achievement/bewitcher",
+            "oteryn:achievement/fire_devil",
+            "oteryn:achievement/fire_lighter",
+            "oteryn:achievement/honorary_witch",
+            "oteryn:achievement/i_did_my_part",
+            "oteryn:achievement/pyromaniac",
+            "oteryn:achievement/witches_lil_helper"
+        ]
+    );
     arrive(owner, a, tile(approach)).await?;
     step(owner, a, 0, 1).await?;
     let roster = owner.runtime.lock().await.visible_entities().creatures;
@@ -391,6 +460,31 @@ async fn play(
     assert_eq!(stage(h, &counter.track).await?, Some(0));
     owner.refresh_quest_session(session, false).await;
     assert_eq!(xp().await?, earned + award);
+    // The daily journey reset cannot reopen a failed world occurrence.
+    let fuel = bewitched::FIREWOOD
+        .rsplit_once(".i")
+        .ok_or("wood")?
+        .1
+        .parse::<u16>()?;
+    super::qengine_voucher_stories_fixtures::mint(owner, a, fuel, 1, &mut 7200).await?;
+    arrive(
+        owner,
+        a,
+        tile(Position {
+            x: site.x + 1,
+            ..site
+        }),
+    )
+    .await?;
+    for _ in 0..2 {
+        assert_eq!(
+            use_tool_at(owner, a, site, brew.ordinal, u32::from(fuel)).await?,
+            UseDisposition::Rejected
+        );
+        assert_eq!(carried(h, u32::from(fuel)).await?, 1);
+        assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(favour));
+    }
+    drop(event_clock);
     // Spend the same character's earned favour at the published NPC.
     arrive(
         owner,
@@ -424,5 +518,51 @@ async fn play(
     );
     assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(favour - cost));
     assert_eq!(carried(h, item).await?, before + i64::from(grant.count));
+    // Unspent favour carries over. Fund both kits so only the annual limit
+    // can refuse the second colour.
+    let kit = |keyword: &str| {
+        rewards
+            .iter()
+            .find(|c| c.quest == quest.quest && c.keywords.iter().any(|k| k == keyword))
+            .ok_or("Minzy kit")
+    };
+    let black = kit("black raven kit")?;
+    let grey = kit("grey raven kit")?;
+    let oteryn_gameplay_quests::quest::reward_callbacks::StateMutation::Add { value } =
+        black.state_ops[0].effect
+    else {
+        return Err("kit cost".into());
+    };
+    let mut prior = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *prior)
+        .await?;
+    sqlx::query("UPDATE game_character_quest_tracks SET value=$1 WHERE track_key=$2")
+        .bind(-value * 2)
+        .bind(bewitched::FAVOUR)
+        .execute(&mut *prior)
+        .await?;
+    prior.commit().await?;
+    owner.refresh_quest_session(session, false).await;
+    assert_eq!(
+        talk(owner, a, npc, 39703, &black.keywords[0]).await?,
+        black.reply
+    );
+    for command in [39704, 39705] {
+        assert_eq!(
+            super::classic_quests_fixtures::talk_expecting(
+                owner,
+                a,
+                npc,
+                command,
+                &grey.keywords[0],
+                oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected
+            )
+            .await?,
+            grey.failure_reply
+        );
+        assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(-value));
+        assert_eq!(stage(h, &grey.state_ops[1].track).await?, None);
+    }
     Ok(())
 }

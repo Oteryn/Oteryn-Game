@@ -605,6 +605,30 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .ok_or("shield vitals")?;
         state.restore_saved_vitals(state.facts.max_health, state.facts.max_mana);
         state.install_equipped_mana_shield(true);
+    }
+    // A fully blocked bite still deals flat reflection. Leave the source at
+    // its high fixture health until a real hit has exercised the shield.
+    for _ in 0..16 {
+        owner.drain_monster_melee().await;
+        let spent = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states.get(&runtime, actor, session).ok_or("shield vitals")?;
+            state.vitals().mana < state.facts.max_mana
+        };
+        owner.clock_origin -= Duration::from_secs(3);
+        if spent {
+            break;
+        }
+    }
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("shield vitals")?;
+        assert!(
+            state.vitals().mana < state.facts.max_mana,
+            "shield spent mana before lethal reflection"
+        );
         runtime
             .set_test_creature_health(creature.actor, 1)
             .map_err(debug)?;

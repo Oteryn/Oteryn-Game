@@ -1,0 +1,29 @@
+{
+  "service": "oteryn:service.travel.buddel",
+  "mainland": "oteryn:npc.buddel",
+  "diversion_one_in": 5,
+  "ports": {
+    "oteryn:npc.buddel_helheim": "helheim",
+    "oteryn:npc.buddel_okolnir": "okolnir",
+    "oteryn:npc.buddel_raider_camp": "camp",
+    "oteryn:npc.buddel_tyrsung": "tyrsung"
+  },
+  "return_route": {
+    "key": "svargrond",
+    "destination": {
+      "coordinate_frame": "global-target-2026-09-27",
+      "x": 32255,
+      "y": 31197,
+      "floor": 7
+    },
+    "price": 50,
+    "premium": false,
+    "required_quest_tracks": [
+      {
+        "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+        "minimum": 8,
+        "maximum": 8
+      }
+    ]
+  }
+}

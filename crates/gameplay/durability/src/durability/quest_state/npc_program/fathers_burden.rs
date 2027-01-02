@@ -119,15 +119,18 @@ pub(super) async fn apply<C: ItemLoopContent>(
         .filter_map(|effect| match effect {
             NpcRuleEffect::GiveItem {
                 item,
-                count: 1,
+                count,
                 subtype: None,
-            } => Some(item.as_str()),
+            } => Some((item.as_str(), *count)),
             _ => None,
         })
         .collect::<Vec<_>>();
     if request.transition_key.ends_with("/mission-complete") {
+        let &[(cape, 1), payout] = gives.as_slice() else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
         if !takes.is_empty()
-            || gives != [HANDOFFS.cape]
+            || cape != HANDOFFS.cape
             || experience(plan)? != HANDOFFS.completion_xp
         {
             return Err(DurabilityError::InvalidStoredState);
@@ -138,6 +141,7 @@ pub(super) async fn apply<C: ItemLoopContent>(
             fence.item_fence(),
             request.command,
             content,
+            payout,
         )
         .await?
         {

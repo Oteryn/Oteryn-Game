@@ -44,6 +44,14 @@
   "drinking": 2,
   "passed": 3,
   "limit": 20,
-  "goal": 9,
-  "failed_roll": 1
+  "goal": 10,
+  "failed_roll": 1,
+  "retry": "Ask Sven for another round.",
+  "already_passed": "You already passed the test, no need to torture yourself anymore.",
+  "victory": "10 sips in a row. Yeah!",
+  "success": "The world seems to spin but you manage to stay on your feet.",
+  "blackout": "The mead was too strong. You passed out for a moment.",
+  "town": 16,
+  "required_stage": 8,
+  "refusal": "You first need to absolve the Barbarian Test Quest to become citizen!"
 }

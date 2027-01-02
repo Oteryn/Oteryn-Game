@@ -134,6 +134,21 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/authored-annual-vintage-blue_djinn",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.blue_djinn",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
       "key": "oteryn:quest-death/authored-annual-vintage-bonelord",
       "quest": "oteryn:quest.authored.annual_autumn_vintage",
       "creature": "oteryn:creature.bonelord",
@@ -250,6 +265,21 @@
       "sources": [
         "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
         "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-dragon_hatchling",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.dragon_hatchling",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
         "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
       ]
     },
@@ -550,6 +580,36 @@
       "sources": [
         "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
         "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-renegade_quara_constrictor",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.renegade_quara_constrictor",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-renegade_quara_mantassin",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.renegade_quara_mantassin",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
         "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
       ]
     },

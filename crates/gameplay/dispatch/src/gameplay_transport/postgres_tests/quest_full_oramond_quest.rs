@@ -1,7 +1,7 @@
-//! Fresh Premium character and empty starter backpack. Arrange NPC proximity
-//! and travel between native sites. All quest items and progress are earned.
-use super::classic_quest_native_fixtures::{use_object, walkable};
-use super::classic_quests_fixtures::{install, talk};
+//! Arrange NPC proximity and travel between native sites. The voting route
+//! starts empty. The recipe route also tests players holding old intermediates.
+use super::classic_quest_native_fixtures::{use_object, use_tool, walkable};
+use super::classic_quests_fixtures::{install, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
 use super::quest_collect_owed_fixtures::{move_item, track};
@@ -35,25 +35,48 @@ use std::time::Instant;
 
 #[test]
 fn oramond_votes_and_pollen_slice() -> TestResult {
+    journey(false)
+}
+
+#[test]
+fn oramond_carried_recipes() -> TestResult {
+    journey(true)
+}
+
+fn journey(recipes: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
+    let case = if recipes {
+        "oramond-recipes"
+    } else {
+        "oramond-votes"
+    };
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "oramond-votes",
+        case,
         256 << 20,
-        || {
-            run(async |admin| {
-                let h = Harness::create_with_admission_seed(admin, "oramond_votes", true, false)
-                    .await?;
-                let result = scenario(&h).await;
+        move || {
+            run(async move |admin| {
+                let h = Harness::create_with_admission_seed(
+                    admin,
+                    if recipes {
+                        "oramond_recipes"
+                    } else {
+                        "oramond_votes"
+                    },
+                    true,
+                    false,
+                )
+                .await?;
+                let result = scenario(&h, recipes).await;
                 h.cleanup().await?;
                 result
             })
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED oramond-votes duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {case} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -68,7 +91,7 @@ fn tile(pos: Position) -> TilePos {
     }
 }
 
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, recipes: bool) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -112,8 +135,20 @@ async fn scenario(h: &Harness) -> TestResult {
         .filter_map(|r| r.selector.position)
         .chain(flowers.iter().chain(&repairs).map(|site| site.position))
         .chain([area.min, area.max])
+        .chain(recipes.then_some(SHALLOW_WATER))
+        .chain(
+            embedded_callbacks()?
+                .iter()
+                .filter(|row| {
+                    recipes
+                        && row.key.starts_with("oteryn:quest-callback/oramond/")
+                        && !row.key.contains("sewer-repair")
+                })
+                .filter_map(|row| row.selector.native.as_ref().map(|site| site.position)),
+        )
     {
         min.floor = min.floor.min(pos.floor);
+        max.floor = max.floor.max(pos.floor);
         min.x = min.x.min(pos.x - 1);
         min.y = min.y.min(pos.y - 1);
         max.x = max.x.max(pos.x + 1);
@@ -219,7 +254,19 @@ async fn scenario(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let ingredients = [
+        ("oteryn:item.tibia.i21761", 1),
+        ("oteryn:item.tibia.i21816", 2),
+        ("oteryn:item.tibia.i21819", 16),
+        ("oteryn:item.tibia.i3455", 1),
+        // Existing items from before the incomplete chains were disabled.
+        ("oteryn:item.tibia.i21769", 1),
+        ("oteryn:item.tibia.i21767", 1),
+        ("oteryn:item.tibia.i21857", 1),
+        ("oteryn:item.tibia.i21820", 1),
+    ];
+    super::item_look_fixtures::seed_main_backpack(h, if recipes { &ingredients } else { &[] })
+        .await?;
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,
         &owner,
@@ -245,6 +292,240 @@ async fn scenario(h: &Harness) -> TestResult {
     let o = &mut owner;
     let a = &mut admitted;
 
+    if recipes {
+        let gauge = callback("oramond/indicator-gauge")?
+            .selector
+            .native
+            .ok_or("indicator box")?;
+        approach(o, a, gauge.position).await?;
+        assert_eq!(
+            use_object(o, a, gauge.position, gauge.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let found = instance(h, 21757).await?;
+        assert_eq!(
+            use_object(o, a, gauge.position, gauge.ordinal).await?,
+            UseDisposition::Rejected
+        );
+        assert_eq!(instance(h, 21757).await?, found);
+        assert_eq!(carried(h, 21757).await?, 1);
+        let valve = sites("oteryn:quest-callback/oramond/copper-valve-")?
+            .into_iter()
+            .find(|s| approach_cell(o, s.position).is_some())
+            .ok_or("copper valve")?;
+        approach(o, a, valve.position).await?;
+        assert_eq!(
+            use_object(o, a, valve.position, valve.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let detached = instance(h, 21758).await?;
+        assert_ne!(
+            use_object(o, a, valve.position, valve.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21758).await?, detached);
+        assert_eq!(carried(h, 21758).await?, 1);
+        let mushroom = sites("oteryn:quest-callback/oramond/crimson-crest-")?
+            .into_iter()
+            .find(|site| approach_cell(o, site.position).is_some())
+            .ok_or("crimson crest")?;
+        approach(o, a, mushroom.position).await?;
+        assert_eq!(
+            use_object(o, a, mushroom.position, mushroom.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let harvested = instance(h, 21768).await?;
+        assert_ne!(
+            use_object(o, a, mushroom.position, mushroom.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21768).await?, harvested);
+        assert_eq!(carried(h, 21768).await?, 1);
+        // The removed callbacks cannot serve as the test's source of targets.
+        // Use the same native apparatus, winch and loom, including a retry.
+        for prefix in ["distillate-", "silk-loom-", "silk-winch-"] {
+            assert!(!embedded_callbacks()?.iter().any(|row| {
+                row.key
+                    .strip_prefix("oteryn:quest-callback/oramond/")
+                    .is_some_and(|k| k.starts_with(prefix))
+            }));
+        }
+        for (material, quantity, floor, locations) in [
+            (21768, 1, -12, [(33585, 31903, 2), (33593, 31902, 1)]),
+            (21819, 16, -5, [(33608, 31972, 2), (33608, 31977, 2)]),
+            (21820, 1, -5, [(33606, 31970, 2), (33606, 31972, 2)]),
+        ] {
+            let (pos, ordinal) = locations
+                .into_iter()
+                .map(|(x, y, ordinal)| (Position { x, y, floor }, ordinal))
+                .find(|(pos, _)| approach_cell(o, *pos).is_some())
+                .ok_or("workstation")?;
+            approach(o, a, pos).await?;
+            let original = instance(h, material).await?;
+            if material == 21768 {
+                assert_ne!(
+                    use_tool(o, a, 21757, pos, ordinal, 0).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(instance(h, 21757).await?, found);
+            } else if material == 21820 {
+                assert_ne!(
+                    use_tool(o, a, 21819, pos, ordinal, 0).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(carried(h, 21819).await?, 16);
+            }
+            for _ in 0..2 {
+                assert_eq!(
+                    use_tool(o, a, material, pos, ordinal, 0).await?,
+                    UseDisposition::NothingToUse
+                );
+                assert_eq!(instance(h, material).await?, original);
+                assert_eq!(carried(h, material.into()).await?, quantity);
+            }
+        }
+        assert_eq!(instance(h, 21768).await?, harvested);
+        assert_eq!(carried(h, 21769).await?, 1);
+        assert_eq!(carried(h, 21820).await?, 1);
+        assert_eq!(carried(h, 21873).await?, 0);
+        // Fandom Oramond Quest/Spoiler, Feeding the Worms and Fill the Irrigation Funnels.
+        let fungus = sites("oteryn:quest-callback/oramond/edible-fungus-")?
+            .into_iter()
+            .find(|site| approach_cell(o, site.position).is_some())
+            .ok_or("fungus")?;
+        let hoe = instance(h, 3455).await?;
+        approach(o, a, fungus.position).await?;
+        assert_ne!(
+            use_object(o, a, fungus.position, fungus.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            use_tool(o, a, 3455, fungus.position, fungus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_ne!(
+            use_tool(o, a, 3455, fungus.position, fungus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 3455).await?, hoe);
+        assert_eq!(carried(h, 21837).await?, 1);
+        let water = sites("oteryn:quest-callback/oramond/water-distiller-")?
+            .into_iter()
+            .find(|site| approach_cell(o, site.position).is_some())
+            .ok_or("distiller")?;
+        approach(o, a, water.position).await?;
+        assert_eq!(
+            use_object(o, a, water.position, water.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let distilled = instance(h, 21838).await?;
+        assert_ne!(
+            use_object(o, a, water.position, water.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21838).await?, distilled);
+        assert_eq!(carried(h, 21838).await?, 1);
+        let mut picked = 0;
+        for flower in sites("oteryn:quest-callback/oramond/moss-floret-")? {
+            if approach_cell(o, flower.position).is_none() {
+                continue;
+            }
+            approach(o, a, flower.position).await?;
+            assert_eq!(
+                use_object(o, a, flower.position, flower.ordinal).await?,
+                UseDisposition::Committed
+            );
+            picked += 1;
+            assert_ne!(
+                use_object(o, a, flower.position, flower.ordinal).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(carried(h, 21853).await?, picked);
+            if picked == 3 {
+                break;
+            }
+        }
+        assert_eq!(picked, 3);
+        // Fandom Oramond Quest/Spoiler, Dr. Merlay's Misery.
+        relocate(o, a, start).await?;
+        let [doctor, maro, alaistar, azalea, fyodor, emily, captain] = install(
+            o,
+            a,
+            [
+                "oteryn:npc.dr_merlay",
+                "oteryn:npc.maro",
+                "oteryn:npc.alaistar",
+                "oteryn:npc.azalea",
+                "oteryn:npc.fyodor",
+                "oteryn:npc.emily",
+                "oteryn:npc.terrence",
+            ],
+        )
+        .await?;
+        say(o, a, doctor, 220, &["hi", "help", "yes", "bye"]).await?;
+        assert_eq!(carried(h, 21141).await?, 1);
+        talk(o, a, alaistar, 224, "hi").await?;
+        talk(o, a, alaistar, 225, "letter").await?;
+        talk(o, a, alaistar, 226, "bye").await?;
+        assert_eq!(carried(h, 21154).await?, 0);
+        say(o, a, maro, 230, &["hi", "message", "yes", "bye"]).await?;
+        say(o, a, alaistar, 240, &["hi", "letter", "yes", "bye"]).await?;
+        say(o, a, azalea, 250, &["hi", "letter", "yes"]).await?;
+        talk(o, a, azalea, 253, "lost").await?;
+        talk(o, a, azalea, 254, "bye").await?;
+        assert_eq!(carried(h, 21154).await?, 1);
+        assert_eq!(carried(h, 21213).await?, 1);
+        say(o, a, fyodor, 260, &["hi", "letter", "yes", "bye"]).await?;
+        say(o, a, emily, 270, &["hi", "letter", "yes", "bye"]).await?;
+        assert_eq!(carried(h, 21141).await?, 0);
+        carried_recipes(o, a, h).await?;
+        let letters = "oteryn:quest-progress/oramond/merlay/letters";
+        assert_eq!(track(h, letters).await?, 6);
+        say(o, a, alaistar, 309, &["hi", "lost", "lost", "bye"]).await?;
+        assert_eq!(carried(h, 21154).await?, 1);
+        assert_eq!(track(h, letters).await?, 6);
+        let receipts: Vec<i32> = sqlx::query_scalar(
+            "SELECT cardinality(track_keys) FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind("oteryn:quest-npc/oramond_quest/alaistar/merlay-lost")
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(receipts, [0], "one replacement without mission progress");
+        say(o, a, azalea, 313, &["hi", "lost", "lost", "bye"]).await?;
+        assert_eq!(carried(h, 21213).await?, 1);
+        say(o, a, doctor, 317, &["hi", "cool gloothy mixture", "bye"]).await?;
+        let station = callback("oramond/particle-accelerator")?
+            .selector
+            .native
+            .ok_or("accelerator")?;
+        approach(o, a, station.position).await?;
+        assert_ne!(
+            use_tool(o, a, 21757, station.position, station.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21216).await?, 1);
+        assert_eq!(
+            use_tool(o, a, 21216, station.position, station.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        let pill = instance(h, 21142).await?;
+        assert_eq!(carried(h, 21216).await?, 0);
+        assert_ne!(
+            use_tool(o, a, 21142, station.position, station.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21142).await?, pill);
+        assert_eq!(carried(h, 21142).await?, 1);
+        relocate(o, a, start).await?;
+        say(o, a, doctor, 320, &["hi", "yes"]).await?;
+        assert_eq!(carried(h, 21142).await?, 0);
+        let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
+        assert_eq!(track(h, votes).await?, 1);
+        talk(o, a, doctor, 322, "yes").await?;
+        assert_eq!(track(h, votes).await?, 1);
+        talk(o, a, doctor, 323, "bye").await?;
+        return sabotage(o, a, h, start, captain).await;
+    }
     let [chavis, doubleday, jacob, barnabas] = install(
         o,
         a,
@@ -295,8 +576,21 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(carried(h, 21208).await?, 1);
     survey(o, a, h).await?;
     assert_eq!(track(h, &mission).await?, 2);
+    assert_eq!(carried(h, 21301).await?, 1);
     relocate(o, a, start).await?;
     say(o, a, doubleday, 160, &["hi", "probe"]).await?;
+    assert_eq!(track(h, &mission).await?, 3);
+    assert_eq!(carried(h, 21192).await?, 0);
+    assert_eq!(carried(h, 21301).await?, 0);
+    talk_expecting(
+        o,
+        a,
+        doubleday,
+        161,
+        "probe",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert_eq!(track(h, &mission).await?, 3);
     say(o, a, doubleday, 162, &["exchange", "2", "yes"]).await?;
     assert_eq!(track(h, &votes).await?, 1);
@@ -306,14 +600,75 @@ async fn scenario(h: &Harness) -> TestResult {
     say(o, a, doubleday, 168, &["yes", "bye"]).await?;
     assert_eq!(track(h, &votes).await?, 2);
 
+    // Reporting allows another probe immediately, even during replacement cooldown.
+    say(o, a, doubleday, 170, &["hi", "probe", "yes", "bye"]).await?;
+    let replacement = instance(h, 21208).await?;
+    // This probe stands for one handed out before the plan named its fragile item.
+    sqlx::raw_sql(
+        "ALTER TABLE game_quest_npc_item_sources DISABLE TRIGGER game_quest_npc_item_immutable;
+         UPDATE game_quest_npc_item_sources SET plan=plan-'fragile_item' WHERE plan ? 'fragile_item';
+         ALTER TABLE game_quest_npc_item_sources ENABLE TRIGGER game_quest_npc_item_immutable;",
+    )
+    .execute(&h.pool)
+    .await?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let fence = a.item_fence.ok_or("fence")?;
+    let wrong = drop_target(o, a).await?;
+    assert_eq!(
+        move_item(o, actor, fence, 174, replacement, wrong).await,
+        LoopMoveResult::Committed
+    );
+    let retired: bool = sqlx::query_scalar(
+        "SELECT lifecycle=2 AND quantity=0 FROM game_item_instances
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(replacement.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(retired);
+    assert_eq!(track(h, &mission).await?, 1);
+    assert_eq!(carried(h, 21301).await?, 0);
+    assert_eq!(track(h, &votes).await?, 2);
+
     let sewer = oramond("the_ancient_sewers/mission");
     say(o, a, jacob, 180, &["hi", "mission", "yes", "bye"]).await?;
     assert_eq!(track(h, &sewer).await?, 1);
     assert_eq!(track(h, &oramond("the_ancient_sewers/door")).await?, 1);
-    gather(o, a, h, repairs, &sewer, 1, 20).await?;
+    let bank = oramond("the_ancient_sewers/repairs");
+    let mut usable = repairs
+        .into_iter()
+        .filter(|site| approach_cell(o, site.position).is_some())
+        .collect::<Vec<_>>();
+    let extra = usable.pop().ok_or("surplus repair")?;
+    gather(o, a, h, usable, &sewer, 1, 20).await?;
+    approach(o, a, extra.position).await?;
+    assert_eq!(
+        use_object(o, a, extra.position, extra.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(track(h, &sewer).await?, 21);
+    assert_eq!(track(h, &bank).await?, 21);
+    assert!(matches!(
+        use_object(o, a, extra.position, extra.ordinal).await?,
+        UseDisposition::NothingToUse | UseDisposition::Rejected
+    ));
+    assert_eq!(track(h, &bank).await?, 21);
     relocate(o, a, start).await?;
     say(o, a, jacob, 190, &["hi", "mission", "ok", "bye"]).await?;
     assert_eq!(track(h, &sewer).await?, 22);
+    assert_eq!(track(h, &votes).await?, 3);
+
+    assert_eq!(track(h, &bank).await?, 1);
+    say(
+        o,
+        a,
+        jacob,
+        194,
+        &["hi", "abandoned sewers", "mission", "yes", "bye"],
+    )
+    .await?;
+    assert_eq!(track(h, &sewer).await?, 1);
+    assert_eq!(track(h, &bank).await?, 1);
     assert_eq!(track(h, &votes).await?, 3);
 
     say(o, a, barnabas, 200, &["hi", "mission", "bye"]).await?;
@@ -321,6 +676,12 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, &powder).await?, 1);
     let pollen = format!("{}blue_pollen", dark_trails::TRACK_PREFIX);
     gather(o, a, h, flowers, &pollen, 0, 15).await?;
+    for flower in embedded_callbacks()?.iter().filter(|row| {
+        row.key
+            .starts_with("oteryn:quest-callback/dark-trails/pollen-")
+    }) {
+        assert_eq!(flower.effects.reset_after_ms, Some(120_000));
+    }
     assert_eq!(carried(h, 21089).await?, 15);
     relocate(o, a, start).await?;
     // The Dark Trails séance is separate from the standalone vote.
@@ -357,6 +718,11 @@ async fn gather(
         used += 1;
         assert_eq!(track(h, key).await?, initial + used);
         if used == required {
+            assert!(matches!(
+                use_object(o, a, site.position, site.ordinal).await?,
+                UseDisposition::NothingToUse | UseDisposition::Rejected
+            ));
+            assert_eq!(track(h, key).await?, initial + used);
             break;
         }
     }
@@ -513,10 +879,275 @@ async fn survey(
         .await,
         LoopMoveResult::Committed
     );
+    let deployed = h
+        .root
+        .read_item_loop_ground_for_scope(a.item_fence.ok_or("fence")?.runtime_scope)
+        .await?;
+    assert!(
+        deployed
+            .iter()
+            .any(|entry| entry.item.item_instance_id == probe
+                && entry.item.definition.production_key == "oteryn:item.tibia.i21210")
+    );
     assert_eq!(use_item(probe, 153).await?, UseDisposition::Committed);
 
     assert_eq!(track(h, &tool.target_track).await?, 0);
     assert_eq!(carried(h, 21192).await?, 1);
     assert_eq!(carried(h, 21208).await?, 0);
+    Ok(())
+}
+
+// A disabled recipe must leave even pre-existing intermediates untouched.
+// The live mixture recipe uses the actual ingredients from the letter route.
+async fn carried_recipes(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{item_view::ItemHandle, world_object::MapUseTarget};
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let combine = async |command_id, source, target, expected| -> TestResult {
+        let intent = UseIntent {
+            target: UseTarget::Item(std::num::NonZeroU64::new(2).ok_or("source")?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(ItemHandle::new(3).ok_or("target")?)),
+            use_with_position: None,
+        };
+        let command = UseCommand {
+            game_session_id: a.game_session_id,
+            command_id,
+            item_fence: a.item_fence,
+        };
+        let result = o
+            .use_craft(
+                actor,
+                command,
+                intent.clone(),
+                Some(ItemKey::Instance(source)),
+                Some(ItemKey::Instance(target)),
+            )
+            .await
+            .ok_or("craft")?;
+        assert_eq!(result.disposition, expected, "command {command_id}");
+        if expected == UseDisposition::Committed {
+            let replay = o
+                .use_craft(actor, command, intent, None, None)
+                .await
+                .ok_or("craft replay")?;
+            assert_eq!(replay.disposition, expected);
+        }
+        Ok(())
+    };
+    let flowers: Vec<[u8; 16]> = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances
+         WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i21853'
+         ORDER BY item_instance_id",
+    )
+    .fetch_all(&h.pool)
+    .await?
+    .into_iter()
+    .map(|v| v.try_into().map_err(|_| "floret uuid"))
+    .collect::<Result<_, _>>()?;
+    assert_eq!(flowers.len(), 3);
+    let distillate = instance(h, 21769).await?;
+    combine(279, flowers[0], distillate, UseDisposition::NothingToUse).await?;
+    assert_eq!(carried(h, 21853).await?, 3);
+    let interwoven = instance(h, 21857).await?;
+    let converter = instance(h, 21767).await?;
+    let mut command = 280;
+    for (source, target) in [
+        (flowers[0], flowers[1]),
+        (flowers[2], interwoven),
+        (id(71), distillate),
+        (distillate, id(71)),
+        (id(72), converter),
+        (converter, id(72)),
+    ] {
+        for _ in 0..2 {
+            combine(command, source, target, UseDisposition::NothingToUse).await?;
+            command += 1;
+        }
+    }
+    for (item, count) in [
+        (21853, 3),
+        (21857, 1),
+        (21856, 0),
+        (21769, 1),
+        (21761, 1),
+        (21767, 1),
+        (21816, 2),
+        (21814, 0),
+    ] {
+        assert_eq!(carried(h, item).await?, count, "item {item}");
+    }
+    assert_eq!(instance(h, 21857).await?, interwoven);
+    assert_eq!(instance(h, 21769).await?, distillate);
+    assert_eq!(instance(h, 21767).await?, converter);
+
+    let potion = instance(h, 21154).await?;
+    let bloom = instance(h, 21213).await?;
+    combine(307, bloom, potion, UseDisposition::NothingToUse).await?;
+    combine(308, potion, bloom, UseDisposition::Committed).await?;
+    assert_eq!(carried(h, 21154).await?, 0);
+    assert_eq!(carried(h, 21213).await?, 0);
+    assert_eq!(carried(h, 21216).await?, 1);
+    Ok(())
+}
+
+// Fandom Oramond Quest/Spoiler#Sabotage and Mootant Armor Rack (Destroyed).
+async fn sabotage(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    start: Position,
+    captain: EntityRef,
+) -> TestResult {
+    let nozzle = callback("oramond/cowcoa-nozzle")?
+        .selector
+        .native
+        .ok_or("nozzle")?;
+    let rack = embedded_callbacks()?
+        .iter()
+        .filter(|row| {
+            row.key
+                .starts_with("oteryn:quest-callback/oramond/armor-rack-")
+        })
+        .filter_map(|row| row.selector.native.as_ref())
+        .find(|site| approach_cell(o, site.position).is_some())
+        .ok_or("armor rack")?;
+    let counter = "oteryn:quest-progress/oramond/sabotage/racks";
+    for hit in 1..=10 {
+        approach(o, a, nozzle.position).await?;
+        assert_eq!(
+            use_object(o, a, nozzle.position, nozzle.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let cup = instance(h, 21187).await?;
+        let duration:i64=sqlx::query_scalar("SELECT t.expires_at_unix_ms-r.occurred_at
+            FROM game_spell_item_temporal_schedules t JOIN game_reward_claim_mint_receipts r USING(item_instance_id)
+            WHERE t.item_instance_id=encode($1,'hex')::uuid")
+            .bind(cup.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(duration, 180_000);
+        assert_ne!(
+            use_object(o, a, nozzle.position, nozzle.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21187).await?, 1);
+        approach(o, a, rack.position).await?;
+        assert_eq!(
+            use_tool(o, a, 21187, rack.position, rack.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21187).await?, 0);
+        assert_eq!(track(h, counter).await?, hit);
+        if hit < 10 {
+            o.clock_origin -= std::time::Duration::from_secs(181);
+            let map = o.bundle_map().ok_or("rack map")?;
+            assert!(map.facts.expire_movement_items(o.owner_now().get()) >= 1);
+        }
+    }
+    approach(o, a, nozzle.position).await?;
+    assert_ne!(
+        use_object(o, a, nozzle.position, nozzle.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 21187).await?, 0);
+    relocate(o, a, start).await?;
+    say(o, a, captain, 400, &["hi", "sabotage"]).await?;
+    let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
+    assert_eq!(track(h, votes).await?, 2);
+    assert_eq!(track(h, counter).await?, 0);
+    // A repeat report with no new progress gets no reply or credit.
+    assert!(talk(o, a, captain, 402, "sabotage").await?.is_empty());
+    assert_eq!(track(h, counter).await?, 0);
+    assert_eq!(track(h, votes).await?, 2);
+    talk(o, a, captain, 403, "bye").await?;
+    supplies(o, a, h, start, captain, votes).await
+}
+
+// Oramond Quest/Spoiler#Rathleton_Turnip_Party, 131.186|124.226|7.
+// The live shallow water (6641) lies over rock soil at ordinal one.
+const SHALLOW_WATER: Position = Position {
+    x: 33722,
+    y: 31970,
+    floor: -7,
+};
+async fn supplies(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    start: Position,
+    captain: EntityRef,
+    votes: &str,
+) -> TestResult {
+    let source = embedded_callbacks()?
+        .iter()
+        .filter(|row| {
+            row.key
+                .starts_with("oteryn:quest-callback/oramond/supply-crate-")
+        })
+        .filter_map(|row| row.selector.native.as_ref())
+        .find(|site| approach_cell(o, site.position).is_some())
+        .ok_or("supply pile")?;
+    let counter = "oteryn:quest-progress/oramond/turnip-party/dumped";
+    approach(o, a, source.position).await?;
+    assert_eq!(
+        use_object(o, a, source.position, source.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_ne!(
+        use_object(o, a, source.position, source.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 21155).await?, 1);
+    let first = instance(h, 21155).await?;
+    let ground = drop_target(o, a).await?;
+    assert_eq!(
+        move_item(
+            o,
+            a.runtime_actor.ok_or("actor")?,
+            a.item_fence.ok_or("fence")?,
+            410,
+            first,
+            ground
+        )
+        .await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(carried(h, 21155).await?, 0);
+    for dumped in 1..=10 {
+        approach(o, a, source.position).await?;
+        assert_eq!(
+            use_object(o, a, source.position, source.ordinal).await?,
+            UseDisposition::Committed
+        );
+        if dumped == 1 {
+            assert_ne!(
+                use_tool(o, a, 21155, source.position, source.ordinal, 0).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(carried(h, 21155).await?, 1);
+        }
+        approach(o, a, SHALLOW_WATER).await?;
+        assert_eq!(
+            use_tool(o, a, 21155, SHALLOW_WATER, 1, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(track(h, counter).await?, dumped);
+        assert_eq!(carried(h, 21155).await?, 0);
+    }
+    approach(o, a, source.position).await?;
+    assert_ne!(
+        use_object(o, a, source.position, source.ordinal).await?,
+        UseDisposition::Committed
+    );
+    relocate(o, a, start).await?;
+    say(o, a, captain, 420, &["hi", "supplies"]).await?;
+    assert_eq!(track(h, votes).await?, 3);
+    assert_eq!(track(h, counter).await?, 0);
+    // A repeat report with no new progress gets no reply or credit.
+    assert!(talk(o, a, captain, 422, "supplies").await?.is_empty());
+    assert_eq!(track(h, counter).await?, 0);
+    assert_eq!(track(h, votes).await?, 3);
     Ok(())
 }

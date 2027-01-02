@@ -24,7 +24,11 @@ pub fn lever_of(row: &source::EntryCooldown, callback: &Callback) -> Option<Sour
     Some(SourceBossLever::Room(SourceRoom {
         boss: row.boss_key,
         creature: row.boss,
-        cooldown_s: row.cooldown_s,
+        cooldown_s: if oteryn_gameplay_quests::quest::native_kills::charges_at_death(row.boss_key) {
+            0
+        } else {
+            row.cooldown_s
+        },
         replaces: false,
         at_kill: false,
         max_party: u8::try_from(players).ok()?,

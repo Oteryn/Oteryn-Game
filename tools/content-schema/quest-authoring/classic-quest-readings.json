@@ -1,0 +1,15 @@
+{
+  "iron_helmet": {
+    "source": "https://tibia.fandom.com/wiki/Porgol's_Strange_Behaviour_(Book)",
+    "text": "Dear Muriel! My apprentice behaves strangely lately. I fear he has something evil in mind. He must have stolen the books about necromancy you were missing after our last visit but I have no proof yet. Thank the gods he does not know about the fountain of life and the caves of inferno yet. I will send Laira to town in some days. I think she's in danger if I'm right about Porgol. Your friend, Arcian"
+  },
+  "isle_of_the_mists": {
+    "source": "https://tibia.fandom.com/wiki/The_Plains_of_Havoc_(Book)",
+    "entry_sources": [
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32831,32294,7:1949",
+      "https://tibia.fandom.com/wiki/Isle_of_the_Mists",
+      "https://tibia.fandom.com/wiki/Isle_of_the_Mists_Quest/Spoiler",
+      "content/world/placements/region-z07-x128-y126.b3:1#(32831,32294,7)"
+    ]
+  }
+}

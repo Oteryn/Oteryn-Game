@@ -438,7 +438,7 @@ pub(super) async fn exercise_explorer_enrollment(
     assert!(
         confirmation
             .iter()
-            .any(|line| line.contains("family brooch"))
+            .any(|line| line.contains("Brooch from my family."))
     );
     assert_eq!(progress(owner, admitted, authority, &stage).await?, 2);
     assert_eq!(progress(owner, admitted, authority, &door).await?, 1);

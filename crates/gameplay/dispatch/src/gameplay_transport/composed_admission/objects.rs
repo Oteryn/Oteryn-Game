@@ -381,6 +381,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             content_generation: digest,
             reset_epoch: 0,
         };
+        if let Ok(resolved) = resolve_map_target(&source, target, |_| None::<()>)
+            && map_door::reachable(actor_tile, resolved.pos)
+            && let Some(disposition) = self.quests().close_scene_door(
+                map,
+                resolved.placement_key,
+                target.expected_revision,
+                || {
+                    map.overlay.has_added_item(resolved.pos)
+                        || map_door::doorway_occupied(&runtime, actor, actor_tile, resolved.pos)
+                },
+            )
+        {
+            return UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            };
+        }
         if let Some(key) = key
             && let Some(requirement) = doors.opening_requirement(key)
             && let Ok(resolved) = resolve_map_target(&source, target, |_| None::<()>)

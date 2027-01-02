@@ -56,3 +56,44 @@ pub(super) fn select<'a>(
         npc,
     }))
 }
+
+/// Sort the eligible assignments by content key before drawing. A command
+/// replay must see the same result even when the registry order changes.
+pub fn assignment(session: GameSessionId, id: u64, count: u64) -> Option<usize> {
+    static SEED: OnceLock<Option<[u8; 16]>> = OnceLock::new();
+    let seed = (*SEED.get_or_init(SecureIdentifiers::random::<16>))?;
+    usize::try_from(reward_bag_bounded_draw(
+        *session.as_bytes(),
+        id,
+        seed,
+        0,
+        count,
+    )?)
+    .ok()
+}
+
+pub(super) fn choose<'a>(
+    command: UseCommand,
+    mut candidates: impl Iterator<Item = &'a RewardCallback>,
+) -> Option<&'a RewardCallback> {
+    let first = candidates.next()?;
+    if !first.random_assignment {
+        return first
+            .accepts_npc_match(candidates.next().is_some())
+            .then_some(first);
+    }
+    let mut rows = vec![first];
+    for row in candidates {
+        if !row.random_assignment || row.quest != first.quest {
+            return None;
+        }
+        rows.push(row);
+    }
+    rows.sort_unstable_by_key(|row| &row.key);
+    let index = assignment(
+        command.game_session_id,
+        command.command_id,
+        u64::try_from(rows.len()).ok()?,
+    )?;
+    rows.get(index).copied()
+}

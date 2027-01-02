@@ -657,6 +657,7 @@ impl Grave {
             mirrors,
             reduction_percent,
             lock_ms,
+            lock_from_use,
             burst_health_percent,
             blast_damage,
             ..
@@ -716,7 +717,7 @@ impl Grave {
         if self
             .scarlett
             .window_until
-            .is_none_or(|until| now_us > until)
+            .is_none_or(|until| now_us >= until)
         {
             return Ok(());
         }
@@ -730,9 +731,13 @@ impl Grave {
         });
         if solved {
             self.say(SAY, LINES.grave_danger_galthen);
-            self.scarlett.window_until = None;
+            let deadline = self.scarlett.window_until.take();
             self.scarlett.locked_health = boss.health;
-            self.scarlett.locked_until = Some(now_us + u64::from(lock_ms) * 1_000);
+            self.scarlett.locked_until = if lock_from_use {
+                deadline
+            } else {
+                Some(now_us + u64::from(lock_ms) * 1_000)
+            };
             runtime.set_encounter_movement_locked(self.boss, true)?;
             runtime.set_encounter_damage_rule(self.boss, FREE)?;
         }

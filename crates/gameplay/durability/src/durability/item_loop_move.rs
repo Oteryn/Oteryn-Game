@@ -18,6 +18,7 @@
 //! (immediate line admission, deferred line and receipt proofs) decide the same facts again.
 //! A refusal writes nothing; an unknown outcome is answered by [`DurabilityRoot::read_item_loop_move_receipt`].
 
+mod deployment;
 mod dreamer_ring;
 pub use dreamer_ring::DreamerRingTarget;
 mod altar_arrival;
@@ -1944,17 +1945,17 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             }
         }
     };
-    // A fragile quest item still passes the ordinary Ground target checks.
-    // The drop receipt retires it atomically without publishing an intact floor item.
+    // Validate the destination before retiring a fragile item, even within the same bag.
     let shatters = matches!(source, SourceKind::Main | SourceKind::Nested { .. })
-        && matches!(target, Target::Ground(_))
         && quantity == 1
         && height == 0
         && definition.family == "Item"
-        && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
-            &definition.production_key,
-            &definition.revision_ref,
-        );
+        && ((matches!(target, Target::Ground(_) | Target::Container { .. })
+            && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+                &definition.production_key,
+                &definition.revision_ref,
+            ))
+            || deployment::breaks(tx, character, &definition.production_key, &target).await?);
     let fresh = partial;
     let topup = count - rest;
     let placed = rest > 0 && !shatters;
@@ -3077,8 +3078,11 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, hops, current, reprove, ground_at);
-        if matches!(request.destination, LoopDestination::Ground(_)) {
-            // A drop asks whether a quest item breaks. The first read parses the embedded quest
+        if matches!(
+            request.destination,
+            LoopDestination::Ground(_) | LoopDestination::Container(_)
+        ) {
+            // Both destinations check fragile items. The first read parses the embedded quest
             // documents, so it runs here and not inside the pass deadline.
             let _ = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks();
         }
@@ -3767,7 +3771,7 @@ impl DurabilityRoot {
                                     runtime_scope: decode_ground_scope(&row)?,
                                     definition: TypedDefinitionRef {
                                         family: row.try_get("definition_family")?,
-                                        production_key: row.try_get("definition_production_key")?,
+                                        production_key: deployment::ground_key(row.try_get("definition_production_key")?),
                                         revision_ref: row.try_get("definition_revision_ref")?,
                                     },
                                     quantity: u32::try_from(row.try_get::<i64, _>("quantity")?)

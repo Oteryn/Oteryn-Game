@@ -4439,12 +4439,25 @@
         "y": 32344,
         "floor": -14
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/dreamers_challenge/guardian",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/lucid_dreamer"
+      ],
       "offerings": [],
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_teleport.lua:1-29"
       ]
     },
@@ -4466,12 +4479,25 @@
         "y": 32344,
         "floor": -14
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/dreamers_challenge/guardian",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/lucid_dreamer"
+      ],
       "offerings": [],
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_teleport.lua:1-29"
       ]
     },
@@ -7371,8 +7397,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 30,
-          "maximum": 30,
+          "minimum": 26,
+          "maximum": 35,
           "set": 30,
           "preserve": true
         }
@@ -7383,7 +7409,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
-        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4846",
@@ -7731,10 +7758,17 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 36,
-          "maximum": 36,
+          "minimum": 35,
+          "maximum": 44,
           "set": 36,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 17,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -7742,7 +7776,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4844",
@@ -7789,6 +7824,13 @@
           "minimum": 2,
           "maximum": 2,
           "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 0,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -7894,9 +7936,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 24,
-          "maximum": 24,
-          "set": 25
+          "minimum": 5,
+          "maximum": 26,
+          "set": 25,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -7912,7 +7955,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -7953,9 +7997,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 6,
-          "maximum": 6,
-          "set": 7
+          "minimum": 5,
+          "maximum": 26,
+          "set": 7,
+          "at_least": true
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
@@ -7983,7 +8028,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true,
       "item_reward": {
@@ -8029,9 +8075,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 6,
-          "maximum": 6,
-          "set": 7
+          "minimum": 5,
+          "maximum": 26,
+          "set": 7,
+          "at_least": true
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
@@ -8059,7 +8106,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true,
       "item_reward": {
@@ -8161,9 +8209,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 18,
-          "maximum": 18,
-          "set": 19
+          "minimum": 5,
+          "maximum": 26,
+          "set": 19,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -8179,7 +8228,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -8219,10 +8269,17 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 27,
-          "maximum": 27,
+          "minimum": 26,
+          "maximum": 35,
           "set": 27,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 14,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -8230,7 +8287,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4847",
@@ -8274,8 +8332,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 39,
-          "maximum": 39,
+          "minimum": 35,
+          "maximum": 44,
           "set": 39,
           "preserve": true
         }
@@ -8285,7 +8343,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4841",
@@ -8329,8 +8388,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 33,
-          "maximum": 33,
+          "minimum": 26,
+          "maximum": 35,
           "set": 33,
           "preserve": true
         }
@@ -8341,7 +8400,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
-        "https://tibia.fandom.com/wiki/Strange_Powder"
+        "https://tibia.fandom.com/wiki/Strange_Powder",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4838",
@@ -8629,9 +8689,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 42,
-          "maximum": 42,
-          "set": 43
+          "minimum": 35,
+          "maximum": 44,
+          "set": 43,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -8645,7 +8706,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_tracing_paper.lua:3-13"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_tracing_paper.lua:3-13",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -8748,9 +8810,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 21,
-          "maximum": 21,
-          "set": 22
+          "minimum": 5,
+          "maximum": 26,
+          "set": 22,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -8766,7 +8829,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -9840,12 +9904,21 @@
         "y": 31546,
         "floor": -13
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
       "offerings": [],
-      "return_on_failure": false,
+      "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/movements_teleport_king_zelos.lua:3-14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/movements_teleport_king_zelos.lua:3-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
       ]
     },
     {
@@ -15644,6 +15717,48 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/rotten-blood-entrance",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 32398,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34070,
+        "y": 31975,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/access",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/movements_blood_entrance.lua:1-44",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
       "key": "oteryn:quest-callback/rotten-blood-exit",
       "quest": "oteryn:quest/rotten-blood",
       "trigger": "step_in",
@@ -15677,6 +15792,41 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/rotten-blood-internal",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 34003,
+          "y": 31841,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 42676
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34122,
+        "y": 31879,
+        "floor": -14
+      },
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/teleport_rotten_blood.lua:1-40"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      },
+      "success_message": "You have been teleported outside."
+    },
+    {
       "key": "oteryn:quest-callback/rotten-putrefactory-enter",
       "quest": "oteryn:quest/rotten-blood",
       "trigger": "use",
@@ -15684,7 +15834,12 @@
         "position": null,
         "unique": null,
         "action": 34120,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34120, "y": 31978, "floor": -14},
+          "ordinal": 1,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15700,6 +15855,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2306-2312",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:2",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:8",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:14"
@@ -15713,7 +15869,12 @@
         "position": null,
         "unique": null,
         "action": 34065,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34065, "y": 31716, "floor": -15},
+          "ordinal": 1,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15726,7 +15887,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
-          "minimum": 100,
+          "minimum": 0,
           "maximum": 2147483647,
           "set": 100,
           "preserve": true
@@ -15737,6 +15898,7 @@
       "return_on_failure": false,
       "failure_message": "You need to reach 100 points to enter.",
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2294-2299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:33",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3070",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:34",
@@ -15755,7 +15917,12 @@
         "position": null,
         "unique": null,
         "action": 34101,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34101, "y": 31677, "floor": -13},
+          "ordinal": 2,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15771,6 +15938,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2300-2305",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:24",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:30"
@@ -15892,24 +16060,42 @@
           "y": 32313,
           "floor": -8
         },
-        "unique": null,
-        "action": 4930,
-        "appearance": null
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32945,
+            "y": 32313,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
       },
-      "lever": null,
       "reversible": false,
       "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/scorpion_timer",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "requires_world_admission": true,
       "teleport": {
         "x": 33101,
         "y": 32381,
         "floor": -7
       },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
+      "effects": {
+        "encounter_victory": "oteryn:quest-callback/secret-library/furious_scorpion"
+      },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_teleportTo.lua:14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_teleportTo.lua:14,133-147",
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
       ]
     },
     {
@@ -17093,15 +17279,7 @@
       "reversible": false,
       "passages": [],
       "offerings": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        }
-      ],
+      "storage": [],
       "requires_world_admission": true,
       "return_on_failure": true,
       "failure_message": "The room is occupied or you cannot challenge Kroazur yet.",

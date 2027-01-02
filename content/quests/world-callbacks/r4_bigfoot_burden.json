@@ -62,11 +62,6 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "step_in",
       "selector": {
-        "position": {
-          "x": 32760,
-          "y": 31813,
-          "floor": -10
-        },
         "native": {
           "position": {
             "x": 32760,

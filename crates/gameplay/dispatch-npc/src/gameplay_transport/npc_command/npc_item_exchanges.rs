@@ -18,6 +18,8 @@ mod oriental_trader;
 struct Recipe {
     npc: &'static str,
     keyword: &'static str,
+    #[serde(default)]
+    aliases: Vec<&'static str>,
     output: &'static str,
     prompt: Option<&'static str>,
     success: &'static str,
@@ -46,8 +48,21 @@ static EXCHANGES: std::sync::LazyLock<NpcItemExchangesContent> = std::sync::Lazy
     .expect("invalid npc item exchanges content")
 });
 
+impl Recipe {
+    fn matches(&self, words: &[String]) -> bool {
+        use oteryn_gameplay_npc::greeting;
+        std::iter::once(self.keyword)
+            .chain(self.aliases.iter().copied())
+            .any(|phrase| greeting::contains_words(words, &greeting::words(phrase)))
+    }
+}
+
 #[test]
 fn npc_item_exchanges_content_invariants() {
+    use oteryn_gameplay_npc::greeting::words;
+    assert!(EXCHANGES.pick.matches(&words("Small Axe!")));
+    assert!(!EXCHANGES.pick.matches(&words("small battle axe")));
+    assert!(!EXCHANGES.knife.matches(&words("small axe")));
     let recipes = [&EXCHANGES.pick, &EXCHANGES.knife, &EXCHANGES.present];
     assert_eq!(
         recipes
@@ -178,10 +193,7 @@ pub(super) async fn talk<H: NpcHost>(
                     return None;
                 }
                 let words = oteryn_gameplay_npc::greeting::words(&intent.text);
-                let (line, next) = if oteryn_gameplay_npc::greeting::contains_words(
-                    &words,
-                    &oteryn_gameplay_npc::greeting::words(recipe.keyword),
-                ) {
+                let (line, next) = if recipe.matches(&words) {
                     (recipe.prompt, 1)
                 } else if !fresh
                     && topic.number == 1

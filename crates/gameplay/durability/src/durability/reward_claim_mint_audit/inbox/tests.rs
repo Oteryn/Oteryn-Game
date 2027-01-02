@@ -43,6 +43,7 @@ fn batch(count: usize) -> OneItemRewardClaimMintV1 {
             }),
             reward_claim: Some(definition()),
         }),
+        belt: false,
         inbox: Some(RewardClaimInboxMintV1 {
             character_id: id(1),
             world_id: id(2),

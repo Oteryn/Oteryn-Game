@@ -5,6 +5,51 @@
   "tracks": [],
   "rules": [
     {
+      "creature": "oteryn:creature.ferumbras_mortal_shell",
+      "transition": "oteryn:quest-transition/native/ferumbras/mortal-shell",
+      "encounter_source": "oteryn:quest-callback/boss-fight-ferumbras",
+      "room": [
+        33379,
+        31460,
+        33405,
+        31485,
+        -14
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/ferumbras/programme",
+          "default": -1,
+          "from": {
+            "kind": "lt",
+            "value": 3
+          },
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/ferumbras/passages",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/ferumbras/seal_7",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Final Battle",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-146"
+      ]
+    },
+    {
       "creature": "oteryn:creature.mazoran",
       "transition": "oteryn:quest-transition/native/ferumbras/mazoran",
       "encounter_source": "oteryn:quest-callback/boss-fight-mazoran",

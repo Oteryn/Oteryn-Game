@@ -20,6 +20,8 @@ pub fn transfer_after_us() -> u64 {
 pub struct AnnihilatorExit<'a> {
     pub reward_room: (u16, u16, i8),
     pub entry: &'a str,
+    pub incomplete: &'a str,
+    pub underlevel: &'a str,
     pub claim: &'a str,
     pub transfer_after_us: u64,
     pub effect: u16,

@@ -412,6 +412,9 @@ fn scenario(case: Case) -> TestResult {
             seed.commit().await?;
             let fence = owner.current_quest_fence(deps.admitted.game_session_id).await
                 .map_err(|()| "item move fence")?.ok_or("item move session")?.item_fence();
+            // Match the boss contention fixture. The 750 ms probe measures the
+            // live item move while SQL is blocked, after loading static quest data.
+            oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
             let result = pre_admission_case(
                 &owner, deps.admitted.world_id, &h.pool, deps.actor, fence,
             ).await;

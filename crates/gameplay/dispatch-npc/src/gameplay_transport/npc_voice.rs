@@ -7,6 +7,8 @@
 //! The cycle retains the boot runtime's exact movement context; a replacement pin or owner
 //! cannot reuse it. Late timer ticks coalesce rather than accumulating missed speeches.
 
+mod bank_robbery;
+
 use super::npc_actor::{NpcWalkBook, NpcWalkState, WalkThink};
 use crate::ai_think::profile_schedule::decision_occurrence;
 use crate::ai_think::targeting::sees;
@@ -164,6 +166,7 @@ impl<H: super::npc_command::host::NpcHost> super::npc_command::host::NpcOwner<'_
         // Bound each owner critical section; movement may run between chunks.
         for chunk in due.chunks(64) {
             let mut proposals = Vec::new();
+            let mut bankers = Vec::new();
             let mut towncryer = None;
             {
                 let mut runtime = self.runtime.lock().await;
@@ -193,7 +196,11 @@ impl<H: super::npc_command::host::NpcHost> super::npc_command::host::NpcOwner<'_
                             if runtime.npc_key(state.actor) == Some(TOWNCRYER) {
                                 towncryer = Some(proposal.clone());
                             }
-                            self.host.chat().publish_npc_voice(&runtime, &proposal);
+                            if bank_robbery::speaker(&voice.key) {
+                                bankers.push((voice.key.clone(), proposal));
+                            } else {
+                                self.host.chat().publish_npc_voice(&runtime, &proposal);
+                            }
                         }
                         if let Some(walk) = state.walk.as_mut()
                             && let Ok(WalkThink::Propose(proposal)) =
@@ -205,6 +212,9 @@ impl<H: super::npc_command::host::NpcHost> super::npc_command::host::NpcOwner<'_
                         state.due_us = now_us.checked_add(CREATURE_THINK_INTERVAL_MILLIS * 1_000);
                     }
                 }
+            }
+            for (key, proposal) in bankers {
+                self.banker_voice(cycle, &key, proposal).await;
             }
             if let Some(proposal) = towncryer {
                 self.emit_world_change_announcements(cycle, proposal).await;
@@ -311,11 +321,11 @@ impl NpcVoiceState {
             .owner_fence()
             .map_err(|_| VoiceError::NotCurrentNpc)?;
         let key = runtime.npc_key(actor).ok_or(VoiceError::NotCurrentNpc)?;
-        Ok(book.profiles.get(key).map(|profile| Self {
+        Ok(bank_robbery::profile(book, key).map(|profile| Self {
             actor,
             key: key.to_owned(),
             context: runtime.pinned_movement_context(),
-            profile: profile.clone(),
+            profile,
             ticks_ms: 0,
             last_sequence: None,
         }))

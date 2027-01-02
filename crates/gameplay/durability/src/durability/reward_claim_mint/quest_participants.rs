@@ -51,7 +51,7 @@ pub(super) async fn apply(
         let transition = catalogue
             .transition(&participant_key(&callback.key, index))
             .ok_or(DurabilityError::InvalidStoredState)?;
-        if transition.quest != participant.quest {
+        if transition.quest != participant.quest || transition.completes != participant.completes {
             return Err(DurabilityError::InvalidStoredState);
         }
         let current_hash = catalogue
@@ -119,11 +119,11 @@ pub(super) async fn apply(
                 .execute(&mut **tx).await?;
         }
         if state.is_some() {
-            sqlx::query("UPDATE game_character_quest_states SET committed_character_revision=$3::text::numeric WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2")
-                .bind(id).bind(&participant.quest).bind(&revision).execute(&mut **tx).await?;
+            sqlx::query("UPDATE game_character_quest_states SET committed_character_revision=$3::text::numeric, completed_character_revision=coalesce(completed_character_revision, CASE WHEN $4 THEN $3::text::numeric END) WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2")
+                .bind(id).bind(&participant.quest).bind(&revision).bind(transition.completes).execute(&mut **tx).await?;
         } else {
-            sqlx::query("INSERT INTO game_character_quest_states(character_id,quest_key,pinned_content_revision,definition_hash,started_character_revision,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,$5::text::numeric,$5::text::numeric)")
-                .bind(id).bind(&participant.quest).bind(&pin).bind(&hash).bind(&revision).execute(&mut **tx).await?;
+            sqlx::query("INSERT INTO game_character_quest_states(character_id,quest_key,pinned_content_revision,definition_hash,started_character_revision,committed_character_revision,completed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,$5::text::numeric,$5::text::numeric, CASE WHEN $6 THEN $5::text::numeric END)")
+                .bind(id).bind(&participant.quest).bind(&pin).bind(&hash).bind(&revision).bind(transition.completes).execute(&mut **tx).await?;
         }
     }
     Ok(true)

@@ -57,6 +57,7 @@ struct CastRulesData {
     casters: Casters,
     restricted: [String; 3],
     remove_after_cast: [String; 2],
+    damage_caps: std::collections::BTreeMap<String, u32>,
     impacts: [(String, Option<u8>, String); 13],
     charging_removal_us: u64,
 }
@@ -457,6 +458,10 @@ impl SourceCallbackCast {
             }
             let minimum = u32::try_from(minimum).map_err(|_| AttackError::NumericOverflow)?;
             let maximum = u32::try_from(maximum).map_err(|_| AttackError::NumericOverflow)?;
+            let (minimum, maximum) = match CAST_RULES.damage_caps.get(key) {
+                Some(&cap) => (minimum.min(cap), maximum.min(cap)),
+                None => (minimum, maximum),
+            };
             let fingerprint = Sha256::digest(
                 serde_json::to_vec(&(key, &stage.action, content))
                     .map_err(|_| AttackError::InvalidSource)?,
@@ -1051,6 +1056,16 @@ impl CallbackCastOwner {
                     Err(AttackError::InvalidPlan)
                 };
             }
+        }
+        // Losing and reacquiring a target can restart the attack clock. Keep
+        // the original deadline of a pending cast that removes its issuer.
+        if CAST_RULES.remove_after_cast.contains(&s.creature)
+            && self
+                .casts
+                .iter()
+                .any(|cast| cast.proposal.issuer == p.issuer && cast.proposal.ability == p.ability)
+        {
+            return Ok(false);
         }
         if self.casts.len() >= 64 || self.memos.len() >= 1024 {
             return Err(AttackError::LedgerFull);

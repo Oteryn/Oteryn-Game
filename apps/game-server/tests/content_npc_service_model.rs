@@ -48,7 +48,9 @@ fn pinned_catalogue_service_model_counts() {
     // and the four source-owned Djinn shops.
     assert_eq!(model.services().len(), 440);
     // Rashid's seven full-charge amulets now qualify at their recorded prices.
-    assert_eq!(model.admitted_offer_count(), 15_651);
+    // Mixed quest stock replaces the original trade lists for Angus (10 to 7)
+    // and Mortimer (9 to 7). Berenice and Lurik retain their original counts.
+    assert_eq!(model.admitted_offer_count(), 15_646);
     assert_eq!(model.admitted_route_count(), 201);
     assert_eq!(model.generated_reply_npc_count(), 437);
     let expected: BTreeMap<&str, usize> = BTreeMap::from([

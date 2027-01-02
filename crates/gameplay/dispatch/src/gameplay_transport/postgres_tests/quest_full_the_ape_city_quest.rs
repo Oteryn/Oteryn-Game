@@ -276,6 +276,11 @@ async fn scenario(admin: String) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.premium_coordinator = Some(&premium);
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    owner.quest_log_content = Some(
+        crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+            .ok_or("journal")?,
+    );
     owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -511,6 +516,117 @@ impl Journey<'_, '_, '_, '_> {
         Ok(last)
     }
 
+    async fn healing(&mut self, unlocked: bool) -> TestResult {
+        self.conversation(self.npc, &["hi"]).await?;
+        let session = self.admitted.game_session_id;
+        let actor = self.admitted.runtime_actor.ok_or("actor")?;
+        let owner = &mut *self.owner;
+        use crate::domain::condition::{ConditionType, DotElement};
+        use oteryn_gameplay_foundation::foundation::condition::{
+            ApplicationFacts, ConditionDefinition, DamageSchedule, DamageSegment,
+        };
+        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes([91; 32]);
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            crate::gameplay_transport::actor_spell::tests::wound(&mut states, actor, session, 10);
+            if unlocked {
+                let mut definitions = Vec::new();
+                for (key, element) in [
+                    ("s10.fire", DotElement::Fire),
+                    ("s10.poison", DotElement::Poison),
+                ] {
+                    definitions.push(
+                        ConditionDefinition::new_damage_schedule(
+                            key,
+                            1,
+                            element,
+                            DamageSchedule::Fixed {
+                                delayed: true,
+                                segments: vec![DamageSegment {
+                                    count: 100,
+                                    interval_ms: 1000,
+                                    amount: 1,
+                                }],
+                            },
+                        )
+                        .ok_or("condition")?,
+                    );
+                }
+                let facts = ApplicationFacts {
+                    now: owner.owner_now().get(),
+                    base_speed: 220,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: true,
+                    decision_root: &root,
+                    occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                        [92; 16],
+                    ),
+                };
+                let next = states
+                    .get(&runtime, actor, session)
+                    .ok_or("vitals")?
+                    .stage_owned_test_conditions(&definitions, &facts)
+                    .ok_or("stage conditions")?;
+                assert!(states.commit(&runtime, actor, session, next));
+            }
+        }
+
+        self.command += 1;
+        let first = self.command;
+        let cases = if unlocked {
+            &[
+                (0, 50, true, true),
+                (0, 50, true, true),
+                (1, 50, false, true),
+                (2, 50, false, false),
+                (3, 50, false, false),
+            ][..]
+        } else {
+            &[(0, 10, false, false)][..]
+        };
+        for &(offset, health, fire, poison) in cases {
+            self.command = first + offset;
+            let answer = super::qengine_rewards_fixtures::talk_outcome(
+                self.owner,
+                self.admitted,
+                self.npc,
+                self.command,
+                "heal",
+            )
+            .await?;
+            if !unlocked || offset == 3 {
+                assert!(
+                    answer
+                        .conversation
+                        .ok_or("healing refusal")?
+                        .lines
+                        .join(" ")
+                        .contains("You look for food and rest.")
+                );
+            }
+            let runtime = self.owner.runtime.lock().await;
+            let states = self.owner.states.spell_states.lock().await;
+            let state = states.get(&runtime, actor, session).ok_or("vitals")?;
+            assert_eq!(state.vitals().health, health, "stage12={unlocked}");
+            let has = |kind| {
+                state
+                    .owned_conditions()
+                    .instances()
+                    .iter()
+                    .any(|instance| instance.definition().condition_type() == kind)
+            };
+            assert_eq!(has(ConditionType::DamageOverTime(DotElement::Fire)), fire);
+            assert_eq!(
+                has(ConditionType::DamageOverTime(DotElement::Poison)),
+                poison
+            );
+        }
+        Ok(())
+    }
+
     async fn mission(&mut self, sites: &Sites, stage: i64, words: &[&str]) -> TestResult {
         self.relocate(sites.start()).await?;
         let answer = self.conversation(self.npc, words).await?;
@@ -648,9 +764,23 @@ impl Journey<'_, '_, '_, '_> {
         use UseDisposition::{Committed, Rejected};
         let accept = &["hi", "mission", "yes"];
         let report = &["hi", "mission"];
-        // A sentence reaches the source MsgContains rule. Bare "mission" opens the banana route.
-        self.mission(s, 1, &["hi", "a mission", "yes", "yes"])
+        self.relocate(s.start()).await?;
+        let premium = self.owner.premium_coordinator.take();
+        for word in ["hi", "a mission", "yes", "yes", "bye"] {
+            self.command += 1;
+            super::qengine_rewards_fixtures::talk_outcome(
+                self.owner,
+                self.admitted,
+                self.npc,
+                self.command,
+                word,
+            )
             .await?;
+        }
+        assert_eq!(self.track("questline").await?, 0);
+        assert_eq!(self.track("dworc_door").await?, 0);
+        self.owner.premium_coordinator = premium;
+        self.mission(s, 1, &["hi", "mission", "yes", "yes"]).await?;
         self.conversation(self.npc, report).await?;
         self.command += 1;
         let refusal = super::classic_quests_fixtures::talk_expecting(
@@ -687,11 +817,13 @@ impl Journey<'_, '_, '_, '_> {
         self.mission(s, 10, accept).await?;
         self.count(4839, 0).await?;
         self.mission(s, 11, accept).await?;
+        self.healing(false).await?;
         let cap = target(s.row("witches-cap")?)?;
         self.door("fibula_door", cap.0).await?;
         self.use_object(cap, Committed).await?;
         self.count(4829, 1).await?;
         self.mission(s, 12, accept).await?;
+        self.healing(true).await?;
         self.count(4829, 0).await?;
         self.shop(false).await?;
         self.mission(s, 13, accept).await?;
@@ -776,6 +908,19 @@ impl Journey<'_, '_, '_, '_> {
             "{replay:?}"
         );
         self.rewards(&entry.quest).await?;
-        self.shop(true).await
+        self.shop(true).await?;
+        let description = super::quest_world_callbacks_fixtures::native_journal_description(
+            self.owner,
+            *self.admitted,
+            "The Ape City Quest",
+            "Hairycles' Missions",
+            true,
+        )
+        .await?;
+        assert!(
+            description.contains("You successfully destroyed the monument of the snake god."),
+            "{description}"
+        );
+        Ok(())
     }
 }

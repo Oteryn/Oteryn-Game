@@ -67,6 +67,12 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     // The dragon essence case runs through the all-charms outgoing scenario.
     let mut outgoing_charm_group = Vec::new();
     let mut outgoing_charm_bytes = 0;
+    // Ornamented Shield uses the Six Rubies Destroy Field journey helpers.
+    let mut field_group = Vec::new();
+    let mut field_bytes = 0;
+    // The QCX scenario calls the full Threatened Dreams tool interaction.
+    let mut dreams_group = Vec::new();
+    let mut dreams_bytes = 0;
     let mut lines = source.lines();
     while let Some(path_line) = lines.next() {
         let module = lines.next().ok_or("expected a module after #[path]")?;
@@ -93,6 +99,18 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         ) {
             outgoing_charm_group.push((path_line, module));
             outgoing_charm_bytes += bytes;
+        } else if matches!(
+            module,
+            "mod quest_full_six_rubies_quest;" | "mod quest_full_ornamented_shield_quest;"
+        ) {
+            field_group.push((path_line, module));
+            field_bytes += bytes;
+        } else if matches!(
+            module,
+            "mod qcx_threatened_dreams;" | "mod quest_full_threatened_dreams_quest;"
+        ) {
+            dreams_group.push((path_line, module));
+            dreams_bytes += bytes;
         } else {
             groups.push((bytes, vec![(path_line, module)]));
         }
@@ -102,6 +120,12 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     }
     if !outgoing_charm_group.is_empty() {
         groups.push((outgoing_charm_bytes, outgoing_charm_group));
+    }
+    if !field_group.is_empty() {
+        groups.push((field_bytes, field_group));
+    }
+    if !dreams_group.is_empty() {
+        groups.push((dreams_bytes, dreams_group));
     }
     let mut families = Vec::new();
     for (bytes, mounts) in groups {

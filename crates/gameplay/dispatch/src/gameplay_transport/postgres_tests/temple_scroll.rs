@@ -52,6 +52,7 @@ const START: MovementLocalPosition = MovementLocalPosition {
 #[derive(Clone, Copy)]
 enum Case {
     Teleport,
+    RestrictedCargo,
     LogoutBlock,
     Expired,
     Offline,
@@ -71,6 +72,11 @@ impl crate::durability::item_use::temple_scroll::TempleLanding for Occupied {
 #[test]
 fn temple_scroll_teleports_home_and_is_consumed() -> TestResult {
     on_big_stack("temple_scroll_teleport", Case::Teleport)
+}
+
+#[test]
+fn temple_scroll_refused_with_box_of_pies_without_burning_either_item() -> TestResult {
+    on_big_stack("temple_scroll_cargo", Case::RestrictedCargo)
 }
 
 #[test]
@@ -216,6 +222,16 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         };
 
         match case {
+            Case::RestrictedCargo => {
+                seed_cargo(&harness).await?;
+                for command_id in [1, 1, 2] {
+                    assert_ne!(use_scroll(command_id, FRESH).await, UseDisposition::Committed);
+                    assert_eq!(uses().await?, (0, 0));
+                    assert_eq!(position().await?, START);
+                    assert_eq!(item(FRESH).await?, (1, 1));
+                    assert_eq!(super::m39_bone_journey_fixtures::carried(&harness, 119).await?, 1);
+                }
+            }
             Case::Teleport => {
                 // One use burns the scroll with its use row and moves the actor home.
                 assert_eq!(use_scroll(1, FRESH).await, UseDisposition::Committed);
@@ -475,6 +491,23 @@ async fn seed_backlog(h: &Harness) -> TestResult {
 /// scroll in the left hand, one on a House tile, one in a corpse on Ground, one in a backpack
 /// on Ground, one three containers deep in the Inbox and one in a corpse inside the corpse), each with its deadline on the Item deadline owner as the daily claim writes it: the
 /// carried fresh scroll is due in seven days less an hour, every other one was due a day ago.
+/// One Item that may not travel by scroll, in the carried backpack.
+async fn seed_cargo(h: &Harness) -> TestResult {
+    const CARGO: u8 = 219;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(crate::durability::item_fee_burn::test_support::item(CARGO, "oteryn:item.tibia.i119", "definition-r1", 1)))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(BAG).as_slice()).bind(id(CARGO).as_slice())
+        .bind(id(42).as_slice()).bind(id(205).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn seed_scrolls(h: &Harness, offline: bool) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")

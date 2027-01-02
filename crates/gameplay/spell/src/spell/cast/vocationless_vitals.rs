@@ -7,6 +7,7 @@ impl PlayerSpellState {
     /// Classed actors at both maxima retain CHAR-VITALS-1's compact NULL representation.
     pub const fn saved_vitals(&self) -> Option<(u32, u32)> {
         if !matches!(self.facts.vocation, Vocation::None)
+            && self.health_limit.is_none()
             && self.health == self.facts.max_health
             && self.mana == self.facts.max_mana
         {

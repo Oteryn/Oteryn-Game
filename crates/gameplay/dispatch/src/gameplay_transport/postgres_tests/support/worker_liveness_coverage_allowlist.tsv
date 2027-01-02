@@ -11,7 +11,7 @@ drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transfo
 drain elemental altar boss unit	crates/gameplay/dispatch-movement/src/gameplay_transport/loop_move/elemental_arrival.rs:19	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity.rs:231	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch-house/src/gameplay_transport/house_move_out.rs:120	Needs two House disposition records and separate custody receipts.
-drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:372	Needs two due parties and observable expiry under refusal.
+drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:373	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 durability lost commit	crates/gameplay/durability/src/durability/db/write_lanes.rs:270	Waits for the server process of one lost commit to end and takes no queued rows. Needs two lost commits with separately ended server processes.
 durability shared group return	crates/gameplay/durability/src/durability/db/write_lanes.rs:190	Returns the one holder of a finished group once and takes no queued rows. Needs a holder return that fails while the next group waits.
@@ -41,7 +41,7 @@ retained activity returns	crates/gameplay/dispatch-activities/src/gameplay_trans
 retire registered activity units	crates/gameplay/dispatch-activities/src/gameplay_transport/activity_lifecycle.rs:180	Needs one permanently ineligible room and an independently retireable room.
 return shared soulpit	crates/gameplay/dispatch-activities/src/gameplay_transport/soulpit/handoff_owner.rs:532	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
-run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:950	Needs scripted clock ticks over two separately acknowledged raid firings.
+run raid effects with clock	crates/gameplay/dispatch-quests/src/gameplay_transport/raid_live.rs:1046	Needs scripted clock ticks over two separately acknowledged raid firings.
 Store purchase answer recovery	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:421	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch-store/src/gameplay_transport/store/receipt_outbox.rs:35	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store reopened services	crates/gameplay/dispatch-store/src/gameplay_transport/store/service_worker.rs:785	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.

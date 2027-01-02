@@ -198,7 +198,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         if let QuestComparison::Eq(value) = effect.from
             && catalogue
                 .track(&effect.track)
-                .is_some_and(|t| t.initial != value)
+                .is_some_and(|t| t.initial != value
+                    || rule.effects.iter().any(|e| e.track == effect.track && e.require_stored))
         {
             seeds.push((effect.track.clone(), value));
         }
@@ -211,7 +212,9 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let imported_predecessor = rule.top_damage_only
         || rule.top_damage_party
         || rule.creature == "oteryn:creature.court_warlock";
-    let catalogue = if seeds.is_empty() || imported_predecessor {
+    // A stored zero (Curos' mission) is distinct from an absent track with initial zero.
+    let import_stage = imported_predecessor || rule.effects.iter().any(|e| e.require_stored);
+    let catalogue = if seeds.is_empty() || import_stage {
         Arc::new(catalogue)
     } else {
         let mut transitions = vec![native_transition];
@@ -281,7 +284,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     let session = admitted.game_session_id;
-    if imported_predecessor && !seeds.is_empty() {
+    if import_stage && !seeds.is_empty() {
         // Herald and Nomad start after their source mission admission. Retain
         // the production catalogue while importing the mission predecessor.
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(

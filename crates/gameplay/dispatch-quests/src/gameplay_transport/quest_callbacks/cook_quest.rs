@@ -6,8 +6,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-pub const FIRE: &str = "oteryn:quest-callback/authored-cook/fire-catapult";
-
 pub fn rival_for(
     cohorts: &oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::personal_encounter::Cohorts,
     runtime: &ChannelRuntimeV1,
@@ -60,10 +58,6 @@ pub fn launch(
         )
         .map_err(|_| UseDisposition::StaleState)
 }
-
-pub const LURE_RATHA: &str = "oteryn:quest-callback/authored-cook/lure-ratha";
-
-pub const FILL_RATHA_CONTAINER: &str = "oteryn:quest-callback/authored-cook/fill-ratha-container";
 
 pub fn recycles_visit(callback: &str) -> bool {
     [
@@ -127,6 +121,9 @@ pub fn settle(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CookEncounters<'a> {
+    pub fire_catapult: &'a str,
+    pub lure_ratha: &'a str,
+    pub fill_ratha_container: &'a str,
     pub island: &'a str,
     pub fryclops: &'a str,
     pub find_ratha: &'a str,
@@ -150,5 +147,15 @@ pub static COOK_ENCOUNTERS: std::sync::LazyLock<CookEncounters<'static>> =
 
 #[test]
 pub fn loads_cook_encounters() {
+    let bindings = include_str!(
+        "../../../../../../content/quests/authored-bindings/20_years_a_cook_journey.json"
+    );
+    for key in [
+        COOK_ENCOUNTERS.fire_catapult,
+        COOK_ENCOUNTERS.lure_ratha,
+        COOK_ENCOUNTERS.fill_ratha_container,
+    ] {
+        assert!(bindings.contains(key), "{key}");
+    }
     assert!(COOK_ENCOUNTERS.find_ratha != COOK_ENCOUNTERS.return_to_ratha);
 }

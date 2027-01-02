@@ -1,9 +1,10 @@
-//! Plains of Havoc slice. A fresh character carries bought tools and no rune.
-//! The static fire does not gate the corpse. The switch opens the partner passage only while occupied.
+//! Plains of Havoc slice. A trained druid carries bought tools and Destroy Field runes.
+//! Fire covers the corpse. The switch opens the partner passage only while occupied.
 use super::TestResult;
 use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
 use super::quest_catalogue_chests_fixtures::{CatalogueChest, assert_charges, cases_including};
+use super::quest_full_six_rubies_quest::{RUNE, destroy_field, prepare_field_journey};
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
@@ -11,6 +12,7 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::StepDirection::{East, North, South, West};
 use std::time::{Duration, Instant};
 
+const START: TilePos = cell(32775, 32267, -7);
 const QUEST: &str = "oteryn:quest.ornamented_shield_quest";
 const BODY: &str = "oteryn:reward-claim.quest.pre_u6_0.ornamented_shield.rewards.ornamented_shield";
 const RED: &str = "oteryn:reward-claim.kv.ornamentedshield";
@@ -36,11 +38,11 @@ fn ornamented_shield_route() -> TestResult {
                     claim: BODY,
                     reward: ("oteryn:item.tibia.i2853", 1),
                     bounds: [cell(32769, 32265, -11), cell(32782, 32302, -7)],
-                    start: cell(32775, 32267, -7),
+                    start: START,
                     ground_loot: &[],
                     // Fandom recommends level 70 for the round trip through the fire fields.
                     level: Some(70),
-                    tools: &[(SHOVEL, 1), (PICK, 1), (ROPE, 1)],
+                    tools: &[(SHOVEL, 1), (PICK, 1), (ROPE, 1), (RUNE, 3)],
                 },
                 play,
             )
@@ -54,6 +56,7 @@ fn ornamented_shield_route() -> TestResult {
 }
 
 async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    prepare_field_journey(j, 70).await?;
     let facts = super::quest_journey_document_fixtures::Facts::load()?;
     assert!(facts.owns(QUEST, BODY) && facts.owns(QUEST, RED));
     let cases = cases_including(|key| matches!(key, BODY | RED))?;
@@ -95,11 +98,15 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     j.walk(&[East; 4]).await?;
     j.assert_at(cell(x, y + 1, floor)).await?;
     j.checkpoint(false).await?;
-    // Fandom requires Destroy Field here. Probe the exposed UID under the fire
-    // before clearing it to document the current server bypass.
+    // A direct USE of the corpse must fail while the fire still covers it.
     let tile = j.world.base().tile(x, y, floor).ok_or("corpse tile")?;
     assert_eq!(tile.appearance(1), Some(body.appearance));
     assert_eq!(tile.appearance(2), Some(2123));
+    j.use_at(corpse, 1, UseDisposition::NothingToUse).await?;
+    j.checkpoint(false).await?;
+    destroy_field(j, corpse, START).await?;
+    j.expect_tools(&[(SHOVEL, 1), (PICK, 1), (ROPE, 1), (RUNE, 2)]);
+    j.checkpoint(false).await?;
     j.use_at(corpse, 1, UseDisposition::Committed).await?;
     verify_bag(j, body).await?;
     j.use_at(corpse, 1, UseDisposition::NothingToUse).await?;

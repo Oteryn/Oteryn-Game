@@ -141,11 +141,31 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         {
             return Ok(false);
         }
+        // The primary callback remains the receipt identity. The locked freshness
+        // read below rechecks this species and its exact revision against the mint.
+        let species = if callback.fresh_corpse_alternates.is_empty() {
+            self.key.as_deref()
+        } else {
+            let original: Option<String> = sqlx::query_scalar(
+                "SELECT race_key FROM game_corpse_source_races WHERE item_instance_id=$1",
+            )
+            .bind(sqlx::types::Uuid::from_bytes(corpse.operand.item))
+            .fetch_optional(&mut **tx)
+            .await?;
+            self.key
+                .iter()
+                .chain(&callback.fresh_corpse_alternates)
+                .find(|key| Some(*key) == original.as_ref())
+                .map(String::as_str)
+        };
+        let Some(species) = species else {
+            return Ok(false);
+        };
         let mut profiles = native
             .creature_profiles()
             .records
             .iter()
-            .filter(|r| Some(r.profile.target.key.as_str()) == self.key.as_deref());
+            .filter(|r| r.profile.target.key == species);
         let Some(profile) = profiles.next() else {
             return Ok(false);
         };

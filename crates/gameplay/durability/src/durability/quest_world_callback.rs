@@ -1,23 +1,31 @@
 //! World callback inputs share one atomic quest receipt and consumption proof path.
+pub(super) mod carried_pour;
 pub mod carried_step;
 pub(super) mod carrot;
 pub(crate) mod character_requirements;
+pub(crate) mod charged_items;
 mod completed_quests;
 pub(super) mod completion;
 mod definition_target;
+mod elemental_gate;
 pub(super) mod floor_reward;
 mod ground_read;
 pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+mod passage_window;
 #[path = "quest_world_callback/phosphorus_world.rs"]
 pub mod phosphorus_world;
 mod portable_output;
+pub mod projected_barrier;
+mod scene_inputs;
 mod selected_tool;
 mod skinning;
 mod tool_reads;
+pub(crate) mod transport;
 mod vampire_coffin;
+mod written_input;
 pub(crate) use selected_tool::SelectedQuestTool;
 pub use selected_tool::{QuestWorldToolContext, SurveyUse};
 #[path = "quest_world_callback/survey.rs"]
@@ -184,6 +192,12 @@ impl super::DurabilityRoot {
                     return Ok(Err(error));
                 }
                 if !context_is_current(&mut tx, permit, fence, context).await? {
+                    return Ok(Ok(WorldCallbackGate::StateRefused));
+                }
+                if transport::blocked(
+                    &mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
+                    transport::Route::Portal(&callback.key),
+                ).await? {
                     return Ok(Ok(WorldCallbackGate::StateRefused));
                 }
                 let current: Option<String> = sqlx::query_scalar(
@@ -478,6 +492,7 @@ pub(super) async fn consume_reward_inputs(
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+    plan: &serde_json::Value,
     carried_use: Option<&super::reward_claim_mint::QuestCarriedUse>,
     selected_fish: Option<[u8; 16]>,
 ) -> Result<bool, DurabilityError> {
@@ -504,13 +519,19 @@ pub(super) async fn consume_reward_inputs(
     keys.sort_unstable();
     keys.dedup();
     let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
-        AND (i.definition_production_key NOT IN ($5,$6)
+        AND (i.definition_production_key NOT IN ($5,$6,$8)
              OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
                 WHERE p.item_instance_id=i.item_instance_id
                   AND p.definition_production_key=i.definition_production_key
                   AND p.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
+        AND (i.definition_production_key<>$6 OR (
+             NOT EXISTS(SELECT 1 FROM game_mail_operations m WHERE m.timed_cargo @> ARRAY[i.item_instance_id])
+             AND NOT EXISTS(SELECT 1 FROM game_temple_scroll_uses u
+                 WHERE u.temple=$7 AND u.timed_cargo @> ARRAY[i.item_instance_id])))
         ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade).fetch_all(&mut **tx).await?;
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade)
+        .bind(QUEST_ITEMS.restricted_trade_temple.as_slice())
+        .bind(QUEST_ITEMS.timed_single_issue).fetch_all(&mut **tx).await?;
     let selected_source = if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
         let Some(row) = rows.iter().find(|row| {
@@ -651,7 +672,7 @@ pub(super) async fn consume_reward_inputs(
     if remaining.values().any(|(n, _)| *n != 0) {
         return Ok(false);
     }
-    reward_inputs::apply(tx, fence, request, callback, carried_use, &inputs).await
+    reward_inputs::apply(tx, fence, request, plan, carried_use, &inputs).await
 }
 
 #[allow(
@@ -680,8 +701,10 @@ pub(super) async fn consume(
         return Ok(false);
     };
     // The Quest writer returned any exact immutable receipt before this fresh
-    // participant. Legacy repeated-seal counters cannot bypass distinct targets.
-    if oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&callback.key) {
+    // participant. Retired routes must refuse before inspecting or debiting inputs.
+    if callback.effects.historical_only
+        || oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&callback.key)
+    {
         return Ok(false);
     }
     let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -691,6 +714,16 @@ pub(super) async fn consume(
     else {
         return Ok(false);
     };
+    if transport::blocked(
+        tx,
+        fence.character_id.as_bytes(),
+        fence.runtime_scope.world_id().as_bytes(),
+        transport::Route::Portal(&callback.key),
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     if callback.effects.offering_fluid_subtype.is_some()
         && !matches!(request.cause, super::quest_state::QuestCause::Step(_))
     {
@@ -705,7 +738,8 @@ pub(super) async fn consume(
             .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
         || context.selected_tool.as_ref().is_some_and(|tool| {
-            let wrong_station = tool.projected_source.is_some_and(|key| {
+            let barrier = projected_barrier::is_hit(callback);
+            let wrong_station = tool.projected_source.map_or(barrier, |key| {
                 use oteryn_gameplay_quests::quest::shards_laboratory;
                 use oteryn_gameplay_quests::quest::world_callbacks::{Position, timira_water};
                 oteryn_gameplay_items::event_planting::world_change_item_source(key).is_none_or(
@@ -715,6 +749,9 @@ pub(super) async fn consume(
                             y,
                             floor: -(z as i8),
                         };
+                        if barrier {
+                            return !projected_barrier::matches(callback, at, appearance);
+                        }
                         let sparkle =
                             z == 10 && timira_water::matches_source(callback, at, appearance);
                         !sparkle
@@ -854,7 +891,14 @@ pub(super) async fn consume(
         .bind(fence.character_id.as_bytes().as_slice())
         .fetch_optional(&mut **tx)
         .await?;
-        if level.is_none_or(|level| level < i64::from(minimum)) {
+        if level.is_none_or(|level| level < i64::from(minimum))
+            && !super::quest_state::greeting_access::prior_access(
+                tx,
+                fence.character_id,
+                &callback.key,
+            )
+            .await?
+        {
             return Ok(false);
         }
     }
@@ -1001,6 +1045,21 @@ pub(super) async fn consume(
     }
     if coffin == Some(VampireCoffinKind::Ordinary) {
         return vampire_coffin::record_encounter(tx, fence.character_id).await;
+    }
+    if !callback.effects.ground_outputs.is_empty() {
+        let Some(native) = native else {
+            return Ok(false);
+        };
+        return portable_output::dispenser::dispense(
+            tx,
+            permit,
+            fence,
+            request,
+            &callback.effects.ground_outputs,
+            (context, native),
+            scope_guard,
+        )
+        .await;
     }
     if callback.offerings.is_empty()
         && survey_offering.is_none()
@@ -1168,7 +1227,7 @@ async fn consume_inputs(
         .passages
         .iter()
         .any(|p| p.replacement_passable == Some(false));
-    if solid_repair {
+    if solid_repair && callback.effects.elemental_gate.is_none() {
         let Some(required) = &callback.item_on_target else {
             return Ok(false);
         };
@@ -1187,15 +1246,36 @@ async fn consume_inputs(
              JOIN game_item_instances i ON i.item_instance_id=c.item \
              WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 \
              AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) \
-             AND i.quantity >= $4 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid) ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
+             AND i.quantity >= $4 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid)
+             AND (i.definition_production_key<>$6 OR EXISTS(
+                  SELECT 1 FROM game_spell_item_temporal_schedules t
+                  WHERE t.item_instance_id=i.item_instance_id
+                    AND t.definition_production_key=i.definition_production_key
+                    AND t.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
+             ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(world_id.as_bytes().as_slice())
         .bind(&accepted)
         .bind(i64::from(required.count))
         .bind(context.selected_tool.as_ref().map(|tool| tool.source.to_vec()))
+        .bind(QUEST_ITEMS.timed_single_issue)
         .fetch_optional(&mut **tx)
         .await?;
+        if let Some(seconds) = callback.effects.shared_passage_seconds {
+            let admitted = passage_window::admit(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                seconds,
+                row.is_some(),
+            )
+            .await?;
+            if row.is_none() {
+                return Ok(admitted);
+            }
+        }
         let Some(row) = row else { return Ok(false) };
         let input = Input {
             item: row.try_get("item")?,
@@ -1212,6 +1292,22 @@ async fn consume_inputs(
         lock_location(tx, &input).await?;
         if !definition_target::require(tx, permit, fence, callback, context).await? {
             return Ok(false);
+        }
+        if callback.effects.requires_live_item {
+            if !charged_items::live(tx, &input.item).await? {
+                return Ok(false);
+            }
+            if let Some(ms) = callback.effects.renew_item_ms {
+                passage_window::admit(
+                    tx,
+                    world_id,
+                    channel_id,
+                    &format!("charge/{}", input.item),
+                    ms / 1000,
+                    true,
+                )
+                .await?;
+            }
         }
         if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
             return Ok(false);
@@ -1404,14 +1500,43 @@ async fn consume_inputs(
         inputs.extend(resolved);
     }
     // Stable tile order and then instance order. One item cannot satisfy two altars.
+    if let Some(gate) = &callback.effects.elemental_gate {
+        let Some(digest) = context.map_revision.strip_prefix("sha256:") else {
+            return Ok(false);
+        };
+        if !elemental_gate::consume_splash(
+            tx,
+            world_id.as_bytes(),
+            channel_id.as_bytes(),
+            digest,
+            gate.splash,
+            gate.fluid,
+            true,
+        )
+        .await?
+        {
+            return Ok(false);
+        }
+    }
     let mut offerings = callback
         .offerings
         .iter()
         .chain(survey_offering)
         .collect::<Vec<_>>();
     offerings.sort_by_key(|o| o.position);
-    for offering in offerings {
+    let Some(selected) = scene_inputs::select(callback, context, offerings) else {
+        return Ok(false);
+    };
+    for (offering, source_id) in selected {
         let Position { x, y, floor } = offering.position;
+        let spell_field = callback
+            .effects
+            .elemental_gate
+            .as_ref()
+            .is_some_and(|gate| gate.field == offering.item);
+        // SpellGroundTarget binds the Channel pin (SHA-256 of the Bundle revision).
+        // Match that exact digest for fields and the original revision for drops.
+        let floor = elemental_gate::ground_floor(floor, spell_field);
         let mut spatial = i32::from(x).to_be_bytes().to_vec();
         spatial.extend_from_slice(&i32::from(y).to_be_bytes());
         spatial.extend_from_slice(&i16::from(floor).to_be_bytes());
@@ -1424,11 +1549,12 @@ async fn consume_inputs(
              to_jsonb(g) AS before_ground,i.quantity FROM game_item_ground_locations g \
              JOIN game_item_instances i USING(item_instance_id,world_id) \
              WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid \
-             AND g.spatial_position=$3 AND g.map_revision=$4 AND g.content_revision=$5 \
+             AND g.spatial_position=$3 AND g.content_revision=$5 \
+             AND g.map_revision=CASE WHEN $12 THEN 'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex') ELSE $4 END \
              AND g.native_room_placement_context=$6 \
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
-             AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
+             AND i.quantity >= $9 AND CASE WHEN $12 THEN game_quest_live_field(i) ELSE game_item_loop_drop_ref(g.corpse_ref) END \
              AND ($10::smallint IS NULL OR (i.quantity=1 AND EXISTS (\
                  SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id \
                  AND f.fluid_subtype=$10))) \
@@ -1458,41 +1584,26 @@ async fn consume_inputs(
         .bind(&offering.item)
         .bind(i64::from(offering.count))
         .bind(callback.effects.offering_fluid_subtype.map(i16::from))
-        .bind(
-            context
-                .survey
-                .as_ref()
-                .map(|survey| survey.source.as_slice()),
-        )
+        .bind(source_id)
+        .bind(spell_field)
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {
             if callback.effects.offering_accepts_splash
                 && let Some(subtype) = callback.effects.offering_fluid_subtype
                 && let Some(digest) = context.map_revision.strip_prefix("sha256:")
-            {
-                // The splash belongs to the exact current map tile, irrespective
-                // of which base entry the player targeted when pouring.
-                let tile_key =
-                    u64::from(x) << 32 | u64::from(y) << 16 | u64::from(floor.unsigned_abs()) << 8;
-                let consumed = sqlx::query(
-                    "DELETE FROM game_item_fluid_splashes WHERE transaction_id=( \
-                     SELECT transaction_id FROM game_item_fluid_splashes \
-                     WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
-                     AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
-                     AND octet_length(placement)=40 AND splash_item_id=2886 AND fluid_subtype=$4 \
-                     AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
-                     AND expires_at>clock_timestamp()",
+                && elemental_gate::consume_splash(
+                    tx,
+                    world_id.as_bytes(),
+                    channel_id.as_bytes(),
+                    digest,
+                    offering.position,
+                    subtype,
+                    false,
                 )
-                .bind(world_id.as_bytes().as_slice())
-                .bind(channel_id.as_bytes().as_slice())
-                .bind(format!("{digest}{:014x}", tile_key >> 8))
-                .bind(i16::from(subtype))
-                .execute(&mut **tx)
-                .await?;
-                if consumed.rows_affected() == 1 {
-                    continue;
-                }
+                .await?
+            {
+                continue;
             }
             return Ok(false);
         };
@@ -1540,7 +1651,41 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
-    if let Some(subtype) = callback.effects.pour_fluid {
+    if let Some(key) = &callback.effects.requires_pours
+        && !passage_window::mark(tx, world_id, channel_id, key, context.reset_epoch, 2, false)
+            .await?
+    {
+        return Ok(false);
+    }
+    if let Some(mut subtype) = callback.effects.pour_fluid {
+        if let Some(second) = callback.effects.next_fluid {
+            let first = passage_window::mark(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                context.reset_epoch,
+                1,
+                false,
+            )
+            .await?;
+            if first {
+                subtype = second;
+            }
+            if !passage_window::mark(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                context.reset_epoch,
+                if first { 2 } else { 1 },
+                true,
+            )
+            .await?
+            {
+                return Ok(false);
+            }
+        }
         use super::item_use::{ItemUseError, fluid::empty_for_quest};
         let tool = context
             .selected_tool
@@ -1795,8 +1940,10 @@ pub(super) async fn consume_npc_inputs(
     plan: &oteryn_gameplay_quests::quest::npc_rules::NpcRulePlan,
     selected_item: Option<[u8; 16]>,
 ) -> Result<bool, DurabilityError> {
-    let super::quest_state::QuestCause::Command(command) = request.cause else {
-        return Ok(false);
+    let command = match request.cause {
+        super::quest_state::QuestCause::Command(command) => command,
+        super::quest_state::QuestCause::Use(command) if selected_item.is_some() => command,
+        _ => return Ok(false),
     };
     use oteryn_gameplay_quests::quest::npc_rules::NpcRuleEffect;
     // Kevin takes the complete carried count of both bone definitions. The
@@ -1871,9 +2018,23 @@ pub(super) async fn consume_npc_inputs(
             replacement: None,
         };
         lock_location(tx, &input).await?;
-        let plain:bool=sqlx::query_scalar("SELECT NOT (EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=$1::uuid))")
-            .bind(&input.item).fetch_one(&mut **tx).await?;
-        if !plain {
+        let source = written_input::source(&request.transition_key, &input);
+        let admissible: bool = sqlx::query_scalar(
+            "SELECT NOT (
+                EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=$1::uuid)
+                OR EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=$1::uuid)
+                OR (EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=$1::uuid)
+                    AND ($2::text IS NULL OR NOT game_quest_nested_text_matches(encode($3,'hex')::uuid,$1::uuid,$2)))
+                OR EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=$1::uuid)
+                OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=$1::uuid)
+                OR EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=$1::uuid))",
+        )
+        .bind(&input.item)
+        .bind(source)
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !admissible {
             return Ok(false);
         }
         *required -= count;
@@ -1886,7 +2047,16 @@ pub(super) async fn consume_npc_inputs(
         .fetch_one(&mut **tx)
         .await?;
     for input in inputs {
-        let proof=serde_json::to_vec(&serde_json::json!({"npc_program_digest":plan.program_digest,"selected_rules":plan.selected_rule_keys,"effects":plan.effects,"before":input.before,"location":input.location,"count":input.count})).map_err(|_|DurabilityError::InvalidStoredState)?;
+        let mut evidence = serde_json::json!({
+            "npc_program_digest": plan.program_digest, "selected_rules": plan.selected_rule_keys,
+            "effects": plan.effects, "before": input.before,
+            "location": input.location, "count": input.count
+        });
+        if let Some(source) = written_input::source(&request.transition_key, &input) {
+            evidence["authored_source"] = source.into();
+        }
+        let proof =
+            serde_json::to_vec(&evidence).map_err(|_| DurabilityError::InvalidStoredState)?;
         if proof.len() > 16384 {
             return Ok(false);
         }
@@ -2014,6 +2184,30 @@ pub(super) async fn completion_claims_are_current(
     fence: CurrentCharacterGameplayFence,
     callback: &Callback,
 ) -> Result<bool, DurabilityError> {
+    use oteryn_gameplay_content::content::visit_spawn;
+    if callback.key == visit_spawn::ENTRY
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+             JOIN game_item_instances i ON i.item_instance_id=c.item
+             WHERE i.lifecycle=1 AND i.quantity>0 AND i.definition_production_key=$3)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(visit_spawn::REQUIRED_ITEM)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Ok(false);
+    }
+    if !super::reward_claim_mint::bundled_letters::allows_standalone(
+        tx,
+        fence.character_id,
+        &callback.key,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     let mut claimed_rewards = callback.effects.required_claimed_rewards.clone();
     if let Some(completion) = callback
         .effects
@@ -2212,8 +2406,8 @@ pub use ground_stack::fixture_matches as fixture_ground_stack_matches;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct QuestItems {
+    restricted_trade_temple: [i32; 3],
     pub(in crate::durability) timed_trade: &'static str,
-    pub(in crate::durability) soul_orb: &'static str,
     carrot: &'static str,
     koshei_corpse: &'static str,
     fire_bug_source: [u16; 4],
@@ -2233,6 +2427,9 @@ pub(in crate::durability) struct QuestItems {
     pub(in crate::durability) moss_mission: &'static str,
     pub(in crate::durability) token: &'static str,
     pub(in crate::durability) melted_gold: &'static str,
+    pub(in crate::durability) material_single_issue: Vec<&'static str>,
+    pub(in crate::durability) fragile_single_issue: &'static str,
+    pub(in crate::durability) timed_single_issue: &'static str,
     pub(in crate::durability) timed_reward: &'static str,
     pub(in crate::durability) kit: &'static str,
     pub(in crate::durability) moss: &'static str,

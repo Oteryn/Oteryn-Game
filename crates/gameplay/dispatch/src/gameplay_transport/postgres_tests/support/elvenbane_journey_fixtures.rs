@@ -52,6 +52,8 @@ pub(super) async fn relog_and_verify(
 ) -> TestResult {
     let fence =
         super::full_world_support::reopen_journey_session(owner, member, pool, true).await?;
+    // The successor actor needs its own saved cast state for poison field contact.
+    super::quest_journey_runner_fixtures::durable_cast_state(owner, member).await?;
     let (index, _) =
         super::full_world_support::journey_quest_line(owner, member, rules::QUEST).await?;
     let QuestLogView::Line(line) = super::full_world_support::journey_log(
@@ -107,6 +109,7 @@ pub(super) async fn relog_and_verify(
         );
     }
     rewards(owner, member, pool, fence.character_id.as_bytes()).await?;
+    journal(owner, member, 4, 4).await?;
     eprintln!("POSTGRES_CASE_COMPLETED elvenbane_full_journey");
     Ok(())
 }

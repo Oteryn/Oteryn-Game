@@ -106,6 +106,7 @@ pub mod static_cell_engine;
     reason = "preserves the existing Spell profile lint scope for the candidate training owner"
 )]
 pub mod training_formula;
+pub mod visit_spawn;
 pub mod world_reward_claims;
 
 pub use activation::*;

@@ -260,7 +260,7 @@ mod tests {
                     floor: -7,
                 },
                 3506,
-                "Porgol stole your books on necromancy",
+                "Dear Muriel! My apprentice behaves strangely lately.",
             ),
             (
                 "oteryn:quest-callback/isle-of-the-mists-book",
@@ -270,7 +270,7 @@ mod tests {
                     floor: -7,
                 },
                 2838,
-                "leaving the Isle of the Mists",
+                "leave the Isle of the Mists",
             ),
         ] {
             let row = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
@@ -1642,7 +1642,16 @@ mod tests {
         }) {
             for storage in &callback.storage {
                 if callback.key.starts_with("oteryn:quest-callback/authored-") {
+                    // Older flat callback keys use a dash before the action.
                     let (group, _) = callback.key.rsplit_once('/').ok_or("callback group")?;
+                    let group = if group == "oteryn:quest-callback" {
+                        callback
+                            .key
+                            .rsplit_once('-')
+                            .map_or(group, |(prefix, _)| prefix)
+                    } else {
+                        group
+                    };
                     let expected_source = if let Some(witness) = witnesses.get(group) {
                         assert_eq!(callback.quest, witness.quest);
                         let source = witness.tracks.get(&storage.track).ok_or_else(|| {
@@ -2796,10 +2805,19 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
                 eligible,
                 "UID {uid} at rank {stage}"
             );
+            let knight = portal.storage[0]
+                .track
+                .replace("brotherhood_", "nightmare_");
+            let tracks = BTreeMap::from([(knight, stage)]);
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, 0).is_ok(),
+                eligible,
+                "UID {uid} at Nightmare rank {stage}"
+            );
         }
     }
 
-    for uid in [3047, 3054, 3055, 3056] {
+    for uid in [3045, 3046, 3047, 3054, 3055, 3056] {
         let benefit = by_uid(uid)?;
         let transition = catalogue
             .transition(&benefit.key)
@@ -2810,7 +2828,7 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
             (3, 0, false),
             (0, 3, false),
             (4, 0, true),
-            (0, 4, uid != 3047),
+            (0, 4, uid > 3047),
         ] {
             let tracks = BTreeMap::from([
                 (rank.clone(), brotherhood),
@@ -2822,7 +2840,7 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
                 "UID {uid}"
             );
         }
-        if uid == 3047 {
+        if uid <= 3047 {
             assert_eq!(benefit.trigger, Trigger::Use);
             assert_eq!(benefit.offerings.len(), 1);
             assert!(benefit.item_reward().is_none());
@@ -2835,7 +2853,15 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
                 return Err("expected one offering output".into());
             };
             assert_eq!(created.position, benefit.offerings[0].position);
-            assert_eq!(created.create, Some(7845));
+            assert!(scene.portable_output);
+            assert_eq!(
+                created.create,
+                Some(match uid {
+                    3045 => 768,
+                    3046 => 770,
+                    _ => 769,
+                })
+            );
             assert_eq!(benefit.effects.reset_after_ms, Some(4000));
         } else {
             assert_eq!(benefit.trigger, Trigger::StepIn);

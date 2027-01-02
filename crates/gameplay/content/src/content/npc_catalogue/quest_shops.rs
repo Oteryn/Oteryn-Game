@@ -10,9 +10,13 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 mod native_fields;
+pub mod sales;
+pub mod settlement;
 
 const SOURCE: &str = include_str!("../../../../../../content/quests/shared-quest-shops.json");
+const MIXED_STOCK: &str = include_str!("../../../../../../content/quests/mixed-quest-shops.json");
 const FARMINE: &str = include_str!("../../../../../../content/npcs/farmine-quest-shops.json");
+const STOCK_GATES: &str = include_str!("../../../../../../content/quests/native-stock-gates.json");
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/quest-shop-requirements.json"),
     albinius: Key,
@@ -66,6 +70,9 @@ pub struct Requirement {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Offer {
+    /// One unit per Character, including earlier committed purchases.
+    #[serde(default)]
+    pub single_purchase: bool,
     pub item: ProjectV2DefinitionRef,
     pub direction: ProjectV2ServiceOfferDirection,
     pub unit_price: u64,
@@ -107,6 +114,9 @@ impl Offer {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shop {
+    /// Retain the published service and protect only the listed offers.
+    #[serde(default)]
+    pub native_stock: bool,
     pub npc: String,
     pub service: String,
     pub offers: Vec<Offer>,
@@ -187,17 +197,25 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
         }
         // In a shop with conditional prices an offer for everybody is meant as one.
         let tiered = shop.offers.iter().any(|offer| !offer.prices.is_empty());
+        let permits_ordinary = tiered
+            || source == MIXED_STOCK
+            || shop.npc
+                == SHOP_EXCEPTIONS
+                    .as_ref()
+                    .map_err(|_| "quest shop data")?
+                    .unconditional;
         for offer in &shop.offers {
             if offer.item.family != ProjectV2Family::Item
                 || !offer.item.key.starts_with("oteryn:item.")
                 || offer.item.revision.is_empty()
                 || !native_fields::valid(offer)
+                || (offer.single_purchase
+                    && (offer.direction != ProjectV2ServiceOfferDirection::SellToPlayer
+                        || offer.count.unwrap_or(1) != 1))
                 || !valid_price(offer.unit_price)
                 || !valid_prices(offer)
                 || !items.insert((&offer.item, offer.direction))
-                // Gnomux's Lua shop names unbound storage globals. Its replacement tools
-                // use the ordinary shop prices at every stage of a mission.
-                || (offer.requirements.is_empty() && !tiered && shop.npc != SHOP_EXCEPTIONS.as_ref().map_err(|_|"quest shop data")?.unconditional)
+                || (offer.requirements.is_empty() && !permits_ordinary)
             {
                 return Err("quest shop offer");
             }
@@ -215,6 +233,13 @@ pub fn shops() -> Result<&'static [Shop], &'static str> {
         .get_or_init(|| {
             let mut shops = parse(SOURCE)?;
             shops.extend(parse(FARMINE)?);
+            shops.extend(parse(MIXED_STOCK)?);
+            for shop in parse(STOCK_GATES)? {
+                if !shop.native_stock || shops.iter().any(|prior| prior.npc == shop.npc) {
+                    return Err("invalid native shop gate");
+                }
+                shops.push(shop);
+            }
             Ok(shops)
         })
         .as_ref()
@@ -234,7 +259,7 @@ pub fn required<'a>(
     let Some(shop) = catalogue.iter().find(|s| s.npc == npc) else {
         return Ok(None);
     };
-    if ordinary_service(npc).is_some()
+    if (shop.native_stock || ordinary_service(npc).is_some())
         && !shop
             .offers
             .iter()
@@ -294,7 +319,11 @@ pub fn book_digest(previous: &str) -> String {
         .chain_update(b"oteryn:quest-shops:v1\0")
         .chain_update(previous.as_bytes())
         .chain_update(SOURCE.as_bytes())
-        .chain_update(FARMINE.as_bytes());
+        .chain_update(FARMINE.as_bytes())
+        .chain_update(STOCK_GATES.as_bytes())
+        .chain_update(sales::SOURCE.as_bytes())
+        .chain_update(settlement::SOURCE.as_bytes())
+        .chain_update(MIXED_STOCK.as_bytes());
     for (npc, quest, track) in ORDINARY_REQUIREMENTS {
         for value in [npc, quest, track] {
             hash.update(value.as_bytes());
@@ -312,7 +341,7 @@ pub(super) fn declarations(
         return Vec::new();
     };
     let mut additions = Vec::new();
-    for shop in shops {
+    for shop in shops.iter().filter(|shop| !shop.native_stock) {
         let Some((reference, declaration)) = records
             .iter()
             .find(|(r, _)| r.family == ProjectV2Family::Npc && r.key == shop.npc)

@@ -123,8 +123,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // The Dream Courts additions, including the nexus portals, total 159.
     // Gnome dailies add six and Forgotten Knowledge adds 68 authored callbacks.
     // Ferumbras' Ascension adds thirty elemental riddle callbacks (three gems, 24 lever
-    // branches, three seal guards). Its blood well adds eleven (eight offerings, the statue,
-    // the gate and the signet ring dig).
+    // branches, three seal guards). Its blood well adds twelve (eight offerings, the statue,
+    // the Rite, the gate and the signet ring dig).
     // The four Grave Danger boss levers and the crackler room lever add five, the
     // Scarlett alcove wall one. The Grave Danger ways back on the city graves add thirteen.
     // Ferumbras adds sixteen basin phases and one bone flute callback.
@@ -140,6 +140,8 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // Shadows of Yalahar 10, Gravedigger 9, Gnome dailies 6, New Frontier and Roshamuul
     // 4 each, Feaster and authored-world 3 each, Dreamer 2. Beginning, Demon Oak,
     // Inquisition wards, Isle of Evil, L6 puzzles, questpc7, First Dragon and Too Hot add one each.
+    // The joined quest lanes add 205: the Oramond machines 102, Rotten Blood charges 40, the
+    // Hive cells 14, the Grimvale ruins 10, the Crusader Helmet web 4 and 35 single callbacks.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
     // Six Cults callbacks moved from the shared document to the scripted entries.
     let cults: serde_json::Value = serde_json::from_str(include_str!(
@@ -158,7 +160,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
             "{key}"
         );
     }
-    assert_eq!(base.len(), 2_960 + entry_rows);
+    assert_eq!(base.len(), 2_961 + 205 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -195,7 +197,13 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
         .count();
     // Above staging's 441, New Frontier adds 12, Scatterbrained Sorcerer 7,
     // Alawar's Vault and Within the Tides one each.
-    assert_eq!(bindings.world_callbacks().count(), 462 + bound_rows);
+    // The quest train adds 15 authored callbacks and 205 base callbacks.
+    let added_authored = 15;
+    let added_base = 205;
+    assert_eq!(
+        bindings.world_callbacks().count(),
+        462 + added_authored + bound_rows
+    );
     // The composed runtime registry returned by world_callbacks::load_for().
     // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
     // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -208,7 +216,10 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // alcove wall one, the Grave Danger ways back thirteen.
     // Jungle Camp adds its two callbacks here as well.
     // The Dark Cathedral levers and their gate add seven, Ratmiral's water one.
-    assert_eq!(callbacks.len(), 3_421 + entry_rows + bound_rows);
+    assert_eq!(
+        callbacks.len(),
+        3_422 + added_base + added_authored + entry_rows + bound_rows
+    );
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.

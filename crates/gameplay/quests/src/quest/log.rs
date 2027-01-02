@@ -32,6 +32,7 @@ mod civic;
 mod journal_source;
 pub mod loader;
 mod source_texts;
+mod stage_projection;
 mod travelling_trader;
 
 use std::collections::BTreeMap;
@@ -337,6 +338,7 @@ impl QuestLogCatalogue {
                     .and_then(super::venore_predecessor::inherited_job_stage)
             })
             .unwrap_or(initial);
+        let value = stage_projection::journal_value(track, value, facts);
         let value = magic_sword_journal_value(track, value, facts);
         Some(travelling_trader::journal_value(track, value, facts))
     }
@@ -375,6 +377,7 @@ struct Projections {
     addon_quest: String,
     addon_mission: String,
     addon_progress: String,
+    stage_projections: BTreeMap<String, stage_projection::Projection>,
     sword_stage: String,
     sword_credit: i64,
     sword_thresholds: Vec<(String, i64)>,

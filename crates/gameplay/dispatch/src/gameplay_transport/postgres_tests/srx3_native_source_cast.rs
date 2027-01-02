@@ -186,7 +186,8 @@ fn source_cast_case_inner(
             let mut entered_source_owner = false;
             let mut damaged = false;
             let mut selected_at = None;
-            for _ in 0..128 {
+            let mut birth_turn = None;
+            for turn_index in 0..128 {
                 // A refused pass is no scheduler turn: the one before may still return the holder.
                 owner.root.await_ready().await?;
                 let turn = owner.drain_monster_melee();
@@ -205,6 +206,7 @@ fn source_cast_case_inner(
                                 && runtime.matches_live_creature_identity(*actor, key.as_bytes()))
                 {
                     caster = child;
+                    birth_turn.get_or_insert(turn_index);
                 }
                 if let Some(report) = states.monster_melee.creature_ai.last_report_for_test(caster) {
                     selected |= report.proposals.iter().any(|proposal| proposal.ability.key == ability);
@@ -218,10 +220,13 @@ fn source_cast_case_inner(
                 }
                 let due_elapsed = selected_at.is_some_and(|at| owner.owner_now().get().saturating_sub(at) >= 8_000_000);
                 let master_finished = master_mode && selected && !runtime.contains_live_creature(caster);
+                if let Some(born) = birth_turn {
+                    assert_eq!(master_finished, turn_index - born >= 8, "Eruption at turn {} after birth", turn_index - born);
+                }
                 drop(states);
                 drop(runtime);
                 if selected && (slug == "charging_outburst" || teleport.is_some() || master_finished || (!master_mode && damaged) || (!expect_damage && due_elapsed)) {break;}
-                owner.clock_origin -= std::time::Duration::from_secs(2);
+                owner.clock_origin -= std::time::Duration::from_secs(if birth_turn.is_some() { 1 } else { 2 });
             }
             assert!(selected,"actual native scheduler must select {ability}");
             if slug == "charging_outburst" {
@@ -286,7 +291,7 @@ fn source_cast_case_inner(
                 let states = owner.states.spell_states.lock().await;
                 let receipt = states.native_callbacks.eruption_master_receipt_for_test(caster)
                     .expect("actual intrinsic Eruption must execute its native master-heal/Demon prelude before removal");
-                assert!((20_000..=30_000).contains(&receipt.requested));
+                assert!((11_500..=19_500).contains(&receipt.requested));
                 let maximum = runtime.companion_snapshot(receipt.master).map_err(debug)?.maximum_health;
                 assert!(receipt.health_after > receipt.health_before);
                 assert_eq!(receipt.health_after, maximum.min(receipt.health_before + i64::from(receipt.requested)));

@@ -38,6 +38,15 @@ fn koshei_carried_seal_needs_no_dialogue_keywords() -> Result<(), String> {
         .find(|callback| callback.key == "oteryn:quest-reward/koshei/tomb-seal")
         .ok_or("tomb seal")?
         .clone();
+    assert_eq!(
+        seal.reply,
+        [
+            "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
+        ]
+    );
+    let prior = crate::quest::authored_bindings::reply_predecessor::previous(&bindings.quests[0])?
+        .ok_or("prior seal")?;
+    assert_ne!(prior, bindings.quests[0]);
     assert!(seal.keywords.is_empty());
     assert!(seal.corpse_target.is_some());
     seal.take.clear();
@@ -674,6 +683,15 @@ mod main_native_contract {
                 track(&format!("oteryn:quest-progress/{marker}/claimed"), quest, 1)?;
             }
         }
+        // Participation-based hunts own both tracks even before the chest is claimed.
+        for row in crate::r4_entries::rows("kill-counters", "rows")? {
+            if row["unlock_claim"].is_string() {
+                let objective: Objective =
+                    serde_json::from_value(row).map_err(|error| error.to_string())?;
+                track(&objective.gate, &objective.quest, 1)?;
+                track(&objective.track, &objective.quest, objective.maximum)?;
+            }
+        }
         let mut entry_claims = 0;
         for (name, text) in crate::r4_entries::documents("claim-sets")? {
             let claims: std::collections::BTreeMap<String, completion_sets::CompletionSet> =
@@ -700,7 +718,8 @@ mod main_native_contract {
         // vintage its production track.
         // The four cave journeys add five native chest claim tracks, and the
         // Minotaur Leather journey its `kv/minotaurleatherquest` claim marker.
-        assert_eq!(additions.len(), 85 + 5 + 1 + entry_claims);
+        // Nightmare Teddy adds a phase gate and a participation counter.
+        assert_eq!(additions.len(), 85 + 5 + 1 + 2 + entry_claims);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;

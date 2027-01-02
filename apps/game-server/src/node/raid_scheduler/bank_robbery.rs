@@ -1,13 +1,13 @@
 //! Supervise normal-map projection of the committed World occurrence.
 use super::watch::{Watch, reads_first};
 use super::*;
-use crate::durability::world_event::bank_robbery::Projection;
+use crate::durability::world_event::bank_robbery::{LoadedCities, Projection};
 use oteryn_gameplay_world::bank_robbery::project;
 
 pub(super) async fn observe(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
-    sites: [bool; 4],
+    sites: LoadedCities,
     watch: &mut Watch<Projection>,
 ) {
     let now = std::time::Instant::now();
@@ -35,7 +35,7 @@ pub(super) async fn observe(
 async fn due(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
-    sites: [bool; 4],
+    sites: LoadedCities,
     watch: &mut Watch<Projection>,
     now: std::time::Instant,
 ) -> bool {
@@ -61,7 +61,7 @@ async fn due(
 async fn poll(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
-    sites: [bool; 4],
+    sites: LoadedCities,
 ) -> Option<Option<Projection>> {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     match scheduler

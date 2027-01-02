@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/new-frontier/bait-tree-1",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-new-frontier/bait-tree-1"
+      },
+      "then": [
+        {
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.enraged_squirrel",
+                "positions": [
+                  {
+                    "x": 32515,
+                    "y": 31927,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.enraged_squirrel",
+                "positions": [
+                  {
+                    "x": 32515,
+                    "y": 31927,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.enraged_squirrel",
+                "positions": [
+                  {
+                    "x": 32515,
+                    "y": 31927,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.enraged_squirrel",
+                "positions": [
+                  {
+                    "x": 32515,
+                    "y": 31927,
+                    "floor": -7
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_02:_From_Kazordoon_With_Love",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_beaver.lua:12-39"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/new-frontier/bait-tree-2",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-new-frontier/bait-tree-2"
+      },
+      "then": [
+        {
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.wolf",
+                "positions": [
+                  {
+                    "x": 32474,
+                    "y": 31947,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.wolf",
+                "positions": [
+                  {
+                    "x": 32474,
+                    "y": 31947,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.wolf",
+                "positions": [
+                  {
+                    "x": 32474,
+                    "y": 31947,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.wolf",
+                "positions": [
+                  {
+                    "x": 32474,
+                    "y": 31947,
+                    "floor": -7
+                  }
+                ]
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.war_wolf",
+                "positions": [
+                  {
+                    "x": 32474,
+                    "y": 31947,
+                    "floor": -7
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_02:_From_Kazordoon_With_Love",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_beaver.lua:12-39"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/new-frontier/bait-tree-3",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-new-frontier/bait-tree-3"
+      },
+      "then": [
+        {
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.thieving_squirrel",
+                "positions": [
+                  {
+                    "x": 32458,
+                    "y": 31995,
+                    "floor": -7
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_02:_From_Kazordoon_With_Love",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_beaver.lua:12-39"
+      ]
+    }
+  ]
+}

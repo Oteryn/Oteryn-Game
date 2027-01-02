@@ -17,6 +17,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/thais-lighthouse/book",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -143,6 +149,63 @@
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/thais_lighthouse/action-lever.lua#L15-L30",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_lighthouse/action-lever.lua:15-30"
               ]
+            }
+          }
+        },
+        {
+          "key": "imprisoned-cyclops",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/lighthouse-imprisoned-cyclops",
+              "quest": "oteryn:quest.thais_lighthouse_quest",
+              "trigger": "use",
+              "selector": {
+                "position": null,
+                "unique": null,
+                "action": null,
+                "appearance": null,
+                "native": {
+                  "position": {
+                    "x": 32224,
+                    "y": 32274,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 4311
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/thais-lighthouse/book",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://tibia.fandom.com/wiki/Thais_Lighthouse_Quest/Spoiler",
+                "https://tibia.fandom.com/wiki/Imprisoned_Cyclops_(Book)",
+                "https://tibia.fandom.com/wiki/Book_(Brown)",
+                "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/13/definition/oteryn_recipe/payload/recipe:sha256:d633371520b8e60de1de873ecf375d1dbbd3d2b9ee073c56383e3f7d56a1be64"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i2816",
+                  "count": 1,
+                  "contents": [],
+                  "text": "I've managed to imprison two cyclops in my secret dungeon under the lighthouse. I forced them to create some magic equipment. Soon I will be the mightiest warrior in Tibia."
+                }
+              }
             }
           }
         }

@@ -538,6 +538,13 @@ def validate_record(record):
             else ["Cook scenery differs from its qualified appearance"]
         )
 
+    import quest_route_terrain
+
+    if record["provenance"]["source"].get("profile") == quest_route_terrain.PROFILE:
+        if record not in json.loads(quest_route_terrain.output())["records"]:
+            return ["Quest route Terrain differs from the admitted appearance"]
+        return []
+
     import shards_static
 
     if record["provenance"]["source"].get("profile") == shards_static.SOURCE["profile"]:

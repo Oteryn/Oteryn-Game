@@ -561,31 +561,35 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         candidate: &mut MapItemMintCandidate,
     ) -> Result<MapItemMintOutcome> {
-        self.commit_map_item_mint_with_seal_text(permit, authority, node, fence, candidate, None)
+        self.commit_map_item_mint_with_source_text(permit, authority, node, fence, candidate, None)
             .await
     }
 
-    /// The retained seal's inscription travels with the materialized item.
-    #[allow(clippy::too_many_arguments, reason = "the text is part of the exact map MINT source")]
-    pub async fn commit_map_item_mint_with_seal_text(
+    /// The qualified map inscription travels with the materialized item.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the text is part of the exact map MINT source"
+    )]
+    pub async fn commit_map_item_mint_with_source_text(
         &self,
         permit: &SpellLanePermit,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         candidate: &mut MapItemMintCandidate,
-        seal_text: Option<&str>,
+        source_text: Option<&str>,
     ) -> Result<MapItemMintOutcome> {
-        use oteryn_gameplay_items::map_pickup::{PARCHMENT_SEAL_ITEM, PARCHMENT_SEAL_PLACEMENT};
         let request = candidate.request();
-        let seal = request.placement_key == PARCHMENT_SEAL_PLACEMENT
-            && request.item.definition.production_key == PARCHMENT_SEAL_ITEM;
-        if seal != seal_text.is_some()
-            || seal_text.is_some_and(|text| text.is_empty() || text.len() > 7996)
+        let written = oteryn_gameplay_items::map_pickup::written_item(
+            request.placement_key,
+            &request.item.definition.production_key,
+        );
+        if written != source_text.is_some()
+            || source_text.is_some_and(|text| text.is_empty() || text.len() > 7996)
         {
             return Err(MapItemMintError::InvalidInput);
         }
-        let seal_text = seal_text.map(str::to_owned);
+        let source_text = source_text.map(str::to_owned);
         // A non-Channel scope owns no Ground, so its fence is refused as stale authority
         // before the lane check, as the transaction refused it before SPELL-LOCK-2.
         if !matches!(
@@ -615,7 +619,7 @@ impl DurabilityRoot {
                         &mut tx, permit, &recovery, &node, &fence, &frozen,
                     )
                     .await?;
-                    if let (Ok(MapItemMintOutcome::Committed(committed)), Some(text)) = (&result, seal_text) {
+                    if let (Ok(MapItemMintOutcome::Committed(committed)), Some(text)) = (&result, source_text) {
                         sqlx::query("INSERT INTO game_item_text_revisions VALUES (encode($1,'hex')::uuid,1)")
                             .bind(committed.item_instance_id.as_slice()).execute(&mut **tx).await?;
                         sqlx::query("INSERT INTO game_item_texts(item_instance_id,text,written_at,text_revision) VALUES (encode($1,'hex')::uuid,$2,statement_timestamp(),1)")

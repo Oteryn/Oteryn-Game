@@ -1,0 +1,5 @@
+{
+  "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+  "refusal": "This can only be used between 1st of April and 1st of May.",
+  "default": "This object is unavailable at this time of year."
+}

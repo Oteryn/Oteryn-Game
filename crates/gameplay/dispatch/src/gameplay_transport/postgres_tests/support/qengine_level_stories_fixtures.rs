@@ -580,7 +580,22 @@ async fn makeshift(
     for item in [27655, 27656, 27657] {
         material(owner, admitted, item, 1, &mut ordinal).await?;
     }
-    use_native(owner, admitted, 27656, UseDisposition::RequirementNotMet).await?;
+    let session = admitted.game_session_id;
+    owner
+        .states
+        .chat
+        .admit(session, "Warrior", owner.owner_now());
+    for addon in [27656, 27657] {
+        use_native(owner, admitted, addon, UseDisposition::RequirementNotMet).await?;
+        assert_eq!(quantity(h, addon).await?, 1);
+        assert_eq!(
+            owner.states.chat.drain(session),
+            [oteryn_protocol_oteryn::chat::ChatLine::Private {
+                speaker_name: "Game".into(),
+                text: "You need the outfit for this part.".into(),
+            }]
+        );
+    }
     assert_eq!(quantity(h, 27656).await?, 1);
     assert_eq!(achievement().await?, 0);
     let progress = || async {
@@ -684,7 +699,14 @@ pub(super) async fn cartography_held(
             .is_some_and(|reply| reply.open.is_some())
     );
     let attempt = talk_outcome(owner, admitted, rotem, command + 1, "map").await?;
-    assert!(attempt.conversation.is_none());
+    assert!(
+        !owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    assert_eq!(attempt.disposition, NpcIntentDisposition::Rejected);
+    assert!(attempt.conversation.is_some());
     assert!(!attempt.inventory_changed);
     assert_eq!(stage(h, track).await?, None);
     assert_eq!(carried(h, 22107).await?, 0);

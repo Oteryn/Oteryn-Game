@@ -81,7 +81,7 @@ pub(in super::super) async fn prerequisites_hold(
     prerequisites_hold_keys(tx, character, &keys).await
 }
 
-pub(super) async fn prerequisites_hold_keys(
+pub(in super::super) async fn prerequisites_hold_keys(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: &[u8],
     prerequisite_keys: &[String],

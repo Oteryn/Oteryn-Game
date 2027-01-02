@@ -25,6 +25,7 @@ mod daily_world_gates;
 mod definition_target;
 mod dreamer_carrot;
 mod effects;
+mod elemental_gate;
 mod encounter;
 mod endurance;
 mod entry_cooldowns;
@@ -427,7 +428,7 @@ mod native_selector_tests {
     }
 
     #[test]
-    fn q5_rathleton_use_selects_the_crystal_reward_payload() -> Result<(), String> {
+    fn q5_rathleton_use_selects_the_reward_bag() -> Result<(), String> {
         let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let callbacks = world_callbacks::load_for(state.catalogue())?;
@@ -452,20 +453,22 @@ mod native_selector_tests {
         let callback =
             unique_eligible(candidates.clone(), &tracks, None).ok_or("Maxxen chest Use")?;
         let reward = callback.item_reward().as_ref().ok_or("Maxxen reward")?;
-        let mut outputs = std::collections::BTreeMap::from([(reward.item.as_str(), reward.count)]);
-        for output in &reward.backpack_outputs {
-            *outputs.entry(output.item.as_str()).or_default() += output.count;
-        }
-        // The mint reserves one slot for the root and one per direct output.
-        assert_eq!(1 + reward.backpack_outputs.len(), outputs.len());
-        // Crystal 201189f8 actions_reward.lua:4–8.
+        // The chest holds one bag. All its contents arrive inside that bag.
         assert_eq!(
-            outputs,
+            (reward.item.as_str(), reward.count),
+            ("oteryn:item.tibia.i2853", 1)
+        );
+        assert!(reward.backpack_outputs.is_empty());
+        let mut contents = std::collections::BTreeMap::new();
+        for output in &reward.contents {
+            *contents.entry(output.item.as_str()).or_insert(0) += output.count;
+        }
+        assert_eq!(
+            contents,
             std::collections::BTreeMap::from([
-                ("oteryn:item.tibia.i21203", 5),
-                ("oteryn:item.tibia.i3035", 4),
+                ("oteryn:item.tibia.i21203", 4),
+                ("oteryn:item.tibia.i3035", 5),
                 ("oteryn:item.tibia.i21897", 1),
-                ("oteryn:item.tibia.i9058", 1),
                 ("oteryn:item.tibia.i836", 1),
             ])
         );

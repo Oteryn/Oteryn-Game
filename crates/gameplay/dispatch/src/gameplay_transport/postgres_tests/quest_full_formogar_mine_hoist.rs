@@ -12,6 +12,10 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::StepDirection::North;
 use std::time::Instant;
 
+// Crystal 201189f8 startup/tables/chest.lua:2299 and corpse.lua:86-90.
+const CHEST: TilePos = tile(32154, 31116, -9);
+const BONES: TilePos = tile(32211, 31273, -10);
+
 fn row(name: &str) -> TestResult<&'static Callback> {
     embedded_callbacks()?
         .iter()
@@ -31,12 +35,11 @@ fn hoist_entry_and_plan_chest_slice() -> TestResult {
     }
     let started = Instant::now();
     let entry = at(row("questpc7-hoist-entry")?)?;
-    let plan = at(row("questpc7-hoist-plan")?)?;
 
     let place = Place {
         start: tile(entry.x, entry.y + 1, entry.floor),
-        from: plan,
-        to: tile(entry.x, entry.y + 1, entry.floor),
+        from: tile(CHEST.x, CHEST.y, BONES.floor),
+        to: tile(BONES.x, BONES.y + 1, entry.floor),
     };
     walk_premium("formogar-hoist", place, |w| Box::pin(play(w)))?;
     eprintln!(
@@ -76,8 +79,8 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert!(w.is_at(at(entry)?).await?);
     assert_eq!(w.track(programme).await?, Some(0));
     w.step(North).await?;
-    let chest = at(plan)?;
-    let appearance = plan.selector.appearance.ok_or("plan appearance")?;
+    let chest = CHEST;
+    let appearance = 2472;
     let mut claims = super::quest_catalogue_chests_fixtures::cases()?
         .into_iter()
         .filter(|c| {
@@ -148,9 +151,32 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         }
         assert_eq!(completion(w, entry).await?, None);
     }
-    eprintln!(
-        "HOIST_SLICE uid={} claim={} programme=0",
-        claim.unique, claim.claim
+    // Travel between the two distant mine sites. No hoist progress is seeded.
+    w.stand(tile(BONES.x, BONES.y + 1, BONES.floor)).await?;
+    assert_eq!(w.shows(BONES, 2), Some(4285));
+    assert_eq!(w.use_object(BONES, 2).await?, UseDisposition::Committed);
+    assert_eq!(w.track(programme).await?, Some(1));
+    assert_eq!(w.track(&plan.storage[1].track).await?, Some(1));
+    assert_eq!(w.track(&instructions.storage[1].track).await?, None);
+    assert_ne!(w.use_object(BONES, 2).await?, UseDisposition::Committed);
+    assert_eq!(w.track(programme).await?, Some(1));
+    let fittings = at(instructions)?;
+    w.stand(tile(fittings.x - 1, fittings.y, fittings.floor))
+        .await?;
+    assert_eq!(w.use_object(fittings, 1).await?, UseDisposition::Committed);
+    assert_eq!(w.track(programme).await?, Some(2));
+    assert_eq!(w.track(&instructions.storage[1].track).await?, Some(1));
+    let control = at(row("questpc7-hoist-control")?)?;
+    w.step(oteryn_protocol_oteryn::world_spatial::StepDirection::East)
+        .await?;
+    w.step(oteryn_protocol_oteryn::world_spatial::StepDirection::East)
+        .await?;
+    assert!(
+        w.is_at(tile(control.x + 1, control.y, control.floor))
+            .await?
     );
+    assert_eq!(w.use_object(control, 2).await?, UseDisposition::Committed);
+    assert_eq!(w.track(programme).await?, Some(3));
+    assert!(completion(w, entry).await?.is_some());
     Ok(())
 }

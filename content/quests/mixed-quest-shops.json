@@ -1,0 +1,429 @@
+{
+  "schema": 1,
+  "shops": [
+    {
+      "npc": "oteryn:npc.angus",
+      "service": "oteryn:service.trade.angus",
+      "offers": [
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4839",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": []
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4852",
+            "revision": "definition-r1"
+          },
+          "unit_price": 750,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
+              "initial": 0,
+              "minimum": 45,
+              "maximum": 45
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4863",
+            "revision": "definition-r1"
+          },
+          "unit_price": 250,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 16
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4867",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+              "initial": 0,
+              "minimum": 18,
+              "maximum": 25
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4871",
+            "revision": "definition-r1"
+          },
+          "unit_price": 50,
+          "requirements": []
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5021",
+            "revision": "definition-r1"
+          },
+          "unit_price": 80,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+              "initial": 0,
+              "minimum": 56,
+              "maximum": 56
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6108",
+            "revision": "definition-r1"
+          },
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+              "initial": 0,
+              "minimum": 29,
+              "maximum": 29
+            },
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+              "initial": 0,
+              "minimum": 32,
+              "maximum": 32
+            },
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+              "initial": 0,
+              "minimum": 35,
+              "maximum": 35
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Atlas",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl",
+        "https://tibia.fandom.com/wiki/Explorer_Brooch",
+        "https://tibia.fandom.com/wiki/Hydra_Egg",
+        "https://tibia.fandom.com/wiki/Giant_Smithhammer",
+        "https://tibia.fandom.com/wiki/Lottery_Ticket",
+        "https://tibia.fandom.com/wiki/Hammer_of_Mighty_Cheating",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.berenice",
+      "service": "oteryn:service.trade.berenice",
+      "offers": [
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5021",
+            "revision": "definition-r1"
+          },
+          "unit_price": 80,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+              "initial": 0,
+              "minimum": 56,
+              "maximum": 56
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6087",
+            "revision": "definition-r1"
+          },
+          "unit_price": 100,
+          "requirements": []
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6088",
+            "revision": "definition-r1"
+          },
+          "unit_price": 250,
+          "requirements": []
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6089",
+            "revision": "definition-r1"
+          },
+          "unit_price": 400,
+          "requirements": []
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6090",
+            "revision": "definition-r1"
+          },
+          "unit_price": 800,
+          "requirements": []
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6108",
+            "revision": "definition-r1"
+          },
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+              "initial": 0,
+              "minimum": 29,
+              "maximum": 29
+            },
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+              "initial": 0,
+              "minimum": 32,
+              "maximum": 32
+            },
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+              "initial": 0,
+              "minimum": 35,
+              "maximum": 35
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Atlas",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl",
+        "https://tibia.fandom.com/wiki/Explorer_Brooch",
+        "https://tibia.fandom.com/wiki/Hydra_Egg",
+        "https://tibia.fandom.com/wiki/Giant_Smithhammer",
+        "https://tibia.fandom.com/wiki/Lottery_Ticket",
+        "https://tibia.fandom.com/wiki/Hammer_of_Mighty_Cheating",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/berenice.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lurik",
+      "service": "oteryn:service.trade.lurik",
+      "offers": [
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5021",
+            "revision": "definition-r1"
+          },
+          "unit_price": 80,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+              "initial": 0,
+              "minimum": 56,
+              "maximum": 56
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Atlas",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl",
+        "https://tibia.fandom.com/wiki/Explorer_Brooch",
+        "https://tibia.fandom.com/wiki/Hydra_Egg",
+        "https://tibia.fandom.com/wiki/Giant_Smithhammer",
+        "https://tibia.fandom.com/wiki/Lottery_Ticket",
+        "https://tibia.fandom.com/wiki/Hammer_of_Mighty_Cheating",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.mortimer",
+      "service": "oteryn:service.trade.mortimer",
+      "offers": [
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4839",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": []
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4852",
+            "revision": "definition-r1"
+          },
+          "unit_price": 750,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ectoplasm",
+              "initial": 0,
+              "minimum": 45,
+              "maximum": 45
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4863",
+            "revision": "definition-r1"
+          },
+          "unit_price": 250,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_butterfly_hunt",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 16
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4867",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_plant_collection",
+              "initial": 0,
+              "minimum": 18,
+              "maximum": 25
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4871",
+            "revision": "definition-r1"
+          },
+          "unit_price": 50,
+          "requirements": []
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5021",
+            "revision": "definition-r1"
+          },
+          "unit_price": 80,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
+              "initial": 0,
+              "minimum": 56,
+              "maximum": 56
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6108",
+            "revision": "definition-r1"
+          },
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_lizard_urn",
+              "initial": 0,
+              "minimum": 29,
+              "maximum": 29
+            },
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_bonelord_secret",
+              "initial": 0,
+              "minimum": 32,
+              "maximum": 32
+            },
+            {
+              "quest": "oteryn:quest.the_explorer_society_quest",
+              "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_orc_powder",
+              "initial": 0,
+              "minimum": 35,
+              "maximum": 35
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Atlas",
+        "https://tibia.fandom.com/wiki/Orichalcum_Pearl",
+        "https://tibia.fandom.com/wiki/Explorer_Brooch",
+        "https://tibia.fandom.com/wiki/Hydra_Egg",
+        "https://tibia.fandom.com/wiki/Giant_Smithhammer",
+        "https://tibia.fandom.com/wiki/Lottery_Ticket",
+        "https://tibia.fandom.com/wiki/Hammer_of_Mighty_Cheating",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua"
+      ]
+    }
+  ]
+}

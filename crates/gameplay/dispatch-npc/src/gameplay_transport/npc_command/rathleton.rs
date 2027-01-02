@@ -82,6 +82,21 @@ fn journal_reply() -> Option<&'static str> {
     *LINE
 }
 
+// Rathleton Quest/Spoiler, voting recommendations and promotion transcripts.
+// Resolve synonyms only inside their menu. Receipts always use the canonical ballot.
+#[derive(serde::Deserialize)]
+struct VotingAliases {
+    topics: BTreeMap<String, String>,
+    choices: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+static ALIASES: std::sync::LazyLock<Option<VotingAliases>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/rathleton-voting.json"
+    ))
+    .ok()
+});
+
 fn select(
     election: &Election,
     text: &str,
@@ -103,7 +118,7 @@ fn select(
     match (text, topic.number) {
         ("voting", _) => reply(LINES.rathleton_menu.into(), MENU.into()),
         ("amount", MENU) => reply(LINES.rathleton_rights.render([&rights]), MENU.into()),
-        ("topic", MENU) => {
+        ("topic", MENU | 0) => {
             let topics = election
                 .topics
                 .iter()
@@ -113,7 +128,7 @@ fn select(
                 .join(", ");
             reply(LINES.rathleton_topics.render([&topics]), MENU.into())
         }
-        ("status", MENU) => {
+        ("status", MENU | 0) => {
             let title = usize::try_from(rank)
                 .ok()
                 .and_then(|n| n.checked_sub(1))
@@ -160,6 +175,11 @@ fn select(
             })
         }
         (_, MENU) => {
+            let text = ALIASES
+                .as_ref()?
+                .topics
+                .get(text)
+                .map_or(text, String::as_str);
             let selected = election.topics.iter().find(|entry| entry.key == text)?;
             if rank < selected.rank {
                 return reply(LINES.rathleton_rank.into(), MENU.into());
@@ -173,6 +193,12 @@ fn select(
         }
         (_, CHOICE) => {
             let selected = election.topics.iter().find(|entry| entry.key == value)?;
+            let text = ALIASES
+                .as_ref()?
+                .choices
+                .get(value)
+                .and_then(|aliases| aliases.get(text))
+                .map_or(text, String::as_str);
             let choice = selected.choices.iter().find(|choice| *choice == text)?;
             let available = election
                 .ballots
@@ -222,6 +248,28 @@ mod tests {
             .ok_or("menu")?;
         assert!(step("yes", &menu).is_err());
         assert_eq!(step("dungeon", &menu)?.next_topic, Some(menu.clone()));
+        assert_eq!(step("bosses", &menu)?.next_topic, Some(menu.clone()));
+        let aliases = ALIASES.as_ref().ok_or("voting aliases")?;
+        let ranked = BTreeMap::from([
+            (election.rights.clone(), 1),
+            (election.rank_track.clone(), 4),
+        ]);
+        let choose = |text, topic: &Topic| {
+            select(election, text, topic, &ranked)
+                .and_then(|choice| choice.next_topic)
+                .ok_or("missing voting prompt")
+        };
+        assert_eq!(choose("topic", &Topic::default())?, menu);
+        for (alias, key) in &aliases.topics {
+            assert_eq!(choose(alias, &menu)?, choose(key, &menu)?);
+        }
+        for (key, options) in &aliases.choices {
+            let prompt = choose(key, &menu)?;
+            for (alias, name) in options {
+                assert_eq!(choose(alias, &prompt)?, choose(name, &prompt)?);
+            }
+        }
+        assert!(choose("wrath of evil", &choose("shortcut", &menu)?).is_err());
         let choice = step("shortcut", &menu)?.next_topic.ok_or("choice")?;
         let amount = step("fungi", &choice)?.next_topic.ok_or("amount")?;
         assert!(step("yes", &amount).is_err());

@@ -1,0 +1,517 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/grave-danger/sanctify/dark_cathedral",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32644,
+          "y": 32394,
+          "floor": -8
+        },
+        "appearance": 31112,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/dark_cathedral",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31612",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "This grave now been sanctified and is safe!",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z08-x127-y126.b3:1:sha256:da0a3174ca0b9208b95f4f01b9478a6d57b2c44562bbfe87c3aadb7de6b30771",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/grave-danger/sanctify/ankrahmun",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33376,
+          "y": 32806,
+          "floor": -8
+        },
+        "appearance": 31112,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/ankrahmun",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31612",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "This grave now been sanctified and is safe!",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z08-x130-y128.b3:1:sha256:724df7c4659c21072cfc6e6f6a36652c8b326235fb5bcd19f0eb1ba2392084fe",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#The_Grave_on_an_isle_NE_of_Ankrahmun",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/globalevents_cobra_minis_gaffir.lua",
+        "content/quests/world-callbacks/r4_boss_fights.json:15465-15479"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir": 0,
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/grave-danger/sanctify/kilmaresh",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33813,
+          "y": 31624,
+          "floor": -9
+        },
+        "appearance": 31104,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/kilmaresh",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31612",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "This grave now been sanctified and is safe!",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z09-x132-y123.b3:1:sha256:5c66f4a7b9c6ddf863e8f4ef57a2e87f40b1f436669750384194287aca801429",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/grave-danger/visit/femor_hills",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32542,
+          "y": 31845,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 11417,
+        "native": {
+          "position": {
+            "x": 32542,
+            "y": 31845,
+            "floor": -6
+          },
+          "ordinal": 0,
+          "appearance": 11417
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/femor_hills",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+        "oteryn:quest-callback/m01b/grave-danger/s1/femor-hills"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/grave-danger/visit/ice_islands",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32012,
+          "y": 31557,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 436,
+        "native": {
+          "position": {
+            "x": 32012,
+            "y": 31557,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 436
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/ice_islands",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+        "oteryn:quest-callback/m01b/grave-danger/s1/ice-islands"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/grave-danger/visit/orclands",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31817,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4409,
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31817,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 4409
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/orclands",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+        "oteryn:quest-callback/m01b/grave-danger/s1/orclands"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/grave-danger/visit/vengoth",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32960,
+          "y": 31534,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 7062,
+        "native": {
+          "position": {
+            "x": 32960,
+            "y": 31534,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 7062
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/vengoth",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "minimum": 0,
+          "maximum": 11,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+        "oteryn:quest-callback/m01b/grave-danger/s1/vengoth"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves": 0
+      }
+    }
+  ]
+}

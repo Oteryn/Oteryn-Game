@@ -40,7 +40,13 @@ fn access_uses_two_tears_after_mission_and_never_grants_from_missing_resources()
         third.state.sacrifice(1),
         Err(RottenBloodRefusal::AlreadyHasAccess)
     );
-    assert_eq!(RottenBloodState::default().sacrifice(1)?.tears_consumed, 1);
+    let isolated = RottenBloodState::default().sacrifice(1)?;
+    assert_eq!(
+        (isolated.state.access_stage(), isolated.tears_consumed),
+        (1, 0)
+    );
+    assert_eq!(isolated.state.sacrifice(1)?.state, first.state);
+    assert_eq!(first.state.sacrifice(1)?.tears_consumed, 1);
     Ok(())
 }
 
@@ -361,5 +367,277 @@ fn srx3_bakragore_four_literal_flame_uses_consume_existing_essence_flags() -> Re
                 .any(|source| source.contains("rottenEssences.lua:70-111"))
         );
     }
+    Ok(())
+}
+
+#[test]
+fn pool_step_checks_access_without_advancing_it() -> TestResult {
+    use crate::quest::{QuestRefusal, loader, world_callbacks};
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callback = world_callbacks::load_for(catalogue)?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/rotten-blood-entrance")
+        .ok_or("pool STEP")?;
+    assert_eq!(callback.trigger, world_callbacks::Trigger::StepIn);
+    assert!(callback.requires_live_premium());
+    assert_eq!(callback.minimum_level, Some(REQUIRED_LEVEL));
+    let transition = catalogue.transition(&callback.key).ok_or("pool gate")?;
+    for stage in 0..=5 {
+        let tracks = std::collections::BTreeMap::from([(ACCESS_TRACK.to_owned(), stage)]);
+        for _ in 0..2 {
+            let result = catalogue.evaluate(transition, &tracks, 0);
+            if stage < 4 {
+                assert_eq!(result, Err(QuestRefusal::StageMismatch));
+            } else {
+                let effects = result.map_err(|e| format!("{e:?}"))?;
+                assert_eq!((effects[0].before, effects[0].after), (stage, stage));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn internal_step_requires_exact_tile_and_appearance() -> TestResult {
+    use crate::quest::world_callbacks::{Position, Trigger, load};
+    let at = Position {
+        x: 34003,
+        y: 31841,
+        floor: -14,
+    };
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.trigger == Trigger::StepIn && c.selector.position == Some(at))
+        .ok_or("internal portal")?;
+    assert_eq!(callback.selector.appearance, Some(42676));
+    assert!(
+        !callback
+            .selector
+            .matches_position(Position { x: 34004, ..at })
+    );
+    assert_eq!(
+        callback.teleport,
+        Some(Position {
+            x: 34122,
+            y: 31879,
+            floor: -14
+        })
+    );
+    assert!(!callback.requires_durable_commit());
+    Ok(())
+}
+
+#[test]
+fn putrefactory_portals_match_plain_world_stacks() -> TestResult {
+    use crate::quest::world_callbacks::{Position, Trigger, load};
+    let callbacks = load()?;
+    for (action, y, floor, ordinal) in [
+        (34120, 31978, -14, 1),
+        (34101, 31677, -13, 2),
+        (34065, 31716, -15, 1),
+    ] {
+        let c = callbacks
+            .iter()
+            .find(|c| c.selector.action == Some(action))
+            .ok_or("source action")?;
+        assert_eq!(c.trigger, Trigger::Use);
+        let native = c.selector.native.as_ref().ok_or("plain sphere")?;
+        assert_eq!(
+            native.position,
+            Position {
+                x: action,
+                y,
+                floor
+            }
+        );
+        assert_eq!((native.ordinal, native.appearance), (ordinal, 33017));
+    }
+    Ok(())
+}
+
+#[test]
+fn crimson_offering_requires_final_credit_and_exact_repeatable_exchange() -> TestResult {
+    let callbacks = crate::quest::reward_callbacks::load()?;
+    let exchange = callbacks
+        .iter()
+        .find(|c| c.npc == "oteryn:npc.altar")
+        .ok_or("Altar exchange")?;
+    assert_eq!(exchange.requires_completed_quests, [QUEST]);
+    assert_eq!(
+        exchange.key,
+        "oteryn:quest-reward/rotten-blood/crimson-offering"
+    );
+    assert!(exchange.repeatable && !exchange.completes);
+    assert_eq!(
+        exchange
+            .take
+            .iter()
+            .map(|i| (i.item.as_str(), i.count))
+            .collect::<Vec<_>>(),
+        [
+            ("oteryn:item.tibia.i43855", 5),
+            ("oteryn:item.tibia.i43854", 5)
+        ]
+    );
+    let fee = exchange.fee.as_ref().ok_or("fee")?;
+    assert_eq!((fee.gold, fee.include_bank), (50_000_000, true));
+    let bag = exchange.give.as_ref().ok_or("bag")?;
+    assert_eq!(
+        (bag.item.as_str(), bag.count),
+        ("oteryn:item.tibia.i43895", 1)
+    );
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(loaded.catalogue().transition(&exchange.key).is_some());
+    Ok(())
+}
+
+#[test]
+fn gloom_trigger_and_knight_jump_follow_global() {
+    assert_eq!(area_icons::CROSS_TRIGGER_COUNT, 100);
+    assert_eq!((GLOOM_JUMP_NUMERATOR, GLOOM_JUMP_DENOMINATOR), (137, 100));
+}
+
+// Crystal creaturescripts_putrefactory-x.lua:155-220, Fandom Putrefactory +15.
+#[test]
+fn putrefactory_reservoirs_advance_the_gate_and_share_only_their_own_clock() -> TestResult {
+    use crate::quest::world_callbacks::{Trigger, load, primary_transition};
+    let rows = load()?;
+    let gate = rows
+        .iter()
+        .find(|c| c.selector.action == Some(34065))
+        .ok_or("gate")?;
+    let track = &gate.storage[0].track;
+    let mut clocks = std::collections::BTreeSet::new();
+    // Crystal also lists a rotten mushroom. Global lists only the five reservoirs.
+    assert!(!rows.iter().any(|c| {
+        c.key.contains("rotten-putrefactory-charge")
+            && c.selector
+                .native
+                .as_ref()
+                .is_some_and(|p| p.appearance == 43744)
+    }));
+    for appearance in [43789, 43790, 43788, 43787, 43786] {
+        let variants = rows
+            .iter()
+            .filter(|c| {
+                c.trigger == Trigger::Use
+                    && c.selector
+                        .native
+                        .as_ref()
+                        .is_some_and(|p| p.appearance == appearance)
+                    && c.key.contains("rotten-putrefactory-charge")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(variants.len(), 2);
+        let clock = &variants[0].state_operations[0].track;
+        assert!(clocks.insert(clock));
+        for value in [0, 15, 84, 85, 90, 99, 100] {
+            let active = variants
+                .iter()
+                .filter(|_| charges::can_credit(value))
+                .filter(|c| {
+                    c.activation.as_ref().is_some_and(|a| {
+                        a.track == *track && (a.minimum..=a.maximum).contains(&value)
+                    })
+                })
+                .collect::<Vec<_>>();
+            if value == 100 {
+                assert!(active.is_empty());
+                continue;
+            }
+            assert_eq!(active.len(), 1);
+            let row = active[0];
+            assert!(row.has_repeating_clock());
+            let transition = primary_transition(row)?;
+            assert_eq!(transition.effects[0].track, *track);
+            assert_eq!(transition.effects[1].track, *clock);
+            assert_eq!(
+                transition.effects[1].from,
+                crate::quest::QuestComparison::ElapsedAtLeast(600)
+            );
+            let storage = &row.storage[0];
+            let after = if storage.increment {
+                value + storage.set
+            } else {
+                storage.set
+            };
+            assert_eq!(after, (value + 15).min(100));
+        }
+    }
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(loaded.catalogue().track(track).ok_or("counter")?.initial, 0);
+    Ok(())
+}
+
+#[test]
+fn jaded_roots_reservoirs_have_an_independent_area_counter() -> TestResult {
+    let rows = crate::quest::world_callbacks::load()?;
+    let mut clocks = std::collections::BTreeSet::new();
+    for c in rows
+        .iter()
+        .filter(|c| c.key.contains("rotten-jaded-roots-charge-"))
+    {
+        let native = c.selector.native.as_ref().ok_or("station")?;
+        assert!(area_icons::in_upper_left_source_cell(
+            i32::from(native.position.x),
+            i32::from(native.position.y),
+            -i16::from(native.position.floor)
+        ));
+        assert_eq!(
+            c.storage[0].track,
+            "oteryn:quest-progress/rotten-blood/jaded-roots-charges"
+        );
+        assert_eq!(
+            c.storage[0].set,
+            if c.storage[0].increment { 15 } else { 100 }
+        );
+        assert!(c.has_repeating_clock());
+        clocks.insert(&c.state_operations[0].track);
+    }
+    assert_eq!(clocks.len(), 5);
+    Ok(())
+}
+
+// Crystal items.xml 75684-75733 supplies each broken form and decay target.
+// Fandom Darklight Obelisk specifies the shared reset and personal cooldown.
+#[test]
+fn obelisks_restore_the_exact_form_and_keep_area_counters_separate() -> TestResult {
+    let rows = crate::quest::world_callbacks::load()?;
+    let mut clocks = std::collections::BTreeSet::new();
+    for area in ["darklight-core", "gloom-pillars"] {
+        let mut forms = std::collections::BTreeSet::new();
+        for c in rows
+            .iter()
+            .filter(|c| c.key.contains(&format!("rotten-{area}-charge-")))
+        {
+            let source = c.selector.native.as_ref().ok_or("obelisk")?;
+            assert_eq!(c.effects.requires_form, Some(source.appearance));
+            assert_eq!(c.effects.transform, Some(source.appearance + 1));
+            assert_eq!(c.effects.reset_after_ms, Some(10_000));
+            assert_eq!(
+                c.storage[0].track,
+                format!("oteryn:quest-progress/rotten-blood/{area}-charges")
+            );
+            assert_eq!(
+                c.storage[0].set,
+                if c.storage[0].increment { 15 } else { 100 }
+            );
+            let transition = crate::quest::world_callbacks::primary_transition(c)?;
+            assert_eq!(
+                transition.effects[1].from,
+                crate::quest::QuestComparison::ElapsedAtLeast(600)
+            );
+            forms.insert(source.appearance);
+            clocks.insert(&c.state_operations[0].track);
+        }
+        assert_eq!(
+            forms.into_iter().collect::<Vec<_>>(),
+            [43792, 43794, 43796, 43798, 43800]
+        );
+    }
+    assert_eq!(clocks.len(), 10);
     Ok(())
 }

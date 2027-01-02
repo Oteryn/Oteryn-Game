@@ -211,5 +211,101 @@ async fn play(
         .position();
     assert_eq!(returned, local(start));
     assert_ne!(Some(start), back.teleport);
+    // Reuse the earned access and original purchase receipt. A lower level alone
+    // cannot turn a recent purchase into grandfathered access.
+    let rules: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/greeting-access.json"
+    ))?;
+    let cutoff = rules[0]["before_ms"].as_i64().ok_or("patch date")?;
+    for (date, expected) in [
+        (cutoff, Rejected),
+        (
+            cutoff - 1,
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+        ),
+    ] {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let updated=sqlx::query("UPDATE game_character_progression_state SET level=$1 WHERE character_id=encode($2,'hex')::uuid")
+            .bind(i64::from(gate.minimum_level.ok_or("level")?-1)).bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+        assert_eq!(updated.rows_affected(), 1);
+        let updated=sqlx::query("UPDATE game_character_quest_receipts SET committed_at=$1 WHERE transition_key=$2 AND character_id=encode($3,'hex')::uuid")
+            .bind(date).bind(&trade.key).bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+        assert_eq!(updated.rows_affected(), 1);
+        tx.commit().await?;
+        let lines = talk_expecting(
+            owner,
+            a,
+            npc,
+            609 + u64::from(date < cutoff),
+            "hi",
+            expected,
+        )
+        .await?;
+        assert_eq!(lines.is_empty(), date == cutoff);
+    }
+    assert_eq!(quantity(h, &rod.item).await?, 1);
+    Ok(())
+}
+
+#[test]
+fn mazarius_refuses_early_greetings() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("mazarius", 256 << 20, || {
+        let gate = callback("authored-ferumbras-entrance")?;
+        let approach = gate.failure_teleport.ok_or("approach")?;
+        quest_npc_scenario(
+            Position {
+                x: approach.x + 1,
+                ..approach
+            },
+            Some(gate.minimum_level.ok_or("level")? - 1),
+            true,
+            16,
+            |o, a, h| Box::pin(early(o, a, h)),
+        )
+    })
+}
+
+async fn early(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let rows = reward_callbacks::load()?;
+    let trade = rows
+        .iter()
+        .find(|r| r.key.ends_with("/ferumbras-mazarius/exchange"))
+        .ok_or("exchange")?;
+    let start = callback("authored-ferumbras-entrance")?
+        .failure_teleport
+        .ok_or("approach")?;
+    let [npc] = install_positions(
+        owner,
+        a,
+        [&trade.npc],
+        [Position {
+            x: start.x + 1,
+            ..start
+        }],
+    )
+    .await?;
+    select_outfit_capabilities(owner, a)?;
+    for (id, word) in [(501, "hi"), (502, "hello")] {
+        assert!(
+            talk_expecting(owner, a, npc, id, word, Rejected)
+                .await?
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        quantity(h, &trade.give.as_ref().ok_or("rod")?.item).await?,
+        0
+    );
+    eprintln!("POSTGRES_CASE_COMPLETED mazarius_refuses_early_greetings");
     Ok(())
 }

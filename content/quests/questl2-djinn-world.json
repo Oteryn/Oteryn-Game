@@ -119,14 +119,14 @@
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
+      "requires_world_admission": true,
       "effects": {
-        "item_reward": {
-          "item": "oteryn:item.tibia.i3233",
-          "count": 1,
-          "contents": []
-        }
+        "floor_reward": "oteryn:item.tibia.i3233",
+        "floor_reward_at_actor": true
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua:3-13",
         "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/the_djinn_war_quest/action_water_fountain.lua:3-13:sha256:c259ac14a543bd5cc1fd3c84c2540b4b09c2fcd4055fe588a9abc85cacbbbc4c"
       ]
     }

@@ -592,6 +592,24 @@ pub(super) async fn exercise(
         expected,
         "the level door opens without an amulet"
     );
+    // The durable step refuses this visitor; the empty tomb must stay empty.
+    move_to(owner, admitted, STAGING).await?;
+    let early = target(owner, TOMB_STATUE, 1)?;
+    assert_ne!(
+        use_next(owner, admitted, &early).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(State::read(h).await?, expected);
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .spawn_point_creatures()
+            .iter()
+            .all(|row| row.2.is_none()),
+        "a refused visit leaves no defender"
+    );
     let fragment_chests = [
         (at(33194, 32458, -7), 0),
         (at(33305, 32277, -10), 1),
@@ -658,7 +676,7 @@ pub(super) async fn exercise(
     assert_eq!(State::read(h).await?, expected);
 
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    let native_boss = {
+    {
         let mut runtime = owner.runtime.lock().await;
         let sources = world
             .activation_spawns(|key| {
@@ -677,12 +695,11 @@ pub(super) async fn exercise(
         );
         let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
         assert_eq!((progress.realized, progress.remaining), (1, 0));
-        let points = runtime.spawn_point_creatures();
-        let [(_, _, Some(boss))] = points.as_slice() else {
-            return Err("one live Koshei from the shipped spawn table".into());
-        };
-        *boss
-    };
+        assert!(matches!(
+            runtime.spawn_point_creatures().as_slice(),
+            [(_, _, None)]
+        ));
+    }
     let potion_fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -751,11 +768,15 @@ pub(super) async fn exercise(
             .interrupt_after_commit
             .store(true, std::sync::atomic::Ordering::Release);
         assert!(use_next(owner, admitted, &gate).await.is_err());
-        {
+        let native_boss = {
             let runtime = owner.runtime.lock().await;
+            let native_boss = runtime.spawn_point_creatures()[0]
+                .2
+                .ok_or("unoccupied native point")?;
             assert!(runtime.actor_spell_reserved(actor));
             assert!(runtime.actor_spell_reserved(native_boss));
-        }
+            native_boss
+        };
         let transport = admitted.controller.ok_or("gate controller")?.transport;
         assert_eq!(
             owner
@@ -783,6 +804,11 @@ pub(super) async fn exercise(
         result = use_next(owner, admitted, &gate) => return Err(format!("gate returned before interruption: {result:?}").into()),
         () = interrupted.0.notified() => {}
     }
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_some()
+    );
     if name == LOSS {
         use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
         assert_eq!(
@@ -805,14 +831,20 @@ pub(super) async fn exercise(
         assert_eq!(State::read(h).await?, expected);
         let runtime = owner.runtime.lock().await;
         assert!(runtime.read_actor_position(actor).is_err());
-        assert!(!runtime.actor_spell_reserved(native_boss));
+        assert!(
+            runtime.spawn_point_creatures()[0].2.is_none(),
+            "an admission without a receipt leaves no defender"
+        );
         return Ok(());
     }
     assert_eq!(owner.drain_paid_quest_callbacks().await, 0);
     {
         let runtime = owner.runtime.lock().await;
         assert!(!runtime.actor_spell_reserved(actor));
-        assert!(!runtime.actor_spell_reserved(native_boss));
+        assert!(
+            runtime.spawn_point_creatures()[0].2.is_none(),
+            "an admission without a receipt leaves no defender"
+        );
     }
     states
         .command_ingress
@@ -828,7 +860,10 @@ pub(super) async fn exercise(
         &pause,
         || {
             let reserved = runtime.try_lock().is_ok_and(|r| {
-                r.actor_spell_reserved(actor) && r.actor_spell_reserved(native_boss)
+                r.actor_spell_reserved(actor)
+                    && r.spawn_point_creatures()[0]
+                        .2
+                        .is_some_and(|boss| r.actor_spell_reserved(boss))
             });
             let states_free = states.spell_states.try_lock().is_ok();
             assert!(
@@ -839,22 +874,11 @@ pub(super) async fn exercise(
     )
     .await?;
     assert_eq!(used, UseDisposition::Committed);
+    let native_boss = owner.runtime.lock().await.spawn_point_creatures()[0]
+        .2
+        .ok_or("admitted native point")?;
     expected.mission[2] = 1;
     assert_eq!(State::read(h).await?, expected);
-    let boss = {
-        let runtime = owner.runtime.lock().await;
-        let visible = runtime.visible_entities();
-        let mut matching = visible.creatures.into_iter().filter(|creature| {
-            runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
-        });
-        let boss = matching.next().ok_or(CREATURE)?;
-        assert_eq!(
-            boss.actor, native_boss,
-            "entry must use the live native boss"
-        );
-        assert!(matching.next().is_none(), "entry must keep one live boss");
-        boss
-    };
     let callback = callback()?;
     let encounter = callback
         .effects
@@ -867,24 +891,48 @@ pub(super) async fn exercise(
     let session = admitted.game_session_id;
     let stage = super::quest_world_callbacks_fixtures::local(member.from);
     assert_eq!(owner.home_temple(session).await, Some(stage));
-    move_to(owner, admitted, member.from).await?;
-    let gate = target(owner, TOMB_STATUE, 1)?;
-    assert_eq!(
-        use_next(owner, admitted, &gate).await?,
-        UseDisposition::Occupied,
-        "a live visit still owns the native defender"
-    );
-    let entry_receipts: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
-    )
-    .bind(ENTRY)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(entry_receipts, 1, "a live defender cannot be claimed again");
-    move_to(owner, admitted, member.to).await?;
+    // The spatial case fights during the first visit. Only the re-entry
+    // case probes a second USE from the staging area before player death.
     if !spatial_corpse {
+        move_to(owner, admitted, member.from).await?;
+        let gate = target(owner, TOMB_STATUE, 1)?;
+        assert_eq!(
+            use_next(owner, admitted, &gate).await?,
+            UseDisposition::Occupied,
+            "a live visit still owns the native defender"
+        );
+        let entry_receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind(ENTRY)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(entry_receipts, 1, "a live defender cannot be claimed again");
+        move_to(owner, admitted, member.to).await?;
         die_and_reenter(owner, admitted, h, member.to, native_boss).await?;
     }
+    let active_boss = owner.runtime.lock().await.spawn_point_creatures()[0]
+        .2
+        .ok_or("live defender for the current visit")?;
+    if spatial_corpse {
+        assert_eq!(active_boss, native_boss);
+    } else {
+        assert_ne!(active_boss, native_boss, "a new visit must claim a fresh defender");
+    }
+    let boss = {
+        let runtime = owner.runtime.lock().await;
+        let visible = runtime.visible_entities();
+        let mut matching = visible.creatures.into_iter().filter(|creature| {
+            runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
+        });
+        let boss = matching.next().ok_or(CREATURE)?;
+        assert_eq!(
+            boss.actor, active_boss,
+            "entry must use the live native boss"
+        );
+        assert!(matching.next().is_none(), "entry must keep one live boss");
+        boss
+    };
     assert_eq!(State::read(h).await?, expected);
     super::elvenbane_combat_fixtures::fight_until_lethal(
         owner,
@@ -1067,6 +1115,13 @@ pub(super) async fn exercise(
             Some(UseDisposition::Rejected)
         );
     }
+    owner.drain_corpse_deadlines().await;
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_none(),
+        "a sealed corpse must stay silent"
+    );
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);
@@ -1301,15 +1356,15 @@ async fn die_and_reenter(
             super::quest_world_callbacks_fixtures::local(STAGING)
         );
         assert!(
-            runtime.contains_live_creature(native_boss),
-            "the ambient boss survives the player's death"
+            !runtime.contains_live_creature(native_boss),
+            "respawn retires the previous Koshei visit"
         );
     }
     let gate = target(owner, TOMB_STATUE, 1)?;
     assert_eq!(
         use_next(owner, admitted, &gate).await?,
         UseDisposition::Committed,
-        "the new life can claim the same native defender through framed USE"
+        "the new life can claim a fresh native defender through framed USE"
     );
     let entry_receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",

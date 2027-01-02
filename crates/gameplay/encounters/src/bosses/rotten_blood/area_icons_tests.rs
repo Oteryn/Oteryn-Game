@@ -78,6 +78,7 @@ fn player(position: RoomPosition) -> RottenAreaPlayer<'static> {
         taint_level: 3,
         party: None,
         alive: true,
+        vocation: oteryn_gameplay_content::content::spell_data::Vocation::None,
     }
 }
 
@@ -91,6 +92,7 @@ fn party_player<'a>(position: RoomPosition, levels: &'a [u8]) -> RottenAreaPlaye
             taint_levels: levels,
         }),
         alive: true,
+        vocation: oteryn_gameplay_content::content::spell_data::Vocation::None,
     }
 }
 
@@ -229,7 +231,7 @@ fn upper_left_arrow_counts_every_twenty_seconds_and_caps_at_one_hundred() {
 }
 
 #[test]
-fn lower_left_white_cross_hits_living_players_at_one_hundred_eleven_for_crystal_energy_damage() {
+fn lower_left_white_cross_hits_living_players_at_one_hundred_with_donor_fallback() {
     assert_eq!(
         (
             CROSS_STEP_SECONDS,
@@ -237,18 +239,18 @@ fn lower_left_white_cross_hits_living_players_at_one_hundred_eleven_for_crystal_
             CROSS_DAMAGE_MIN,
             CROSS_DAMAGE_MAX
         ),
-        (1, 111, 1_300, 1_500)
+        (1, 100, 1_300, 1_500)
     );
     let minion = position(33_850, 31_850, 14);
     for alive in [true, false] {
         let mut owner = CanonicalFixture::default();
         let mut spectator = player(minion);
         spectator.alive = alive;
-        for offset in 0_u64..111 {
+        for offset in 0_u64..100 {
             let effects = owner
                 .think(minion, 1_000 + offset, &[spectator], || 1_400)
                 .expect("cross think should succeed");
-            if offset < 110 {
+            if offset < 99 {
                 assert_eq!(
                     icon_counts(&effects, RottenAreaIcon::WhiteCross),
                     [u8::try_from(offset + 1).expect("count fits in u8")]
@@ -258,7 +260,7 @@ fn lower_left_white_cross_hits_living_players_at_one_hundred_eleven_for_crystal_
                     RottenAreaEffect::SetIcon {
                         actor: 1,
                         icon: RottenAreaIcon::WhiteCross,
-                        count: 111,
+                        count: 100,
                     },
                     RottenAreaEffect::SetIcon {
                         actor: 1,
@@ -276,7 +278,7 @@ fn lower_left_white_cross_hits_living_players_at_one_hundred_eleven_for_crystal_
             }
         }
         let effects = owner
-            .think(minion, 1_111, &[spectator], || 1_400)
+            .think(minion, 1_100, &[spectator], || 1_400)
             .expect("post-hit cross think should succeed");
         assert_eq!(icon_counts(&effects, RottenAreaIcon::WhiteCross), [1]);
     }
@@ -332,25 +334,25 @@ fn an_out_of_range_damage_draw_refuses_without_changing_the_owner() {
     let mut owner = CanonicalFixture::default();
     let minion = position(33_850, 31_850, 14);
     let spectator = player(minion);
-    for now in 1_000..=1_109 {
+    for now in 1_000..=1_098 {
         owner
             .think(minion, now, &[spectator], || 1_400)
             .expect("cross setup should succeed");
     }
     let before = format!("{owner:?}");
     assert_eq!(
-        owner.think(minion, 1_110, &[spectator], || 1_501),
+        owner.think(minion, 1_099, &[spectator], || 1_501),
         Err(RottenAreaRefusal::InvalidDamageDraw)
     );
     assert_eq!(format!("{owner:?}"), before);
     let effects = owner
-        .think(minion, 1_110, &[spectator], || 1_300)
+        .think(minion, 1_099, &[spectator], || 1_300)
         .expect("valid damage draw should succeed");
     assert!(effects.ends_with(&[
         RottenAreaEffect::SetIcon {
             actor: 1,
             icon: RottenAreaIcon::WhiteCross,
-            count: 111,
+            count: 100,
         },
         RottenAreaEffect::SetIcon {
             actor: 1,
@@ -447,7 +449,7 @@ fn srx3_rotten_cross_reads_canonical_zero_and_existing_one_hundred_ten() {
     let effects = RottenAreaIconOwner::default()
         .think_current(minion, 1_000, &[player(minion)], &[current], || 1_400)
         .expect("canonical cross should reach source trigger");
-    assert_eq!(icon_counts(&effects, RottenAreaIcon::WhiteCross), [111, 0]);
+    assert_eq!(icon_counts(&effects, RottenAreaIcon::WhiteCross), [100, 0]);
     assert!(effects.contains(&RottenAreaEffect::EnergyDamage {
         actor: 1,
         amount: 1_400
@@ -461,4 +463,82 @@ fn srx3_rotten_cross_reads_canonical_zero_and_existing_one_hundred_ten() {
         .think_current(minion, 1_001, &[player(minion)], &[reset], || 1_400)
         .expect("source count zero remains a present icon");
     assert_eq!(icon_counts(&effects, RottenAreaIcon::WhiteCross), [1]);
+}
+
+#[test]
+fn gloom_chain_uses_initial_vocation_and_never_repeats_a_target_or_tick() {
+    use oteryn_gameplay_content::content::spell_data::Vocation::{
+        ElderDruid, Knight, MasterSorcerer, RoyalPaladin, Sorcerer,
+    };
+    let origin = position(33_850, 31_850, 14);
+    for (vocation, expected) in [
+        (Knight, [2250, 3082, 4222, 5784, 7924]),
+        (RoyalPaladin, [2250, 3082, 4222, 5784, 7924]),
+        (ElderDruid, [900, 1710, 3249, 6173, 11728]),
+        (Sorcerer, [900, 1710, 3249, 6173, 11728]),
+    ] {
+        let mut owner = RottenAreaIconOwner::default();
+        let mut spectators = [player(origin); 6];
+        for (i, x) in [0, 3, 9, 12, 14, 15].into_iter().enumerate() {
+            spectators[i].actor = i as u64 + 1;
+            spectators[i].position.x += x;
+            spectators[i].vocation = if i == 0 { vocation } else { MasterSorcerer };
+        }
+        let current = spectators.map(|p| RottenAreaCurrentFacts {
+            actor: p.actor,
+            cross_count: Some(if p.actor == 1 { 99 } else { 1 }),
+            ..Default::default()
+        });
+        let effects = owner
+            .think_current(origin, 1000, &spectators, &current, || 0)
+            .expect("chain");
+        let hits = effects
+            .iter()
+            .filter_map(|effect| match *effect {
+                RottenAreaEffect::EnergyDamage { actor, amount } => Some((actor, amount)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(hits, (1..=5).zip(expected).collect::<Vec<_>>());
+        assert!(
+            owner
+                .think_current(origin, 1000, &spectators, &current, || 0)
+                .expect("same tick")
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn gloom_refuses_out_of_range_and_duplicate_jumps_before_applying_damage() {
+    use super::super::{
+        RoomTarget, RottenBloodEncounterOwner, RottenBloodEvent, RottenBloodRefusal,
+    };
+    use oteryn_gameplay_content::content::spell_data::Vocation;
+    let origin = position(33_850, 31_850, 14);
+    let first = RoomTarget {
+        actor: 1,
+        position: origin,
+    };
+    let outside = RoomTarget {
+        actor: 2,
+        position: RoomPosition {
+            x: origin.x + 7,
+            ..origin
+        },
+    };
+    for (targets, refusal) in [
+        (vec![first, outside], RottenBloodRefusal::OutsideChainRange),
+        (vec![first, first], RottenBloodRefusal::DuplicateTarget),
+        (vec![first; 6], RottenBloodRefusal::TooManyTargets),
+    ] {
+        assert_eq!(
+            RottenBloodEncounterOwner.dispatch(RottenBloodEvent::GloomChain {
+                origin,
+                targets: &targets,
+                vocation: Vocation::Paladin,
+            }),
+            Err(refusal)
+        );
+    }
 }

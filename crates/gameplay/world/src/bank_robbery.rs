@@ -31,7 +31,7 @@ fn walkable(cells: &NativeEntryMovementCells, [x, y, z]: [u16; 3]) -> bool {
 /// Loaded, enterable cells are required for a Channel to claim projection.
 pub fn loaded(
     cells: &NativeEntryMovementCells,
-) -> Result<[bool; 4], crate::durability::DurabilityError> {
+) -> Result<bank_robbery::LoadedCities, crate::durability::DurabilityError> {
     Ok(bank_robbery::cities()?
         .each_ref()
         .map(|city| bodies(city).all(|(_, _, cell)| walkable(cells, cell))))

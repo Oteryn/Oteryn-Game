@@ -1,0 +1,264 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/shrine-dragonking",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33358,
+          "y": 31173,
+          "floor": -10
+        },
+        "appearance": 25102
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_learned",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_learned": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/shrine-lady-tenebris",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32912,
+          "y": 31590,
+          "floor": -14
+        },
+        "appearance": 25102
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_learned",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_learned": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/shrine-last-lore",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31977,
+          "y": 32846,
+          "floor": -14
+        },
+        "appearance": 25101
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_learned",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_learned": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-31"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/shrine-lloyd",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32788,
+          "y": 32831,
+          "floor": -14
+        },
+        "appearance": 25101
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_learned",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_learned": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/shrine-thorn-knight",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32615,
+          "y": 32880,
+          "floor": -14
+        },
+        "appearance": 25101
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_learned",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_learned": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-31"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/forgotten-knowledge/shrine-time-guardian",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32885,
+          "y": 32725,
+          "floor": -14
+        },
+        "appearance": 25201
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_learned",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_learned": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-31"
+      ]
+    }
+  ]
+}

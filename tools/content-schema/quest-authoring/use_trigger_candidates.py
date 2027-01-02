@@ -227,7 +227,7 @@ def build(root: Path):
     records.sort(key=lambda row: (row["quest"], row["stage_key"]))
     counts = collections.Counter(row["classification"] for row in records)
     expected = {
-        CLASS_TARGET_INCOMPLETE: 412,
+        CLASS_TARGET_INCOMPLETE: 411,
         CLASS_NO_MATCH: 42,
         CLASS_EXACT: 4,
     }

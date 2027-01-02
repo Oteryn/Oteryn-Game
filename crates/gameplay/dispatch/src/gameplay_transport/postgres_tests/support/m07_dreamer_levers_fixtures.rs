@@ -109,6 +109,26 @@ pub(super) fn dread_lord_world(
     }], &[], &[active])
 }
 
+/// Count portable outputs at the exact position paid for by each diamond.
+/// A Movement scene decoration cannot be picked up and is not a document.
+pub(super) async fn documents(h: &Harness, at: Position, appearance: u16) -> TestResult<i64> {
+    let mut cell = i32::from(at.x).to_be_bytes().to_vec();
+    cell.extend_from_slice(&i32::from(at.y).to_be_bytes());
+    cell.extend_from_slice(&i16::from(at.floor).to_be_bytes());
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_quest_callback_consumptions c
+         JOIN game_item_instances i ON i.minted_transaction_id=c.transaction_id
+         JOIN game_item_ground_locations g ON g.item_instance_id=i.item_instance_id
+         WHERE g.spatial_position=$1 AND i.definition_production_key=$2
+         AND i.quantity=1 AND i.lifecycle=1 AND c.quantity=1
+         AND c.before_item->>'definition_production_key'='oteryn:item.tibia.i3028'",
+    )
+    .bind(cell)
+    .bind(format!("oteryn:item.tibia.i{appearance}"))
+    .fetch_one(&h.pool)
+    .await?)
+}
+
 pub(super) async fn exercise_dread_lord(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -122,12 +142,20 @@ pub(super) async fn exercise_dread_lord(
     let [rank, _claim] = callback.storage.as_slice() else { return Err("rank and claim guards".into()) };
     let [resting_lever, active_lever] = callback.lever.ok_or("source lever")?;
     let count_outputs = |map: &crate::map::boot::BundleMap| {
-        map.facts.movement_item_entries().iter().filter(|(position, entry)| {
-            (position.x, position.y, position.floor) ==
-                (offering.position.x, offering.position.y, offering.position.floor)
-                && entry.facts.appearance_id == 7845
-                && !entry.facts.pickupable
-        }).count()
+        map.facts
+            .movement_item_entries()
+            .iter()
+            .filter(|(position, entry)| {
+                (position.x, position.y, position.floor)
+                    == (
+                        offering.position.x,
+                        offering.position.y,
+                        offering.position.floor,
+                    )
+                    && entry.facts.appearance_id == 769
+                    && !entry.facts.pickupable
+            })
+            .count()
     };
     let ground_outputs = |owner: &ComposedFreshAdmission<'_, '_, '_>| -> TestResult<usize> {
         Ok(count_outputs(owner.bundle_map().ok_or("map")?))
@@ -193,8 +221,20 @@ pub(super) async fn exercise_dread_lord(
         };
         let map = index.map();
         assert_eq!(count_outputs(map), 0);
-        owner.restore_paid_quest_scene(map).await.ok_or("paid scene recovery")?;
-        assert_eq!(count_outputs(map), 1, "the claim's scene survives a rebuilt map");
+        owner
+            .restore_paid_quest_scene(map)
+            .await
+            .ok_or("paid scene recovery")?;
+        assert_eq!(
+            count_outputs(map),
+            0,
+            "no duplicate decoration on map rebuild"
+        );
+        assert_eq!(
+            documents(harness, offering.position, 769).await?,
+            1,
+            "the claim survives map rebuild"
+        );
         assert_eq!(counts(harness).await?.1, before.1 + 1);
         assert_eq!(ground_outputs(owner)?, 0, "the old map never published the scroll");
         return Ok(());
@@ -216,13 +256,17 @@ pub(super) async fn exercise_dread_lord(
             GraceExpiryResult::Released
         );
         assert!(!owner.has_pending_quest_callback(admitted.game_session_id));
-        assert_eq!(ground_outputs(owner)?, 1, "the paid effect survives retirement");
+        assert_eq!(
+            documents(harness, offering.position, 769).await?,
+            1,
+            "the paid effect survives retirement"
+        );
         assert_eq!(
             pull(owner, &mut peer, active_lever).await?,
             UseDisposition::NothingToUse
         );
         assert_eq!(counts(harness).await?.1, before.1 + 1);
-        assert_eq!(ground_outputs(owner)?, 1);
+        assert_eq!(documents(harness, offering.position, 769).await?, 1);
         return Ok(());
     }
     let competing_pull = pull(owner, &mut peer, resting_lever).await?;
@@ -235,21 +279,25 @@ pub(super) async fn exercise_dread_lord(
     let due = map.facts.next_movement_decay_time().ok_or("lever deadline")?;
     assert_eq!(map.facts.expire_movement_items(due - 1), 0);
     assert_eq!(map.facts.expire_movement_items(due), 1);
-    assert_eq!(ground_outputs(owner)?, 1);
+    assert_eq!(documents(harness, offering.position, 769).await?, 1);
     let after = counts(harness).await?;
     assert_eq!(after.1, before.1 + 1);
     assert_eq!(pull(owner, admitted, resting_lever).await?, UseDisposition::Rejected);
     assert_eq!(counts(harness).await?, after);
-    assert_eq!(ground_outputs(owner)?, 1);
+    assert_eq!(documents(harness, offering.position, 769).await?, 1);
 
     assert_eq!(pull(owner, &mut peer, resting_lever).await?, UseDisposition::Committed);
     assert_eq!(counts(harness).await?, (after.0 + 1, after.1 + 1));
-    assert_eq!(ground_outputs(owner)?, 1, "the second claim reuses the scene item");
+    assert_eq!(
+        documents(harness, offering.position, 769).await?,
+        2,
+        "each player receives a distinct document"
+    );
     let map = owner.bundle_map().ok_or("map")?;
     let second_due = map.facts.next_movement_decay_time().ok_or("second lever deadline")?;
     assert_eq!(map.facts.expire_movement_items(second_due - 1), 0);
     assert_eq!(map.facts.expire_movement_items(second_due), 1);
-    assert_eq!(ground_outputs(owner)?, 1);
+    assert_eq!(documents(harness, offering.position, 769).await?, 2);
 
     use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
     use crate::map::boot::BundleCollisionIndexExt;
@@ -262,9 +310,22 @@ pub(super) async fn exercise_dread_lord(
     };
     let recovered = index.map();
     owner.restore_paid_quest_scene(recovered).await.ok_or("paid scene recovery")?;
-    assert_eq!(count_outputs(recovered), 1, "both receipts restore the same scene item");
-    owner.restore_paid_quest_scene(recovered).await.ok_or("paid scene replay")?;
-    assert_eq!(count_outputs(recovered), 1, "replay preserves the shared scene item");
+    assert_eq!(count_outputs(recovered), 0, "no duplicate decoration");
+    assert_eq!(
+        documents(harness, offering.position, 769).await?,
+        2,
+        "both paid claims survive replay"
+    );
+    owner
+        .restore_paid_quest_scene(recovered)
+        .await
+        .ok_or("paid scene replay")?;
+    assert_eq!(count_outputs(recovered), 0, "no duplicate decoration");
+    assert_eq!(
+        documents(harness, offering.position, 769).await?,
+        2,
+        "both paid claims survive replay"
+    );
     assert_eq!(counts(harness).await?.1, before.1 + 2);
 
     let after_mints: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quest_reward_sources")

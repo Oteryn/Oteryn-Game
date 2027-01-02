@@ -31,6 +31,13 @@ impl ItemLoopContent for Content {
     fn loop_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
         if definition.production_key == "fixture:b3.backpack" {
             Some(crate::item_transfer_postgres_cases::backpack_facts())
+        } else if definition.production_key == "oteryn:item.tibia.i3035" {
+            Some(crate::item_transfer_postgres_cases::facts(
+                &definition.production_key,
+                crate::durability::item_transfer::ItemStackClass::Stackable {
+                    proven_maximum: Some(100),
+                },
+            ))
         } else if matches!(
             definition.production_key.as_str(),
             "oteryn:item.tibia.i11701"
@@ -334,75 +341,69 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 .key
                 .clone()
         };
-        let mut seed_effects = vec![QuestEffect {
-            track: mission2.clone(),
-            from: QuestComparison::Eq(-1),
-            effect: QuestEffectKind::Set(previous_mission),
-        }];
-        if !hand_in {
-            seed_effects.push(QuestEffect {
-                track: mission3,
-                from: QuestComparison::Eq(-1),
-                effect: QuestEffectKind::Set(if father { 8 } else { 2 }),
-            });
-        }
-        let seed = format!("oteryn:quest-transition/engnpc-final-boundary/{npc}");
-        let catalogue = Arc::new(
-            QuestStateCatalogue::new(
-                "content-1",
-                tracks.clone(),
-                vec![
-                    QuestTransition {
-                        key: format!("oteryn:quest-npc-pin/{digest}"),
-                        quest: quest.clone(),
-                        effects: vec![QuestEffect {
-                            track: mission2.clone(),
-                            from: QuestComparison::Any,
-                            effect: QuestEffectKind::Computed,
-                        }],
-                        completes: false,
-                        experience: None,
-                        world_change: None,
-                    },
-                    QuestTransition {
-                        key: seed.clone(),
-                        quest: quest.clone(),
-                        effects: seed_effects,
-                        completes: false,
-                        experience: None,
-                        world_change: None,
-                    },
-                ],
-            )
-            .map_err(fixture::debug)?,
-        );
+        let pin = |hash: &str| QuestTransition {
+            key: format!("oteryn:quest-npc-pin/{hash}"),
+            quest: quest.clone(),
+            effects: vec![QuestEffect {
+                track: mission2.clone(),
+                from: QuestComparison::Any,
+                effect: QuestEffectKind::Computed,
+            }],
+            completes: false,
+            experience: None,
+            world_change: None,
+        };
         let revision: u64 = h.root_revision().await?.parse()?;
-        let seeded_revision = if npc == "pemaret" {
-            // Marlin starts from the source's absent-track sentinel. Its database
-            // owner permits only the real fish-for-trophy receipt for this quest.
-            revision
-        } else {
-            let seeded = h
-                .root
-                .commit_character_quest_transition(
-                    &authority,
-                    &h.node,
-                    fixture::fence(revision)?,
-                    crate::durability::quest_state::QuestTransitionRequest {
-                        transition_key: seed,
-                        cause: crate::durability::quest_state::QuestCause::Command(
-                            CommandRef::new(
-                                session,
-                                CommandId::new(9900 + offset).map_err(fixture::debug)?,
-                            ),
-                        ),
-                    },
-                    catalogue.clone(),
-                )
-                .await
+        let (catalogue, seeded_revision) = if npc == "pemaret" {
+            // Marlin starts from the source's absent-track sentinel.
+            let catalogue = QuestStateCatalogue::new("content-1", tracks, vec![pin(&digest)])
                 .map_err(fixture::debug)?;
-            assert!(matches!(seeded,QuestTransitionOutcome::Committed(ref r) if !r.completes));
-            revision + 1
+            (Arc::new(catalogue), revision)
+        } else {
+            // The Djinn lamps own mission03, so a generic transition may not
+            // write it. Use the fenced fixture NPC owner to restore prior progress.
+            // Pin both stages in one definition. Only the shipped programme can
+            // match the final NPC, and the saved definition must remain unchanged.
+            let seed = format!("oteryn:quest-npc/m04_prior/{npc}");
+            let mut effects = vec![serde_json::json!({
+                "kind":"set", "track":mission2, "value":previous_mission
+            })];
+            if !hand_in {
+                effects.push(serde_json::json!({
+                    "kind":"set", "track":mission3, "value":if father { 8 } else { 2 }
+                }));
+            }
+            let prior = serde_json::json!({
+                "schema":1,"quest":quest,"tracks":program.document.tracks,
+                "rules":[{
+                    "key":seed,"quest":quest,"npc":"oteryn:npc.m04_fixture","trigger":"say",
+                    "keywords":["prior"],"topics":[0],
+                    "guards":[{"kind":"storage","track":mission2,"op":"eq","value":-1}],
+                    "effects":effects,"reply":["Prior progress."],"completes":false,
+                    "sources":program.document.rules[0].sources
+                }]
+            }).to_string();
+            let fixture_source = NpcRuleCatalog::from_json_documents(&[&prior])
+                .map_err(|error| format!("{npc} prior source: {error:?}"))?;
+            let fixture_digest = fixture_source.programs()[0].digest.iter()
+                .map(|b| format!("{b:02x}")).collect::<String>();
+            let catalogue = Arc::new(QuestStateCatalogue::new(
+                "content-1", tracks, vec![pin(&fixture_digest), pin(&digest)]
+            ).map_err(fixture::debug)?);
+            let seeded = h.root.commit_fixture_npc_program(
+                &authority, &h.node, &permit, fixture::fence(revision)?,
+                NpcProgramRequest {
+                    command: CommandRef::new(session, CommandId::new(9900 + offset).map_err(fixture::debug)?),
+                    npc: "oteryn:npc.m04_fixture".into(),
+                    trigger: NpcRuleTrigger::Say,
+                    message: "prior".into(),
+                    topic: 0,
+                    transition_key: seed,
+                },
+                catalogue.clone(), &Content, &fixture_source,
+            ).await.map_err(|error| format!("{npc} prior progress: {error:?}"))?;
+            assert!(matches!(seeded.transition, QuestTransitionOutcome::Committed(ref r) if !r.completes), "{npc}: {seeded:?}");
+            (catalogue, revision + 1)
         };
         let finish = program
             .document
@@ -423,7 +424,13 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 "pemaret" => 1,
                 _ => 2,
             },
-            transition_key: finish.key.clone(),
+            transition_key: if npc == "costello" {
+                program.document.rules.iter()
+                    .find(|r| r.key.ends_with("/diary-complete"))
+                    .ok_or("diary hand-in")?.key.clone()
+            } else {
+                finish.key.clone()
+            },
         };
         let fence = fixture::fence(seeded_revision)?;
         let before = snapshot(h, &quest).await?;
@@ -519,7 +526,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 .bind(fixture::id(fixture::CHARACTER).as_slice()).bind(fixture::id(91).as_slice()).bind(fixture::id(100 + offset as u8).as_slice()).bind(fixture::id(fixture::WORLD).as_slice()).bind(if npc == "costello" { 10_i64 } else { 11_i64 }).bind(fixture::id(102 + offset as u8).as_slice()).execute(&mut *tx).await?;
             tx.commit().await?;
             let before_items = item_snapshot(h).await?;
-            sqlx::raw_sql("CREATE FUNCTION m04_reject_hand_in() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN NEW.completes:=false;RETURN NEW;END$$;CREATE TRIGGER engnpc_m04_corrupt_response BEFORE INSERT ON game_quest_npc_program_receipts FOR EACH ROW EXECUTE FUNCTION m04_reject_hand_in()")
+            sqlx::raw_sql("CREATE FUNCTION m04_reject_hand_in() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN NEW.completes:=NOT NEW.completes;RETURN NEW;END$$;CREATE TRIGGER engnpc_m04_corrupt_response BEFORE INSERT ON game_quest_npc_program_receipts FOR EACH ROW EXECUTE FUNCTION m04_reject_hand_in()")
                 .execute(&h.pool).await?;
             assert!(
                 h.root
@@ -540,6 +547,31 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             sqlx::raw_sql("DROP TRIGGER engnpc_m04_corrupt_response ON game_quest_npc_program_receipts;DROP FUNCTION m04_reject_hand_in()")
                 .execute(&h.pool).await?;
         }
+        // Costello exchanges the diary on "yes". Only the subsequent "diary"
+        // acknowledges the return and completes the quest.
+        let (request, seeded_revision) = if npc == "costello" {
+            let exchange = |r| h.root.commit_character_npc_program(
+                &authority, &h.node, &permit, fence, r, catalogue.clone(), &Content, &premium,
+            );
+            let handed = exchange(request.clone()).await.map_err(fixture::debug)?;
+            assert!(matches!(handed.transition, QuestTransitionOutcome::Committed(ref r)
+                if !r.completes && r.changes.len() == 1 && r.changes[0].after == 2));
+            assert_eq!(snapshot(h, &quest).await?.7, None);
+            let exchanged = item_snapshot(h).await?;
+            let replay = exchange(request.clone()).await.map_err(fixture::debug)?;
+            assert!(matches!(replay.transition, QuestTransitionOutcome::AlreadyCommitted(ref r) if !r.completes));
+            assert_eq!(item_snapshot(h).await?, exchanged);
+            (NpcProgramRequest {
+                command: CommandRef::new(session, CommandId::new(9903 + offset).map_err(fixture::debug)?),
+                message: "diary".into(),
+                topic: 0,
+                transition_key: finish.key.clone(),
+                ..request
+            }, seeded_revision + 1)
+        } else {
+            (request, seeded_revision)
+        };
+        let fence = fixture::fence(seeded_revision)?;
         let result = h
             .root
             .commit_character_npc_program(
@@ -553,9 +585,10 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                 &premium,
             )
             .await
-            .map_err(fixture::debug)?;
+            .map_err(|error| format!("{npc} completion: {error:?}"))?;
         assert!(
-            matches!(result.transition,QuestTransitionOutcome::Committed(ref r) if r.completes && r.changes.len()==if father || hand_in { 1 } else { 2 })
+            matches!(result.transition,QuestTransitionOutcome::Committed(ref r) if r.completes && r.changes.len()==if father || hand_in { 1 } else { 2 }),
+            "{npc} completion: {result:?}"
         );
         let after = snapshot(h, &quest).await?;
         assert_eq!(after.0, (seeded_revision + 1).to_string());
@@ -577,6 +610,13 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             let atomic: (bool, i64, i64) = sqlx::query_as("SELECT s.xmin=q.xmin AND q.xmin=n.xmin AND n.xmin=m.xmin AND m.xmin=x.xmin, x.amount, (SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i11701' AND lifecycle=1) FROM game_character_quest_states s JOIN game_character_quest_receipts q USING(character_id,quest_key) JOIN game_quest_npc_program_receipts n ON n.character_id=q.character_id AND n.game_session_id=q.cause_id::uuid AND n.command_id=q.cause_ordinal JOIN game_reward_claim_mint_receipts m ON m.character_id=q.character_id AND m.game_session_id=n.game_session_id AND m.command_id=n.command_id JOIN game_character_quest_xp_obligations x ON x.character_id=q.character_id AND x.cause_id=q.cause_id AND x.cause_ordinal=q.cause_ordinal WHERE s.quest_key=$1 AND q.completes AND n.completes")
                 .bind(&quest).fetch_one(&h.pool).await?;
             assert_eq!(atomic, (true, 8000, 1));
+            let platinum: i64 = sqlx::query_scalar(
+                "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances
+                 WHERE definition_production_key='oteryn:item.tibia.i3035' AND lifecycle=1",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(platinum, 80);
         }
         let replay = h
             .root
@@ -600,7 +640,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         let mut repeated = request;
         repeated.command = CommandRef::new(
             session,
-            CommandId::new(9902 + offset).map_err(fixture::debug)?,
+            CommandId::new(9904 + offset).map_err(fixture::debug)?,
         );
         let result = h
             .root

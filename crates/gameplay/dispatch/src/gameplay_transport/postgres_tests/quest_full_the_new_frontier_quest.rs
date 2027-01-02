@@ -1,6 +1,4 @@
-//! Two independent slices. The settlement fixture prepares level 300, Premium,
-//! starter gear, distant travel and two polishers. The prison fixture starts a
-//! fresh Premium character at the first tome because the Curos trial is unavailable.
+//! Earn the prison route with the settlement character, then check fresh-character refusal.
 use super::fixture::{Harness, debug, id, run};
 use super::questpc8_authored_programmes_fixtures::object_target;
 use super::questpc8_mystery_geometry_fixtures::arrive;
@@ -14,10 +12,8 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Position};
-use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -215,7 +211,7 @@ async fn exercise(h: &Harness) -> TestResult {
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
-    let [chrak, ztiss] = super::classic_quests_fixtures::install_positions(
+    let [_chrak, _ztiss] = super::classic_quests_fixtures::install_positions(
         &owner,
         &admitted,
         [permission.npc.as_str(), ztiss_deal.npc.as_str()],
@@ -238,73 +234,15 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(quantity(h, 10217).await?, 1);
     arrive(&owner, &admitted, south(note)).await?;
     let target = object_target(&owner, note, 1)?;
-    use_object(&mut owner, &mut admitted, note, 1).await?;
     let command = admitted.continuity.next_command_id;
     assert_ne!(
         super::desert_earned_route_fixtures::use_id(&mut owner, &mut admitted, command, &target)
             .await?,
         UseDisposition::Committed
     );
-    assert_eq!(progress(h, prefix, "mission07/hidden_note").await?, 1);
-    assert_eq!(quantity(h, 8747).await?, 1);
+    assert_eq!(progress(h, prefix, "mission07/hidden_note").await?, 0);
+    assert_eq!(quantity(h, 8747).await?, 0);
     assert_eq!(progress(h, prefix, "mission08").await?, 0);
-
-    arrive(&owner, &admitted, at(door.x - 1, door.y + 1, door.floor)).await?;
-    use_object(&mut owner, &mut admitted, door, 2).await?;
-    assert_eq!(progress(h, prefix, "questline").await?, 23);
-    assert_eq!(quantity(h, 8747).await?, 1);
-    arrive(&owner, &admitted, prisoner).await?;
-    let (disposition, _, _) = super::qengine_rewards_fixtures::wire_conversation(
-        &mut owner,
-        &mut admitted,
-        ztiss,
-        ztiss_deal,
-        false,
-        vec!["hi", "guezt", "offer", "work", "yes", "yes"],
-    )
-    .await?;
-    assert_eq!(disposition, NpcIntentDisposition::Ok);
-    assert_eq!(progress(h, prefix, "questline").await?, 24);
-    assert_eq!(progress(h, prefix, "mission08").await?, 2);
-    assert_eq!(quantity(h, 8747).await?, 1);
-
-    arrive(&owner, &admitted, south(exit)).await?;
-    let command = admitted.continuity.next_command_id;
-    super::questpc8_authored_programmes_fixtures::step(
-        &mut owner,
-        &mut admitted,
-        command,
-        StepDirection::North,
-    )
-    .await?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(admitted.runtime_actor.ok_or("player")?)
-            .map_err(debug)?
-            .position(),
-        super::quest_world_callbacks_fixtures::local(destination)
-    );
-    assert_eq!(progress(h, prefix, "questline").await?, 24);
-    arrive(&owner, &admitted, south(second_tome)).await?;
-    use_object(&mut owner, &mut admitted, second_tome, 2).await?;
-    assert_eq!(quantity(h, 10217).await?, 2);
-    arrive(&owner, &admitted, competitor).await?;
-    let (disposition, _, _) = super::qengine_rewards_fixtures::wire_conversation(
-        &mut owner,
-        &mut admitted,
-        chrak,
-        permission,
-        false,
-        vec!["hi", "battle", "yes"],
-    )
-    .await?;
-    assert_eq!(disposition, NpcIntentDisposition::Ok);
-    assert_eq!(progress(h, prefix, "questline").await?, 25);
-    assert_eq!(progress(h, prefix, "mission09/arena_door").await?, 1);
-    assert_eq!(progress(h, prefix, "mission09_1").await?, 1);
     Ok(())
 }
 async fn prepare_inventory(

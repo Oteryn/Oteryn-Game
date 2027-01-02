@@ -557,8 +557,9 @@ mod tests {
             .collect::<Vec<_>>();
         // q115 train 2 adds the three Within the Tides celestial chart readings
         // (within_the_tides_journey.json chart-smaller-rose, chart-turtle and
-        // chart-southern-crab) and Graveborn its arrival reading; four before.
-        assert_eq!(readings.len(), 8);
+        // chart-southern-crab) and Graveborn its arrival reading; four before. The Uneasy
+        // Alliance field report adds one.
+        assert_eq!(readings.len(), 9);
         let thermometer = readings
             .iter()
             .find(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19206"))
@@ -1791,7 +1792,7 @@ mod tests {
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
-                "0df1f07a25989a00e27d16a890e8598556f37bcb08deb2a3b2feab8958747414",
+                "17f2b73489cf661ac9ec3ffd9ed7d431379307d27ea71eb255ba9e3aab036ed7",
             ),
         ] {
             let hash = catalogue.definition_hash(key).ok_or("published quest")?;
@@ -2123,8 +2124,8 @@ mod tests {
                 - actual_friends_exchanges.len()
                 - alternate_goldens,
             // Twelve new souvenirs each have a first and a repeat exchange; the Netherworld
-            // and Spectulus exchanges add one each.
-            184 + 24 + 2
+            // and Spectulus exchanges and Maeryn's nightshade delivery add one each.
+            184 + 24 + 2 + 1
         );
         let published = published_markers::keys()?;
         for callback in &programmes {
@@ -2823,9 +2824,11 @@ mod lane_counter_tests {
         callback.take.clear();
         callback.corpse_target = Some(CorpseTarget {
             appearance: 8133,
+            minimum_age_ms: None,
             maximum_age_ms: 310_000,
             transform: None,
             advance_decay: false,
+            percentile: None,
         });
         assert!(callback.valid_weighted_rewards());
         if let Some(target) = &mut callback.corpse_target {

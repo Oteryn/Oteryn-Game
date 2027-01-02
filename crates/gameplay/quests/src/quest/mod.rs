@@ -39,6 +39,7 @@ pub mod carried_step;
 pub mod children_puzzle;
 pub mod classic_dialogue;
 pub mod classic_talk;
+pub mod column_puzzle;
 pub mod committed_actions;
 pub mod completion_sets;
 #[cfg(test)]
@@ -105,6 +106,7 @@ pub mod npc_rules;
 pub mod pick_quest;
 pub mod planegazer_finale;
 pub mod podzilla;
+mod progress_thresholds;
 mod published_quest_pins;
 #[cfg(test)]
 mod quest_integrity_tests;
@@ -673,7 +675,13 @@ impl QuestStateCatalogue {
                             && transition
                                 .effects
                                 .get(usize::from(kill_counter))
-                                .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
+                                .is_some_and(|counter| {
+                                    matches!(
+                                        counter.effect,
+                                        QuestEffectKind::Add(1)
+                                            | QuestEffectKind::AddWithBinding { delta: 1, .. }
+                                    )
+                                })
                     }
                     QuestEffectKind::AdvanceRewardClock { .. } => {
                         matches!(effect.from, QuestComparison::ElapsedAtLeast(1..))
@@ -1001,14 +1009,13 @@ impl QuestStateCatalogue {
         if reward_callbacks::spike_commission_wait(&transition.key, stored, now).is_some() {
             return Err(QuestRefusal::StageMismatch);
         }
-        if let Some(nightmare) = world_callbacks::tower_nightmare_rank(&transition.key) {
-            let qualifies = [world_callbacks::TOWER_BROTHERHOOD_RANK, nightmare]
-                .into_iter()
-                .any(|rank| {
-                    stored
-                        .get(rank)
-                        .is_some_and(|value| *value >= TOWER_MINIMUM_RANK)
-                });
+        if let Some(minimum) = world_callbacks::tower_minimum_rank(&transition.key) {
+            let qualifies = [
+                world_callbacks::TOWER_BROTHERHOOD_RANK,
+                world_callbacks::TOWER_NIGHTMARE_RANK,
+            ]
+            .into_iter()
+            .any(|rank| stored.get(rank).is_some_and(|value| *value >= minimum));
             if !qualifies {
                 return Err(QuestRefusal::StageMismatch);
             }
@@ -1067,6 +1074,9 @@ impl QuestStateCatalogue {
                     | QuestEffectKind::RaiseToWithBinding { value, .. } => Some(before.max(value)),
                     QuestEffectKind::Set(value) | QuestEffectKind::SetWithBinding { value, .. } => {
                         Some(spike_visits::record(&effect.track, value))
+                    }
+                    QuestEffectKind::AddWithBinding { delta: 1, .. } => {
+                        world_callbacks::counter_journal::next(transition, &current, effect, before)
                     }
                     QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
                         before.checked_add(delta)

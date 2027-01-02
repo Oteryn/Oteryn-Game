@@ -38,6 +38,7 @@ use std::sync::OnceLock;
 pub mod admission;
 pub mod amphoras;
 pub mod annihilator;
+mod annual;
 pub mod callback_gates;
 pub mod clear_area;
 pub mod committed_copy;
@@ -65,6 +66,7 @@ pub mod gathering;
 pub mod goblin_elevator;
 pub mod ground_stack;
 pub mod harm_wards;
+mod linked_passages;
 pub mod live_targets;
 pub mod maior;
 pub mod make_believe;
@@ -74,6 +76,7 @@ pub mod mummy;
 pub mod nearby_credit;
 pub mod paid_projection;
 pub mod party_transfer;
+pub mod passage_feedback;
 pub mod personal_trial;
 pub mod phase;
 pub mod phosphorus;
@@ -1040,6 +1043,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .step_arena_portal(permit, actor, session, origin, entered)
             .await;
         let entered = self.step_arena_exit(permit, actor, session, entered).await;
+        let entered = if native(entered.position()).is_some_and(|at| {
+            oteryn_gameplay_world_change::counter::ordered_use::entry_route((at.x, at.y, at.floor))
+                .is_some()
+        }) {
+            Box::pin(self.step_world_change_entry(permit, actor, session, entered)).await
+        } else {
+            entered
+        };
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, origin, entered)
             .await;
@@ -1351,7 +1362,7 @@ impl<'a> CallbackPortals<'a> {
     pub fn unique_step(&self, at: TilePos) -> Option<(&'a Callback, u64, u8, u32)> {
         let map = self.map?;
         let base = map.overlay.base().tile(at.x, at.y, at.floor)?;
-        let mut selected = None;
+        let mut selected: Option<(&'a Callback, u64, u8, u32)> = None;
         for (ordinal, (&id, _)) in base
             .ids()
             .iter()
@@ -1369,12 +1380,67 @@ impl<'a> CallbackPortals<'a> {
                     && c.trigger == Trigger::StepIn
                     && matches(map, c, key)
             }) {
-                if selected.replace((callback, key, ordinal, id)).is_some() {
-                    return None;
+                let native = |ordinal: u8| {
+                    callback
+                        .selector
+                        .native
+                        .as_ref()
+                        .is_some_and(|source| source.ordinal == ordinal)
+                };
+                match selected {
+                    None => selected = Some((callback, key, ordinal, id)),
+                    // As in `one_native_placement`: the ground under a native source matches the
+                    // same row by its position. The native object stays the only source.
+                    Some((other, _, at, _)) if std::ptr::eq(other, callback) => {
+                        if native(ordinal) {
+                            selected = Some((callback, key, ordinal, id));
+                        } else if !native(at) {
+                            return None;
+                        }
+                    }
+                    Some(_) => return None,
                 }
             }
         }
         selected
+    }
+
+    /// Two or more exclusive phases that all name the same native object of this tile.
+    fn shared_native_step(&self, at: TilePos, native_source: &dyn Fn(&Callback) -> bool) -> bool {
+        let Some(map) = self.map else {
+            return false;
+        };
+        let Some(base) = map.overlay.base().tile(at.x, at.y, at.floor) else {
+            return false;
+        };
+        let rows = self
+            .callbacks
+            .iter()
+            .filter(|c| native_source(c))
+            .collect::<Vec<_>>();
+        let Some(source) = rows.first().and_then(|c| c.selector.native.as_ref()) else {
+            return false;
+        };
+        let Some(key) = placement_key(at, source.ordinal) else {
+            return false;
+        };
+        let Some((&id, _)) = base
+            .ids()
+            .iter()
+            .zip(base.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .nth(usize::from(source.ordinal))
+        else {
+            return false;
+        };
+        rows.len() > 1
+            && !map.facts.base_hidden(key)
+            && rows.iter().enumerate().all(|(index, row)| {
+                native_source_matches(map, row, key, id, source.appearance)
+                    && rows[..index]
+                        .iter()
+                        .all(|other| world_callbacks::phase::exclusive(row, other))
+            })
     }
 
     pub fn blocked_step(&self, position: MovementLocalPosition) -> Option<(&'a Callback, u64)> {
@@ -1395,8 +1461,9 @@ impl<'a> CallbackPortals<'a> {
             .selector
             .position
             .is_some_and(|source| tile(source) == at)
-            && unchanged_step_source(map, at, key)
-            && (world_callbacks::marapur_dive(callback)
+            && current_step_source(map, at, key, callback)
+            && (callback.effects.elemental_gate.is_some()
+                || world_callbacks::marapur_dive(callback)
                 || map
                     .facts
                     .base_entry(at, ordinal, id)
@@ -1430,9 +1497,19 @@ fn one_native_placement(selected: Vec<(&Callback, u64)>) -> Vec<(&Callback, u64)
 }
 
 pub fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
+    map.facts.object_revision(key) == 0 && visible_step_source(map, at, key)
+}
+
+fn current_step_source(map: &BundleMap, at: TilePos, key: u64, callback: &Callback) -> bool {
+    if callback.effects.elemental_gate.is_some() {
+        return visible_step_source(map, at, key) && matches(map,callback,key) && oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::world_requirements_match(map,callback);
+    }
+    unchanged_step_source(map, at, key)
+}
+
+fn visible_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
     crate::map::view::placement_of(key).is_some_and(|(position, ordinal)| {
         position == at
-            && map.facts.object_revision(key) == 0
             && !map.facts.base_hidden(key)
             && map
                 .overlay
@@ -1444,7 +1521,8 @@ pub fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
 
 // Crystal's Waterfall step-ins bind action 50022 to a fixed source and local landing.
 pub fn blocked_step_destination(callback: &Callback) -> Option<MovementLocalPosition> {
-    (world_callbacks::marapur_dive(callback)
+    (callback.effects.elemental_gate.is_some()
+        || world_callbacks::marapur_dive(callback)
         || (ROUTES.waterfalls.contains(&callback.key.as_str())
             && callback.selector.action == Some(ROUTES.waterfall_action)
             && !character_fence_required(callback)
@@ -1530,6 +1608,11 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                     .is_some_and(|b| tile(b.position) == at)
         }) {
             return false;
+        }
+        // Phases of one quest step share their native object. The player's quest state picks the
+        // phase after the step, so the shared object owns the tile before that choice.
+        if self.shared_native_step(at, &native_source) {
+            return true;
         }
         self.unique_step(at).is_some_and(|(c, key, ordinal, id)| {
             position_source(c)
@@ -1707,72 +1790,85 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     }
                 });
             let flame = pending.flame.clone();
-            let launches_fryclops =
-                pending.callback == crate::gameplay_transport::quest_callbacks::cook_quest::FIRE;
-            let outcome =
-                if pending.callback == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
-                    let Some(callback) = self
-                        .host
-                        .callback_content()
-                        .iter()
-                        .find(|c| c.key == pending.callback)
-                    else {
-                        return false;
-                    };
-                    let Ok(receipt) = self
-                        .root
-                        .reconcile_tomb_entry(
-                            self.character,
-                            fence.character_id,
-                            command,
-                            callback,
-                            &context,
-                        )
-                        .await
-                    else {
-                        return false;
-                    };
-                    let Some(ground_actors) = &pending.ground_actors else {
-                        return false;
-                    };
-                    ground_actors.release(&mut *self.runtime.lock().await);
-                    match receipt {
-                        Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
-                        None => Ok(QuestTransitionOutcome::Refused(
-                            oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch,
-                        )),
-                    }
-                } else if let Some(input) = pending.flame {
-                    slot.commit_rotten_flame_use(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        input,
-                        std::sync::Arc::clone(catalogue),
-                        &permit,
-                    )
-                    .await
-                } else {
-                    slot.commit_world_callback_with_items_selected(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        QuestTransitionRequest {
-                            transition_key: pending.callback.clone(),
-                            cause: pending.cause,
-                        },
-                        std::sync::Arc::clone(catalogue),
-                        &permit,
-                        context,
-                        self.active_generation
-                            .and_then(|generation| generation.native_gameplay()),
-                        admission,
-                        &self.premium_coordinator,
-                    )
-                    .await
+            let launches_fryclops = pending.callback
+                == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS
+                    .fire_catapult;
+            let outcome = if pending.callback
+                == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
+            {
+                let Some(callback) = self
+                    .host
+                    .callback_content()
+                    .iter()
+                    .find(|c| c.key == pending.callback)
+                else {
+                    return false;
                 };
+                let Ok(receipt) = self
+                    .root
+                    .reconcile_tomb_entry(
+                        self.character,
+                        fence.character_id,
+                        command,
+                        callback,
+                        &context,
+                    )
+                    .await
+                else {
+                    return false;
+                };
+                let Some(ground_actors) = &pending.ground_actors else {
+                    return false;
+                };
+                {
+                    let mut runtime = self.runtime.lock().await;
+                    ground_actors.release(&mut runtime);
+                    if receipt.is_none() {
+                        // The admission never committed, so nobody owns the defender.
+                        crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
+                                &self.states.quest_callbacks,
+                                &mut runtime,
+                                callback,
+                            );
+                    }
+                }
+                match receipt {
+                    Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
+                    None => Ok(QuestTransitionOutcome::Refused(
+                        oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch,
+                    )),
+                }
+            } else if let Some(input) = pending.flame {
+                slot.commit_rotten_flame_use(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    input,
+                    std::sync::Arc::clone(catalogue),
+                    &permit,
+                )
+                .await
+            } else {
+                slot.commit_world_callback_with_items_selected(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    QuestTransitionRequest {
+                        transition_key: pending.callback.clone(),
+                        cause: pending.cause,
+                    },
+                    std::sync::Arc::clone(catalogue),
+                    &permit,
+                    context,
+                    self.active_generation
+                        .and_then(|generation| generation.native_gameplay()),
+                    admission,
+                    &self.premium_coordinator,
+                )
+                .await
+            };
             let disposition = match outcome {
 
                 Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => UseDisposition::Committed,
@@ -2221,7 +2317,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 command,
                 map,
                 &resolved,
-                selected_tool.as_ref().map(|(item, _)| *item),
+                selected_tool
+                    .as_ref()
+                    .map(|(item, _)| *item)
+                    .zip(tool_definition),
             )
             .await
         {
@@ -2248,7 +2347,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         if selected_tool.is_none()
             && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == ROUTES.desk
-            && !crate::gameplay_transport::quest_callbacks::callback_gates::replaces_bare_desk()
             && map
                 .overlay
                 .base()
@@ -2294,7 +2392,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
                 && states
                     .encounter_phases
-                    .unleash_library_desk(&runtime, actor, session, desk)
+                    .use_library_desk(false, &runtime, actor, session, desk)
             {
                 outcome.disposition = UseDisposition::Committed;
             }
@@ -2463,6 +2561,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 &mut selected,
                 (command.game_session_id, command.command_id),
                 resolved.placement_key,
+                #[cfg(any(test, feature = "test-support"))]
+                self.states
+                    .quest_callbacks
+                    .fixture_outcome_roll
+                    .swap(0, std::sync::atomic::Ordering::Relaxed),
             );
             if selected.is_empty() {
                 return Some(refusal::unstarted_use(command.command_id));
@@ -2680,6 +2783,21 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return Some(refusal::unstarted_use(command.command_id));
             }
         }
+        if let [left, right] = selected.as_slice()
+            && let Some((discovery, ordinary)) =
+                world_callbacks::route_achievement::pair(left, right)
+        {
+            // Execution rechecks the chosen route under the map lock.
+            selected = vec![if discovery
+                .world_requirements
+                .iter()
+                .all(|r| visible_base_appearance(map, tile(r.position), r.appearance, true))
+            {
+                discovery
+            } else {
+                ordinary
+            }];
+        }
         let mut selection_permit = None;
         let mut selection_deadline = None;
         if let [first, second] = selected.as_slice()
@@ -2851,10 +2969,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         });
         let callback = freed.as_ref().unwrap_or(callback);
         if !self.calendar_admits(callback) {
-            self.states.chat.push_quest_feedback(
-                command.game_session_id,
-                "This object is unavailable at this time of year.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, annual::refusal(&callback.quest));
             return Some(refusal::unstarted_use(command.command_id));
         }
         if callback.writer_reads_premium(self.quest_catalogue.as_deref()) {
@@ -3271,7 +3388,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let mut source_boss_use = None;
             let original_use = CommandRef::new(command.game_session_id, id);
             let mut guards = Some(self.lock_callback_guards().await);
-            if callback.effects.weapon_destruction.is_some() {
+            if callback.effects.weapon_destruction.is_some()
+                || callback.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.has_weapon_alternatives() && tool_definition != Some(tool.item.as_str())
+                })
+            {
                 let Some(attack) = weapon_attack else {
                     return refused();
                 };
@@ -3349,6 +3470,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 None,
             ));
             let result = execution.await;
+            if result != UseDisposition::Committed
+                && let Some((runtime, _)) = guards.as_mut()
+            {
+                crate::gameplay_transport::quest_callbacks::encounter::visit::release_refused(
+                    &self.states.quest_callbacks,
+                    runtime,
+                    callback,
+                );
+            }
             drop(guards);
             drop(slot);
             if result == UseDisposition::Rejected {
@@ -3449,6 +3579,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let selected_position = if trigger == Trigger::StepOut {
             origin.position()
+        } else if let Some((callback, _)) = binding
+            && entered == origin
+            && let Some(at) = self.timed_exit_source(callback, (actor, session), entered)
+        {
+            local(at)
         } else {
             entered.position()
         };
@@ -3495,7 +3630,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if let Some((expected, key)) = binding
             && !matches!(selected.as_slice(), [(callback, placement)]
                 if std::ptr::eq(*callback, expected) && *placement == key
-                    && unchanged_step_source(map, at, key))
+                    && current_step_source(map, at, key, expected))
         {
             return entered;
         }
@@ -3759,6 +3894,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             *pair
         };
         let (callback, key) = &selected_pair;
+        if !threatened_dreams::admits_step(self, session, callback).await {
+            return entered;
+        }
         if callback.effects.ground_scene.is_some() {
             if origin.position() == entered.position() {
                 return entered;
@@ -3967,7 +4105,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let Some((runtime, states)) = guards.as_mut() else {
                 return (UseDisposition::StaleState, optional_pvp, None, None);
             };
-            if binding.is_some() && !unchanged_step_source(map, at, *key) {
+            if binding.is_some() && !current_step_source(map, at, *key, callback) {
                 return (UseDisposition::StaleState, optional_pvp, None, None);
             }
             let mut final_position = None;
