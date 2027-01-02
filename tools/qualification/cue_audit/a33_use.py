@@ -110,6 +110,11 @@ def build(crystal, placed):
             if int(before) not in switches:
                 switches[int(before)] = int(after)
                 at[int(before)] = crystal.line(windows, before)
+    # Crystal leaves one pair of Venore street lamps out; TibiaWiki "Street Lamp (Venorean)" and
+    # "(Venorean Lit)" say USE turns it on and off like the other.
+    for before, after in ((17410, 17409), (17409, 17410)):
+        switches[before] = after
+        at[before] = "TibiaWiki Street Lamp (Venorean)"
     for before, after in sorted(switches.items()):
         if before in placed:
             add("switch", before, after, at[before],

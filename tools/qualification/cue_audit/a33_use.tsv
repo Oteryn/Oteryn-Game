@@ -135,6 +135,8 @@ switch	switch-17163	0	17163	17900	17163						data/libs/tables/windows.lua:66
 switch	switch-17164	0	17164	17901	17164						data/libs/tables/windows.lua:67
 switch	switch-17165	0	17165	17903	17165						data/libs/tables/windows.lua:68
 switch	switch-17166	0	17166	17904	17166						data/libs/tables/windows.lua:69
+switch	switch-17409	0	17409	17410	17409						TibiaWiki Street Lamp (Venorean)
+switch	switch-17410	0	17410	17409	17410						TibiaWiki Street Lamp (Venorean)
 switch	switch-17411	0	17411	17412	17411						data/scripts/actions/items/decay_to.lua:92
 switch	switch-17412	0	17412	17411	17412						data/scripts/actions/items/decay_to.lua:93
 switch	switch-17694	0	17694	17902	17694						data/libs/tables/windows.lua:74
