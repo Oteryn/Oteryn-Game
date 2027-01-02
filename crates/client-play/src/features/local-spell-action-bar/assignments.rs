@@ -259,6 +259,8 @@ pub(crate) struct BarActionsState {
     pub parameters_selected: bool,
     pub self_origin_selected: bool,
     pub parameter_feedback: Option<(String, std::time::Instant)>,
+    /// The access list a house spell opened, until the editor takes it.
+    pub house_list: Option<crate::play::feature_0049_house::state::SpellList>,
     pub equip_pending: bool,
     pub item_cooldowns_selected: bool,
     pub item_cooldowns: BTreeMap<u32, (std::time::Instant, u64)>,

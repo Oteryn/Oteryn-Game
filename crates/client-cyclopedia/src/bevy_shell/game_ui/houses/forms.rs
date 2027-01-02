@@ -186,8 +186,13 @@ impl Build<'_, '_, '_> {
     }
     fn lists(&mut self, form: Entity, house: &House, state: &HouseWindow) {
         let row = self.line(form, "List:");
-        let names: &[&'static str] = if house.mine {
-            &["Guest List", "Subowner List", "Door where you stand"]
+        let door = if state.draft.ahead {
+            "Door in front of you"
+        } else {
+            "Door where you stand"
+        };
+        let names: &[&'static str] = if house.mine || state.draft.list > 0 {
+            &["Guest List", "Subowner List", door]
         } else {
             // A subowner may change this one only.
             &["Guest List"]

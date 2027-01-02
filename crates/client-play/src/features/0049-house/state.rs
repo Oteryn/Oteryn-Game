@@ -11,6 +11,57 @@ pub struct Panel {
     pub ownership: ownership::Ownership,
 }
 
+/// The towns of the houses, in the order of the house keys.
+const TOWNS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/house_towns.rs"));
+
+/// The access list that "aleta sio", "aleta som" or "aleta grav" opens for editing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpellList {
+    pub house: String,
+    pub town: &'static str,
+    /// 0 the guests, 1 the subowners, 2 a door.
+    pub list: usize,
+    /// "x y floor" of the cell in front of the character. The spell takes the door there, or
+    /// else the one at `here`.
+    pub ahead: Option<String>,
+    /// "x y floor" of the character.
+    pub here: String,
+}
+
+impl SpellList {
+    /// The list of the server's answer for a character at `at`; `None` for an unknown house.
+    pub(in crate::play) fn new(
+        editor: &oteryn_session::actor_spell_v2::SpellHouseEditor,
+        at: oteryn_session::ActorPosition,
+        facing: Option<oteryn_session::StepDirection>,
+    ) -> Option<Self> {
+        use oteryn_session::actor_spell_v2::HouseEditorList;
+
+        let house = editor.house_key.as_str();
+        let found = TOWNS.binary_search_by(|(key, _)| (*key).cmp(house)).ok()?;
+        let &(_, town) = TOWNS.get(found)?;
+        Some(Self {
+            house: house.to_owned(),
+            town,
+            list: match editor.list {
+                HouseEditorList::Guest => 0,
+                HouseEditorList::Subowner => 1,
+                HouseEditorList::Door(_) => 2,
+            },
+            ahead: facing.map(|facing| {
+                let (x, y) = facing.delta();
+                format!(
+                    "{} {} {}",
+                    at.x.saturating_add(x),
+                    at.y.saturating_add(y),
+                    at.floor
+                )
+            }),
+            here: format!("{} {} {}", at.x, at.y, at.floor),
+        })
+    }
+}
+
 impl Panel {
     pub(in crate::play) fn apply(
         &mut self,

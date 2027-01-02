@@ -32,6 +32,8 @@ mod link;
 mod picture;
 #[path = "tests/sale.rs"]
 mod sale;
+#[path = "tests/spell.rs"]
+mod spell;
 
 const CAPABILITIES: [u32; 5] = [
     CAPABILITY_HOUSE_V1,

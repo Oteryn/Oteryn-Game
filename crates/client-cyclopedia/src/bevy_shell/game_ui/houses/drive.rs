@@ -24,6 +24,9 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
     let mut panel = link.house_panel();
     if state.activity != Some(panel.activity_revision) {
         // Another activity knows none of the old answers.
+        if state.activity.is_some() {
+            state.wanted = None;
+        }
         state.activity = Some(panel.activity_revision);
         state.close_form();
         state.sent = None;
@@ -121,6 +124,14 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
             state.repaint = true;
         }
     }
+    if !state.query
+        && !matches!(state.sent, Some(Sent::Town))
+        && panel.model.pending.is_none()
+        && !panel.model.collecting
+        && let Some(list) = state.wanted.take()
+    {
+        state.edit_spell_list(list, &panel);
+    }
     if state.house().is_none() {
         state.close_form();
         let first = state.lines.iter().find_map(|line| match line {
@@ -180,6 +191,27 @@ impl HouseWindow {
         if !self.notice.is_empty() {
             link.local_persistence_notice(std::mem::take(&mut self.notice));
         }
+    }
+
+    /// Chooses the house whose access list a spell opened and opens that list.
+    fn edit_spell_list(&mut self, list: SpellList, panel: &Panel) {
+        let rows = &panel.model.page.rows;
+        let Some(row) = rows.iter().find(|row| row.house == list.house) else {
+            if self.notice.is_empty() {
+                self.notice = caption("The server refused the action").into();
+            }
+            return;
+        };
+        self.filter.guildhalls = row.kind == rows::GUILDHALL;
+        self.lines = rows::lines(panel, self.filter);
+        self.repaint = true;
+        self.chosen = Some(list.house);
+        let ahead = list.ahead.filter(|_| list.list == 2);
+        let here = ahead.is_some().then(|| list.here.clone());
+        self.open_form(Act::Lists, ahead.unwrap_or(list.here));
+        self.draft.list = list.list;
+        self.draft.ahead = here.is_some();
+        self.draft.here = here;
     }
 
     fn differs(&self, panel: &Panel) -> bool {
@@ -278,8 +310,16 @@ impl HouseWindow {
                 self.list_loaded = model.feedback.starts_with("Access list loaded");
                 self.drawing = self.drawing.wrapping_add(1);
                 self.loaded = [&panel.fields[4], &panel.fields[7]].map(Clone::clone);
+                let here = self.draft.here.take_if(|_| self.draft.list == 2);
                 if !self.list_loaded {
-                    self.notice.clone_from(&model.feedback);
+                    if let Some(here) = here {
+                        // No door in front of the player: the spell took the one at the player.
+                        self.draft.door = here;
+                        self.draft.ahead = false;
+                        self.read_list = true;
+                    } else {
+                        self.notice.clone_from(&model.feedback);
+                    }
                 }
             }
             Sent::Save(_) => {
