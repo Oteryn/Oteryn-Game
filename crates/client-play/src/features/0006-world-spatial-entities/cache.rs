@@ -29,6 +29,8 @@ pub(super) struct PresentationCache {
     icon_cells: Option<HudIconCells>,
     /// The marks of NPCs from the player's own pictures, and their atlas cells.
     pub(super) npc_marks: crate::play::NpcMarks,
+    /// It moves with the cells from scene to scene.
+    pub(super) fog: fog::Fog,
     npc_cells: [Option<u16>; 4],
     attempted: bool,
     store: Option<CellStore>,
@@ -85,6 +87,7 @@ impl PresentationCache {
             self.outfits.clear();
             self.visuals.clear();
             self.item_looks.clear();
+            self.fog.clear();
             self.icon_cells = None;
             self.npc_cells = [None; 4];
             #[cfg(bevy_shell)]
@@ -145,8 +148,29 @@ impl PresentationCache {
         forget(&mut self.world_items, &gone);
         forget(&mut self.visuals, &gone);
         forget(&mut self.item_looks, &gone);
+        self.fog.forget_cells(&gone);
         #[cfg(bevy_shell)]
         forget(&mut self.items, &gone);
+    }
+
+    /// Gives the remembered scenery around the player its cells. Without room for all of it there
+    /// is only mist.
+    pub(super) fn draw_fog(&mut self, around: fog::Around) {
+        if self.fog.follows(&around) {
+            if let Some(store) = &mut self.store {
+                for draw in self.fog.drawn().iter() {
+                    store.touch(draw.cell);
+                }
+            }
+            return;
+        }
+        let Some(assets) = self.assets.clone() else {
+            return;
+        };
+        let cells = self.fog.around(&around);
+        let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+        let draws = self.place(&mut assets.sheets, &cells).unwrap_or_default();
+        self.fog.show(around, draws);
     }
 
     /// The draws of some sprite cells, decoding only the sprites that have no cell yet.

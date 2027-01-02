@@ -1,5 +1,7 @@
 //! Appearance projection of server tiles. Local assets supply pixels, never placements.
 use super::*;
+use crate::scene::SceneSize;
+use crate::scene::fog::{Piece, Sight, is_scenery};
 use oteryn_client_assets::world::{MANIFEST_PATH, MANIFEST_SHA256};
 use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, Hook, Placement, SpriteSheets};
 use oteryn_renderer::CellStore;
@@ -243,6 +245,7 @@ impl World {
                     items.push((
                         layer,
                         appearance.is_some_and(|appearance| hoverable(layer, appearance)),
+                        appearance.is_some_and(is_scenery),
                         resolved.elevation,
                         frames
                             .into_iter()
@@ -295,14 +298,14 @@ impl World {
                 let (lifts, elevation) = stack_lifts(
                     items
                         .iter()
-                        .map(|(layer, _, height, _)| (*layer, item_height(*height))),
+                        .map(|(layer, _, _, height, _)| (*layer, item_height(*height))),
                 );
                 let hovered = hovered_item(items.iter().map(|(layer, seen, ..)| (*layer, *seen)));
                 let mut items: Vec<_> = items
                     .iter()
                     .zip(lifts)
                     .enumerate()
-                    .map(|(index, ((layer, _, _, frames), lift))| ItemAnimation {
+                    .map(|(index, ((layer, _, _, _, frames), lift))| ItemAnimation {
                         hovered: hovered == Some(index),
                         over: *layer == 4,
                         ground: *layer <= 1,
@@ -341,6 +344,7 @@ impl World {
                 .filter_map(|cell| project_cell(cell, 0, slot))
                 .collect()
         });
+        let scenery = live_scenery(map, &entries, &covering_tiles);
         let own_atlas = own.is_some();
         let atlas = match own {
             Some(atlas) => atlas.into_image(),
@@ -354,6 +358,7 @@ impl World {
             item_lights,
             minimap_colors,
             item_sprites,
+            scenery: std::sync::Arc::new(scenery),
             center: (origin.x, origin.y, origin.floor),
             covering_tiles,
             blocked_tiles,
@@ -381,6 +386,78 @@ impl World {
         }
         Ok(world)
     }
+}
+
+/// An item of a tile: its layer, whether it lights up, whether it is scenery, its elevation and
+/// its frames with their durations.
+type StackItem = (
+    u8,
+    bool,
+    bool,
+    u32,
+    Vec<(u32, Vec<oteryn_client_assets::DrawCell>)>,
+);
+
+/// The scenery of the live tiles at the places where the own floor shows them, the deepest floor
+/// first. What a floor covers is not in sight and stays unknown.
+fn live_scenery(
+    map: &WorldMapViewSnapshot,
+    entries: &[(oteryn_session::ActorPosition, Vec<StackItem>, [i32; 2])],
+    covering: &std::collections::BTreeSet<(i16, i32, i32)>,
+) -> Sight {
+    use oteryn_client_simulation::world::{item_height, stack_lifts};
+    let origin = map.header.origin;
+    let (left, top) = SceneSize::LIVE.origin((origin.x, origin.y));
+    let inside = |at: i32, first: i32, count: u32| {
+        at.checked_sub(first)
+            .and_then(|offset| u32::try_from(offset).ok())
+            .is_some_and(|offset| offset < count)
+    };
+    let mut places = BTreeMap::<(i32, i32), (i16, Vec<Piece>)>::new();
+    for (position, items, _) in entries {
+        let floor = position.floor;
+        let shift = i32::from(origin.floor) - i32::from(floor);
+        let (Some(x), Some(y)) = (position.x.checked_sub(shift), position.y.checked_sub(shift))
+        else {
+            continue;
+        };
+        if floor < map.header.first_visible_floor
+            || !inside(x, left, SceneSize::LIVE.columns)
+            || !inside(y, top, SceneSize::LIVE.rows)
+        {
+            continue;
+        }
+        let (roof, pieces) = places.entry((x, y)).or_insert((i16::MAX, Vec::new()));
+        if covering.contains(&(floor, position.x, position.y)) {
+            *roof = floor.min(*roof);
+        }
+        let kept = || items.iter().filter(|(_, _, scenery, ..)| *scenery);
+        let (lifts, _) =
+            stack_lifts(kept().map(|(layer, _, _, height, _)| (*layer, item_height(*height))));
+        for ((layer, _, _, _, frames), lift) in kept().zip(lifts) {
+            let Some((_, cells)) = frames.first() else {
+                continue;
+            };
+            pieces.extend(cells.iter().map(|cell| Piece {
+                floor,
+                flat: *layer <= 1 && cells.len() <= 1,
+                cell: oteryn_client_assets::DrawCell {
+                    offset_x: cell.offset_x - lift,
+                    offset_y: cell.offset_y - lift,
+                    ..*cell
+                },
+            }));
+        }
+    }
+    places
+        .into_iter()
+        .map(|(place, (roof, mut pieces))| {
+            pieces.retain(|piece| piece.floor <= roof);
+            // Painter order, whatever the order of the window.
+            pieces.sort_by_key(|piece| std::cmp::Reverse(piece.floor));
+            (place, pieces.into())
+        })
+        .collect()
 }
 
 // A shared monotonic epoch keeps terrain phases stable when server windows are replaced.

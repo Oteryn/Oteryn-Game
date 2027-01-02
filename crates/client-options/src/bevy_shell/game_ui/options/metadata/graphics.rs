@@ -32,13 +32,9 @@ pub(super) const MAIN: [Row; 13] = [
         label: "Game Map Zoom (%)",
         editor: Editor::Number {
             read: |p| p.ui_scale,
-            // A map that fills its window shows fewer tiles from 100 on; below that it can only
-            // become smaller, which a fitted one does not.
-            write: |p, v| {
-                p.ui_scale = v;
-                p.graphics.fit_viewport &= v >= 100;
-            },
-            min: 80,
+            // A map that fills its window shows fewer tiles above 100 and fog around it below.
+            write: |p, v| p.ui_scale = v,
+            min: 40,
             max: 180,
         },
     },

@@ -37,6 +37,8 @@ pub struct World {
     pub(crate) minimap_colors: BTreeMap<(i16, i32, i32), u8>,
     /// The sprites of the item definitions on the map.
     pub(crate) item_sprites: BTreeMap<u32, u16>,
+    /// What the fog remembers of the live tiles once they are out of sight.
+    pub(crate) scenery: std::sync::Arc<crate::scene::fog::Sight>,
     center: (i32, i32, i16),
     pub(crate) covering_tiles: std::collections::BTreeSet<(i16, i32, i32)>,
     /// Tiles with an item nobody walks through, and how many raised items lie on a tile.
@@ -77,6 +79,7 @@ impl World {
             item_lights: Vec::new(),
             minimap_colors: BTreeMap::new(),
             item_sprites: BTreeMap::new(),
+            scenery: Default::default(),
             center: (START.0, START.1, i16::from(START_FLOOR)),
             covering_tiles: Default::default(),
             blocked_tiles: Default::default(),
@@ -158,6 +161,7 @@ impl World {
             item_lights: Vec::new(),
             minimap_colors: BTreeMap::new(),
             item_sprites: BTreeMap::new(),
+            scenery: Default::default(),
             center,
             covering_tiles: Default::default(),
             blocked_tiles: Default::default(),

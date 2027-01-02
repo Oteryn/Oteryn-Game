@@ -279,9 +279,10 @@ fn fullscreen_map_zoom_keeps_square_tiles_inside_the_hud() {
         ..Default::default()
     };
     assert_eq!(graphics.tile_pixels(100, [3200, 1100]), 100);
-    assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 80);
+    // 17 by 13 tiles fill the same place.
+    assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 84);
     graphics.fit_viewport = true;
-    assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 100);
+    assert_eq!(graphics.tile_pixels(80, [3200, 1100]), 84);
     graphics.integer_scaling = true;
     assert_eq!(graphics.tile_pixels(100, [3200, 330]), 30);
 }
@@ -308,7 +309,7 @@ fn fitted_map_uses_the_largest_square_tiles_after_resize() -> Result<(), Box<dyn
 }
 
 #[test]
-fn a_closer_map_keeps_its_place_and_draws_fewer_and_larger_tiles()
+fn a_closer_map_keeps_its_place_and_a_farther_one_shows_fog_around_the_live_tiles()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut play = view()?;
     let mut preferences = play.preferences().clone();
@@ -316,13 +317,23 @@ fn a_closer_map_keeps_its_place_and_draws_fewer_and_larger_tiles()
     preferences.graphics.integer_scaling = false;
     preferences.graphics.even_scaling = false;
     play.set_world_viewport([960, 704])?;
-    for (percent, columns, rows, tile) in [(100, 15, 11, 64), (122, 13, 9, 73), (157, 9, 7, 100)] {
+    for (percent, columns, rows, tile) in [
+        (100, 15, 11, 64),
+        (122, 13, 9, 73),
+        (157, 9, 7, 100),
+        (85, 17, 13, 54),
+        (41, 37, 27, 25),
+    ] {
         preferences.ui_scale = percent;
         play.set_preferences(preferences.clone())?;
         let scene = play.scene();
         assert_eq!((scene.size().columns, scene.size().rows), (columns, rows));
         assert_eq!(scene.view().tile_px(), tile);
-        assert_eq!(scene.view().viewport_px(), (columns * tile, rows * tile));
+        assert_eq!(scene.shown_px(), (columns * tile, rows * tile));
+        // The world itself is drawn no farther than the server keeps it current.
+        let live = (columns.min(15) * tile, rows.min(11) * tile);
+        assert_eq!(scene.view().viewport_px(), live);
+        assert_eq!(scene.fogged(), percent < 100);
     }
     Ok(())
 }

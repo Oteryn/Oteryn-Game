@@ -122,8 +122,7 @@ fn wait_for_light(client: &mut Client, tile: IVec2, wanted: f32) -> TestResult {
 fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
     const ZOOM: &str = "graphics.world_zoom";
     scenario(|| {
-        // OTClient's `uimap.cpp` fits the map to its panel; a scale below 100 ends the fit.
-        // Only the taller window has room for tiles above 100 percent.
+        // OTClient's `uimap.cpp` fits the map to its panel, whatever the number of tiles.
         let mut client = Client::new(SIZES[1], |owner, _| on_a_roof(owner, None))?;
         light(&mut client, NEAR)?;
         let fitted = side(&client.app).ok_or("play")?;
@@ -146,17 +145,16 @@ fn the_zoom_option_changes_the_size_of_the_drawn_tiles() -> TestResult {
         client.option_slide(ZOOM, 1.)?;
         for larger in [false, true] {
             if larger {
-                client.option_slide(ZOOM, -0.5)?;
+                client.option_slide(ZOOM, -0.7)?;
             }
             let percent = f32::from(client.option_number(ZOOM)?);
             assert_eq!(percent > 100., larger, "{percent} percent");
             client.option_click("options.apply")?;
             let crate::scene::SceneSize { columns, rows } =
                 crate::scene::SceneSize::at(percent as u16);
-            let most = (room / UVec2::new(columns, rows).as_vec2())
+            let expected = (room / UVec2::new(columns, rows).as_vec2())
                 .min_element()
                 .floor();
-            let expected = (normal * percent / 100.).floor().min(most);
             client.wait(&format!("tiles of {expected} pixels"), |app| {
                 drawn(app, NEAR, expected).is_some()
             })?;

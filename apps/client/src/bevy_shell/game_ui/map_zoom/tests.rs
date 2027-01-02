@@ -81,7 +81,7 @@ fn fitted(owner: &mut HostOwner) {
 }
 
 #[test]
-fn control_with_the_wheel_shows_fewer_tiles_and_then_all_of_them_again() -> TestResult {
+fn control_with_the_wheel_shows_fewer_tiles_and_then_more_of_them() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[1], |owner, _| {
             fitted(owner);
@@ -96,13 +96,28 @@ fn control_with_the_wheel_shows_fewer_tiles_and_then_all_of_them_again() -> Test
         }
         control(&mut client, ButtonState::Pressed)?;
         for (notch, expected) in [
-            (-1., far),
             (1., (122, [13, 9])),
             (1., near),
             (1., near),
             (-1., (122, [13, 9])),
             (-1., far),
-            (-1., far),
+            (-1., (85, [17, 13])),
+            (-1., (73, [21, 15])),
+            (-1., (65, [23, 17])),
+            (-1., (58, [25, 19])),
+            (-1., (52, [29, 21])),
+            (-1., (48, [31, 23])),
+            (-1., (44, [35, 25])),
+            (-1., (41, [37, 27])),
+            (-1., (41, [37, 27])),
+            (1., (44, [35, 25])),
+            (1., (48, [31, 23])),
+            (1., (52, [29, 21])),
+            (1., (58, [25, 19])),
+            (1., (65, [23, 17])),
+            (1., (73, [21, 15])),
+            (1., (85, [17, 13])),
+            (1., far),
         ] {
             wheel_over_map(&mut client, notch)?;
             assert_eq!(zoom(&mut client)?, expected, "after {notch}");
@@ -180,6 +195,59 @@ fn a_click_walks_to_the_tile_that_is_drawn_there_at_every_zoom() -> TestResult {
             steps.is_sorted_by(|a, b| *a + 2. < *b),
             "the tiles do not grow: {steps:?}"
         );
+        Ok(())
+    })
+}
+
+/// The tiles between the live ones and the edge of the map: there is no target and no walk.
+#[test]
+fn a_click_in_the_fog_does_nothing_and_one_beside_it_still_walks() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, outbox| {
+            fitted(owner);
+            outbox.bevy_target_walk_selected();
+            Ok(())
+        })?;
+        let goal = TileCoord::new(103, 102);
+        for percent in [85, 58, 41] {
+            control(&mut client, ButtonState::Pressed)?;
+            for _ in 0..10 {
+                if zoom(&mut client)?.0 == percent {
+                    break;
+                }
+                wheel_over_map(&mut client, -1.)?;
+            }
+            control(&mut client, ButtonState::Released)?;
+            assert_eq!(zoom(&mut client)?.0, percent);
+            let player = client.tile_pixel(PLAYER)?;
+            let point = client.tile_pixel(goal)?;
+            let side = (point.x - player.x) / 3.;
+            // The first tiles past the live ones on each side.
+            for beyond in [
+                Vec2::new(8., 0.),
+                Vec2::new(-8., 0.),
+                Vec2::new(0., 6.),
+                Vec2::new(0., -6.),
+            ] {
+                client.click_world((player + beyond * side).round())?;
+                for _ in 0..3 {
+                    client.app.update();
+                }
+                while let Ok(command) = client.commands.try_recv() {
+                    assert!(
+                        !matches!(command, PlayCommand::TargetWalk(_) | PlayCommand::Combat(_)),
+                        "{percent} percent, {beyond} tiles away: {command:?}"
+                    );
+                }
+            }
+            client.click_world(point)?;
+            let walked = client.command("walk", |command| match command {
+                PlayCommand::TargetWalk(goal) => Some(goal),
+                _ => None,
+            })?;
+            assert_eq!((walked.x, walked.y), (goal.x, goal.y), "{percent} percent");
+            client.outbox.bevy_target_walk_no_path();
+        }
         Ok(())
     })
 }

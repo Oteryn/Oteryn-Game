@@ -45,6 +45,10 @@ impl Cache {
         self.drawn.iter_mut().for_each(Vec::clear);
         self.rebind = 2;
     }
+    /// The material with the sprites, once there are any on the screen.
+    pub(super) const fn material(&self) -> Option<&Handle<ColorMaterial>> {
+        self.material.as_ref()
+    }
     pub(super) fn queue(&mut self, layer: usize, input: Input) {
         self.pending[layer - 1].push(input);
     }
@@ -421,12 +425,23 @@ impl Vertices {
     }
 
     pub fn solid_gradient(&mut self, corner: Vec2, size: Vec2, colors: [[f32; 4]; 4]) {
+        self.cell(corner, size, [0.; 4], colors);
+    }
+
+    /// Like [`Self::solid_gradient`], with the picture at `uv` of the atlas.
+    pub(super) fn cell(
+        &mut self,
+        corner: Vec2,
+        size: Vec2,
+        [u, v, s, t]: [f32; 4],
+        colors: [[f32; 4]; 4],
+    ) {
         let i = self.positions.len() as u32;
         for delta in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE] {
             let at = corner + delta * size;
             self.positions.push([at.x, -at.y, 0.]);
         }
-        self.uv.extend([[0., 0.]; 4]);
+        self.uv.extend([[u, v], [s, v], [u, t], [s, t]]);
         self.colors.extend(colors);
         self.indices.extend([i, i + 2, i + 1, i + 1, i + 2, i + 3]);
     }

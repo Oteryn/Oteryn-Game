@@ -112,7 +112,7 @@ fn t050_cursor_and_full_ui_scale_ranges_persist_or_refuse() -> Result<(), Box<dy
     let mut preferences = ReferencePreferences {
         cursor_crosshair: true,
         interface_scale: 200,
-        ui_scale: 80,
+        ui_scale: 40,
         ..Default::default()
     };
     store.apply(preferences.clone())?;
@@ -123,7 +123,7 @@ fn t050_cursor_and_full_ui_scale_ranges_persist_or_refuse() -> Result<(), Box<dy
     preferences.interface_scale = 80;
     preferences.ui_scale = 180;
     store.apply(preferences.clone())?;
-    for (interface_scale, ui_scale) in [(79, 100), (201, 100), (100, 79), (100, 181)] {
+    for (interface_scale, ui_scale) in [(79, 100), (201, 100), (100, 39), (100, 181)] {
         let rejected = ReferencePreferences {
             interface_scale,
             ui_scale,

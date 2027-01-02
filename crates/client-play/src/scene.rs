@@ -20,7 +20,7 @@ pub use oteryn_client_simulation::scene::{SCENE_COLUMNS, SCENE_ROWS, SCENE_TILE_
 // One floor (map cells, a marker per tile, the player and the target) fits one sprite batch.
 // The renderer also bounds the aggregate draws from the visible floors.
 const _: () = assert!(
-    ((SceneSize::MAX.columns + SCAN_MARGIN as u32) * (SceneSize::MAX.rows + SCAN_MARGIN as u32))
+    ((SceneSize::LIVE.columns + SCAN_MARGIN as u32) * (SceneSize::LIVE.rows + SCAN_MARGIN as u32))
         as usize
         * (MAX_TILE_DRAWS + 1)
         + MAX_TILE_DRAWS
@@ -73,7 +73,10 @@ pub struct Scene {
     own: TileCoord,
     facing: StepDir,
     pub scroll: [f32; 2],
+    /// The live tiles, which are all that is drawn of the world as it is now.
     view: TileView,
+    /// The tiles on the map in all; the ones around `view` lie in fog.
+    shown: SceneSize,
     tiles: TileBatch,
     /// The size of the atlas that `tiles` was made for.
     tiled: (u32, u32),
@@ -144,7 +147,7 @@ impl Scene {
     ) -> Result<Self, BatchError> {
         let (x, y) = scene_origin((own.x, own.y));
         let origin = TileCoord::new(x, y);
-        let SceneSize { columns, rows } = SceneSize::MAX;
+        let SceneSize { columns, rows } = SceneSize::LIVE;
         let view = TileView::new(origin, SCENE_TILE_PX, columns, rows)?;
         let tiles = blank_tiles(&view, world.atlas())?;
         let tiled = (world.atlas().width(), world.atlas().height());
@@ -189,6 +192,7 @@ impl Scene {
             facing,
             scroll: [0.; 2],
             view,
+            shown: SceneSize::LIVE,
             tiles,
             tiled,
             sprites: SpriteBatch::new(),
@@ -256,15 +260,20 @@ impl Scene {
         self.cache = cells.0;
     }
 
-    /// How many tiles the view shows, with the own actor in the middle, and how large they are.
+    /// How many tiles the map shows, with the own actor in the middle, and how large they are.
+    /// The view has the live ones among them.
     pub fn set_zoom(&mut self, tile_px: u32, size: SceneSize) -> Result<(), BatchError> {
-        if self.view.tile_px() == tile_px && self.size() == size {
+        if self.view.tile_px() == tile_px && self.shown == size {
             return Ok(());
         }
-        let (x, y) = size.origin((self.own.x, self.own.y));
-        self.view = TileView::new(TileCoord::new(x, y), tile_px, size.columns, size.rows)?;
+        let live = size.live();
+        let (x, y) = live.origin((self.own.x, self.own.y));
+        self.view = TileView::new(TileCoord::new(x, y), tile_px, live.columns, live.rows)?;
+        self.shown = size;
         self.tiles = blank_tiles(&self.view, self.atlas())?;
         self.tiled = (self.atlas().width(), self.atlas().height());
+        self.follow_fog();
+        self.follow_atlas()?;
         self.rebuild_sprites()
     }
 
@@ -332,12 +341,50 @@ impl Scene {
         &self.view
     }
 
-    /// The columns and rows of tiles that the view shows.
+    /// The columns and rows of tiles on the map, the ones in the fog included.
     #[must_use]
     pub const fn size(&self) -> SceneSize {
-        SceneSize {
-            columns: self.view.columns(),
-            rows: self.view.rows(),
+        self.shown
+    }
+
+    /// The width and height of the map in pixels, the fog included. The view is in the middle.
+    #[must_use]
+    pub const fn shown_px(&self) -> (u32, u32) {
+        let side = self.view.tile_px();
+        (self.shown.columns * side, self.shown.rows * side)
+    }
+
+    /// Whether the map shows more than the live tiles.
+    #[must_use]
+    pub fn fogged(&self) -> bool {
+        self.shown != self.shown.live()
+    }
+
+    /// The remembered scenery in the fog in painter order, in source pixels from the own tile.
+    #[must_use]
+    pub const fn fog(&self) -> &Arc<[Draw]> {
+        self.cache.fog.drawn()
+    }
+
+    /// Remembers the scenery of the live tiles of `world`, which the map window just brought.
+    pub(crate) fn remember_scenery(&mut self, scope: fog::Scope, world: &World) {
+        self.cache.fog.record(scope, world.center(), &world.scenery);
+    }
+
+    pub(crate) fn forget_scenery(&mut self) {
+        self.cache.fog.forget();
+    }
+
+    /// Has the pictures ready that the fog shows around the player now.
+    fn follow_fog(&mut self) {
+        if self.fogged() && self.anchor.is_some() {
+            self.cache.draw_fog(fog::Around {
+                own: (self.own.x, self.own.y),
+                floor: self.world.center().2,
+                shown: self.shown,
+            });
+        } else {
+            self.cache.fog.clear();
         }
     }
 
@@ -394,6 +441,7 @@ mod creature_icons;
 pub use creature_icons::icon_pixels as creature_icon_pixels;
 pub(crate) use creature_icons::{paint as paint_picture, summon as summon_icon};
 mod composition;
+pub(crate) mod fog;
 #[cfg(bevy_shell)]
 pub mod hover;
 mod lights;

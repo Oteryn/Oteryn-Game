@@ -533,6 +533,8 @@ impl Scene {
                 }
             }
         }
+        // Last, so that the fog takes no cell from anything alive.
+        self.follow_fog();
         self.follow_atlas()
     }
 }

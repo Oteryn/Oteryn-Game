@@ -57,7 +57,7 @@ pub fn help(id: &str) -> &'static str {
             "Tiles are drawn only at two, four, six and so on times their original size. This is stricter than whole multiples and replaces that option while it is on."
         }
         "graphics.world_zoom" => {
-            "How close the game map is, in percent. More than 100 shows fewer and larger tiles in the same place; less than 100 makes the map smaller and turns off the automatic fit. Ctrl with the mouse wheel over the map, or with = and -, changes it as well. Texts do not change."
+            "How close the game map is, in percent. More than 100 shows fewer and larger tiles in the same place; less than 100 shows more of the surroundings. Far from your character these lie in mist, where you see only the ground and walls that you have already passed, as you remember them, and never creatures, players, items or traps. Ctrl with the mouse wheel over the map, or with = and -, changes it as well. Texts do not change."
         }
         "graphics.monitor" => {
             "The monitor on which the game is shown, counted from 1. With 0 the game stays on the monitor where its window is now."

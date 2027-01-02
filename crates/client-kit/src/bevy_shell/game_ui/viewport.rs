@@ -299,7 +299,7 @@ pub fn project(
             let tiles = owner
                 .play
                 .as_ref()
-                .map_or(SceneSize::MAX, |play| play.view.scene().size());
+                .map_or(SceneSize::LIVE, |play| play.view.scene().size());
             let cells = UVec2::new(tiles.columns, tiles.rows);
             let fitted = cells * (size / cells).min_element();
             (start + (size - fitted) / 2, fitted)

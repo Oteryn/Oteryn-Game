@@ -193,7 +193,7 @@ impl ReferencePreferences {
             || self.audio.channel_volumes.iter().any(|v| *v > 100)
             || self.audio.ambient_volume > 100
             || self.audio.master_volume > 100
-            || !(80..=180).contains(&self.ui_scale)
+            || !(40..=180).contains(&self.ui_scale)
             || self.visible_panels.len() > PANEL_IDS.len()
             || self.visible_panels.iter().enumerate().any(|(index, id)| {
                 PANEL_IDS.binary_search(&id.as_str()).is_err()

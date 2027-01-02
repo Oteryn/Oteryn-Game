@@ -146,7 +146,7 @@ fn drawn(owner: &HostOwner, viewport: WorldViewport, region: &ComputedNode) -> O
     if !matches!(owner.view_mode, ViewMode::Panel) || viewport.size.min_element() == 0 {
         return None;
     }
-    let scene = UVec2::from(play.view.scene().view().viewport_px());
+    let scene = UVec2::from(play.view.scene().shown_px());
     let corner = viewport.scene_offset(scene);
     let scale = region.inverse_scale_factor();
     Some(Rect::from_corners(
@@ -330,7 +330,7 @@ fn drag(
         return;
     }
     let room = room(region);
-    let (width, height) = play.view.scene().view().viewport_px();
+    let (width, height) = play.view.scene().shown_px();
     let place = match handle.0 {
         Some(side) => reshaped(
             drag.from,
