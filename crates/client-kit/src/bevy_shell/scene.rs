@@ -9,6 +9,7 @@ use bevy::{
 };
 use oteryn_renderer::{AtlasImage, QuadInstance, lighting::QuadLayer};
 
+pub mod fog;
 pub mod picture;
 pub mod smooth;
 pub mod typing;

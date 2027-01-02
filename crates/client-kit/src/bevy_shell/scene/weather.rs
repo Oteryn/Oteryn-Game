@@ -211,12 +211,20 @@ fn project(
         return;
     };
     visibility.set_if_neq(Visibility::Visible);
-    at.set_if_neq(
-        Transform::from_translation(map.translation.truncate().extend(DEPTH)).with_scale(map.scale),
-    );
     let scene = play.view.scene();
     let view = scene.view();
     let (width, height) = view.viewport_px();
+    // No weather in the fog: the live tiles lie in the middle of the map.
+    let (across, down) = scene.shown_px();
+    let live = Vec3::new(
+        width as f32 / across.max(1) as f32,
+        height as f32 / down.max(1) as f32,
+        1.,
+    );
+    at.set_if_neq(
+        Transform::from_translation(map.translation.truncate().extend(DEPTH))
+            .with_scale(map.scale * live),
+    );
     let size = Vec2::new(width as f32, height as f32) / view.tile_px().max(1) as f32;
     let camera = play.view.drawn_camera().unwrap_or_default();
     let [r, g, b] = scene

@@ -210,7 +210,7 @@ impl Floor<'_> {
         let scene = self.scene;
         let origin = scene.view.origin();
         let scroll = scene.scroll.map(|v| v / scene.view.tile_px() as f32);
-        let tiles: Vec<_> = scan_tiles((origin.x, origin.y), scene.size(), scroll)
+        let tiles: Vec<_> = scan_tiles((origin.x, origin.y), scene.size().live(), scroll)
             .map(|(x, y)| TileCoord::new(x, y))
             .collect();
         for &tile in &tiles {

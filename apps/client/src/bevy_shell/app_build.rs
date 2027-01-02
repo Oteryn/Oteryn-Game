@@ -137,6 +137,7 @@ pub(super) fn build_app(
     local_art::skin::install(&mut app);
     login::install(&mut app);
     crate::play::set_npc_marks(local_art::npc_marks);
+    scene::fog::install(&mut app);
     scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
     scene::upload::install(&mut app);

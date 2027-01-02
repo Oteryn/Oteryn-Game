@@ -195,6 +195,10 @@ impl PlayView {
         super::super::feature_local_minimap::state::lock(&next.minimap)
             .observe_ground(map, &next.local.world().blocked_tiles);
         next.remember_minimap(map);
+        if let Some(binding) = next.local.minimap_binding.clone() {
+            let scope = (binding, next.scene.own_identity());
+            next.scene.remember_scenery(scope, &next.local.world());
+        }
     }
 
     pub(in crate::play) fn rebuild(&mut self) -> Result<(), BatchError> {
@@ -313,6 +317,7 @@ impl PlayView {
             self.cursor_spell = None;
             self.in_flight = false;
             self.scene.clear_target()?;
+            self.scene.forget_scenery();
             self.ground_items.clear();
             self.scenery.clear();
             self.other_floor_items.clear();

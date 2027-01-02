@@ -33,8 +33,8 @@ fn setup(
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
     let mut image = Image::new_target_texture(
-        SceneSize::MAX.columns * SPRITE_PX,
-        SceneSize::MAX.rows * SPRITE_PX,
+        SceneSize::LIVE.columns * SPRITE_PX,
+        SceneSize::LIVE.rows * SPRITE_PX,
         TextureFormat::Rgba8UnormSrgb,
         None,
     );
@@ -65,7 +65,7 @@ fn setup(
     ));
 }
 
-/// The camera takes in exactly the view of the map, and the picture covers the same place.
+/// The camera takes in exactly the map with its fog, and the picture covers the same place.
 fn place(
     owner: NonSend<HostOwner>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -80,12 +80,16 @@ fn place(
     };
     let shown = match (&owner.play, window.single()) {
         (Some(play), Ok(window)) if viewport.size.min_element() > 0 => {
-            let (width, height) = play.view.scene().view().viewport_px();
-            let scene = UVec2::new(width, height);
+            let fogged = play.view.scene().fogged();
+            let scene = UVec2::from(play.view.scene().shown_px());
             let size = viewport.size.as_vec2();
             let centre = viewport.scene_offset(scene) + (scene.as_vec2() - size) * 0.5;
             let ambient = play.view.scene().sprites().lighting.ambient;
-            let void = super::void_colour(play.view.floor(), ambient);
+            let void = if fogged {
+                fog::mist(ambient)
+            } else {
+                super::void_colour(play.view.floor(), ambient)
+            };
             Some((scene.as_vec2(), centre, window.scale_factor(), void))
         }
         _ => None,

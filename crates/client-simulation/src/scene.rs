@@ -22,10 +22,13 @@ impl SceneSize {
         columns: SCENE_COLUMNS,
         rows: SCENE_ROWS,
     };
-    /// The most the map draws, whatever the zoom.
-    pub const MAX: Self = Self::LIVE;
+    /// The most the map shows, whatever the zoom. Beyond [`Self::LIVE`] there is only fog.
+    pub const MAX: Self = Self {
+        columns: 37,
+        rows: 27,
+    };
 
-    /// The tiles the map draws at a zoom of `percent`; 100 and less show the most.
+    /// The tiles the map shows at a zoom of `percent`; 100 shows the live ones.
     #[must_use]
     pub fn at(percent: u16) -> Self {
         let odd = |half: u32| 2 * half + 1;
@@ -33,6 +36,15 @@ impl SceneSize {
         Self {
             columns: odd(rows * SCENE_COLUMNS / (2 * SCENE_ROWS)).min(Self::MAX.columns),
             rows,
+        }
+    }
+
+    /// As many of these as the server keeps current.
+    #[must_use]
+    pub fn live(self) -> Self {
+        Self {
+            columns: self.columns.min(Self::LIVE.columns),
+            rows: self.rows.min(Self::LIVE.rows),
         }
     }
 
@@ -56,9 +68,9 @@ impl SceneSize {
     }
 }
 
-/// Top-left session coordinate of the largest view centred on the own actor.
+/// Top-left session coordinate of the largest live view centred on the own actor.
 pub fn scene_origin(own: (i32, i32)) -> (i32, i32) {
-    SceneSize::MAX.origin(own)
+    SceneSize::LIVE.origin(own)
 }
 
 /// Visit map cells, a glyph per occupied tile, the player, then over-layer cells.
@@ -105,7 +117,7 @@ pub fn visit_scene_entities_scrolled<'a, E>(
     scroll: [f32; 2],
     mut emit: impl FnMut((i32, i32), Draw) -> Result<(), E>,
 ) -> Result<(), E> {
-    for (x, y) in scan_tiles(origin, SceneSize::MAX, scroll) {
+    for (x, y) in scan_tiles(origin, SceneSize::LIVE, scroll) {
         let tile = (x, y);
         let map =
             anchor.and_then(|anchor| tile_at(x.wrapping_add(anchor.0), y.wrapping_add(anchor.1)));

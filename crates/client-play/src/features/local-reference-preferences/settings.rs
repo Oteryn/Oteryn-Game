@@ -449,7 +449,8 @@ pub struct ReferencePreferences {
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     #[serde(default)]
     pub english: bool,
-    /// Requested world zoom percentage, fitted to the current viewport when projected.
+    /// Requested world zoom percentage: more than 100 shows fewer and larger tiles, less than 100
+    /// shows fog around the live ones.
     #[serde(default = "default_scale")]
     pub ui_scale: u16,
     #[serde(default = "default_panels")]
