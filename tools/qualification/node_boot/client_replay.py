@@ -29,10 +29,14 @@ SERVER_ROW = re.compile(
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
 P04_CAPTURE_FILE = re.compile(r"^SEAM_EVIDENCE P04_CAPTURE_FILE name=(p04-[\w.-]+) sha256=([0-9a-f]{64})$")
+# Every client crate, so that a replay is still found after it moves between them.
 PACKAGES = (
-    "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
-    "crates/client-domain", "tools/dev-client",
+    "apps/client", "crates/session", "tools/dev-client",
+    *sorted(path.parent.relative_to(ROOT).as_posix()
+            for path in ROOT.glob("crates/client-*/Cargo.toml")),
 )
+# A window crate is empty on Linux without this feature, its replays included.
+WINDOW_GATE = '#![cfg(any(windows, feature = "bevy-shell"))]'
 # The game server library holds the replays of its own observer rows. They run from
 # the staged library test binary, or from cargo when the run built nothing ahead.
 SERVER_PACKAGE = "oteryn-game-server"
@@ -238,13 +242,22 @@ def print_tail(output, lines=40):
         print(f"  replay| {line}")
 
 
+def package_features(package):
+    """The cargo arguments without which the package's library holds no test."""
+    for directory in PACKAGES:
+        if f"oteryn-{Path(directory).name}" == package:
+            gate = (ROOT / directory / "src/lib.rs").read_text().splitlines()
+            return ["--features", "bevy-shell"] if WINDOW_GATE in gate else []
+    return []
+
+
 def replay_command(package, test):
     """The replay's command and working directory."""
     library = os.environ.get("NODE_BOOT_LIBTEST")
     if package == SERVER_PACKAGE and library:
         return [library, test, "--nocapture"], ROOT / "apps/game-server"
     return [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-            "--lib", test, "--", "--nocapture"], ROOT
+            *package_features(package), "--lib", test, "--", "--nocapture"], ROOT
 
 
 def unreplayed_cause(scenario, server):

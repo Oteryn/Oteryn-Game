@@ -57,6 +57,7 @@ replay_suite() {
     replay_suite -p oteryn-client-domain || status=1
     replay_suite -p oteryn-client-ui || status=1
     replay_suite -p oteryn-client-play || status=1
+    replay_suite -p oteryn-client-character --features bevy-shell || status=1
     replay_suite -p oteryn-client || status=1
     replay_suite -p oteryn-session || status=1
     replay_suite -p oteryn-dev-client || status=1
