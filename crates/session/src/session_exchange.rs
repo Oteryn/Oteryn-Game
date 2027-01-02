@@ -268,6 +268,7 @@ impl<S: SessionStream> Session<S> {
         outcome: Result<T, SessionError>,
     ) -> Result<T, SessionError> {
         if let Err(error) = &outcome {
+            eprintln!("[DBG] poison {error:?} {}", std::backtrace::Backtrace::force_capture());
             self.poison_registered_exchange(error);
         }
         outcome

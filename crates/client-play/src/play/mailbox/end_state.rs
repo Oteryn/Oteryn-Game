@@ -40,6 +40,7 @@ impl Mailbox {
     }
 
     pub(super) fn claim_fault(&mut self, class: PublicClass, error: Option<&SessionError>) -> bool {
+        eprintln!("[DBG] fault {error:?} {}", std::backtrace::Backtrace::force_capture());
         let mut report = TerminalReport::new(if self.logout_owed() {
             PlayEnd::LogoutUnconfirmed
         } else {

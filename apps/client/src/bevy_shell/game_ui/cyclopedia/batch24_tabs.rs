@@ -252,6 +252,7 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
     let mut found = None;
     let sent = client.wait(&format!("the read of {tab:?}"), |_| {
         while let Ok(command) = outbox.poll_cyclopedia_command(&mut commands) {
+            eprintln!("[DBG] {tab:?} got {command:?}");
             if let PlayCommand::Feature(command) = command
                 && (command.capability, command.kind) == (capability, kind)
             {
@@ -271,6 +272,7 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
         false
     });
     client.commands = commands;
+    eprintln!("[DBG] {tab:?} ok={} waiting={}", sent.is_ok(), client.link()?.cyclopedia_request_waiting());
     sent?;
     let command = found.ok_or("no character read")?;
     assert_eq!(command.kind, kind, "{tab:?}");

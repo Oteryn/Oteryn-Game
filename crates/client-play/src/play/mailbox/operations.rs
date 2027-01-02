@@ -44,6 +44,7 @@ impl Outbox {
     }
 
     pub(in crate::play) fn end_with_error(&self, error: &oteryn_session::SessionError) {
+        eprintln!("[DBG] end {error:?}");
         if lock(&self.0).claim_fault(crate::play::public_class(error), Some(error)) {
             self.clear_end_panels();
         }
