@@ -43,22 +43,16 @@ impl Art {
 }
 
 /// The marks of NPCs, each in the upper left corner of a clear 32x32 cell: the speech bubbles of
-/// one that talks, trades, travels and serves in a house, and the two quest marks "!" and "?".
-pub fn npc_marks() -> [Option<Vec<u8>>; 6] {
+/// one that talks, trades, travels and serves in a house.
+pub fn npc_marks() -> [Option<Vec<u8>>; 4] {
     marks_of(&LocalArt::from_env())
 }
 pub const NPC_MARKS: Art = Art::new("images/creatures/hud/flags/npc-categories.png", 72, 18);
-pub const QUEST_MARKS: Art = Art::new("images/creatures/hud/flags/quests.png", 264, 11);
-pub fn marks_of(art: &LocalArt) -> [Option<Vec<u8>>; 6] {
-    [
-        (NPC_MARKS, [0, 0, 18, 18]),
-        (NPC_MARKS, [18, 0, 18, 18]),
-        (NPC_MARKS, [36, 0, 18, 18]),
-        (NPC_MARKS, [54, 0, 18, 18]),
-        (QUEST_MARKS, [18 * 11, 0, 11, 11]),
-        (QUEST_MARKS, [19 * 11, 0, 11, 11]),
-    ]
-    .map(|(strip, part)| art.sheet([32; 2], &[(strip, part, [0; 2])])?.data)
+pub fn marks_of(art: &LocalArt) -> [Option<Vec<u8>>; 4] {
+    [0, 18, 36, 54].map(|left| {
+        art.sheet([32; 2], &[(NPC_MARKS, [left, 0, 18, 18], [0; 2])])?
+            .data
+    })
 }
 
 /// A picture that the client uses. Its handle stays the same when its content changes, so every

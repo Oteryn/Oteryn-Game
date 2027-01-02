@@ -168,9 +168,9 @@ mod audit_c10_tests;
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
 
-/// The player's own pictures over NPCs, 32x32 cells: an NPC that talks, trades, travels and serves in
-/// a house, a quest to take and a quest to hand in.
-pub type NpcMarks = [Option<Vec<u8>>; 6];
+/// The player's own pictures over NPCs, 32x32 cells: the speech bubbles of one that talks, trades,
+/// travels and serves in a house.
+pub type NpcMarks = [Option<Vec<u8>>; 4];
 static NPC_MARKS: std::sync::OnceLock<fn() -> NpcMarks> = std::sync::OnceLock::new();
 
 /// Called before the first map is drawn.

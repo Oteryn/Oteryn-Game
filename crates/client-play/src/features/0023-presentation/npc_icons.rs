@@ -1,4 +1,4 @@
-//! The small pictures over an NPC: one for each of its services, and the mark of its quest.
+//! The speech bubbles over an NPC: one for its quest, and one for each of its services.
 use crate::scene::paint_picture;
 use oteryn_renderer::{AtlasImage, BatchError, QuadInstance, SpriteBatch};
 use oteryn_session::NpcServiceIcon;
@@ -12,10 +12,19 @@ impl Services {
     pub(super) const TRAVEL: Self = Self(2);
     pub(super) const BANK: Self = Self(4);
     pub(super) const HIRELING: Self = Self(8);
+    /// Passage by ship or over water, apart from every other way to travel.
+    pub(super) const SHIP: Self = Self(16);
     /// Every service, in the order of the row.
-    const ALL: [Self; 4] = [Self::TRADE, Self::TRAVEL, Self::BANK, Self::HIRELING];
+    const ALL: [Self; 5] = [
+        Self::TRADE,
+        Self::TRAVEL,
+        Self::SHIP,
+        Self::BANK,
+        Self::HIRELING,
+    ];
 
     /// What the server names today: no service, or a single one.
+    // PARTIAL: it does not tell a ship from other travel, and does not name banks.
     pub(super) fn of(service: Option<NpcServiceIcon>) -> Self {
         match service {
             None => Self(0),
@@ -47,190 +56,183 @@ pub(super) enum QuestMark {
     HandIn,
 }
 
-const SERVICE_PX: usize = 16;
-const QUEST_PX: [usize; 2] = [13, 22];
-type ServicePicture = [&'static [u8; SERVICE_PX]; SERVICE_PX];
-type QuestPicture = [&'static [u8; QUEST_PX[0]]; QUEST_PX[1]];
+/// The side of a speech bubble, and the size and place of the picture in it.
+const BUBBLE_PX: usize = 18;
+const PICTURE_PX: [usize; 2] = [12, 11];
+const PICTURE_AT: [usize; 2] = [3, 2];
+type Picture = [&'static [u8; PICTURE_PX[0]]; PICTURE_PX[1]];
 
-/// The row of services from the upper left corner of the bar, where the speech bubble is, and the
-/// way from one to the next, in interface pixels.
-const SERVICES_AT: [f32; 2] = [27., 5.];
-const SERVICE_STEP: f32 = 19.;
-/// The quest mark is over the middle of the bar, above the line of the name.
-const QUEST_AT: [f32; 2] = [9., -36.];
-/// At the upper edge of the map the quest mark has no room there, and is left of the bar.
-const QUEST_BESIDE: [f32; 2] = [-15., 5.];
+/// The row of bubbles from the upper left corner of the bar, and the way from one to the next, in
+/// interface pixels.
+const ROW_AT: [f32; 2] = [27., 5.];
+const ROW_STEP: f32 = 19.;
 
-/// A purse with a coin on it.
-const TRADE: ServicePicture = [
-    b"....kkk.kkk.....",
-    b"...kttnktnbk....",
-    b"...kntttnnbk....",
-    b"....kntnnbk.....",
-    b"....krrrrdk.....",
-    b"...kkttnnbkk....",
-    b"..kttttnnnnbk...",
-    b".kttttkkkknnbk..",
-    b".ktttkhhyykbbk..",
-    b"kttnkhyaayakbbk.",
-    b"kttnkhyayyakbbk.",
-    b"ktnnkyyaayakbbk.",
-    b"kntnnkyyaaknbbk.",
-    b".knnnnkkkknbbk..",
-    b"..kkbbbbbbbkk...",
-    b"....kkkkkkk.....",
+/// The empty speech bubble.
+const BUBBLE: [&[u8; BUBBLE_PX]; BUBBLE_PX] = [
+    b"....kkkkkkkkkk....",
+    b"..kkgwwwwwwwwgkk..",
+    b".kgwwwwwwwwwwwwgk.",
+    b".kwwwwwwwwwwwwwwk.",
+    b"kgwwwwwwwwwwwwwwgk",
+    b"kwwwwwwwwwwwwwwwwk",
+    b"kwwwwwwwwwwwwwwwwk",
+    b"kwwwwwwwwwwwwwwwwk",
+    b"kwwwwwwwwwwwwwwwwk",
+    b"kgwwwwwwwwwwwwwwgk",
+    b".kwwwwwwwwwwwwwwk.",
+    b".kgwwwwwwwwwwwwgk.",
+    b".kwwwwwwwwwwwwgk..",
+    b".kwwwgwwwwwwgkk...",
+    b".kwwgkkkkkkkk.....",
+    b"kgwkk.............",
+    b"kwk...............",
+    b"kk................",
 ];
-/// A boat under sail.
-const TRAVEL: ServicePicture = [
-    b".......kk.......",
-    b"......kbkk......",
-    b".....kkbkwkk....",
-    b"....kwkbkwwwk...",
-    b"...kwwkbkwwwwk..",
-    b"..kwwwkbkwwwlk..",
-    b"..kwwlkbkwwllk..",
-    b".kwwllkbkllkk...",
-    b".kkkkkkbkkk.....",
-    b"kkkkkkkbkkkkkkkk",
-    b"knttttttttttttnk",
-    b".knnnnnnnnnnnbk.",
-    b"..kbbbbbbbbbbk..",
-    b"kcckkkkkkkkkkcck",
-    b".kkccuccuccucckk",
-    b"...kkkkkkkkkkk..",
+/// A purse with a coin on it.
+const TRADE: Picture = [
+    b"...kkkkkk...",
+    b"...kbnnbk...",
+    b"....krrk....",
+    b"...kbnnbk...",
+    b"..kbnnnnbk..",
+    b".kbnkyykbbk.",
+    b".kbnyhayabk.",
+    b".kbnyaayabk.",
+    b".kbbkyykbbk.",
+    b"..kbbbbbbk..",
+    b"...kkkkkk...",
+];
+/// A compass rose.
+const TRAVEL: Picture = [
+    b".....kk.....",
+    b"....krrk....",
+    b"....krdk....",
+    b"...kkrdkk...",
+    b".kktthwnnkk.",
+    b"ktttthwnnnnk",
+    b".kktttnnnkk.",
+    b"...kktnkk...",
+    b"....ktnk....",
+    b"....ktnk....",
+    b".....kk.....",
+];
+/// An anchor.
+const SHIP: Picture = [
+    b"....kkkk....",
+    b"....kulk....",
+    b"....kkkk....",
+    b"..kkkulkkk..",
+    b"..kuuuluuk..",
+    b"..kkkulkkk..",
+    b".k..kulk..k.",
+    b"kukkkulkkkuk",
+    b"kluukuukuuuk",
+    b".kkuuuuuukk.",
+    b"...kkkkkk...",
 ];
 /// Three bars of gold.
-const BANK: ServicePicture = [
-    b"................",
-    b"................",
-    b"....kkkkkkkk....",
-    b"....khhhhhhk....",
-    b"...khhyyyyyak...",
-    b"...kyyyyyyaak...",
-    b"..kyyyyyyyyaak..",
-    b"..kaaaaaaaaaak..",
-    b".kkkkkkkkkkkkkk.",
-    b".khhhhhkkhhhhhk.",
-    b".khyyyakkhyyyak.",
-    b"khyyyyakkhyyyyak",
-    b"kyyyyyaakyyyyyak",
-    b"kyyyyaaakyyyyaak",
-    b"kaaaaaaakaaaaaak",
-    b"kkkkkkkkkkkkkkkk",
+const BANK: Picture = [
+    b"............",
+    b"....kkkk....",
+    b"...khyyak...",
+    b"..khyyyyak..",
+    b"..kkkkkkkk..",
+    b".kkkkkkkkkk.",
+    b"khyakkkhyaak",
+    b"khyyakkhyyak",
+    b"kyyyakkyyyak",
+    b"kkkkkkkkkkkk",
+    b"............",
 ];
-/// The magic lamp of a hireling.
-const HIRELING: ServicePicture = [
-    b"............kkk.",
-    b".....kk....kcck.",
-    b"....kppk...kcck.",
-    b"....kppk..kcck..",
-    b"...kkkkkk.kck...",
-    b"..khhyyyak.kk...",
-    b"kkkkkkkkkkkkkkk.",
-    b"kyykhhyyyyyyyyyk",
-    b"kykhhyyyyyyyyak.",
-    b"kykhyyyyyyyaak..",
-    b"kyykyyyyyyaak...",
-    b".kkkkyyyaakk....",
-    b"....kkyakk......",
-    b"....kkyakk......",
-    b"...khyyyyak.....",
-    b"...kkkkkkkk.....",
+/// A house with a light in its door.
+const HIRELING: Picture = [
+    b".....kk.....",
+    b"....krrk....",
+    b"...krrddk...",
+    b"..krrttddk..",
+    b".krrttttddk.",
+    b".kkttttttkk.",
+    b"..kttaattk..",
+    b"..ktayyatk..",
+    b"..ktayyatk..",
+    b"..kkkkkkkk..",
+    b"............",
 ];
-const OFFER: QuestPicture = [
-    b"...kkkkkkk...",
-    b"..khhhyyyak..",
-    b".khhhyyyyyak.",
-    b".khhyyyyyyak.",
-    b".khhyyyyyyak.",
-    b".khhyyyyyyak.",
-    b".khhyyyyyyak.",
-    b"..khyyyyyak..",
-    b"..khyyyyyak..",
-    b"..khyyyyyak..",
-    b"...khyyyak...",
-    b"...khyyyak...",
-    b"...khyyyak...",
-    b"....kyyak....",
-    b"....kkkkk....",
-    b"....kkkkk....",
-    b"...khhyyak...",
-    b"..khhyyyyak..",
-    b"..khyyyyyak..",
-    b"..kyyyyyaak..",
-    b"...kyyaaak...",
-    b"....kkkkk....",
+/// An exclamation mark.
+const OFFER: Picture = [
+    b"....kkkk....",
+    b"...khyyak...",
+    b"...khyyak...",
+    b"...khyyak...",
+    b"...khyyak...",
+    b"....kyak....",
+    b"....kyak....",
+    b".....kk.....",
+    b"....kyak....",
+    b"....kyak....",
+    b".....kk.....",
 ];
-const HAND_IN: QuestPicture = [
-    b"...kkkkkkk...",
-    b"..khhhhyyyk..",
-    b".khhhyyyyyyk.",
-    b"khhhyyyyyyyak",
-    b"khhyyykyyyyak",
-    b"khyyyk.kyyyak",
-    b"khyyak.kyyyak",
-    b"kyyaak.kyyyak",
-    b".kkkk.kyyyyak",
-    b".....kyyyyak.",
-    b"....kyyyyak..",
-    b"...khyyyak...",
-    b"...khyyak....",
-    b"...khyyak....",
-    b"...kyyaak....",
-    b"...kkkkkk....",
-    b"...khhyak....",
-    b"..khhyyyak...",
-    b"..khyyyyak...",
-    b"..kyyyyaak...",
-    b"...kyaaak....",
-    b"....kkkk.....",
+/// A question mark.
+const HAND_IN: Picture = [
+    b"...kkkkkk...",
+    b"..khyyyyak..",
+    b"..kyakkyak..",
+    b"..kkk.kyak..",
+    b".....kyak...",
+    b"....kyak....",
+    b"....kyak....",
+    b".....kk.....",
+    b"....kyak....",
+    b"....kyak....",
+    b".....kk.....",
 ];
 
 /// The colour of a picture's letter in palette levels.
 fn levels(texel: u8) -> Option<[u8; 3]> {
     Some(match texel {
-        b'k' => [0; 3],
-        b'w' => [5; 3],
-        b'l' => [3, 4, 4],
-        b'h' => [5, 5, 3],
-        b'y' => [5, 4, 0],
         b'a' => [4, 2, 0],
-        b't' => [4, 3, 2],
-        b'n' => [3, 2, 1],
         b'b' => [2, 1, 0],
-        b'r' => [5, 1, 0],
         b'd' => [3, 0, 0],
-        b'c' => [2, 4, 5],
-        b'u' => [1, 2, 4],
-        b'p' => [4, 1, 5],
+        b'g' => [4; 3],
+        b'h' => [5, 5, 3],
+        b'k' => [0; 3],
+        b'l' => [4, 4, 5],
+        b'n' => [3, 2, 1],
+        b'r' => [5, 1, 0],
+        b't' => [4, 3, 2],
+        b'u' => [2, 2, 3],
+        b'w' => [5; 3],
+        b'y' => [5, 4, 0],
         _ => return None,
     })
 }
 
-const fn service_picture(service: Services) -> &'static ServicePicture {
+/// The picture of a service, and where the player's own pictures have a bubble for it.
+const fn service_picture(service: Services) -> (&'static Picture, Option<usize>) {
     match service {
-        Services::TRADE => &TRADE,
-        Services::TRAVEL => &TRAVEL,
-        Services::BANK => &BANK,
-        _ => &HIRELING,
+        Services::TRADE => (&TRADE, Some(1)),
+        Services::TRAVEL => (&TRAVEL, Some(2)),
+        Services::SHIP => (&SHIP, None),
+        Services::BANK => (&BANK, None),
+        _ => (&HIRELING, Some(3)),
     }
 }
 
-/// Where the player's own pictures have a service: a speech bubble for it, and none for a bank.
-const fn own_service(service: Services) -> Option<usize> {
-    match service {
-        Services::TRADE => Some(1),
-        Services::TRAVEL => Some(2),
-        Services::HIRELING => Some(3),
-        _ => None,
-    }
-}
-
-const fn own_quest(quest: QuestMark) -> usize {
+const fn quest_picture(quest: QuestMark) -> &'static Picture {
     match quest {
-        QuestMark::Offer => 4,
-        QuestMark::HandIn => 5,
+        QuestMark::Offer => &OFFER,
+        QuestMark::HandIn => &HAND_IN,
     }
+}
+
+/// The letter of a bubble with a picture in it.
+fn letter(picture: &Picture, x: usize, y: usize) -> u8 {
+    let inside = x
+        .checked_sub(PICTURE_AT[0])
+        .zip(y.checked_sub(PICTURE_AT[1]))
+        .and_then(|(x, y)| picture.get(y)?.get(x).copied())
+        .filter(|texel| *texel != b'.');
+    inside.unwrap_or(BUBBLE[y][x])
 }
 
 /// Draws the 32x32 cell of one of the player's own pictures; `false` without a usable one.
@@ -239,7 +241,7 @@ pub(super) fn own_picture(
     atlas: &AtlasImage,
     cell: Option<u16>,
     position: [f32; 2],
-    side: f32,
+    scale: f32,
 ) -> Result<bool, BatchError> {
     let Some(cell) = cell.filter(|cell| u32::from(*cell) < atlas.cell_count()) else {
         return Ok(false);
@@ -247,80 +249,62 @@ pub(super) fn own_picture(
     if batch.len() < oteryn_renderer::MAX_BATCH_QUADS {
         batch.push_quad(QuadInstance {
             position,
-            size: [side; 2],
+            size: [32. * scale; 2],
             uv: atlas.uv_rect(cell)?,
         })?;
     }
     Ok(true)
 }
 
-const fn quest_picture(quest: QuestMark) -> &'static QuestPicture {
-    match quest {
-        QuestMark::Offer => &OFFER,
-        QuestMark::HandIn => &HAND_IN,
-    }
-}
-
-/// Draws the services in one row right of the bar, and the quest mark above the name. `own` holds
-/// the cells of the player's own pictures, which are drawn in place of the built-in ones.
+/// Draws the bubbles in one row right of the bar, the one of the quest first. `own` holds the
+/// cells of the player's own pictures, which are drawn in place of the built-in ones.
 pub(super) fn draw(
     batch: &mut SpriteBatch,
     atlas: &AtlasImage,
     services: Services,
     quest: Option<QuestMark>,
-    own: &[Option<u16>; 6],
+    own: &[Option<u16>; 4],
     bar: [f32; 2],
     scale: f32,
 ) -> Result<(), BatchError> {
-    let at = |[left, top]: [f32; 2]| [bar[0] + left * scale, bar[1] + top * scale];
-    for (index, service) in services.each().enumerate() {
-        let rows = service_picture(service);
-        let place = at([SERVICES_AT[0] + SERVICE_STEP * index as f32, SERVICES_AT[1]]);
-        let cell = own_service(service).and_then(|index| own[index]);
-        if own_picture(batch, atlas, cell, place, 32. * scale)? {
-            continue;
+    let bubbles = quest
+        .map(|quest| (quest_picture(quest), None))
+        .into_iter()
+        .chain(services.each().map(service_picture));
+    for (index, (picture, own_index)) in bubbles.enumerate() {
+        let left = ROW_AT[0] + ROW_STEP * index as f32;
+        let place = [bar[0] + left * scale, bar[1] + ROW_AT[1] * scale];
+        let cell = own_index.and_then(|index| own[index]);
+        if !own_picture(batch, atlas, cell, place, scale)? {
+            let texel = |x: usize, y: usize| levels(letter(picture, x, y));
+            paint_picture(batch, atlas, [BUBBLE_PX; 2], texel, place, scale)?;
         }
-        let texel = |x: usize, y: usize| levels(rows[y][x]);
-        paint_picture(batch, atlas, [SERVICE_PX; 2], texel, place, scale)?;
-    }
-    if let Some(quest) = quest {
-        let rows = quest_picture(quest);
-        let above = at(QUEST_AT);
-        let place = if above[1] < 0. {
-            at(QUEST_BESIDE)
-        } else {
-            above
-        };
-        // The player's own quest marks are eleven pixels large, and are drawn twice as large.
-        if own_picture(batch, atlas, own[own_quest(quest)], place, 64. * scale)? {
-            return Ok(());
-        }
-        let texel = |x: usize, y: usize| levels(rows[y][x]);
-        paint_picture(batch, atlas, QUEST_PX, texel, place, scale)?;
     }
     Ok(())
 }
 
-/// Which pixels each drawn picture covers, whatever their colour.
+/// Which pixels the picture in each drawn bubble covers, whatever their colour.
 #[cfg(any(test, feature = "test-support"))]
 pub(super) fn shapes(services: Services, quest: Option<QuestMark>) -> Vec<Vec<bool>> {
-    fn covered<const W: usize>(rows: &[&[u8; W]]) -> Vec<bool> {
-        rows.iter()
-            .flat_map(|row| row.iter().map(|texel| levels(*texel).is_some()))
-            .collect()
-    }
-    services
-        .each()
-        .map(|service| covered(service_picture(service)))
-        .chain(quest.map(|quest| covered(quest_picture(quest))))
+    quest
+        .map(quest_picture)
+        .into_iter()
+        .chain(services.each().map(|service| service_picture(service).0))
+        .map(|picture| {
+            picture
+                .iter()
+                .flat_map(|row| row.iter().map(|texel| *texel != b'.'))
+                .collect()
+        })
         .collect()
 }
 
 #[cfg(any(test, feature = "test-support"))]
 mod tests {
     use super::*;
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    const EVERY: Services = Services(15);
+    const EVERY: Services = Services(31);
     const BAR: [f32; 2] = [100., 60.];
 
     /// The left, upper, right and lower edge of what is drawn, after checking that no two parts
@@ -328,12 +312,11 @@ mod tests {
     fn bounds(
         services: Services,
         quest: Option<QuestMark>,
-        bar: [f32; 2],
         scale: f32,
     ) -> Result<[f32; 4], Box<dyn std::error::Error>> {
         let world = crate::map::World::builtin()?;
         let mut batch = SpriteBatch::new();
-        draw(&mut batch, world.atlas(), services, quest, &[None; 6], bar, scale)?;
+        draw(&mut batch, world.atlas(), services, quest, &[None; 4], BAR, scale)?;
         let edges: Vec<[f32; 4]> = batch
             .instances()
             .iter()
@@ -369,87 +352,79 @@ mod tests {
     fn every_icon_has_a_shape_of_its_own_and_only_known_colours() {
         let mut shapes = shapes(EVERY, Some(QuestMark::Offer));
         shapes.extend(super::shapes(Services(0), Some(QuestMark::HandIn)));
-        assert_eq!(shapes.len(), 6);
+        assert_eq!(shapes.len(), 7);
         for (index, shape) in shapes.iter().enumerate() {
             assert!(!shapes[..index].contains(shape), "{index}");
         }
         for texel in Services::ALL
             .into_iter()
-            .flat_map(|service| service_picture(service).iter().flat_map(|row| row.iter()))
-            .chain([OFFER, HAND_IN].iter().flatten().flat_map(|row| row.iter()))
+            .map(|service| service_picture(service).0)
+            .chain([&OFFER, &HAND_IN])
+            .flat_map(|picture| picture.iter().flat_map(|row| row.iter()))
+            .chain(BUBBLE.iter().flat_map(|row| row.iter()))
         {
             assert!(*texel == b'.' || levels(*texel).is_some(), "{texel}");
         }
     }
 
     #[test]
-    fn several_services_stand_in_one_row_clear_of_the_bar_and_the_name()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn several_bubbles_stand_in_one_row_clear_of_the_bar_and_the_name() -> TestResult {
         for scale in [1., 2.] {
-            let mut left = f32::MIN;
-            // One more service each time: the row grows to the right only.
-            for services in [Services(1), Services(3), Services(7), EVERY] {
-                let edges = bounds(services, None, BAR, scale)?;
-                assert!(edges[2] > left);
-                left = edges[2];
+            let mut right = f32::MIN;
+            // One more bubble each time: the row grows to the right only.
+            let rows = [
+                (Services(1), None),
+                (Services(3), None),
+                (Services(7), None),
+                (Services(15), None),
+                (EVERY, None),
+                (EVERY, Some(QuestMark::Offer)),
+            ];
+            for (services, quest) in rows {
+                let edges = bounds(services, quest, scale)?;
+                assert!(edges[2] > right);
+                right = edges[2];
+                assert_eq!(edges[0], BAR[0] + ROW_AT[0] * scale);
                 // The bar is four pixels high and the name is above it.
                 assert!(edges[1] >= BAR[1] + 4. * scale);
-                assert!(edges[3] <= BAR[1] + (SERVICES_AT[1] + SERVICE_PX as f32) * scale);
+                assert_eq!(edges[3], BAR[1] + (ROW_AT[1] + BUBBLE_PX as f32) * scale);
             }
-        }
-        // Without the services before it, a service takes the first place.
-        assert!(bounds(Services::HIRELING, None, BAR, 1.)?[2] <= BAR[0] + 27. + 16.);
-        Ok(())
-    }
-
-    #[test]
-    fn the_quest_mark_is_larger_and_above_the_services_and_the_name()
-    -> Result<(), Box<dyn std::error::Error>> {
-        for quest in [QuestMark::Offer, QuestMark::HandIn] {
-            for scale in [1., 1.5] {
-                let row = bounds(EVERY, None, BAR, scale)?;
-                let mark = bounds(Services(0), Some(quest), BAR, scale)?;
-                assert!(mark[3] - mark[1] > row[3] - row[1]);
-                // A line of the name is twelve pixels high.
-                assert!(mark[3] <= BAR[1] - 12. * scale);
-                assert!(mark[1] >= 0.);
-                bounds(EVERY, Some(quest), BAR, scale)?;
-            }
-            // Under the upper edge of the map the name is at the edge, and the bar below it.
-            let bar = [BAR[0], 12.];
-            let mark = bounds(Services(0), Some(quest), bar, 1.)?;
-            assert!(mark[1] >= bar[1] + 4. && mark[2] <= bar[0]);
-            bounds(EVERY, Some(quest), bar, 1.)?;
         }
         Ok(())
     }
 
     #[test]
-    fn the_players_own_pictures_take_the_places_of_the_built_in_ones()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn the_players_own_bubbles_take_the_places_of_the_built_in_ones() -> TestResult {
         let world = crate::map::World::builtin()?;
         let atlas = world.atlas();
-        let own = [0, 1, 2, 3, 4, 5].map(Some);
+        let own = [0, 1, 2, 3].map(Some);
         let services = Services(Services::TRADE.0 | Services::TRAVEL.0 | Services::HIRELING.0);
         let mut batch = SpriteBatch::new();
-        draw(&mut batch, atlas, services, Some(QuestMark::HandIn), &own, BAR, 1.)?;
-        let drawn: Vec<_> = batch.instances().iter().map(|quad| (quad.position, quad.uv)).collect();
-        let left = BAR[0] + SERVICES_AT[0];
-        let top = BAR[1] + SERVICES_AT[1];
-        let expected = [
-            ([left, top], 1),
-            ([left + SERVICE_STEP, top], 2),
-            ([left + 2. * SERVICE_STEP, top], 3),
-            ([BAR[0] + QUEST_AT[0], BAR[1] + QUEST_AT[1]], 5),
-        ];
-        assert_eq!(drawn.len(), expected.len());
-        for (drawn, (place, cell)) in drawn.into_iter().zip(expected) {
-            assert_eq!(drawn, (place, atlas.uv_rect(cell)?));
+        draw(&mut batch, atlas, services, None, &own, BAR, 1.)?;
+        let drawn: Vec<_> = batch
+            .instances()
+            .iter()
+            .map(|quad| (quad.position, quad.uv))
+            .collect();
+        let mut expected = Vec::new();
+        for (index, cell) in [1, 2, 3].into_iter().enumerate() {
+            let left = BAR[0] + ROW_AT[0] + ROW_STEP * index as f32;
+            expected.push(([left, BAR[1] + ROW_AT[1]], atlas.uv_rect(cell)?));
         }
-        // A bank has no picture of the player's own.
-        let mut bank = SpriteBatch::new();
-        draw(&mut bank, atlas, Services::BANK, None, &own, BAR, 1.)?;
-        assert!(bank.len() > 1);
+        assert_eq!(drawn, expected);
+        // The player's own pictures have no ship, bank or quest: the built-in ones stay.
+        for (services, quest) in [
+            (Services::SHIP, None),
+            (Services::BANK, None),
+            (Services(0), Some(QuestMark::Offer)),
+            (Services(0), Some(QuestMark::HandIn)),
+        ] {
+            let [mut with, mut without] = [SpriteBatch::new(), SpriteBatch::new()];
+            draw(&mut with, atlas, services, quest, &own, BAR, 1.)?;
+            draw(&mut without, atlas, services, quest, &[None; 4], BAR, 1.)?;
+            assert!(with.len() > 1);
+            assert_eq!(with.instances(), without.instances());
+        }
         Ok(())
     }
 }

@@ -54,7 +54,7 @@ pub(super) struct Options {
     age: std::time::Duration,
     icon_cells: Option<HudIconCells>,
     /// The player's own pictures of the NPC marks.
-    pub(super) npc_cells: [Option<u16>; 6],
+    pub(super) npc_cells: [Option<u16>; 4],
     /// How far each actor still is from the tile it stepped on.
     pub(super) offsets: std::collections::BTreeMap<EntityRef, [f32; 2]>,
     /// The upper left corner of the bar of each actor, and of the last bar of the player.
@@ -75,7 +75,7 @@ impl Options {
             other_health: preferences.other_hud_enabled && preferences.hud_other_health,
             age,
             icon_cells,
-            npc_cells: [None; 6],
+            npc_cells: [None; 4],
             offsets: std::collections::BTreeMap::new(),
             bars: std::collections::BTreeMap::new(),
             own_bar: [0.; 2],
@@ -116,7 +116,7 @@ fn npc_mark(
     [x, y]: [f32; 2],
     scale: f32,
 ) -> Result<(), BatchError> {
-    if npc_icons::own_picture(batch, atlas, cell, [x, y], 32.0 * scale)? {
+    if npc_icons::own_picture(batch, atlas, cell, [x, y], scale)? {
         return Ok(());
     }
     let dot = 2.0 * scale;
@@ -369,7 +369,7 @@ mod health_tests {
                 Ok::<_, BatchError>(batch)
             };
             let mut expected = SpriteBatch::new();
-            npc_icons::draw(&mut expected, world.atlas(), Services::of(Some(service)), None, &[None; 6], [100.0, 60.0], 1.)?;
+            npc_icons::draw(&mut expected, world.atlas(), Services::of(Some(service)), None, &[None; 4], [100.0, 60.0], 1.)?;
             assert!(!expected.is_empty());
             assert_eq!(drawn(&preferences)?.instances(), expected.instances(), "{service:?}");
             assert!(drawn(&hidden)?.is_empty());

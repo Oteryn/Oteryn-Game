@@ -127,7 +127,7 @@ impl Scene {
     }
 
     /// The atlas cells of the marks of NPCs that the player has pictures of.
-    pub(crate) fn npc_cells(&self) -> [Option<u16>; 6] {
+    pub(crate) fn npc_cells(&self) -> [Option<u16>; 4] {
         self.cache.npc_cells()
     }
 

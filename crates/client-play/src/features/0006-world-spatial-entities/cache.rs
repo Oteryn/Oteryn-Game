@@ -29,7 +29,7 @@ pub(super) struct PresentationCache {
     icon_cells: Option<HudIconCells>,
     /// The marks of NPCs from the player's own pictures, and their atlas cells.
     pub(super) npc_marks: crate::play::NpcMarks,
-    npc_cells: [Option<u16>; 6],
+    npc_cells: [Option<u16>; 4],
     attempted: bool,
     store: Option<CellStore>,
     /// The atlas the store began with, if it was not the builtin one.
@@ -86,7 +86,7 @@ impl PresentationCache {
             self.visuals.clear();
             self.item_looks.clear();
             self.icon_cells = None;
-            self.npc_cells = [None; 6];
+            self.npc_cells = [None; 4];
             #[cfg(bevy_shell)]
             {
                 self.items.clear();

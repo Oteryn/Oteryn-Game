@@ -98,7 +98,7 @@ fn the_players_own_npc_marks_get_cells_of_the_atlas() -> Result<(), Box<dyn std:
             Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
         // The first and the last mark, to see that each has a cell of its own.
         scene.cache.npc_marks[0].clone_from(&mark);
-        scene.cache.npc_marks[5] = mark.as_ref().map(|_| [1, 2, 3, 255].repeat(32 * 32));
+        scene.cache.npc_marks[3] = mark.as_ref().map(|_| [1, 2, 3, 255].repeat(32 * 32));
         scene.set_presentations_from(&[creature("Rat")?], 0, None)?;
         let drawn = scene.npc_cells().map(|cell| {
             cell.map(|cell| {
@@ -114,7 +114,7 @@ fn the_players_own_npc_marks_get_cells_of_the_atlas() -> Result<(), Box<dyn std:
         for (index, drawn) in drawn.into_iter().enumerate() {
             let expected = match (index, &mark) {
                 (0, Some(_)) => Some(vec![7, 8, 9, 255]),
-                (5, Some(_)) => Some(vec![1, 2, 3, 255]),
+                (3, Some(_)) => Some(vec![1, 2, 3, 255]),
                 _ => None,
             };
             assert_eq!(drawn?, expected, "{index}");
