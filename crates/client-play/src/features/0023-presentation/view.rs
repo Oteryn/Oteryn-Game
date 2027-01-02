@@ -236,6 +236,16 @@ fn draw_tutorial(
     Ok(())
 }
 
+pub fn emblem_rgb(emblem: u8) -> [u8; 3] {
+    match emblem {
+        1 => [0, 5, 0],
+        2 => [5, 0, 0],
+        3 => [0, 2, 5],
+        4 => [5, 5, 2],
+        _ => [5, 5, 5],
+    }
+}
+
 // Observer-relative values follow party_skull::PartyIcon's wire contract.
 pub fn party_icon_rgb(value: u8, skull: bool) -> [u8; 3] {
     if skull {

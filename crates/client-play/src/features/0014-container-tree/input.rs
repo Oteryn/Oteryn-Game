@@ -15,7 +15,7 @@ pub(crate) fn ground_handle(item: GroundItem) -> Option<ItemHandle> {
     }
 }
 impl PlayView {
-    pub(crate) fn selected_ground_container(&self) -> Option<ItemHandle> {
+    pub fn selected_ground_container(&self) -> Option<ItemHandle> {
         self.scene()
             .target()
             .and_then(|t| t.item)

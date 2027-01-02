@@ -103,13 +103,7 @@ pub(super) fn draw_emblem(
         }
         return Ok(());
     }
-    let color = match emblem {
-        1 => [0, 5, 0],
-        2 => [5, 0, 0],
-        3 => [0, 2, 5],
-        4 => [5, 5, 2],
-        _ => [5, 5, 5],
-    };
+    let color = super::emblem_rgb(emblem);
     for (row, bits) in MEMBER.into_iter().enumerate() {
         for column in 0..8 {
             if bits & (128 >> column) != 0 {
