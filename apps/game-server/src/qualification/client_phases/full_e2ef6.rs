@@ -1768,7 +1768,10 @@ fn blessing_frame(payload: &[u8]) -> TestResult<Vec<String>> {
     for _ in 0..count {
         keys.push(read_text(payload, &mut cursor)?);
     }
-    if payload.len() != cursor + 3 || keys.iter().collect::<BTreeSet<_>>().len() != keys.len() {
+    // Three counters, and for the own character the purchased furniture as a u32.
+    if !matches!(payload.len().checked_sub(cursor), Some(3 | 7))
+        || keys.iter().collect::<BTreeSet<_>>().len() != keys.len()
+    {
         return Err("malformed or duplicate StoreSummary blessings".into());
     }
     keys.sort();
