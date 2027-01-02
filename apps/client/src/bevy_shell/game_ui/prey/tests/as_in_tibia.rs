@@ -12,18 +12,18 @@ fn hover(app: &mut App, name: &str) -> Result<String, Box<dyn std::error::Error>
 
 /// The server answers how much gold the character has.
 fn count(app: &mut App, carried_gold: u64, bank_gold: u64) {
-    app.world()
-        .non_send::<Outbox>()
-        .market_funds_result(&GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status: CommandStatus::Accepted,
-            payload: resources::encode_reply(&resources::ResourceBalances {
-                bank_gold,
-                carried_gold,
-                ..default()
-            }),
-        });
+    let outbox = app.world().non_send::<Outbox>();
+    outbox.bevy_market_funds_asked();
+    outbox.market_funds_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: resources::encode_reply(&resources::ResourceBalances {
+            bank_gold,
+            carried_gold,
+            ..default()
+        }),
+    });
     app.update();
 }
 

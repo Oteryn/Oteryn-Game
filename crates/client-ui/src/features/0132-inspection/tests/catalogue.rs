@@ -276,7 +276,15 @@ fn alphabetical_page_continues_across_decreasing_references()
     accept(&mut panel, 7, vec![item(1, "Axe")])?;
     assert_eq!(panel.feedback, "Invalid catalogue page order");
     accept(&mut panel, 7, vec![item(1, "Sword")])?;
-    assert_eq!(panel.catalogue_definition, "1");
+    // The later page joins the list, and the chosen item stays chosen.
+    assert_eq!(
+        panel
+            .ordered_items()
+            .map(|row| row.definition_ref)
+            .collect::<Vec<_>>(),
+        [11, 7, 1]
+    );
+    assert_eq!(panel.catalogue_definition, "7");
     Ok(())
 }
 

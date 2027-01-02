@@ -55,7 +55,7 @@
  "This item cannot be stowed here.": "Det här föremålet kan inte läggas undan här.",
  "You need a backpack to retrieve items.": "Du behöver en ryggsäck för att hämta föremål.",
  "You need a premium account to stow items.": "Du behöver ett premiumkonto för att lägga undan föremål.",
- "You can only withdraw up to 20 stacks at a time from the stash.": "Du kan ta ut högst 20 högar åt gången ur förrådet.",
+ "You can only withdraw up to 500 stacks at a time from the stash.": "Du kan ta ut högst 500 högar åt gången ur förrådet.",
  "You do not have enough items in your stash.": "Du har inte tillräckligt med föremål i förrådet.",
  "Your stash has changed. Please open it again.": "Ditt förråd har ändrats. Öppna det igen.",
  "Stowed 1 object.": "1 föremål lades undan.",

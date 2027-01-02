@@ -5,7 +5,7 @@ use super::*;
 fn blade(id: u32, held: &str) -> wire::InspectedItem {
     item(
         id,
-        &format!("Blade {id}"),
+        &format!("Blade {id:04}"),
         &[("Category", "Swords"), ("Body Position", held)],
     )
 }
@@ -24,7 +24,7 @@ fn a_search_ends_the_filters_of_the_category() -> TestResult {
         class(&mut client, "Class 1")?;
         search_for(&mut client, "plate")?;
         assert_eq!(request(&mut client, "search")?, browse(0, 0, "plate")?);
-        page(&client, all_items().drain(..1).collect())?;
+        page(&client, vec![the_armor()])?;
         client.wait("the armor", |app| row(app, "Plate armor").is_some())?;
         let one = filter(&mut client.app, Toggle::OneHand).ok_or("1H")?;
         assert!(client.app.world().get::<Checked>(one).is_none());
@@ -41,7 +41,7 @@ fn a_page_without_a_matching_item_does_not_end_the_list() -> TestResult {
         assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
         let blades = |last: u32| -> Vec<_> {
             let mut blades: Vec<_> = (last - 9..=last)
-                .map(|id| item(id, &format!("Blade {id}"), &[("Category", "Swords")]))
+                .map(|id| item(id, &format!("Blade {id:04}"), &[("Category", "Swords")]))
                 .collect();
             if let Some(first) = blades.first_mut() {
                 first

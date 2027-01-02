@@ -147,11 +147,12 @@ fn extra_action_bar_slots_default_and_secondary_use_their_own_storage() -> TestR
 }
 
 #[test]
-fn mouse_actions_are_not_offered_by_the_keyboard_editor() -> TestResult {
+fn mouse_actions_and_dead_keys_are_not_offered_by_the_keyboard_editor() -> TestResult {
     let mut app = super::super::tests::app(Page::GeneralHotkeys, None)?;
     for id in [
         "0011-world-interaction-click",
         "0011-world-interaction-context",
+        "0233-player-typing-open",
     ] {
         assert!(keyboard_bindings().iter().all(|binding| binding.id != id));
         press(&mut app, Action::Pick(id));

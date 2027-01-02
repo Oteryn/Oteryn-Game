@@ -23,7 +23,9 @@ fn the_rows_show_pictures_bars_and_open_their_windows() -> TestResult {
         "Rat: 10/10",
         "Any Creature: 4/20",
     ] {
-        assert!(shown.lines().any(|line| line == row), "{row} in {shown}");
+        // Without the picture of the creature a "?" stands before the name.
+        let drawn = |line: &str| line.trim_start_matches("?: ") == row;
+        assert!(shown.lines().any(drawn), "{row} in {shown}");
     }
     let hints = hints(&mut app);
     for hint in [

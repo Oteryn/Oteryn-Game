@@ -164,7 +164,7 @@ fn a_creature_that_is_not_on_the_board_is_chosen_by_its_name() -> TestResult {
         preferred: String::new(),
         unwanted: String::new(),
     }];
-    let (mut app, mut commands, _outbox) = extra_fixture(value)?;
+    let (mut app, mut commands, outbox) = extra_fixture(value.clone())?;
     extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))?;
     while commands.try_recv().is_ok() {}
     let field = app
@@ -174,6 +174,12 @@ fn a_creature_that_is_not_on_the_board_is_chosen_by_its_name() -> TestResult {
     app.world_mut()
         .entity_mut(field)
         .insert(bevy::text::EditableText::new("Mooh'Tah Warrior"));
+    app.update();
+    app.update();
+    // The server refuses the list of creatures that the tab asked for, so the name decides.
+    while commands.try_recv().is_ok() {}
+    value.open = true;
+    outbox.bevy_task_board_fixture(value);
     app.update();
     app.update();
     click_caption(&mut app, "Unwanted by exact name: Mooh'Tah Warrior")?;

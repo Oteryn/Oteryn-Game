@@ -181,19 +181,22 @@ fn a_refused_item_list_still_sells_the_dust_limit() -> Result<(), Error> {
     p.preview.quote = None;
     p.preview.refresh = true;
     let (mut app, mut commands, outbox) = fixture(p)?;
-    let PlayCommand::Feature(browse) = commands.try_recv()? else {
-        return Err("item read".into());
-    };
-    outbox.bevy_forge_test_preview_result(
-        &browse,
-        &oteryn_client_runtime::raw_feature::GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status: oteryn_session::CommandStatus::Rejected,
-            payload: Vec::new(),
-        },
-    );
-    app.update();
+    // First the list with the groups is refused, then the older plain list.
+    for _ in 0..2 {
+        let PlayCommand::Feature(browse) = commands.try_recv()? else {
+            return Err("item read".into());
+        };
+        outbox.bevy_forge_test_preview_result(
+            &browse,
+            &oteryn_client_runtime::raw_feature::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: oteryn_session::CommandStatus::Rejected,
+                payload: Vec::new(),
+            },
+        );
+        app.update();
+    }
     assert!(matches!(
         commands.try_recv()?,
         PlayCommand::ServerMechanic(c)

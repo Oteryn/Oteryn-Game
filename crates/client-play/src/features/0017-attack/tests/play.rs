@@ -147,7 +147,7 @@ fn named_battle_lists_filter_sort_save_and_attack_live_entities()
         &preferences
     );
     let original = std::fs::read(&path)?;
-    preferences.battle_lists[1].name = "Low health".into();
+    preferences.battle_lists[1].name = " ".into();
     assert!(store.apply(preferences).is_err());
     assert_eq!(std::fs::read(&path)?, original);
     let mut settings = crate::play::SettingsState::new(Some(path.clone()));

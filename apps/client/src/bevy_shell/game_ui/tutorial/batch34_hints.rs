@@ -110,10 +110,14 @@ fn a_closed_hint_does_not_return_and_the_compendium_keeps_its_text() -> TestResu
             no_picture(&mut played)?;
 
             played.client.press_chord("CTRL+SHIFT+N")?;
+            for caption in ["Useful Info", "Notices"] {
+                played
+                    .client
+                    .click(caption, |app| button_captioned(app, caption))?;
+            }
             played.texts("both hints in the Compendium", |texts| {
-                compendium(texts).is_some_and(|text| {
-                    text.matches(KNIGHT).count() == 1 && text.matches(PALADIN).count() == 1
-                })
+                let once = |hint| texts.iter().filter(|text| text.contains(hint)).count() == 1;
+                compendium(texts).is_some() && once(KNIGHT) && once(PALADIN)
             })?;
             played
                 .client

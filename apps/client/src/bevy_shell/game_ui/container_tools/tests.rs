@@ -452,7 +452,8 @@ fn the_sort_window_sorts_nothing_in_manual_sort_mode() -> Result<(), Box<dyn std
             matches!(control.action, ToolAction::Sort { .. }).then_some((entity, off))
         })
         .collect();
-    assert_eq!(sorts.len(), 8);
+    // Name, weight, expiry, stack size and charges, each in both directions.
+    assert_eq!(sorts.len(), 10);
     for (button, off) in sorts {
         assert!(off);
         app.world_mut().trigger(Activate { entity: button });

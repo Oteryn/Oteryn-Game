@@ -4,7 +4,7 @@ use super::*;
 /// A page of ten swords up to this one; more of them follow.
 fn blades(last: u32) -> Vec<wire::InspectedItem> {
     let mut blades: Vec<_> = (last - 9..=last)
-        .map(|id| item(id, &format!("Blade {id}"), &[("Category", "Swords")]))
+        .map(|id| item(id, &format!("Blade {id:04}"), &[("Category", "Swords")]))
         .collect();
     if let Some(first) = blades.first_mut() {
         let next = ("Catalogue next".into(), last.to_string());
@@ -22,9 +22,9 @@ fn a_refused_search_goes_back_to_the_name_whose_items_are_listed() -> TestResult
             assert_eq!(request(&mut client, "search")?, browse(0, 0, "bl")?);
             page(&client, blades(10))?;
             assert_eq!(request(&mut client, "details")?, Request::Catalogue(1));
-            reply(&client, vec![item(1, "Blade 1", &[("Attack", "35")])])?;
+            reply(&client, vec![item(1, "Blade 0001", &[("Attack", "35")])])?;
             request(&mut client, "drops")?;
-            reply(&client, vec![item(1, "Blade 1", &[])])?;
+            reply(&client, vec![item(1, "Blade 0001", &[])])?;
             client.wait("the blade", |app| visible(app).contains("Attack: 35"))?;
 
             search_for(&mut client, "plate")?;
@@ -35,11 +35,11 @@ fn a_refused_search_goes_back_to_the_name_whose_items_are_listed() -> TestResult
                     .and_then(|field| app.world().get::<EditableText>(field))
                     .map(|field| field.value().to_string());
                 !reads(app, NOTICE).is_empty()
-                    && row(app, "Blade 1").is_some()
+                    && row(app, "Blade 0001").is_some()
                     && field.as_deref() == Some("bl")
             })?;
             for _ in 0..60 {
-                if row(&mut client.app, "Blade 10").is_some() {
+                if row(&mut client.app, "Blade 0010").is_some() {
                     break;
                 }
                 let list = |app: &mut App| named(app, "cyclopedia.items.list");
@@ -57,9 +57,9 @@ fn blades_listed(client: &mut Client) -> TestResult {
     assert_eq!(request(client, "search")?, browse(0, 0, "bl")?);
     page(client, blades(10))?;
     assert_eq!(request(client, "details")?, Request::Catalogue(1));
-    reply(client, vec![item(1, "Blade 1", &[("Attack", "35")])])?;
+    reply(client, vec![item(1, "Blade 0001", &[("Attack", "35")])])?;
     request(client, "drops")?;
-    reply(client, vec![item(1, "Blade 1", &[])])?;
+    reply(client, vec![item(1, "Blade 0001", &[])])?;
     client.wait("the blade", |app| visible(app).contains("Attack: 35"))
 }
 
@@ -69,7 +69,7 @@ fn list_goes_on(client: &mut Client) -> TestResult {
         let field = named(app, SEARCH)
             .and_then(|field| app.world().get::<EditableText>(field))
             .map(|field| field.value().to_string());
-        row(app, "Blade 1").is_some() && field.as_deref() == Some("bl")
+        row(app, "Blade 0001").is_some() && field.as_deref() == Some("bl")
     })?;
     to_the_end(client)?;
     assert_eq!(request(client, "next page")?, browse(10, 0, "bl")?);
@@ -78,7 +78,7 @@ fn list_goes_on(client: &mut Client) -> TestResult {
 
 fn to_the_end(client: &mut Client) -> TestResult {
     for _ in 0..60 {
-        if row(&mut client.app, "Blade 10").is_some() {
+        if row(&mut client.app, "Blade 0010").is_some() {
             break;
         }
         let list = |app: &mut App| named(app, "cyclopedia.items.list");
@@ -136,7 +136,7 @@ fn a_list_goes_on_after_the_window_closed_before_a_refusal() -> TestResult {
         client.wait("the window", |app| named(app, SEARCH).is_some())?;
         respond(&client, CommandStatus::Rejected, Vec::new())?;
         search_for(&mut client, "bl")?;
-        client.wait("the list", |app| row(app, "Blade 1").is_some())?;
+        client.wait("the list", |app| row(app, "Blade 0001").is_some())?;
         to_the_end(&mut client)?;
         // The first blade is chosen again, so its details may come before the next page.
         for _ in 0..3 {
@@ -155,7 +155,7 @@ fn a_list_goes_on_after_the_window_closed_before_a_refusal() -> TestResult {
                 ),
                 "{asked:?}"
             );
-            reply(&client, vec![item(1, "Blade 1", &[("Attack", "35")])])?;
+            reply(&client, vec![item(1, "Blade 0001", &[("Attack", "35")])])?;
         }
         Err("no next page".into())
     })
@@ -169,7 +169,7 @@ fn a_list_with_too_many_items_says_that_there_are_more() -> TestResult {
         assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
         page(&client, blades(10))?;
         let full = "The list is full. Search for a name to find the other items.";
-        client.wait("the page", |app| row(app, "Blade 1").is_some())?;
+        client.wait("the page", |app| row(app, "Blade 0001").is_some())?;
         assert_ne!(reads(&mut client.app, NOTICE), full);
         // The player scrolls through every page.
         for last in (20..=2050).step_by(10) {

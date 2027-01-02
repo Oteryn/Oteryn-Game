@@ -281,7 +281,7 @@ fn store_gap_0586_home() -> ResultTest {
                 let opened = receive(
                     &mut peer,
                     browse::COMMAND_TYPE,
-                    b"SBQ1\x08\0featured\x0a\0store:test\0\0\0",
+                    b"SBQ2\x08\0featured\x0a\0store:test\0\0\0",
                 )
                 .await?;
                 respond(

@@ -42,6 +42,7 @@ fn the_widget_stands_in_the_sidebar_and_keeps_its_shape() -> TestResult {
                 Ok(())
             })?;
             client.click("Unjustified Points", toolbar_button)?;
+            client.scroll_sidebar_to("the widget", |app| named(app, WINDOW))?;
             let (window, whole) = client.shown("the widget", |app| named(app, WINDOW))?;
             let world = client.app.world();
             let pane = world
@@ -53,6 +54,7 @@ fn the_widget_stands_in_the_sidebar_and_keeps_its_shape() -> TestResult {
                 Some(pane)
             );
 
+            client.scroll_sidebar_to("Minimise", part::<Fold>)?;
             client.click("Minimise", part::<Fold>)?;
             client.wait("the title alone", |app| summary_shows(app, Display::None))?;
             client.wait("a lower widget", |app| {
@@ -61,12 +63,14 @@ fn the_widget_stands_in_the_sidebar_and_keeps_its_shape() -> TestResult {
                     .is_some_and(|node| node.size().y * node.inverse_scale_factor < whole.height())
             })?;
 
+            client.scroll_sidebar_to("Close", part::<Control>)?;
             client.click("Close", part::<Control>)?;
             client.wait("the closed widget", |app| named(app, WINDOW).is_none())?;
             client.click("Unjustified Points", toolbar_button)?;
             client.wait("the title alone again", |app| {
                 named(app, WINDOW).is_some() && summary_shows(app, Display::None)
             })?;
+            client.scroll_sidebar_to("Maximise", part::<Fold>)?;
             client.click("Maximise", part::<Fold>)?;
             client.wait("the whole widget", |app| summary_shows(app, Display::Flex))?;
         }

@@ -339,8 +339,8 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
         [
             Widget::BattleList,
             Widget::Containers,
-            Widget::Vip,
             Widget::AnalyticsSelector,
+            Widget::Vip,
             Widget::Skills,
         ]
     );
@@ -605,7 +605,10 @@ fn sidebar_scrollbars_address_their_own_widget_body() -> TestResult {
                 assert_eq!(page.rows, rows);
             }
             assert_eq!(
-                world.get::<ChildOf>(page.rows).ok_or("battle list")?.parent(),
+                world
+                    .get::<ChildOf>(page.rows)
+                    .ok_or("battle list")?
+                    .parent(),
                 bar.target
             );
             world

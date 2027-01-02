@@ -365,10 +365,9 @@ mod elite;
 mod replacement;
 
 #[test]
-fn catalogue_button_requests_only_the_first_page() -> Result<(), Box<dyn std::error::Error>> {
+fn the_preferences_tab_asks_only_for_the_first_page() -> Result<(), Box<dyn std::error::Error>> {
     let (mut app, mut commands, _) = extra_fixture(panel())?;
     extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))?;
-    extra_click(&mut app, |kind| matches!(kind, Kind::Creatures(0)))?;
     let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("catalogue command".into());
     };
@@ -428,6 +427,13 @@ fn taskboard_preference_panels_send_both_assignments_through_owner()
             preferred: String::new(),
             unwanted: String::new(),
         }];
+        // The creatures of the server are there, so the tab asks for nothing by itself.
+        p.creatures = Some(catalogue::Page {
+            page: 0,
+            total: 1,
+            search: String::new(),
+            races: vec!["oteryn:creature.rat".into()],
+        });
         let (mut app, mut commands, _) = extra_fixture(p)?;
         extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Preferences)))?;
         extra_click(&mut app, |kind| match kind {

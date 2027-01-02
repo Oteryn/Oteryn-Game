@@ -198,7 +198,7 @@ fn said(reply: &stash::StashReply) -> String {
         Outcome::Overweight => tr!("This object is too heavy for you to carry.").into(),
         Outcome::PremiumRequired => tr!("You need a premium account to stow items.").into(),
         Outcome::AmountLimit => {
-            tr!("You can only withdraw up to 20 stacks at a time from the stash.").into()
+            tr!("You can only withdraw up to 500 stacks at a time from the stash.").into()
         }
         Outcome::Insufficient => tr!("You do not have enough items in your stash.").into(),
         Outcome::Stale => tr!("Your stash has changed. Please open it again.").into(),

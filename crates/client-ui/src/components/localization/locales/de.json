@@ -55,7 +55,7 @@
  "This item cannot be stowed here.": "Dieser Gegenstand kann hier nicht eingelagert werden.",
  "You need a backpack to retrieve items.": "Du brauchst einen Rucksack, um Gegenstände zu entnehmen.",
  "You need a premium account to stow items.": "Du brauchst ein Premium-Konto, um Gegenstände einzulagern.",
- "You can only withdraw up to 20 stacks at a time from the stash.": "Du kannst höchstens 20 Stapel auf einmal aus dem Lager nehmen.",
+ "You can only withdraw up to 500 stacks at a time from the stash.": "Du kannst höchstens 500 Stapel auf einmal aus dem Lager nehmen.",
  "You do not have enough items in your stash.": "Du hast nicht genug Gegenstände im Lager.",
  "Your stash has changed. Please open it again.": "Dein Lager hat sich geändert. Bitte öffne es erneut.",
  "Stowed 1 object.": "1 Gegenstand eingelagert.",

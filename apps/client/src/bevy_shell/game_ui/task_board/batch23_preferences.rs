@@ -11,8 +11,8 @@ use bevy::prelude::*;
 use oteryn_session::task_board::{
     COMMAND_TYPE_TASK_BOARD,
     full::{
-        Bounty, KillTask, ListSlot, Reply, Request, Weekly, decode_request, encode_reply,
-        encode_request,
+        Bounty, KillTask, ListSlot, Reply, Request, Weekly, catalogue, decode_request,
+        encode_reply, encode_request,
     },
 };
 
@@ -102,7 +102,11 @@ fn asks(action: u8, race: &str) -> TestResult<Vec<u8>> {
 fn changes(live: &Answered) -> TestResult<Vec<Vec<u8>>> {
     let query = encode_request(&Request::query()).map_err(|error| format!("{error:?}"))?;
     let mut sent = live.sent(COMMAND_TYPE_TASK_BOARD);
-    sent.retain(|payload| *payload != query);
+    // The tab asks for the list of all creatures by itself.
+    sent.retain(|payload| {
+        *payload != query
+            && !decode_request(payload).is_ok_and(|request| request.action == catalogue::ACTION)
+    });
     Ok(sent)
 }
 

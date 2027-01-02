@@ -211,7 +211,7 @@ fn a_guild_is_allowed_only_after_it_is_picked() -> TestResult {
         let form = crate::play::FeatureForm::of_button("exiva").ok_or("form")?;
         client.link()?.bevy_feature_form_open(form);
         answer(&client, 2)?;
-        reads(&mut client, "Guilds you know")?;
+        reads(&mut client, "does not tell which guilds you have allowed")?;
         client.drain();
         press(&mut client, "Allow guild")?;
         reads(&mut client, "Choose a guild from the list first")?;

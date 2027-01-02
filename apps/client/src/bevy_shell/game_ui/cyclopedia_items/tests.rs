@@ -128,11 +128,15 @@ fn page(client: &Client, mut items: Vec<wire::InspectedItem>) -> TestResult {
     }
     reply(client, items)
 }
+fn the_sword() -> wire::InspectedItem {
+    item(SWORD, "Crystal sword", &[("Category", "Swords")])
+}
+fn the_armor() -> wire::InspectedItem {
+    item(ARMOR, "Plate armor", &[("Category", "Armors")])
+}
+/// Both items by their names, as the server sends them.
 fn all_items() -> Vec<wire::InspectedItem> {
-    vec![
-        item(ARMOR, "Plate armor", &[("Category", "Armors")]),
-        item(SWORD, "Crystal sword", &[("Category", "Swords")]),
-    ]
+    vec![the_sword(), the_armor()]
 }
 
 fn request(client: &mut Client, what: &str) -> TestResult<Request> {
@@ -221,7 +225,7 @@ fn swords(size: [u32; 2]) -> TestResult<Client> {
     let mut client = tab(size)?;
     client.click("Swords", |app| row(app, "Swords"))?;
     assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
-    page(&client, all_items().split_off(1))?;
+    page(&client, vec![the_sword()])?;
     client.wait("the sword", |app| row(app, "Crystal sword").is_some())?;
     Ok(client)
 }
@@ -356,7 +360,7 @@ fn a_typed_name_searches_every_category_and_shows_the_first_result() -> TestResu
             let mut client = swords(size)?;
             search_for(&mut client, "plate")?;
             assert_eq!(request(&mut client, "search")?, browse(0, 0, "plate")?);
-            page(&client, all_items().drain(..1).collect())?;
+            page(&client, vec![the_armor()])?;
             assert_eq!(request(&mut client, "details")?, Request::Catalogue(ARMOR));
             reply(
                 &client,
@@ -388,7 +392,7 @@ fn cyclopedia_items_reaches_catalogue_and_renders_confirmed_details() -> TestRes
             page(&client, all_items())?;
             client.click("Swords", |app| row(app, "Swords"))?;
             assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
-            page(&client, all_items().split_off(1))?;
+            page(&client, vec![the_sword()])?;
             client.wait("the sword", |app| row(app, "Crystal sword").is_some())?;
             choose_sword(&mut client, Some(1_019))?;
             client.wait("the market average", |app| visible(app).contains("1,019"))?;
@@ -432,7 +436,7 @@ fn scrolling_to_the_end_of_the_list_loads_the_next_page() -> TestResult {
             assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
             let blades = |from: u32, to: u32| -> Vec<_> {
                 (from..=to)
-                    .map(|id| item(id, &format!("Blade {id}"), &[("Category", "Swords")]))
+                    .map(|id| item(id, &format!("Blade {id:04}"), &[("Category", "Swords")]))
                     .collect()
             };
             for last in [10, 20] {
@@ -450,7 +454,7 @@ fn scrolling_to_the_end_of_the_list_loads_the_next_page() -> TestResult {
                     // Nothing is asked for while the end is out of view.
                     silent(&mut client, 5)?;
                 }
-                let end = format!("Blade {last}");
+                let end = format!("Blade {last:04}");
                 for _ in 0..60 {
                     if row(&mut client.app, &end).is_some() {
                         break;

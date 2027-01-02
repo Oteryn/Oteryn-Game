@@ -48,12 +48,13 @@ pub fn build(
     let (left, _) = pane(commands, skin, content, ("journal.lines", "Quest Log"));
     // The right half has the name of the chosen quest.
     let (right, head) = pane(commands, skin, content, ("journal.missions", ""));
-    commands.spawn((
-        source::text("", source::font(skin.font.clone(), false)),
-        sheet::text_color("journal.missions.title"),
-        QuestTitle,
-        ChildOf(head),
-    ));
+    commands
+        .spawn((
+            source::text("", source::font(skin.font.clone(), false)),
+            QuestTitle,
+            ChildOf(head),
+        ))
+        .try_insert(sheet::text_color("journal.missions.title"));
     let rows = scroll(commands, left, true, 0);
     let options = row(commands, left);
     option(commands, skin, options, key, Kind::Sort);

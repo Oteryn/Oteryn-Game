@@ -291,8 +291,8 @@ fn archives_opened_during_a_filtered_request_ask_for_every_spell() -> TestResult
 
             client.player_key(PlayerKey::ESCAPE)?;
             client.wait("no window", |app| named(app, "archive.details").is_none())?;
+            // The button opens the page that was shown last.
             frame::open(&mut client)?;
-            frame::go(&mut client, Subject::Character, Subject::MagicalArchive)?;
             client.wait("the new window", |app| {
                 named(app, "archive.details").is_some()
             })?;

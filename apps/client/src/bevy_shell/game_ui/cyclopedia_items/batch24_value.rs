@@ -57,7 +57,7 @@ fn a_category_filters_the_items_and_an_own_value_counts_in_the_loot() -> TestRes
             show_tab(&mut client)?;
             client.click("Armors", |app| row(app, "Armors"))?;
             assert_eq!(request(&mut client, "armors")?, browse(0, 1, "")?);
-            page(&client, all_items().drain(..1).collect())?;
+            page(&client, vec![the_armor()])?;
             client.wait("only the armor", |app| {
                 row(app, "Plate armor").is_some() && row(app, "Crystal sword").is_none()
             })?;
@@ -72,7 +72,7 @@ fn a_category_filters_the_items_and_an_own_value_counts_in_the_loot() -> TestRes
 
             client.click("Swords", |app| row(app, "Swords"))?;
             assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
-            page(&client, all_items().split_off(1))?;
+            page(&client, vec![the_sword()])?;
             client.wait("only the swords", |app| {
                 row(app, "Crystal sword").is_some() && row(app, "Plate armor").is_none()
             })?;
@@ -253,7 +253,7 @@ fn skip_when_quick_selling_outlives_the_login() -> TestResult {
             show_tab(&mut client)?;
             client.click("Swords", |app| row(app, "Swords"))?;
             assert_eq!(request(&mut client, "swords")?, browse(0, 2, "")?);
-            page(&client, all_items().split_off(1))?;
+            page(&client, vec![the_sword()])?;
             client.wait("the sword", |app| row(app, "Crystal sword").is_some())?;
             choose_sword(&mut client, Some(19))?;
             client.click(SKIP, |app| box_of(app, SKIP))?;

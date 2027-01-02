@@ -80,7 +80,7 @@ fn journal_pin_hide_restore_and_order_quests() -> Result {
                 .map(model::RowId::Quest)
                 .collect::<Vec<_>>()
         );
-        assert!(view.status.contains(&format!("{hidden} hidden")));
+        assert_eq!(view.hidden, hidden);
     }
     Ok(())
 }

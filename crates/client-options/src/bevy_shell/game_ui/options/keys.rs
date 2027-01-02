@@ -18,10 +18,13 @@ pub enum Action {
     Default,
 }
 
-/// The bindings a keyboard chord can edit; the mouse-backed world actions have no chord.
+/// The bindings a keyboard chord can edit; the mouse-backed world actions have no chord, and the
+/// sign of a typing player has no window that a key could open.
 pub fn keyboard_bindings() -> Vec<PreferenceBinding> {
     let mut bindings = preference_bindings().unwrap_or_default();
-    bindings.retain(|binding| !binding.default_chord.starts_with("MOUSE"));
+    bindings.retain(|binding| {
+        !binding.default_chord.starts_with("MOUSE") && binding.id != "0233-player-typing-open"
+    });
     bindings
 }
 

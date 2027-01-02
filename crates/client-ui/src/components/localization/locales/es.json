@@ -55,7 +55,7 @@
  "This item cannot be stowed here.": "Este objeto no se puede guardar aquí.",
  "You need a backpack to retrieve items.": "Necesitas una mochila para sacar objetos.",
  "You need a premium account to stow items.": "Necesitas una cuenta premium para guardar objetos.",
- "You can only withdraw up to 20 stacks at a time from the stash.": "Solo puedes sacar hasta 20 montones a la vez del alijo.",
+ "You can only withdraw up to 500 stacks at a time from the stash.": "Solo puedes sacar hasta 500 montones a la vez del alijo.",
  "You do not have enough items in your stash.": "No tienes suficientes objetos en el alijo.",
  "Your stash has changed. Please open it again.": "Tu alijo ha cambiado. Ábrelo de nuevo.",
  "Stowed 1 object.": "Se guardó 1 objeto.",

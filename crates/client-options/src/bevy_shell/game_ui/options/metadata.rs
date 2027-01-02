@@ -374,8 +374,8 @@ pub fn rows(page: Page) -> &'static [Row] {
 const BASIC: [Row; 24] = [
     controls::ROWS[5],
     miscellaneous::GAMEPLAY[0],
-    miscellaneous::GAMEPLAY[4],
     miscellaneous::GAMEPLAY[5],
+    miscellaneous::GAMEPLAY[6],
     hud::HUD[4],
     hud::HUD[30],
     interface::ACTION_BARS[14],

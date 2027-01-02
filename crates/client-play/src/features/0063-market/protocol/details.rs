@@ -254,6 +254,11 @@ impl Outbox {
     pub fn bevy_market_resources_selected(&self) {
         lock(&self.0).npc_shop.live.resources_selected = true;
     }
+    /// As if a window had asked for the gold: an answer that nobody waits for is dropped.
+    #[cfg(all(any(test, feature = "test-support"), bevy_shell))]
+    pub fn bevy_market_funds_asked(&self) {
+        lock(&self.0).market.funds_pending = true;
+    }
     pub(in crate::play) fn market_details_end(&self) {
         let mut mailbox = lock(&self.0);
         mailbox.market.details = Default::default();

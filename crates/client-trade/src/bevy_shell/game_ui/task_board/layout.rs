@@ -485,11 +485,7 @@ fn week_progress(
     done: usize,
 ) -> Entity {
     let panel = commands
-        .spawn((
-            Name::new("task_board.progress"),
-            sheet::named("task_board.progress"),
-            ChildOf(page),
-        ))
+        .spawn((sheet::named("task_board.progress"), ChildOf(page)))
         .id();
     let line = |commands: &mut Commands, name: &'static str| {
         commands.spawn((sheet::named(name), ChildOf(panel))).id()

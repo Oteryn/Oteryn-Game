@@ -55,7 +55,7 @@
  "This item cannot be stowed here.": "Este item não pode ser guardado aqui.",
  "You need a backpack to retrieve items.": "Você precisa de uma mochila para retirar itens.",
  "You need a premium account to stow items.": "Você precisa de uma conta premium para guardar itens.",
- "You can only withdraw up to 20 stacks at a time from the stash.": "Você só pode retirar até 20 pilhas por vez do estoque.",
+ "You can only withdraw up to 500 stacks at a time from the stash.": "Você só pode retirar até 500 pilhas por vez do estoque.",
  "You do not have enough items in your stash.": "Você não tem itens suficientes no estoque.",
  "Your stash has changed. Please open it again.": "Seu estoque mudou. Abra-o novamente.",
  "Stowed 1 object.": "1 objeto guardado.",

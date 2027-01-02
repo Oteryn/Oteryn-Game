@@ -215,6 +215,8 @@ fn an_unread_article_is_marked_new_until_the_server_kept_it_as_read() -> Result 
     // The server opened the article about movement and the one about fighting.
     outbox.bevy_guide_progress(0b11, 0);
     let mut app = guide_of(link)?;
+    // The window asked when it opened; this is the answer.
+    outbox.bevy_guide_progress(0b11, 0);
     while commands.try_recv().is_ok() {}
     let mut asked = || match commands.try_recv() {
         Ok(PlayCommand::Feature(command)) => Ok(command.payload),

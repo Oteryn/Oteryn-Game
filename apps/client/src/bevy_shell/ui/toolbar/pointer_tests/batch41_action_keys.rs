@@ -28,6 +28,7 @@ enum Does {
     Mutes,
     Quieter,
     Louder,
+    OpensTrade,
     /// Another test of the whole client presses this key; the text names it.
     Tested(&'static str),
 }
@@ -55,6 +56,7 @@ fn effect(id: &str) -> Option<Does> {
         "local-spell-action-bar-spell-3" => Does::Casts(SPELLS[2]),
         "local-spell-action-bar-spell-4" => Does::Casts(SPELLS[3]),
         "0014-container-tree-ground-open" => Does::Tested("controls/tests.rs"),
+        "0060-player-trade-open" => Does::OpensTrade,
         "0087-pvp-expert-open" => Does::Tested("hud/tests/pvp_pointer.rs"),
         "local-minimap-create-mark" => Does::Tested("minimap/tests/batch33_mark_editor.rs"),
         "local-minimap-editor-open" => Does::Tested("minimap/marker_editor_tests.rs"),
@@ -82,6 +84,7 @@ fn game() -> TestResult<Client> {
         owner.settings.apply(preferences.clone());
         outbox.bevy_npc_dialogue_supported();
         outbox.bevy_quick_loot_selected(true);
+        outbox.bevy_trade_initialize(None);
         outbox.bevy_diagonal_movement_selected(true);
         let play = owner.play.as_mut().ok_or("play")?;
         play.view
@@ -173,6 +176,13 @@ fn does_its_own(id: &str, chord: &str, does: Does) -> TestResult {
             Err("the chat did not follow".into())
         };
     }
+    if does == Does::OpensTrade {
+        return client.wait("the trade window", |app| {
+            let world = app.world_mut();
+            let mut parts = world.query::<&crate::bevy_shell::game_ui::trade::Action>();
+            parts.iter(world).count() > 0
+        });
+    }
     client.command("effect of the key", |command| {
         match (does, command) {
             (Does::Logout, PlayCommand::Logout) | (Does::GreetsNpc, PlayCommand::NpcTalk(_)) => {
@@ -228,10 +238,12 @@ fn every_key_of_the_players_own_choice_does_its_work() -> TestResult {
         let rows = preference_bindings().map_err(|error| format!("{error:?}"))?;
         for row in rows {
             // `batch27_utilities.rs` presses the utility actions.
+            // The options do not offer the key of the typing sign: it opens nothing.
             // The test below presses the slots of the action bars.
             if !row.default_chord.is_empty()
                 || row.utility_default().is_some()
                 || row.is_extra_action_bar_slot()
+                || row.id == "0233-player-typing-open"
             {
                 continue;
             }
@@ -290,7 +302,16 @@ fn every_action_bar_answers_to_its_keys() -> TestResult {
 
 /// The window of a key that the player has to choose himself.
 fn own_window(id: &str) -> Option<&'static str> {
-    batch26_default_keys::window_of(id)
+    Some(match id {
+        "0009-highscores-open" => "highscores",
+        "0043-vip-open" => "vip",
+        "0063-market-open" => "shell.market",
+        "0140-prey-open" => "prey",
+        "0147-exiva-settings-open" => "Exiva permissions",
+        "0225-boss-difficulty-open" => "Boss difficulty",
+        "0274-loyalty-skills-open" => "shell.skills",
+        _ => return batch26_default_keys::window_of(id),
+    })
 }
 
 fn opens_one_window(id: &str) -> TestResult {

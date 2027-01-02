@@ -188,6 +188,7 @@ fn the_cells_tell_the_values_and_where_the_mods_are() -> TestResult {
 #[test]
 fn an_empty_preset_field_says_what_it_takes() -> TestResult {
     let (mut app, _commands, _outbox) = fixture(model())?;
+    activate_kind(&mut app, Kind::Information(false))?;
     activate_kind(&mut app, Kind::Preset(presets::Action::New))?;
     app.update();
     let seen = |app: &mut App| -> Vec<(String, Visibility)> {

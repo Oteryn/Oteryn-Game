@@ -255,6 +255,14 @@ fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
             if let PlayCommand::Feature(command) = command
                 && (command.capability, command.kind) == (capability, kind)
             {
+                let store = Tab::Character(CharacterTab::StoreSummary);
+                if tab != store && command.payload == read(store).2 {
+                    // The Blessings button of the side panel reads on its own.
+                    if let Ok(payload) = answer(store) {
+                        outbox.bevy_cyclopedia_result(&result(CommandStatus::Accepted, payload));
+                    }
+                    continue;
+                }
                 // The tab before may still ask again; its command has another kind.
                 found = Some(command);
                 return true;
@@ -291,6 +299,13 @@ fn serve(client: &mut Client, tab: Tab) -> TestResult {
     if tab == Tab::Titles {
         client.outbox.bevy_properties_result(&command, &accepted);
     } else {
+        client.outbox.bevy_cyclopedia_result(&accepted);
+    }
+    if tab == Tab::Character(CharacterTab::StoreSummary)
+        && client.link()?.cyclopedia_request_waiting()
+    {
+        // The Blessings button asked with the same bytes before or after the page.
+        requested(client, tab)?;
         client.outbox.bevy_cyclopedia_result(&accepted);
     }
     if tab == Tab::Character(CharacterTab::Misc) {

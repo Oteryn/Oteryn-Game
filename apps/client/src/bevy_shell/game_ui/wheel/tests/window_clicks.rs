@@ -169,9 +169,13 @@ fn a_corner_shows_its_revelation_perk_and_the_lists_fold_into_the_summary() -> T
 
             press(&mut live, "+", &Kind::Fold)?;
             reads(&mut live, "Summary")?;
-            assert!(!live.says("Vessels"));
-            press(&mut live, "-", &Kind::Fold)?;
+            // The summary keeps the heading of the vessels, without their boxes.
             reads(&mut live, "Vessels")?;
+            assert!(control(&mut live.client.app, &Kind::Vessel(0)).is_none());
+            press(&mut live, "-", &Kind::Fold)?;
+            live.client.wait("the boxes of the vessels", |app| {
+                control(app, &Kind::Vessel(0)).is_some()
+            })?;
         }
         Ok(())
     })
