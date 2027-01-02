@@ -306,7 +306,7 @@ jobs:
               path = Path(os.environ['RUNNER_TEMP']) / 'pg-planner/pg_archive_affinity.py'
               affinity = runpy.run_path(str(path))
               selected = affinity['archives'](os.environ['ARCHIVES'])
-              counts = {**affinity['SLOTS'], 'lib-5': 16}
+              counts = {**affinity['SLOTS'], 'lib-2': 12, 'lib-5': 16}
               rows = []
               for index in range(max(counts.values())):
                   for archive, count in counts.items():
@@ -1031,7 +1031,7 @@ jobs:
               raise SystemExit('archive affinity requires multiple selected archives')
 
           workers = {name: [] for name in sorted(set(selected) | {'e2e'})}
-          counts = {**affinity['SLOTS'], 'lib-5': 16}
+          counts = {**affinity['SLOTS'], 'lib-2': 12, 'lib-5': 16}
           label = 0
           for index in range(max(counts.values())):
               for archive, count in counts.items():
