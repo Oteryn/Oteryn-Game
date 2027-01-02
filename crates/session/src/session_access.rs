@@ -1,5 +1,6 @@
 //! Session session access.
 use super::*;
+use std::{pin::Pin, task::Poll};
 
 impl<S: SessionStream> Session<S> {
     /// Service an idle connection until at least one pushed domain event is applied.
@@ -349,6 +350,14 @@ impl<S: SessionStream> Session<S> {
         self.chat.as_ref()
     }
 
+    /// The revision of the chat domain and the lines kept: one of them changes with every change
+    /// of [`Self::chat_log`]; `Some` exactly when capability 7 is selected.
+    pub fn chat_stamp(&self) -> Option<(u64, usize)> {
+        self.chat
+            .as_ref()
+            .map(|log| (self.chat_revision, log.len()))
+    }
+
     /// Dismiss the oldest locally retained chat line and its aligned extension data.
     /// This changes no server state, revisions, pending events or liveness bookkeeping.
     pub fn clear_oldest_chat_line(&mut self) -> bool {
@@ -460,7 +469,18 @@ impl<S: SessionStream> Session<S> {
     /// across repeated short calls. Any other frame, a failed validation, a closed connection
     /// or an I/O error fails closed and makes the session unusable. Runs on the caller's task only.
     pub async fn service_liveness(&mut self, duration: Duration) -> Result<(), SessionError> {
-        self.service_idle(duration, false).await
+        self.service_idle(duration, false, std::future::pending())
+            .await
+    }
+
+    /// Like [`Self::service_liveness`], and also returns as soon as `wake` completes while no
+    /// frame is being read, so that a caller with something to send does not sit out the wait.
+    pub async fn service_liveness_until_woken(
+        &mut self,
+        duration: Duration,
+        wake: impl Future<Output = ()>,
+    ) -> Result<(), SessionError> {
+        self.service_idle(duration, false, wake).await
     }
 
     /// Keeps an idle session alive and applies state without retaining event notifications.
@@ -469,17 +489,20 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         duration: Duration,
     ) -> Result<(), SessionError> {
-        self.service_idle(duration, true).await
+        self.service_idle(duration, true, std::future::pending())
+            .await
     }
 
     async fn service_idle(
         &mut self,
         duration: Duration,
         discard_events: bool,
+        wake: impl Future<Output = ()>,
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let wake = std::pin::pin!(wake);
+        let outcome = self.serve_liveness_until(until, discard_events, wake).await;
         self.poison_on_error(outcome)
     }
 
@@ -487,6 +510,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        mut wake: Pin<&mut impl Future<Output = ()>>,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -505,9 +529,25 @@ impl<S: SessionStream> Session<S> {
             // consumes nothing), so the idle window can end without losing part of a frame; the
             // rest of a started frame is then read under the ordinary per-frame deadline.
             let mut first = [0_u8; 1];
-            match tokio::time::timeout_at(until.min(silence_until), self.stream.read(&mut first))
+            let read = {
+                let mut read = std::pin::pin!(tokio::time::timeout_at(
+                    until.min(silence_until),
+                    self.stream.read(&mut first),
+                ));
+                // The read is polled first: a frame that is here already may retire the request
+                // behind the wake, and a pending read has taken no byte.
+                std::future::poll_fn(|cx| {
+                    if let Poll::Ready(read) = read.as_mut().poll(cx) {
+                        return Poll::Ready(Some(read));
+                    }
+                    wake.as_mut().poll(cx).map(|()| None)
+                })
                 .await
-            {
+            };
+            let Some(read) = read else {
+                return Ok(());
+            };
+            match read {
                 Err(_elapsed) if tokio::time::Instant::now() >= silence_until => {
                     return Err(SessionError::Timeout("server silence"));
                 }
@@ -552,6 +592,9 @@ impl<S: SessionStream> Session<S> {
                     .apply_pushed_delta(server_sequence, envelope.payload())
                     .await?;
                 self.queue_event(event)?;
+            }
+            MessageType::CommandResult if self.take_unanswered(envelope.payload())? => {
+                self.next_sequence(&envelope)?;
             }
             actual => {
                 return Err(SessionError::UnexpectedMessage {

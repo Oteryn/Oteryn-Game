@@ -73,28 +73,50 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
     let (mut app, world) = screen_app();
     app.add_systems(Startup, setup);
     app.update();
-    let mut mounted_areas = Vec::new();
+    let mut columns = std::collections::HashMap::<Entity, Vec<Area>>::new();
+    let mut mounted_areas = 0;
     for (area, node, layout, pickable, parent) in app
         .world_mut()
         .query::<(&ScreenArea, &Node, &TextLayout, &Pickable, &ChildOf)>()
         .iter(app.world())
     {
-        assert_eq!(parent.parent(), world);
-        assert_eq!(node.width, percent(80.));
+        let root = std::iter::successors(Some(parent.parent()), |entity| {
+            app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+        })
+        .last();
+        assert_eq!(root, Some(world));
+        let width = match area.0 {
+            Area::Look | Area::Loot | Area::Top | Area::Center => px(303.),
+            Area::Private => px(290.),
+            Area::Bottom => px(300.),
+            Area::WorldInfo => percent(80.),
+        };
+        assert_eq!(node.width, width, "{:?}", area.0);
         assert_eq!(layout.justify, Justify::Center);
         assert_eq!(layout.linebreak, TextLayout::default().linebreak);
         assert_eq!(*pickable, Pickable::IGNORE);
-        mounted_areas.push(area.0);
+        mounted_areas += 1;
+        columns.entry(parent.parent()).or_default();
     }
-    assert_eq!(mounted_areas.len(), 7);
-    assert!(Area::ALL.iter().all(|area| mounted_areas.contains(area)));
+    assert_eq!(mounted_areas, Area::ALL.len());
+    for (column, areas) in &mut columns {
+        for child in app.world().get::<Children>(*column).ok_or("column")? {
+            areas.extend(app.world().get::<ScreenArea>(*child).map(|area| area.0));
+        }
+    }
+    assert!(
+        columns
+            .values()
+            .any(|areas| areas == &[Area::Look, Area::Loot, Area::Top, Area::Center]),
+        "{columns:?}"
+    );
     Ok(())
 }
 
 #[test]
 fn otc_textmsg_look_is_green_and_replaces_only_its_own_area() -> TestResult {
     let mut state = ScreenMessages::default();
-    state.show(Area::Center, "warning", [245, 94, 94], Duration::ZERO);
+    state.show(Area::Center, "warning", [248, 96, 96], Duration::ZERO);
     state.observe_look(
         &LookMessage {
             receipt: 1,
@@ -106,7 +128,7 @@ fn otc_textmsg_look_is_green_and_replaces_only_its_own_area() -> TestResult {
         .visible(Area::Look, Duration::ZERO)
         .ok_or("look area")?;
     assert_eq!(look.text, "You see a sword.");
-    assert_eq!(look.colour, [0, 235, 0]);
+    assert_eq!(look.colour, [0, 240, 0]);
     assert_eq!(
         state
             .visible(Area::Center, Duration::ZERO)
@@ -157,12 +179,12 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
         (
             ServerMessage::StatusText("status".into()),
             Area::Bottom,
-            [255; 3],
+            [240; 3],
         ),
         (
             ServerMessage::Warning("warning".into()),
             Area::Center,
-            [245, 94, 94],
+            [248, 96, 96],
         ),
         (
             ServerMessage::Advance("advance".into()),
@@ -255,7 +277,7 @@ fn otc_textmsg_expiry_replacement_and_identical_new_receipt() -> TestResult {
     state.show(
         Area::Center,
         "replacement",
-        [245, 94, 94],
+        [248, 96, 96],
         Duration::from_secs(6),
     );
     assert_eq!(
@@ -314,18 +336,14 @@ fn otc_textmsg_existing_notice_controls_apply_to_screen_areas() -> TestResult {
     assert_eq!(app.world().get::<Text>(text).ok_or("text")?.0, "Danger");
     {
         let host = app.world().non_send::<HostOwner>();
-        assert!(
-            host.play.as_ref().ok_or("play")?.view.notification_input(&[
-                NormalizedInputEvent::Key {
-                    code: KeyCode::new(65)?,
-                    state: ButtonState::Pressed,
-                    modifiers: Modifiers::one(Modifier::Control)
-                        .with(Modifier::Alt)
-                        .with(Modifier::Shift),
-                    repeat: false,
-                }
-            ])
-        );
+        assert!(host.play.as_ref().ok_or("play")?.view.notification_input(&[
+            NormalizedInputEvent::Key {
+                code: KeyCode::new(26)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control),
+                repeat: false,
+            }
+        ]));
     }
     app.update();
     assert!(app.world().get::<Text>(text).ok_or("text")?.0.is_empty());
@@ -364,7 +382,7 @@ fn otc_textmsg_bevy_areas_clear_on_session_end() -> TestResult {
     {
         assert_eq!(text.0, if area.0 == Area::Center { "Danger" } else { "" });
         if area.0 == Area::Center {
-            assert_eq!(colour.0, Color::srgb_u8(245, 94, 94));
+            assert_eq!(colour.0, Color::srgb_u8(248, 96, 96));
         }
     }
     app.world_mut()
@@ -677,7 +695,7 @@ fn drop_tracker_tracked_kill_loot_shows_one_highlighted_alert() -> TestResult {
     let mut app = drop_tracker_screen_fixture(true)?;
     let alerts: Vec<_> = app
         .world_mut()
-        .query::<(&Text, &TextColor)>()
+        .query_filtered::<(&Text, &TextColor), Without<crate::bevy_shell::text_outline::Outline>>()
         .iter(app.world())
         .filter(|(text, _)| !text.0.is_empty())
         .collect();
@@ -795,3 +813,40 @@ mod batch31_strip;
 mod live_areas;
 
 mod loot_cases;
+
+#[test]
+fn a_line_over_the_map_has_a_black_edge_with_its_words() -> TestResult {
+    use crate::bevy_shell::text_outline::{COPIES, Outline};
+    let (mut app, _) = screen_app();
+    app.add_systems(Startup, setup)
+        .add_systems(Update, super::outline::follow);
+    app.update();
+    let edge = |app: &mut App, words: &str| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&Text, &TextColor), With<Outline>>()
+            .iter(world)
+            .filter(|(text, colour)| text.0 == words && colour.0 == Color::BLACK)
+            .count()
+    };
+    let lines = Area::ALL.len() + 1;
+    assert_eq!(edge(&mut app, ""), lines * COPIES.len());
+    let mut look = None;
+    let world = app.world_mut();
+    for (entity, area, mut text) in world
+        .query::<(Entity, &ScreenArea, &mut Text)>()
+        .iter_mut(world)
+    {
+        if area.0 == Area::Look {
+            text.0 = "You see ".into();
+            look = Some(entity);
+        }
+    }
+    let look = look.ok_or("look")?;
+    app.world_mut()
+        .entity_mut(look)
+        .with_child(TextSpan::new("a shovel."));
+    app.update();
+    assert_eq!(edge(&mut app, "You see a shovel."), COPIES.len());
+    Ok(())
+}

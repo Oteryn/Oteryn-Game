@@ -1,5 +1,5 @@
 //! Regenerate the NX-4 native play recording using the production wire encoders:
-//! cargo run -p oteryn-protocol-oteryn --example nx4_npc_voice_recording > apps/client/src/features/0007-chat/tests/npc-voice-wire.json
+//! cargo run -p oteryn-protocol-oteryn --example nx4_npc_voice_recording > crates/client-play/src/features/0007-chat/tests/npc-voice-wire.json
 use oteryn_protocol_oteryn::chat::{
     ChatLine, ChatRoomSet, ChatSpeaker, ChatSpeechMode, encode_chat_line, encode_chat_rooms,
 };

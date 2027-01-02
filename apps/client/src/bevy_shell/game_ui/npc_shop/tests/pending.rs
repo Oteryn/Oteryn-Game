@@ -259,6 +259,8 @@ fn check(side: NpcTradeSide, action: Kind, disposition: NpcIntentDisposition) ->
             panel.live.balances.map(|balance| balance.carried_gold),
             Some(120)
         );
+        // A frame ends the answered Sell All.
+        app.update();
     }
     press_action(&mut app)?;
     assert!(session.as_mut().poll(&mut cx).is_pending());

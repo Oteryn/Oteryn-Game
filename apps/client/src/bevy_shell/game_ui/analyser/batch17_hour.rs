@@ -3,7 +3,10 @@
 use super::super::{Overlay, Selector, widgets::Reading};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
+    game_ui::{
+        hud_panes::{Side, SidebarArrow},
+        live_client_tests::batch17_script::{Answer, Played, fault},
+    },
 };
 use bevy::prelude::*;
 use oteryn_client_ui::analyser::Tool;
@@ -194,6 +197,18 @@ fn an_hour_of_hunting_shows_its_totals_and_experience_per_hour() -> TestResult {
                 }],
                 |_, _| Ok(Answer::reject(Vec::new())),
             )?;
+            // Three reports and the list they are opened from fill more than one column.
+            played
+                .client
+                .click("the arrow for a second sidebar", |app| {
+                    let world = app.world_mut();
+                    world
+                        .query::<(Entity, &SidebarArrow)>()
+                        .iter(world)
+                        .find_map(|(entity, arrow)| {
+                            (arrow.side == Side::Right && arrow.add).then_some(entity)
+                        })
+                })?;
             played.open("shell.analysers")?;
             for tool in TOOLS {
                 let selector = |app: &mut App| {

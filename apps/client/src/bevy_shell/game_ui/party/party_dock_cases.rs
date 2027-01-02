@@ -3,7 +3,7 @@ fn party_portrait_projects_pinned_outfit_artwork_into_bevy_image() -> Result {
     use oteryn_client_runtime::appearance::{Binding, Context, Look};
     let (mut app, mut commands, outbox) = app()?;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let assets = super::super::outfit::preview::Assets::load(&root)?;
+    let assets = super::super::outfit_preview::Assets::load(&root)?;
     *app.world_mut().resource_mut::<combat::Artwork>() = combat::Artwork {
         assets: Some(assets),
         attempted: true,

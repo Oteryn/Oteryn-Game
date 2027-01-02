@@ -2,6 +2,7 @@ use super::*;
 
 mod pins;
 mod route;
+mod topology;
 mod training;
 use bevy::asset::AssetPlugin;
 use oteryn_foundation::CancellationToken;

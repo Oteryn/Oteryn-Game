@@ -5,7 +5,7 @@ use crate::play::{ReferencePreferences, SettingsState};
 use bevy::window::{MonitorSelection, WindowMode};
 use oteryn_client_ui::localization::Language;
 
-fn visible(world: &World, entity: Entity) -> bool {
+pub(super) fn visible(world: &World, entity: Entity) -> bool {
     world
         .get::<InheritedVisibility>(entity)
         .is_some_and(|visibility| visibility.get())
@@ -57,7 +57,7 @@ fn layered(app: &mut App, layer: i32, caption: &str) -> Option<Entity> {
         })
 }
 
-fn popup(app: &mut App, caption: &str) -> Option<Entity> {
+pub(super) fn popup(app: &mut App, caption: &str) -> Option<Entity> {
     layered(app, POPUP_LAYER, caption)
 }
 
@@ -67,7 +67,7 @@ fn close_history(client: &mut Client) -> TestResult {
     })
 }
 
-fn reads(client: &mut Client, part: &str) -> TestResult {
+pub(super) fn reads(client: &mut Client, part: &str) -> TestResult {
     client.wait(&format!("the text {part:?}"), |app| {
         let world = app.world_mut();
         let texts: Vec<Entity> = world
@@ -83,7 +83,7 @@ fn press_bar(client: &mut Client, name: &str) -> TestResult {
     client.click(name, |app| bar(app, name))
 }
 
-fn press_popup(client: &mut Client, caption: &str) -> TestResult {
+pub(super) fn press_popup(client: &mut Client, caption: &str) -> TestResult {
     client.click(caption, |app| popup(app, caption))
 }
 
@@ -101,7 +101,7 @@ fn dismiss_alert(client: &mut Client) -> TestResult {
     })
 }
 
-fn open_help(client: &mut Client) -> TestResult {
+pub(super) fn open_help(client: &mut Client) -> TestResult {
     press_bar(client, "login.toggle_top_bar")
 }
 

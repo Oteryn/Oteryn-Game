@@ -134,8 +134,8 @@ fn chat_transcript_preserves_retained_speech_colours() -> TestResult {
     app.add_systems(Update, project);
     app.update();
     for (message, colour) in [
-        ("local words", Color::srgb_u8(255, 255, 0)),
-        ("private words", Color::srgb_u8(95, 247, 247)),
+        ("local words", Color::srgb_u8(240, 240, 0)),
+        ("private words", Color::srgb_u8(96, 248, 248)),
         ("guild words", Color::srgb_u8(246, 167, 49)),
         ("room words", Color::srgb_u8(255, 255, 0)),
     ] {
@@ -223,14 +223,13 @@ fn chat_console_uses_otclient_42_tab_and_input_geometry() -> TestResult {
         .collect();
     assert_eq!(tab_buttons, [(px(18.), px(18.)); 2]);
     let mut chat_mode = world.query_filtered::<&Node, With<ChatModeButton>>();
-    assert_eq!(chat_mode.single(world).map(size)?, (px(64.), px(18.)));
+    assert_eq!(chat_mode.single(world).map(size)?, (px(64.), px(16.)));
     let mut rows = world.query_filtered::<(&Node, &Children), With<ComposeRow>>();
     let (row, children) = rows.single(world)?;
-    assert_eq!(row.height, px(18.));
-    assert_eq!(row.column_gap, px(5.));
-    assert_eq!(row.padding.left, px(5.));
-    assert_eq!(row.padding.right, px(3.));
-    assert_eq!(row.margin.bottom, px(3.));
+    assert_eq!(row.height, px(16.));
+    assert_eq!(row.column_gap, px(2.));
+    assert_eq!(row.padding, UiRect::default());
+    assert_eq!((row.margin.top, row.margin.bottom), (px(3.), px(3.)));
     // Chat On/Off is the last control of the input row; Enter sends, so no Send button.
     let last = children.last().copied().ok_or("compose row")?;
     assert!(world.get::<ChatModeButton>(last).is_some());
@@ -421,7 +420,8 @@ fn selected_tab_caption_is_white_and_the_others_grey() -> TestResult {
     let bytes = [rgb.red, rgb.green, rgb.blue, rgb.alpha].map(|v| (v * 255.).round() as u8);
     assert_eq!(bytes, [255; 4]);
     assert_eq!(color(inactive), Some(widgets::INACTIVE_TAB));
-    assert_eq!(color(unread), Some(Color::srgb_u8(255, 70, 70)));
+    // Light in its first second, then red (OTClient's `changeNewNessageColor`).
+    assert_eq!(color(unread), Some(Color::srgb_u8(223, 223, 223)));
     Ok(())
 }
 #[test]
@@ -520,5 +520,62 @@ fn focused_tab_cycles_once_across_bevy_and_native_input() -> TestResult {
         Some(true),
     );
     assert_eq!(tab_index(&owner)?, before + 1);
+    // A Tab that the player gave to something else changes no channel.
+    owner.settings.preferences.custom_hotkeys.insert(
+        "TAB".into(),
+        crate::play::CustomAction::Text {
+            text: "hi".into(),
+            send: false,
+        },
+    );
+    key(&mut app, KeyCode::Tab, Key::Tab, None);
+    app.update();
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    crate::bevy_shell::input::route_keyboard(
+        &mut owner,
+        NormalizedInputEvent::Key {
+            code: NativeKey::new(43)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::NONE,
+            repeat: false,
+        },
+        false,
+        Some(true),
+    );
+    assert_eq!(tab_index(&owner)?, before + 1);
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert_eq!(link.take_chat_insert().as_deref(), Some("hi"));
+    Ok(())
+}
+
+#[test]
+fn an_insert_text_key_fills_the_input_for_the_player_to_send() -> TestResult {
+    use bevy::ecs::system::RunSystemOnce;
+    let (mut app, editor, mut commands) = app()?;
+    {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        assert!(play.link.custom_hotkey_action(
+            &play.view,
+            &crate::play::CustomAction::Text {
+                text: "exiva \"Bryn".into(),
+                send: false,
+            },
+        ));
+    }
+    app.world_mut()
+        .run_system_once(submission::insert_text)
+        .map_err(|error| format!("{error:?}"))?;
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(editor)
+            .ok_or("editor")?
+            .value()
+            .to_string(),
+        "exiva \"Bryn"
+    );
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(editor));
+    assert!(sent(&mut commands).is_none(), "the player sends it");
     Ok(())
 }

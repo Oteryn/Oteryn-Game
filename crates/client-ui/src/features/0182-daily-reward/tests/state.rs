@@ -183,7 +183,7 @@ fn claim_refusal_is_visible_and_not_inferred_as_state() {
     assert!(!apply_result(&mut panel, &response));
     assert_eq!(
         panel.feedback,
-        Some("Open the daily reward shrine within reach, then refresh")
+        Some("Use a reward shrine to collect your daily reward")
     );
 }
 

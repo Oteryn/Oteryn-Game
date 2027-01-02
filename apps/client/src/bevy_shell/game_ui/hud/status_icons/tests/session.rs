@@ -1,8 +1,6 @@
 //! The icon row over an admitted session: the server's answers alone fill and empty it.
 use super::*;
-use crate::play::feature_0276_condition_status::protocol::test_support::{
-    Error, StatusWindowTest, scenario,
-};
+use crate::window_tests::status_support::{Error, StatusWindowTest, scenario};
 use bevy::time::TimeUpdateStrategy;
 use oteryn_session::CommandStatus;
 use std::time::Duration;

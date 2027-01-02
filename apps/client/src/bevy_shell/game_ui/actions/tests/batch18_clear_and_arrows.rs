@@ -10,7 +10,7 @@ use crate::{
     combat_input::{CombatCommand, PlayCommand},
 };
 
-/// OTClient's "Clear" of a slot (`game_actionbar`, `clearButton`): the key of the slot does
+/// OTClient's "Clear Action" of a slot (`game_actionbar`, `clearButton`): the key of the slot does
 /// nothing after it, so the first cast of the session is the one of the other slot.
 #[test]
 fn a_cleared_slot_no_longer_casts_with_its_key() -> TestResult {
@@ -28,9 +28,9 @@ fn a_cleared_slot_no_longer_casts_with_its_key() -> TestResult {
                 client.drain();
                 if clear {
                     client.player_right_click("slot 2", |app| slot(app, 1).ok())?;
-                    client.click("Clear", |app| button_captioned(app, "Clear"))?;
+                    client.click("Clear Action", |app| button_captioned(app, "Clear Action"))?;
                     client.wait("the menu closed", |app| {
-                        button_captioned(app, "Clear").is_none()
+                        button_captioned(app, "Clear Action").is_none()
                     })?;
                     let tooltips = client.link()?.spell_slot_tooltips();
                     let shown = tooltips.get(1).ok_or("slot 2")?;

@@ -45,7 +45,7 @@ async fn move_rack(total: u16, refuse_tail: bool, room: usize) -> Result<(), Err
     rack_page(&mut peer, &views, &mut receipt, total, 12, 12).await?;
     wait_for_page_result(&mut app).await?;
     assert!(slot(&mut app, all[12]).is_some());
-    activate_named(&mut app, "inventory.bulk.open")?;
+    move_contents(&mut app)?;
     app.update();
     activate_named(&mut app, "inventory.bulk.destination")?;
 
@@ -208,7 +208,7 @@ async fn move_rack(total: u16, refuse_tail: bool, room: usize) -> Result<(), Err
             app.world_mut()
                 .query::<&Text>()
                 .iter(app.world())
-                .any(|text| text.0 == "Page 2/2")
+                .any(|text| text.0 == "Page 2 of 2")
         );
     }
     task.abort();

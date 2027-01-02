@@ -134,7 +134,7 @@ fn prey_native_actions_show_typed_selection_and_difficulty_refusals() -> TestRes
                     occupied_slot: 0,
                 });
                 respond(&mut app, query, offers)?;
-                click_caption(&mut app, "Pick rat again · 45000 gold")?;
+                click_caption(&mut app, "Pick Rat again · 45000 gold")?;
                 assert!(commands.try_recv().is_err());
                 app.update();
                 click_caption(&mut app, "Confirm pick again")?;
@@ -201,7 +201,7 @@ fn prey_refresh_discards_previous_reset_offers_and_cursor() -> TestResult {
             .iter(app.world())
             .any(|text| text.0 == "More offered creatures")
     );
-    click_caption(&mut app, "Pick rat again · 45000 gold")?;
+    click_caption(&mut app, "Pick Rat again · 45000 gold")?;
     app.update();
     click(&mut app, Kind::Cancel)?;
     app.update();
@@ -213,7 +213,7 @@ fn prey_refresh_discards_previous_reset_offers_and_cursor() -> TestResult {
         PlayCommand::Prey(prey::Request::Query)
     ));
     respond(&mut app, prey::Request::Query, current.clone())?;
-    assert!(click_caption(&mut app, "Pick rat again · 45000 gold").is_err());
+    assert!(click_caption(&mut app, "Pick Rat again · 45000 gold").is_err());
     assert!(click_caption(&mut app, "More offered creatures").is_err());
     assert!(commands.try_recv().is_err());
 
@@ -226,7 +226,7 @@ fn prey_refresh_discards_previous_reset_offers_and_cursor() -> TestResult {
         occupied_slot: 0,
     });
     respond(&mut app, request_offers, today)?;
-    click_caption(&mut app, "Pick rat again · 46000 gold")?;
+    click_caption(&mut app, "Pick Rat again · 46000 gold")?;
     app.update();
     click_caption(&mut app, "Confirm pick again")?;
     assert!(matches!(

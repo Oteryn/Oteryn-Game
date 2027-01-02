@@ -1,7 +1,11 @@
 //! The Task Board opened and clicked over a real session: bounties, the shop, the talisman
 //! and the Soulseal fights.
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{
+        SIZES, TestResult,
+        player_keys::{PlayerKey, button_captioned},
+        scenario,
+    },
     game_ui::live_client_tests::Live,
 };
 use bevy::prelude::*;
@@ -12,6 +16,8 @@ use oteryn_client_ui::task_board::task_board::{
 };
 
 mod batch32_elite;
+mod layout;
+mod questions;
 
 /// The query of the whole board: action, selection and an empty race.
 const REFRESH: [u8; 6] = [8, 4, 16, 0, 26, 0];
@@ -135,6 +141,53 @@ fn row(app: &mut App, start: &str) -> Option<Entity> {
     captions
         .iter()
         .find_map(|caption| button_captioned(app, caption))
+        .or_else(|| card_button(app, start))
+}
+
+/// The nodes of the cards whose name fits, with everything inside them.
+fn cards(app: &mut App, fits: impl Fn(&str) -> bool) -> Vec<Vec<Entity>> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .filter(|(_, name)| fits(name.as_str()))
+        .map(|(entity, _)| {
+            let mut nodes = vec![entity];
+            let mut next = 0;
+            while let Some(&node) = nodes.get(next) {
+                nodes.extend(world.get::<Children>(node).into_iter().flatten().copied());
+                next += 1;
+            }
+            nodes
+        })
+        .collect()
+}
+
+/// The button of the card whose name starts so, while it can be pressed.
+fn card_button(app: &mut App, start: &str) -> Option<Entity> {
+    let cards = cards(app, |name| name.starts_with(start));
+    let world = app.world();
+    cards.into_iter().flatten().find(|&node| {
+        world.get::<bevy::ui_widgets::Button>(node).is_some()
+            && world.get::<bevy::ui::InteractionDisabled>(node).is_none()
+    })
+}
+
+/// Whether the card of this name shows all these lines.
+fn card_reads(app: &mut App, name: &str, lines: &[&str]) -> bool {
+    let cards = cards(app, |card| card == name);
+    let world = app.world();
+    cards.iter().any(|nodes| {
+        lines.iter().all(|line| {
+            nodes
+                .iter()
+                .any(|&node| world.get::<Text>(node).is_some_and(|text| text.0 == *line))
+        })
+    })
+}
+
+fn shows_card(live: &mut Live, name: &str, lines: &[&str]) -> TestResult {
+    live.client.wait(name, |app| card_reads(app, name, lines))
 }
 
 fn press(live: &mut Live, start: &str) -> TestResult {
@@ -153,7 +206,17 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
         for size in SIZES {
             let mut reply = board();
             let mut live = open(size, &reply)?;
-            live.shows("rotworm: 0/50 | Ordinary | Available")?;
+            shows_card(
+                &mut live,
+                "rotworm: 0/50 | Ordinary | Available",
+                &[
+                    "Rotworm",
+                    "0/50 kills",
+                    "Ordinary",
+                    "Reward: 5,000 XP",
+                    "Select task",
+                ],
+            )?;
 
             press(&mut live, "dragon: 0/150 | Gold | Available")?;
             let third = [8, 8, 16, 2, 26, 0];
@@ -172,10 +235,15 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
             reply.bounty.offers.clear();
             reply.bounty.active = Some(bounty("cyclops", 75, 12, 1));
             answers(&mut live, id, &reply)?;
-            live.shows("Active: cyclops: 0/75 | Silver | Active")?;
-            assert!(!live.says("dragon"), "an offer that is gone");
+            shows_card(
+                &mut live,
+                "Active: cyclops: 0/75 | Silver | Active",
+                &["Cyclops", "0/75 kills", "Silver", "In progress"],
+            )?;
+            assert!(!live.says("Dragon"), "an offer that is gone");
             assert!(
-                row(&mut live.client.app, "Claim reward").is_none(),
+                row(&mut live.client.app, "Active: cyclops").is_none()
+                    && !live.says("Claim reward"),
                 "a reward before the last kill"
             );
 
@@ -184,9 +252,19 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
             reply.bounty.state = 3;
             reply.bounty.current = 75;
             answers(&mut live, id, &reply)?;
-            live.shows("Active: cyclops: 75/75 | Silver | Completed")?;
+            shows_card(
+                &mut live,
+                "Active: cyclops: 75/75 | Silver | Completed",
+                &["75/75 kills", "Claim reward"],
+            )?;
 
+            // The open question about a reroll gives way, so Enter claims and never rerolls.
+            press(&mut live, "Reroll (1 token)")?;
+            live.shows("Reroll these tasks for 1 token?")?;
             press(&mut live, "Claim reward")?;
+            live.shows("Claim reward for completing the bounty task?")?;
+            assert!(!live.says("Reroll these tasks for 1 token?"));
+            live.client.player_key(PlayerKey::ENTER)?;
             let claim = [8, 9, 16, 0, 26, 0];
             let id = live.asks_for("the reward", COMMAND_TYPE_TASK_BOARD, &claim)?;
             // The claim pays twelve points and a token and draws three new offers.
@@ -195,11 +273,18 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
             reply.bounty.rerolls = 3;
             reply.bounty.offers[0] = bounty("minotaur", 60, 6, 0);
             answers(&mut live, id, &reply)?;
-            live.shows("minotaur: 0/60 | Ordinary | Available")?;
+            shows_card(
+                &mut live,
+                "minotaur: 0/60 | Ordinary | Available",
+                &["Minotaur", "0/60 kills", "Select task"],
+            )?;
             live.shows("Reroll Tokens: 3 / 10")?;
-            assert!(!live.says("Completed"), "the bounty that was claimed");
-            press_exactly(&mut live, "Shop")?;
-            live.shows("Points: 250000 | Bounty points: 52 | Soulseals: 60")?;
+            assert!(
+                !live.says("Claim reward") && !live.says("cyclops: 75"),
+                "the bounty that was claimed"
+            );
+            press_exactly(&mut live, "Hunting Task Shop")?;
+            live.shows("Points: 250,000 | Bounty points: 52 | Soulseals: 60")?;
         }
         Ok(())
     })
@@ -211,28 +296,30 @@ fn an_outfit_is_bought_for_the_points_the_server_reports() -> TestResult {
         for size in SIZES {
             let mut reply = board();
             let mut live = open(size, &reply)?;
-            press_exactly(&mut live, "Shop")?;
-            live.shows("Points: 250000 | Bounty points: 40 | Soulseals: 60")?;
+            press_exactly(&mut live, "Hunting Task Shop")?;
+            live.shows("Points: 250,000 | Bounty points: 40 | Soulseals: 60")?;
 
             // Cancelled: the next command must be another one.
             press(&mut live, "Shop 2 — Feral Trapper (Addon 1)")?;
             press_exactly(&mut live, "Cancel")?;
 
             press(&mut live, "Shop 5 — Falconer (Addon 1)")?;
-            press(&mut live, "Confirm purchase of Shop 5 — Falconer (Addon 1)")?;
+            live.shows("Confirm purchase of Falconer (Addon 1) for 35,000 points?")?;
+            press_exactly(&mut live, "Confirm")?;
             let addon = [8, 16, 16, 4, 26, 0];
             let id = live.asks_for("the addon", COMMAND_TYPE_TASK_BOARD, &addon)?;
             reply.refusal = 8;
             answers(&mut live, id, &reply)?;
             live.shows("The server refused: the base outfit is required for this addon")?;
-            live.shows("Points: 250000 | Bounty points: 40 | Soulseals: 60")?;
+            live.shows("Points: 250,000 | Bounty points: 40 | Soulseals: 60")?;
 
             press(&mut live, "Shop 4 — Falconer (Base Outfit)")?;
-            press(&mut live, "Confirm purchase of Shop 4 — Falconer")?;
+            live.shows("Confirm purchase of Falconer (Base Outfit) for 100,000 points?")?;
+            press_exactly(&mut live, "Confirm")?;
             let outfit = [8, 16, 16, 3, 26, 0];
             let id = live.asks_for("the outfit", COMMAND_TYPE_TASK_BOARD, &outfit)?;
             assert!(
-                live.says("Points: 250000 |"),
+                live.says("Points: 250,000 |"),
                 "points counted before the server's reply"
             );
             // The points of a weekly reward have come in since the last reply.
@@ -240,10 +327,16 @@ fn an_outfit_is_bought_for_the_points_the_server_reports() -> TestResult {
             reply.points = 152_500;
             reply.shop[3].bought = true;
             answers(&mut live, id, &reply)?;
-            live.shows("Points: 152500 | Bounty points: 40 | Soulseals: 60")?;
-            live.shows(
+            live.shows("Points: 152,500 | Bounty points: 40 | Soulseals: 60")?;
+            shows_card(
+                &mut live,
                 "Shop 4 — Falconer (Base Outfit)\n  Reward 1282 / 0 (addon 0)\n  100000 task \
                  points — Already owned",
+                &[
+                    "Falconer (Base Outfit)",
+                    "100,000 task points",
+                    "Already owned",
+                ],
             )?;
             assert!(
                 row(&mut live.client.app, "Shop 4 —").is_none(),
@@ -259,24 +352,43 @@ fn the_second_talisman_path_is_upgraded_until_the_points_run_out() -> TestResult
     scenario(|| {
         let mut reply = board();
         let mut live = open(SIZES[0], &reply)?;
-        press_exactly(&mut live, "Bounty Talisman")?;
-        live.shows("Talisman 2 (Life leech): level 2, bonus 3.50%, next cost 29")?;
+        shows_card(
+            &mut live,
+            "Talisman 2 (Life leech): level 2, bonus 3.50%, next cost 29",
+            &[
+                "Life leech",
+                "Level 2",
+                "Bonus: 3.50%",
+                "Upgrade to 4.00%",
+                "29",
+            ],
+        )?;
         let upgrade = [8, 18, 16, 1, 26, 0];
 
-        press(&mut live, "Upgrade Life leech (29 bounty points)")?;
+        press_exactly(&mut live, "Upgrade to 4.00%")?;
         let id = live.asks_for("the third level", COMMAND_TYPE_TASK_BOARD, &upgrade)?;
         reply.bounty_points = 11;
         reply.talisman[1] = path(3, 400, 41);
         answers(&mut live, id, &reply)?;
-        live.shows("Talisman 2 (Life leech): level 3, bonus 4.00%, next cost 41")?;
+        let third = "Talisman 2 (Life leech): level 3, bonus 4.00%, next cost 41";
+        let lines = ["Level 3", "Bonus: 4.00%", "Upgrade to 4.50%", "41"];
+        shows_card(&mut live, third, &lines)?;
         live.shows("Bounty points: 11")?;
+        assert!(
+            card_button(&mut live.client.app, "Talisman 2").is_none(),
+            "11 points do not pay for a level of 41"
+        );
 
-        press(&mut live, "Upgrade Life leech (41 bounty points)")?;
-        let id = live.asks_for("the fourth level", COMMAND_TYPE_TASK_BOARD, &upgrade)?;
-        reply.refusal = 4;
+        // The highest level has nothing left to buy.
+        press_exactly(&mut live, "Refresh")?;
+        let id = live.asks_for("the board again", COMMAND_TYPE_TASK_BOARD, &REFRESH)?;
+        reply.bounty_points = 60_000;
+        reply.talisman[1] = path(355, 5000, 0);
         answers(&mut live, id, &reply)?;
-        live.shows("The server refused: insufficient points, tokens, or rule resources")?;
-        live.shows("Talisman 2 (Life leech): level 3, bonus 4.00%, next cost 41")
+        let last = "Talisman 2 (Life leech): level 355, bonus 50.00%, next cost 0";
+        shows_card(&mut live, last, &["Level 355", "MAX"])?;
+        assert!(card_button(&mut live.client.app, "Talisman 2").is_none());
+        Ok(())
     })
 }
 
@@ -318,7 +430,7 @@ fn fights(
 
 /// Picks the Dragon and confirms; the request carries this permit and race 34.
 fn enter_dragon(live: &mut Live, permit: u8) -> TestResult<u64> {
-    press(live, "Dragon · 3 stars · 40 Soulseals")?;
+    press_exactly(live, "Dragon")?;
     live.shows("Enter a solo fight against Dragon for 40 Soulseals?")?;
     press_exactly(live, "Confirm")?;
     let mut enter = vec![1, 1];

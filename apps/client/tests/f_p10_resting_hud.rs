@@ -12,6 +12,9 @@ fn resting_boundary_leaves_hud_resources_to_authoritative_vitals()
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(6, 1), 8, &[])?;
     view.enable_resource_hud(true);
+    let mut preferences = view.preferences().clone();
+    preferences.resource_hud.soul = true;
+    view.set_preferences(preferences)?;
     let before = ActorVitals {
         health: 100,
         max_health: 185,

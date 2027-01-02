@@ -1,4 +1,4 @@
-use super::{read, safe_path, schema};
+use super::{names_only, read, safe_path, schema};
 
 #[path = "native_routes.rs"]
 mod native_routes;

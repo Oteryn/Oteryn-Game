@@ -21,7 +21,7 @@ const CAPABILITIES: [u32; 4] = [
     line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
 ];
 /// The caption of a tab with messages the player has not read.
-const UNREAD: Color = Color::srgb_u8(255, 70, 70);
+const UNREAD: Color = Color::srgb_u8(247, 95, 95);
 
 /// The drawn line with this text.
 fn message(app: &App, text: &str) -> Option<(Entity, String)> {
@@ -36,6 +36,15 @@ fn message(app: &App, text: &str) -> Option<(Entity, String)> {
         })
 }
 
+/// `HH:MM ` before the line.
+fn stamped(line: &str) -> bool {
+    let time = line.as_bytes();
+    time.len() > 5
+        && time[2] == b':'
+        && time[5] == b' '
+        && [0, 1, 3, 4].iter().all(|at| time[*at].is_ascii_digit())
+}
+
 fn says(live: &mut Live, revision: u64, text: &str) -> TestResult {
     line(live, revision, &speech(ChatSpeechMode::Say, text)?)
 }
@@ -47,8 +56,9 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
     scenario(|| {
         for size in SIZES {
             let mut live = console(size, &CAPABILITIES, ChatRoomSet::default())?;
+            // Both are on in a new profile; the shared fixture leaves the levels out.
             let options = ["console.timestamps", "console.levels"];
-            live.client.change_options("Console", &options)?;
+            live.client.change_options("Console", &options[1..])?;
             says(&mut live, 1, "first words")?;
             // The client asks in the frame that finds the new speaker.
             live.client.wait("the question for the level", |app| {
@@ -63,7 +73,7 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
             let marked = live.client.wait("a line with time and level", |app| {
                 drawn = message(app, "first words");
                 drawn.as_ref().is_some_and(|(_, line)| {
-                    line.starts_with('[') && line.contains(" UTC] ") && line.contains("level 8]")
+                    stamped(line) && line.trim_end().ends_with(" Ally [8]: first words")
                 })
             });
             marked.map_err(|error| format!("{error}: {drawn:?}"))?;
@@ -78,9 +88,7 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
                 drawn.is_some()
             })?;
             let (_, drawn) = drawn.ok_or("the second line")?;
-            assert!(!drawn.contains("UTC"), "{drawn}");
-            assert!(!drawn.contains("level"), "{drawn}");
-            assert!(drawn.trim_end().ends_with("Ally: second words"), "{drawn}");
+            assert_eq!(drawn.trim_end(), "Ally: second words");
         }
         Ok(())
     })
@@ -101,11 +109,11 @@ fn path_field(app: &mut App) -> Option<Entity> {
         .find(|child| world.get::<EditableText>(*child).is_some())
 }
 
-/// Saves the open tab through the menu of this line and waits until the file ends with it.
+/// Saves Local Chat through the menu of its tab and waits until the file ends with it.
 fn save(live: &mut Live, text: &str, path: &std::path::Path, how: &str) -> TestResult {
     let client = &mut live.client;
     client.wait("the line to save", |app| shows(app, text))?;
-    client.player_right_click("the line", |app| message(app, text).map(|(row, _)| row))?;
+    client.player_right_click("the tab", |app| tab(app, &local()))?;
     client.choose("Save Messages As…")?;
     client.option_type("the path", path_field, path.to_str().ok_or("path")?)?;
     client.choose(how)?;
@@ -117,7 +125,7 @@ fn save(live: &mut Live, text: &str, path: &std::path::Path, how: &str) -> TestR
     written.map_err(|error| format!("{error}: {saved:?}").into())
 }
 
-/// OTClient's "Save Messages" of the console menu writes all lines of the tab, the last one
+/// OTClient's "Save Messages" of the tab menu writes all lines of the tab, the last one
 /// included.
 #[test]
 fn the_saved_channel_log_ends_with_the_last_line() -> TestResult {
@@ -153,7 +161,8 @@ fn caption_colour(app: &mut App, wanted: &Tab) -> Option<Color> {
 
 /// Clicks the right arrow of the tab bar until the tab is selected.
 fn next_to(live: &mut Live, wanted: &Tab) -> TestResult {
-    for _ in 0..4 {
+    // Server Log, Loot and NPCs come before the first conversation.
+    for _ in 0..5 {
         for _ in 0..3 {
             live.client.app.update();
         }
@@ -183,6 +192,7 @@ fn the_arrow_brings_each_of_twelve_unread_tabs_into_view() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = console(size, &CAPABILITIES, ChatRoomSet::default())?;
+            live.private_tabs();
             let senders: Vec<String> = ('A'..='L')
                 .map(|letter| format!("Distant Companion {letter}"))
                 .collect();

@@ -33,11 +33,12 @@ pub(in crate::bevy_shell) fn join(
     button: &str,
 ) -> TestResult<Live> {
     let (play, server) = Server::admit(capabilities, domains)?;
-    let client = Client::new(size, |owner, _| {
+    let mut client = Client::new(size, |owner, _| {
         owner.play = Some(play);
         owner.settings.preferences.toolbar_order = Some(vec![button.into()]);
         Ok(())
     })?;
+    super::batch16_requests::quiet_windows(&mut client.app);
     Ok(Live { client, server })
 }
 

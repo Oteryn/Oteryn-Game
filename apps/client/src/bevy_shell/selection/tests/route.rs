@@ -159,8 +159,22 @@ fn an_automatic_run_walks_the_world_picker_to_the_wanted_channel() {
 }
 
 #[test]
-fn a_directory_chosen_before_sign_in_offers_no_other_channel()
--> Result<(), Box<dyn std::error::Error>> {
+fn a_directory_chosen_before_sign_in_is_left_with_escape() -> Result<(), Box<dyn std::error::Error>>
+{
+    fixed_list(None, SelectionAction::Cancel)
+}
+
+#[test]
+fn the_list_of_one_world_leads_back_to_the_world_chooser() -> Result<(), Box<dyn std::error::Error>>
+{
+    fixed_list(Some("selection.back"), SelectionAction::Worlds)
+}
+
+/// Opens the list of an already chosen World and Channel, then presses this control or Escape.
+fn fixed_list(
+    pressed: Option<&str>,
+    answer: SelectionAction,
+) -> Result<(), Box<dyn std::error::Error>> {
     use crate::character_selection::{ChannelChoice, CharacterRow};
     let (mut bridge, callback) = SelectionBridge::new();
     bridge.chosen_directory = true;
@@ -222,34 +236,36 @@ fn a_directory_chosen_before_sign_in_offers_no_other_channel()
         .map(|control| control.id.clone())
         .collect();
     let shown = |id: &str| ids.iter().any(|shown| shown == id);
-    for refused in ["selection.channel", "selection.back"] {
-        assert!(!shown(refused), "{refused} cannot change the admitted pair");
-    }
-    for offered in ["selection.play", "selection.cancel"] {
+    assert!(
+        !shown("selection.channel"),
+        "the list holds no other channel"
+    );
+    for offered in ["selection.play", "selection.cancel", "selection.back"] {
         assert!(shown(offered), "{offered} absent");
     }
 
-    app.world_mut()
-        .write_message(bevy::input::keyboard::KeyboardInput {
-            key_code: KeyCode::Escape,
-            logical_key: bevy::input::keyboard::Key::Escape,
-            state: bevy::input::ButtonState::Pressed,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
-    app.update();
+    if let Some(control) = pressed {
+        press_picker(&mut app, control)?;
+    } else {
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code: KeyCode::Escape,
+                logical_key: bevy::input::keyboard::Key::Escape,
+                state: bevy::input::ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+        app.update();
+    }
     assert!(
         app.world()
             .non_send::<HostOwner>()
             .selection
             .pending()
             .is_none(),
-        "Escape leaves the picker instead of opening an empty channel list"
+        "the list stays open"
     );
-    assert_eq!(
-        worker.join().map_err(|_| "selection worker")?,
-        SelectionAction::Cancel
-    );
+    assert_eq!(worker.join().map_err(|_| "selection worker")?, answer);
     Ok(())
 }

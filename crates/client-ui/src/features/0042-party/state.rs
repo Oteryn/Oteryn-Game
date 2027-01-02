@@ -109,6 +109,22 @@ impl PartyPanel {
                 if let Some(hidden) = self.list_hidden.get_mut(group) {
                     *hidden = !*hidden;
                 }
+                // Kick and Pass leader act only on a member the player can still see.
+                let rows = self.list_rows();
+                let gone = self.selected_member.is_some_and(|handle| {
+                    rows.iter()
+                        .all(|(member, row)| *member != handle || row.summon)
+                        && self
+                            .state
+                            .iter()
+                            .flat_map(|state| &state.members)
+                            .any(|member| {
+                                member.handle == handle && member.list.iter().any(|row| !row.summon)
+                            })
+                });
+                if gone {
+                    self.selected_member = None;
+                }
             }
             ListAction::Sort(sort) => {
                 self.list_reverse = self.list_sort == sort && !self.list_reverse;

@@ -5,6 +5,7 @@ use oteryn_client_runtime::pvp_expert::{
     CAPABILITY_PVP_EXPERT_V1, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT, ExpertFightModes, ExpertMode,
     decode_expert_fight_modes,
 };
+use oteryn_session::{ActorCombatState, FightModes};
 
 /// Tells one mode button from the others.
 type Button = fn(Command) -> bool;
@@ -53,6 +54,44 @@ fn secure_mode_click_queues_the_opposite_secure_mode() -> TestResult {
             })?;
             assert_eq!(modes(&mut client)?, wanted);
         }
+        Ok(())
+    })
+}
+
+/// OTClient's `onSetSafeFight` cancels the attack whenever secure mode goes on, a monster too.
+#[test]
+fn turning_secure_mode_on_ends_the_attack_on_a_monster() -> TestResult {
+    scenario(|| {
+        let monster = row(7);
+        let open = FightModes {
+            secure: false,
+            ..FightModes::DEFAULT
+        };
+        let mut client = Client::new(SIZES[1], |_, outbox| {
+            outbox.bevy_pvp_expert_confirmed(ExpertFightModes {
+                modes: open,
+                ..ExpertFightModes::default()
+            });
+            outbox.battle_publish(
+                Some(ActorCombatState {
+                    target: Some(monster.entity),
+                    modes: open,
+                    in_fight: true,
+                }),
+                Some(7),
+                &[monster],
+            );
+            Ok(())
+        })?;
+        client.click("Secure mode", |app| {
+            find(app, |command| matches!(command, Command::Secure(_)))
+        })?;
+        assert!(modes(&mut client)?.modes.secure);
+        let stopped = client.command("stop attacking", |command| match command {
+            PlayCommand::StopAttacking(target) => Some(target),
+            _ => None,
+        })?;
+        assert_eq!(stopped, monster.entity);
         Ok(())
     })
 }

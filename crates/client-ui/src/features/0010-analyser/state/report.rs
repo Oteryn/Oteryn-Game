@@ -14,6 +14,8 @@ pub struct Report {
     pub received_chart: Series,
     pub input_types: std::collections::BTreeMap<u32, u64>,
     pub input_sources: std::collections::BTreeMap<(u8, u32), u64>,
+    /// The same amounts for each element of a source.
+    pub input_source_types: std::collections::BTreeMap<((u8, u32), u32), u64>,
     pub impact_types: std::collections::BTreeMap<u32, u64>,
     pub loot: std::collections::BTreeMap<u32, ItemStats>,
     pub loot_drops: std::sync::Arc<std::collections::VecDeque<super::super::tracking::Drop>>,
@@ -50,6 +52,7 @@ impl Report {
         std::mem::swap(&mut self.received_chart, &mut panel.received_chart);
         std::mem::swap(&mut self.input_types, &mut panel.input_types);
         std::mem::swap(&mut self.input_sources, &mut panel.input_sources);
+        std::mem::swap(&mut self.input_source_types, &mut panel.input_source_types);
         std::mem::swap(&mut self.impact_types, &mut panel.impact_types);
         std::mem::swap(&mut self.loot, &mut panel.loot);
         std::mem::swap(&mut self.loot_drops, &mut panel.loot_drops);

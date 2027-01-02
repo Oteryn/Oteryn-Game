@@ -1,5 +1,6 @@
 //! Compact account handoff after Play in the launcher. Admission owns every status and outcome.
 use super::{front_page::label, *};
+use crate::bevy_shell::ui::sheet;
 
 #[derive(Component)]
 struct Status;
@@ -30,43 +31,43 @@ pub(super) fn setup(
     commands.spawn((
         Panorama,
         ImageNode::default(),
-        front_page::full(),
+        sheet::styled("login.launcher.scene", front_page::full()),
         Pickable::IGNORE,
         ChildOf(modal),
     ));
     commands.spawn((
-        front_page::full(),
+        sheet::styled("login.launcher.shade", front_page::full()),
         Paint(Role::LauncherShade),
         Pickable::IGNORE,
         ChildOf(modal),
     ));
     let card = commands
         .spawn((
-            Name::new("login.launcher_wait"),
             bevy::ui_widgets::ScrollArea,
-            Node {
-                width: px(520.),
-                max_width: percent(94.),
-                max_height: percent(92.),
-                padding: UiRect::axes(px(24.), px(22.)),
-                border: UiRect::all(px(1.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(14.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
+            sheet::styled(
+                "login.launcher_wait",
+                Node {
+                    max_width: percent(94.),
+                    max_height: percent(92.),
+                    flex_direction: FlexDirection::Column,
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+            ),
             Paint(Role::LauncherCard),
             ChildOf(modal),
         ))
         .id();
     commands.spawn((
         mark,
-        Node {
-            width: px(120.),
-            height: px(120. * 236. / 720.),
-            flex_shrink: 0.,
-            ..default()
-        },
+        sheet::styled(
+            "login.launcher.mark",
+            Node {
+                height: px(120. * 236. / 720.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ),
         Pickable::IGNORE,
         ChildOf(card),
     ));
@@ -82,12 +83,13 @@ pub(super) fn setup(
     commands.entity(card).add_child(advanced);
     let actions = commands
         .spawn((
-            Node {
-                column_gap: px(10.),
-                flex_wrap: FlexWrap::Wrap,
-                row_gap: px(6.),
-                ..default()
-            },
+            sheet::styled(
+                "login.launcher.actions",
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ),
             ChildOf(card),
         ))
         .id();
@@ -118,14 +120,14 @@ pub(super) fn setup(
             bevy::ui_widgets::Button,
             control,
             TabIndex(if retry { 0 } else { 1 }),
-            Node {
-                display: if retry { Display::None } else { Display::Flex },
-                min_height: px(34.),
-                padding: UiRect::horizontal(px(13.)),
-                border: UiRect::all(px(1.)),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "login.launcher.button",
+                Node {
+                    display: if retry { Display::None } else { Display::Flex },
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Paint(role),
             ChildOf(actions),
         ));

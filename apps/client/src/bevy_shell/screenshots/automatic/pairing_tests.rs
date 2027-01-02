@@ -661,8 +661,8 @@ async fn replay_situations_get_distinct_fresh_frames() -> TestResult<()> {
 fn file_colors(fixture: &TestDir) -> TestResult<Vec<[u8; 3]>> {
     let mut colors = Vec::new();
     for file in std::fs::read_dir(fixture.path())? {
-        let image = std::fs::read(file?.path())?;
-        colors.push([image[54], image[55], image[56]]);
+        let (_, _, rgb) = crate::play::screenshot::saved_pixels(&std::fs::read(file?.path())?)?;
+        colors.push([rgb[2], rgb[1], rgb[0]]);
     }
     colors.sort();
     Ok(colors)

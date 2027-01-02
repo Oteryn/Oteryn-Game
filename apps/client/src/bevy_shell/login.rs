@@ -1,18 +1,20 @@
 //! Shared connection form. Only the existing native-login owner validates and saves settings.
+use crate::bevy_shell::ui::sheet;
 use bevy::{picking::hover::Hovered, ui::Pressed, window::PrimaryWindow};
 use front_page::{full as layer, png};
 #[path = "../launcher/window_chrome.rs"]
 mod chrome;
 use super::{
     game_ui::{
-        GameModal,
+        GameModal, LoginDialog,
         modal::ModalGuard,
         options::theme::{Drawn, Paint, Role, Theme},
     },
+    login_state,
     owner::HostOwner,
     ui::Skins,
 };
-use crate::native_login::{LoginForm, LoginSettings};
+use crate::native_login::LoginSettings;
 use bevy::{
     input_focus::{
         FocusCause, InputFocus,
@@ -24,7 +26,6 @@ use bevy::{
     ui_widgets::{Activate, TextInput},
 };
 use oteryn_client_ui_bevy as source;
-use std::path::PathBuf;
 mod bulletin;
 mod front_page;
 pub(super) mod help;
@@ -32,89 +33,8 @@ mod hero;
 mod launcher_wait;
 pub(in crate::bevy_shell) use hero::EntryArt;
 pub(in crate::bevy_shell) mod masthead;
-mod persistence;
 mod submission;
 
-pub(super) struct LoginState {
-    pub form: LoginForm,
-    pub bulletin: bulletin::State,
-    pub visible: bool,
-    /// Shows the developer connection fields; off by default.
-    pub advanced: bool,
-    pub(in crate::bevy_shell) launcher_needs_configuration: bool,
-    pub revision: u64,
-    path: Option<PathBuf>,
-    shown_settings: LoginSettings,
-    edited_fields: [bool; 6],
-    env_fallback: [bool; 6],
-    pending_submit: Option<submission::Pending>,
-    saving: Option<persistence::PendingSave>,
-}
-impl Default for LoginState {
-    fn default() -> Self {
-        Self {
-            form: LoginForm::new(LoginSettings::default()),
-            bulletin: Default::default(),
-            visible: false,
-            advanced: false,
-            launcher_needs_configuration: false,
-            revision: 0,
-            path: None,
-            shown_settings: LoginSettings::default(),
-            edited_fields: [false; 6],
-            env_fallback: [false; 6],
-            pending_submit: None,
-            saving: None,
-        }
-    }
-}
-impl LoginState {
-    pub fn load(&mut self, path: Option<PathBuf>, lookup: impl Fn(&str) -> Option<String>) {
-        let loaded = path
-            .as_ref()
-            .map_or_else(|| Ok(LoginSettings::default()), |p| LoginSettings::load(p));
-        let error = loaded.as_ref().err().cloned();
-        (self.shown_settings, self.env_fallback) =
-            loaded.unwrap_or_default().with_env_fields(lookup);
-        self.form = LoginForm::new(self.shown_settings.clone());
-        self.edited_fields.fill(false);
-        if let Some(error) = error {
-            self.form.feedback(error);
-        }
-        self.path = path;
-        self.revision = self.revision.saturating_add(1);
-    }
-    /// A client without a saved or supplied server signs in to the test server.
-    pub(super) fn use_test_server_when_unconfigured(&mut self) {
-        // A file that could not be read keeps its error, and is never replaced by defaults.
-        if self.form.settings != LoginSettings::default() || self.form.alert().is_some() {
-            return;
-        }
-        if let Some(settings) = LoginSettings::test_server() {
-            self.shown_settings = settings.clone();
-            self.form.settings = settings;
-            self.revision = self.revision.saturating_add(1);
-        }
-    }
-    fn record_edits(&mut self) {
-        // Once edited, a field belongs to this form until reload, even after a revert or failed save.
-        for ((edited, shown), current) in self
-            .edited_fields
-            .iter_mut()
-            .zip(self.shown_settings.values())
-            .zip(self.form.settings.values())
-        {
-            *edited |= shown != current;
-        }
-    }
-
-    pub fn show(&mut self) {
-        self.visible = true;
-        self.revision = self.revision.saturating_add(1);
-    }
-}
-#[derive(Component)]
-pub(super) struct LoginDialog;
 #[derive(Component)]
 pub(super) struct LoginProgress;
 /// The developer connection fields, shown only while Advanced is on.
@@ -209,15 +129,18 @@ pub(super) fn setup(
             LoginDialog,
             GameModal,
             GlobalZIndex(150),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             Paint(Role::LoginBackdrop),
             TabGroup {
                 order: 2,
@@ -229,10 +152,13 @@ pub(super) fn setup(
         // The shared fonts and artwork also belong to the subsequent realm and character screens.
         commands
             .spawn((
-                Node {
-                    display: Display::None,
-                    ..default()
-                },
+                sheet::styled(
+                    "login.hidden",
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
                 ChildOf(modal),
             ))
             .id()
@@ -248,13 +174,14 @@ pub(super) fn setup(
     let advanced = commands
         .spawn((
             AdvancedFields,
-            Name::new("login.advanced_fields"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.advanced_fields",
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     let body = if launcher.is_none() {
@@ -284,12 +211,13 @@ pub(super) fn setup(
         let frame = commands
             .spawn((
                 source::frame(skins.inset.clone(), [1.; 4]),
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    min_height: px(20.),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.field.frame",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         let input = commands
@@ -305,13 +233,13 @@ pub(super) fn setup(
                 TextLayout::no_wrap(),
                 TextCursorStyle::default(),
                 TabIndex(index as i32),
-                Node {
-                    width: percent(100.),
-                    height: px(20.),
-                    min_height: px(20.),
-                    padding: UiRect::axes(px(4.), px(2.)),
-                    ..default()
-                },
+                sheet::styled(
+                    "login.field",
+                    Node {
+                        width: percent(100.),
+                        ..default()
+                    },
+                ),
             ))
             .id();
         commands.entity(frame).add_child(input);
@@ -328,12 +256,15 @@ pub(super) fn setup(
         );
     }
     let footer = commands
-        .spawn(Node {
-            width: percent(100.),
-            align_items: AlignItems::FlexStart,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        })
+        .spawn(sheet::styled(
+            "login.footer",
+            Node {
+                width: percent(100.),
+                align_items: AlignItems::FlexStart,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
         .id();
     if launcher.is_none() {
         hero::actions(&mut commands, &page, footer, &mut images)?;
@@ -341,11 +272,13 @@ pub(super) fn setup(
     let progress = commands
         .spawn((
             LoginProgress,
-            Node {
-                display: Display::None,
-                margin: UiRect::vertical(px(8.)),
-                ..default()
-            },
+            sheet::styled(
+                "login.progress",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             front_page::label("", &page.sans, 13., Role::LoginNote),
         ))
         .id();
@@ -376,15 +309,18 @@ pub(super) fn setup(
             LoginAlert,
             GameModal,
             GlobalZIndex(160),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.alert.overlay",
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
         ))
         .id();
     help::alert(&mut commands, alert, &page.sans);
@@ -574,18 +510,23 @@ pub(super) fn install_chrome(app: &mut App) {
 
 fn setup_chrome(mut commands: Commands, mut images: ResMut<Assets<Image>>) -> Result {
     let root = commands
-        .spawn((EntryChrome, layer(), Pickable::IGNORE, GlobalZIndex(201)))
+        .spawn((
+            EntryChrome,
+            sheet::styled("entry.chrome", layer()),
+            Pickable::IGNORE,
+            GlobalZIndex(201),
+        ))
         .id();
     let mast = commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(6.),
-                top: px(0.),
-                height: px(40.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "entry.controls",
+                Node {
+                    position_type: PositionType::Absolute,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();

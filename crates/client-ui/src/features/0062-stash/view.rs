@@ -7,7 +7,7 @@ pub fn row_label(row: &stash::StashRow) -> String {
         row.definition_revision,
         row.quantity,
         if row.migration_required {
-            tr!(" · migration required")
+            tr!(" (cannot be taken out yet)")
         } else {
             ""
         }
@@ -56,7 +56,7 @@ pub fn visible_rows(panel: &StashPanel) -> Vec<usize> {
     if panel.server_filtered {
         return (0..panel.rows.len()).collect();
     }
-    let query = panel.query.trim().to_lowercase();
+    let query = search_text(&panel.query).to_lowercase();
     let mut rows: Vec<_> = panel
         .rows
         .iter()

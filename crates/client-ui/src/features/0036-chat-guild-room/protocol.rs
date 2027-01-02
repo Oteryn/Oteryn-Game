@@ -28,6 +28,19 @@ pub fn replace_state(panel: &mut ChatPanel, selected: bool, guild: GuildRoomStat
         GuildRoomState::Member { guild_id: old, .. },
         GuildRoomState::Member { guild_id: new, .. },
     ) if old != new);
+    // The notice follows the message of the guild; without a message it goes.
+    if let (
+        Some(shown),
+        GuildRoomState::Member { motd: old, .. },
+        GuildRoomState::Member { motd, .. },
+    ) = (&mut panel.guild_motd_notice, &panel.guild, &guild)
+        && old != motd
+    {
+        shown.clone_from(motd);
+    }
+    if (panel.guild_motd_notice.as_ref()).is_some_and(String::is_empty) {
+        panel.guild_motd_notice = None;
+    }
     panel.guild_selected = selected;
     panel.guild = guild;
     if moved || !available(panel) {

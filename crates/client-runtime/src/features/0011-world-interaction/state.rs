@@ -76,10 +76,15 @@ pub(super) fn current<S: SessionStream>(
                 (entity.entity.identity != *entities.own_identity()
                     || matches!(
                         command.action,
-                        super::Action::UseOn(_) | super::Action::UseDefinitionOn(_)
+                        super::Action::UseOn(_)
+                            | super::Action::UseDefinitionOn(_)
+                            | super::Action::Look
                     ))
                     && entity.entity == reference
-                    && entity.position == spatial_position
+                    // The own character may be a step ahead of the server's last word.
+                    && (entity.position == spatial_position
+                        || command.action == super::Action::Look
+                            && entity.entity.identity == *entities.own_identity())
                     && live_actor(entity.detail)
             })
         });

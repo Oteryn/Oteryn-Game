@@ -17,6 +17,15 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
         panel.feedback = Some(tr!("Waiting for the server"));
         return None;
     }
+    let other_death = panel
+        .browse
+        .as_ref()
+        .is_some_and(|page| page.death != panel.death);
+    if other_death && matches!(intent, Intent::Take | Intent::CollectGroup) {
+        // The rewards on the screen belong to another death than the chosen one.
+        panel.feedback = Some(tr!("Browse this death first"));
+        return None;
+    }
     let command = match intent {
         Intent::Browse => BossRewardsCommand::Browse(boss_rewards::BrowseRequest {
             death: panel.death,
@@ -47,6 +56,11 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
     if !valid {
         panel.feedback = Some(tr!("Enter a valid nonzero death id and reward ordinal"));
         return None;
+    }
+    if other_death && intent == Intent::Browse {
+        // A refused answer must not leave the rewards of the death before.
+        panel.browse = None;
+        panel.item_names.clear();
     }
     panel.pending = true;
     panel.taking = matches!(intent, Intent::Take).then_some(panel.selected_ordinal);

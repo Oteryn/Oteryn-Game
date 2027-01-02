@@ -13,6 +13,12 @@ fn guild_bank_form_projects_refusal_classes() -> TestResult {
         ctrl().with(Modifier::Alt),
     )?;
     assert!(form_open(&app, "Guild bank")?);
+    app.update();
+    // The row of the answer keeps its height before, during and after a question.
+    let row = (app.world_mut().query::<(&services::Line, &Node)>())
+        .iter(app.world())
+        .find_map(|(line, node)| (line.0 == 2).then_some(node.min_height));
+    assert_eq!(row, Some(px(14.)));
     for (code, button, action, expected) in [
         (
             2,
@@ -87,7 +93,7 @@ fn guild_bank_form_projects_refusal_classes() -> TestResult {
         })
         .map_err(|error| format!("{error:?}"))?;
         outbox.bevy_properties_result(&command, &accepted(payload));
-        assert_eq!(summary(&mut app), format!("Guild bank\r\n\r\n{expected}"));
+        assert_eq!(summary(&mut app), expected);
     }
 
     for (status, expected) in [
@@ -112,7 +118,7 @@ fn guild_bank_form_projects_refusal_classes() -> TestResult {
                 ..accepted(vec![])
             },
         );
-        assert_eq!(summary(&mut app), format!("Guild bank\r\n\r\n{expected}"));
+        assert_eq!(summary(&mut app), expected);
     }
     Ok(())
 }

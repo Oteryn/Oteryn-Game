@@ -46,11 +46,11 @@ fn audio_sound_batch_reaches_native_projection_and_mute_retains_master_volume()
         })
     };
     assert!(view.audio_input(&[key(68)?]));
-    assert_eq!(view.preferences().audio.master_volume, 95);
+    assert_eq!(view.preferences().audio.master_volume, 20);
     assert!(view.audio_input(&[key(67)?]));
     assert_eq!(view.preferences().audio.gain(), 0.0);
     assert!(view.audio_input(&[key(67)?]));
-    assert_eq!(view.preferences().audio.gain(), 0.95);
+    assert_eq!(view.preferences().audio.gain(), 0.2);
     assert!(view.take_sound_cues().is_empty());
     Ok(())
 }

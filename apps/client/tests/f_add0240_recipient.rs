@@ -1,5 +1,6 @@
 //! Replay recipient domain-12 frames through Session and the production play tab.
 use oteryn_client::play::{PlayLink, play_channel, run_session};
+use oteryn_client_ui::chat::ConsoleDisplay;
 use oteryn_protocol_oteryn::{
     ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, chat,
     encode_server_accepted, encode_single_chunk_snapshot,
@@ -157,6 +158,11 @@ async fn scenario() -> TestResult {
         admit,
     )?;
     let (link, commands, outbox) = play_channel();
+    // A console that shows levels asks the server for them; this peer answers no such query.
+    link.console_display(ConsoleDisplay {
+        levels: false,
+        ..ConsoleDisplay::default()
+    })?;
     let task = tokio::spawn(run_session(session, commands, outbox));
     write_frame(&mut peer, BEFORE_RECONNECT).await?;
     let before = party_line("previous group");

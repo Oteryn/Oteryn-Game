@@ -121,3 +121,40 @@ fn cgap_0033_spectate() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0033-spectate", "retired", &[34, 35])
 }
+
+#[test]
+fn an_ended_cast_offers_no_chat_and_hands_the_draft_back() -> Result<(), &'static str> {
+    let (link, mut rx) = channel();
+    link.apply(Message::Ready {
+        epoch: 1,
+        chat: true,
+        delay: 0,
+    })?;
+    let (_, panel) = link.snapshot().ok_or("watching panel")?;
+    assert!(oteryn_client_ui::cast_view::panel_text(&panel).contains("send cast chat"));
+    link.apply(Message::End)?;
+    assert_eq!(link.chat("late".into()), Some("late".into()));
+    assert!(rx.try_recv().is_err());
+    let (_, panel) = link.snapshot().ok_or("ended panel")?;
+    assert!(!oteryn_client_ui::cast_view::panel_text(&panel).contains("send cast chat"));
+    Ok(())
+}
+
+#[test]
+fn chat_switched_off_in_flight_keeps_the_cast_open() -> Result<(), &'static str> {
+    let (link, _rx) = channel();
+    link.apply(Message::Ready {
+        epoch: 1,
+        chat: true,
+        delay: 0,
+    })?;
+    link.chat_sent(Err(SessionError::CapabilityNotSelected { capability: 291 }))?;
+    let (_, panel) = link.snapshot().ok_or("viewer panel")?;
+    assert!(!panel.picture.ended);
+    assert!(panel.feedback.contains("disabled"));
+    assert!(
+        link.chat_sent(Err(SessionError::Timeout("cast input")))
+            .is_err()
+    );
+    Ok(())
+}

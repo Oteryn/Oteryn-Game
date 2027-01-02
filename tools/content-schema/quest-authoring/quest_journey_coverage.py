@@ -128,7 +128,7 @@ def render(root=ROOT):
         "Oteryn route. Unmapped rows can have implementation or component tests.",
         "This census records test scope from source. PostgreSQL execution and",
         "native-client journey coverage require separate evidence. The existing",
-        "[native-client Quest Log tests](../../apps/client/src/features/0016-quest-log/tests/play.rs)",
+        "[native-client Quest Log tests](../../crates/client-play/src/features/0016-quest-log/tests/play.rs)",
         "exercise journal behavior.",
         "",
         "The [Summer 2026 Radiant run](../../"

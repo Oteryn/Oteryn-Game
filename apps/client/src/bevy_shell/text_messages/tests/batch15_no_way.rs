@@ -1,4 +1,4 @@
-//! A click on a tile without a way: the server's refusal is a line on the game map.
+//! What the server refuses is a line on the game map, never a step of the tutorial.
 use super::super::*;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
@@ -13,6 +13,8 @@ use oteryn_session::test_support::wire::{
 };
 
 const NO_WAY: &str = "There is no way.";
+/// The server's answer to a spell in a protection zone (`composed_admission/spells.rs`).
+const PROTECTED: &str = "This action is not permitted in a protection zone.";
 
 fn message(app: &mut App, area: Area) -> Option<(String, Color)> {
     let world = app.world_mut();
@@ -70,7 +72,7 @@ fn a_click_on_an_unreachable_tile_shows_no_way_at_the_bottom() -> TestResult {
             })?;
             assert_eq!(
                 message(&mut live.client.app, Area::Bottom).map(|(_, colour)| colour),
-                Some(Color::srgb_u8(255, 255, 255))
+                Some(Color::srgb_u8(240, 240, 240))
             );
             let world = live.client.app.world_mut();
             let tutorial = world
@@ -78,6 +80,27 @@ fn a_click_on_an_unreachable_tile_shows_no_way_at_the_bottom() -> TestResult {
                 .iter(world)
                 .any(|text| text.0.starts_with("Tutorial"));
             assert!(!tutorial, "a refused walk is a tutorial step");
+
+            let notice = tutorial_notices::encode_tutorial_notice(&TutorialNotice::StatusText(
+                PROTECTED.into(),
+            ))
+            .map_err(|error| format!("{error:?}"))?;
+            live.server.push(
+                tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES,
+                1,
+                1,
+                &notice,
+            )?;
+            live.client
+                .wait("the refused spell on the game map", |app| {
+                    message(app, Area::Bottom).is_some_and(|(text, _)| text == PROTECTED)
+                })?;
+            let world = live.client.app.world_mut();
+            let tutorial = world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0.starts_with("Tutorial"));
+            assert!(!tutorial, "a refused spell is a tutorial step");
         }
         Ok(())
     })

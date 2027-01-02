@@ -54,13 +54,9 @@ impl Display for LaunchError {
 
 /// The release directory name `current.txt` holds; one trailing line ending is accepted.
 fn parse_pointer(contents: &[u8]) -> Result<&str, LaunchError> {
-    let contents = contents
-        .strip_suffix(b"\r\n")
-        .or_else(|| contents.strip_suffix(b"\n"))
-        .unwrap_or(contents);
     std::str::from_utf8(contents)
         .ok()
-        .filter(|value| oteryn_client::updater::release_directory(value))
+        .and_then(oteryn_client::updater::active_release)
         .ok_or(LaunchError::MalformedPointer)
 }
 

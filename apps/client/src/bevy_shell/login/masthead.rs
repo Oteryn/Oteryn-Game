@@ -1,6 +1,7 @@
 //! Shared navigation and keyboard hints on the native account, realm and character screens.
 use super::*;
 use crate::bevy_shell::game_ui::options::theme::{Ink, Surface};
+use crate::bevy_shell::ui::sheet;
 use bevy::window::PrimaryWindow;
 
 #[derive(Resource, Clone)]
@@ -81,23 +82,21 @@ fn tool(
         .spawn((
             bevy::ui_widgets::Button,
             TabIndex(order),
-            Node {
-                height: px(36.),
-                align_items: AlignItems::Center,
-                column_gap: px(7.),
-                ..default()
-            },
+            Name::new("entry.tool"),
+            sheet::styled_as(
+                "entry.tool",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(parent),
         ))
         .id();
     commands.spawn((
         icon.clone(),
         Drawn::new(Role::Mast),
-        Node {
-            width: px(15.),
-            height: px(15.),
-            ..default()
-        },
+        sheet::styled("entry.tool.icon", Node::default()),
         Pickable::IGNORE,
         ChildOf(button),
     ));
@@ -117,34 +116,33 @@ pub(in crate::bevy_shell) fn spawn(
             Part::Mast,
             ZIndex(2),
             Paint(Role::Mast),
-            Name::new("entry.mast"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(0.),
-                top: px(0.),
-                height: px(if stage == Stage::Account {
-                    MAST_HEIGHT
-                } else {
-                    40.
-                }),
-                padding: mast_padding(false),
-                border: UiRect::bottom(px(1.)),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
+            sheet::styled(
+                "entry.mast",
+                Node {
+                    position_type: PositionType::Absolute,
+                    height: px(if stage == Stage::Account {
+                        MAST_HEIGHT
+                    } else {
+                        40.
+                    }),
+                    padding: mast_padding(false),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
     // Keep the drag area behind the actions so a button press cannot move the window.
     commands
         .spawn((
-            Node {
-                left: px(0.),
-                top: px(0.),
-                ..super::front_page::full()
-            },
+            sheet::styled(
+                "entry.drag",
+                Node {
+                    ..super::front_page::full()
+                },
+            ),
             ChildOf(mast),
         ))
         .observe(
@@ -156,23 +154,20 @@ pub(in crate::bevy_shell) fn spawn(
         );
     let id = commands
         .spawn((
-            Name::new("entry.brand"),
-            Node {
-                column_gap: px(9.),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            sheet::styled(
+                "entry.brand",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(mast),
         ))
         .id();
     commands.spawn((
         brand.mark.clone(),
-        Node {
-            width: px(23.),
-            height: px(23.),
-            ..default()
-        },
+        sheet::styled("entry.brand.mark", Node::default()),
         Pickable::IGNORE,
         ChildOf(id),
     ));
@@ -185,11 +180,13 @@ pub(in crate::bevy_shell) fn spawn(
     }
     let actions = commands
         .spawn((
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(17.),
-                ..default()
-            },
+            sheet::styled(
+                "entry.actions",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             ChildOf(mast),
         ))
         .id();
@@ -209,24 +206,22 @@ pub(in crate::bevy_shell) fn spawn(
         .insert((Name::new("login.toggle_top_bar"), super::help::HelpTrigger));
     let menu = commands
         .spawn((
-            Name::new("login.top_bar"),
             super::help::HelpMenu,
             Paint(Role::HelpCard),
             ZIndex(3),
-            Node {
-                position_type: PositionType::Absolute,
-                top: percent(12.),
-                left: percent(50.),
-                margin: UiRect::left(px(-152.5)),
-                width: px(305.),
-                border: px(1.).all(),
-                max_width: percent(92.),
-                padding: UiRect::all(px(10.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(1.),
-                display: Display::None,
-                ..default()
-            },
+            sheet::styled(
+                "login.top_bar",
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: percent(12.),
+                    left: percent(50.),
+                    margin: UiRect::left(px(-152.5)),
+                    max_width: percent(92.),
+                    flex_direction: FlexDirection::Column,
+                    display: Display::None,
+                    ..default()
+                },
+            ),
             ChildOf(root),
         ))
         .id();
@@ -259,16 +254,17 @@ fn spawn_steps(commands: &mut Commands, mast: Entity, brand: &Brand, stage: Stag
     let steps = commands
         .spawn((
             Part::Steps,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: percent(10.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                column_gap: px(17.),
-                ..default()
-            },
+            sheet::styled(
+                "entry.steps",
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: percent(10.),
+                    height: percent(100.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(mast),
         ))
@@ -283,11 +279,13 @@ fn spawn_steps(commands: &mut Commands, mast: Entity, brand: &Brand, stage: Stag
     {
         let group = commands
             .spawn((
-                Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(8.),
-                    ..default()
-                },
+                sheet::styled(
+                    "entry.step",
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ),
                 Pickable::IGNORE,
                 ChildOf(steps),
             ))
@@ -298,12 +296,7 @@ fn spawn_steps(commands: &mut Commands, mast: Entity, brand: &Brand, stage: Stag
             Role::MastStep
         };
         commands.spawn((
-            Node {
-                width: px(6.),
-                height: px(6.),
-                border: UiRect::all(px(1.)),
-                ..default()
-            },
+            sheet::styled("entry.step.mark", Node::default()),
             UiTransform::from_rotation(Rot2::degrees(45.)),
             Paint(role),
             Pickable::IGNORE,
@@ -319,17 +312,16 @@ fn spawn_selection_footer(commands: &mut Commands, root: Entity, brand: &Brand, 
             Part::Footer,
             Surface::Header,
             ZIndex(2),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0.),
-                right: px(0.),
-                bottom: px(0.),
-                height: px(41.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                padding: UiRect::left(px(223.)),
-                ..default()
-            },
+            sheet::styled(
+                "entry.footer",
+                Node {
+                    position_type: PositionType::Absolute,
+                    height: px(41.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ),
             Paint(Role::MastFooter),
             ChildOf(root),
         ))
@@ -337,11 +329,13 @@ fn spawn_selection_footer(commands: &mut Commands, root: Entity, brand: &Brand, 
     let keys = commands
         .spawn((
             Part::Keyboard,
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(8.),
-                ..default()
-            },
+            sheet::styled(
+                "entry.keys",
+                Node {
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ),
             Pickable::IGNORE,
             ChildOf(foot),
         ))
@@ -359,11 +353,7 @@ fn spawn_selection_footer(commands: &mut Commands, root: Entity, brand: &Brand, 
     ] {
         let keycap = commands
             .spawn((
-                Node {
-                    border: UiRect::all(px(1.)),
-                    padding: UiRect::horizontal(px(5.)),
-                    ..default()
-                },
+                sheet::styled("entry.key", Node::default()),
                 Paint(Role::MastKey),
                 Pickable::IGNORE,
                 ChildOf(keys),

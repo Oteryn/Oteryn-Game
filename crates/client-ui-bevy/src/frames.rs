@@ -122,7 +122,13 @@ pub(super) fn project(
             }
             continue;
         };
-        let brightness = match button.map(|(_, state)| state) {
+        // A button that only waits for the server keeps its look.
+        let button = button.map(
+            |(_, (hover, pressed, checked, disabled, palette, waiting))| {
+                (hover, pressed, checked, disabled && !waiting, palette)
+            },
+        );
+        let brightness = match button {
             Some((_, _, _, true, None)) => 172,
             Some((Some(hover), false, false, false, None)) if hover.get() => 255,
             Some((_, false, false, false, None)) => 230,
@@ -199,6 +205,41 @@ pub(super) fn project(
                     stamp: Some(stamp),
                 });
         }
+    }
+}
+
+/// A window or a section that empties itself for its next content takes the pieces of its frame
+/// along. They come back before the layout, so no picture shows the content without its frame.
+pub(super) fn regrow(
+    mut commands: Commands,
+    mut frames: Query<(Entity, &mut Pieces, Option<&Children>), With<Frame>>,
+) {
+    for (entity, mut pieces, children) in &mut frames {
+        let first = pieces.entities[0];
+        if children.is_some_and(|children| children.contains(&first)) {
+            continue;
+        }
+        for piece in pieces.entities {
+            if let Ok(mut piece) = commands.get_entity(piece) {
+                piece.try_despawn();
+            }
+        }
+        // `project` gives them their pictures after the layout.
+        let nodes = pieces
+            .stamp
+            .take()
+            .map(|stamp| geometry(&stamp).map(|(node, _)| node));
+        pieces.entities = std::array::from_fn(|index| {
+            let node = nodes
+                .as_ref()
+                .and_then(|nodes| nodes.get(index))
+                .cloned()
+                .unwrap_or_default();
+            commands
+                .spawn((node, ImageNode::default(), Pickable::IGNORE, ZIndex(-1)))
+                .id()
+        });
+        commands.entity(entity).add_children(&pieces.entities);
     }
 }
 
@@ -291,6 +332,59 @@ fn only_button_frames_receive_the_idle_tint() -> Result<(), Box<dyn std::error::
         .remove::<super::ButtonImages>();
     app.update();
     assert_eq!(tint(&app), Some(Color::srgb_u8(255, 255, 255)));
+    Ok(())
+}
+
+#[test]
+fn an_emptied_window_gets_its_frame_back_in_the_same_update()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, (regrow, project).chain());
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(Image::default());
+    let root = app
+        .world_mut()
+        .spawn((
+            frame(handle.clone(), [0.; 4]),
+            ComputedNode {
+                size: Vec2::splat(24.),
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+        ))
+        .id();
+    app.update();
+    let drawn = |app: &App| -> Option<Vec<(Node, AssetId<Image>)>> {
+        let pieces = app.world().get::<Pieces>(root)?;
+        let children = app.world().get::<Children>(root)?;
+        pieces
+            .entities
+            .iter()
+            .filter(|piece| children.contains(piece))
+            .map(|piece| {
+                let node = app.world().get::<Node>(*piece)?.clone();
+                Some((node, app.world().get::<ImageNode>(*piece)?.image.id()))
+            })
+            .collect()
+    };
+    let before = drawn(&app).ok_or("the frame")?;
+    assert_eq!(before.len(), 9);
+    assert!(before.iter().all(|(_, image)| *image == handle.id()));
+    // Once with the children gone, once with the pieces only taken out of the window.
+    app.world_mut().entity_mut(root).despawn_children();
+    app.update();
+    assert_eq!(drawn(&app), Some(before.clone()));
+    let old = app.world().get::<Pieces>(root).ok_or("pieces")?.entities;
+    app.world_mut().entity_mut(root).detach_children(&old);
+    app.update();
+    assert_eq!(drawn(&app), Some(before));
+    assert!(
+        old.iter()
+            .all(|piece| app.world().get_entity(*piece).is_err())
+    );
     Ok(())
 }
 

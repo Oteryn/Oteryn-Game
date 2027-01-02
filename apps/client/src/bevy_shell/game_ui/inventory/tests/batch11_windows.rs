@@ -164,7 +164,7 @@ fn the_next_page_of_a_full_48_slot_container_shows_item_21() -> TestResult {
                 world
                     .query::<&Text>()
                     .iter(world)
-                    .any(|text| text.0 == "Page 2/4")
+                    .any(|text| text.0 == "Page 2 of 4")
             })?;
         }
         Ok(())

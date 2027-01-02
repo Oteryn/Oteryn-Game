@@ -68,10 +68,15 @@ fn canonical_party_shortcut_reaches_query_and_preserves_modal_input_fence() -> R
     };
     owner.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&key), false);
     assert!(commands.try_recv().is_err());
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the shortcut works beside them.
+    owner.open_graphics();
     owner.route_input(&[key], false);
     let Some(command) = outbox.fixture_party_command(commands.try_recv()?) else {
         return Err("party query missing".into());
@@ -421,7 +426,8 @@ fn rune_crosshair_uses_party_member_entity(keyboard: bool, refreshing: bool) -> 
     let owner = app.world().non_send::<HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
     assert!(!link.use_with_armed());
-    assert_eq!(link.party_panel().selected_member, None);
+    // The rune took one click; the next one selects the member as usual.
+    assert_eq!(link.party_panel().selected_member, Some(2));
 
     Ok(())
 }
@@ -439,7 +445,7 @@ fn actual_member_and_invitation_controls_send_exact_handles_without_optimistic_m
         let (mut app, mut commands, outbox) = app()?;
         let roles: Vec<_> = app
             .world_mut()
-            .query::<&crate::bevy_shell::game_ui::install::RememberScroll>()
+            .query::<&crate::bevy_shell::game_ui::dialog::RememberScroll>()
             .iter(app.world())
             .map(|key| (key.0, key.1))
             .collect();

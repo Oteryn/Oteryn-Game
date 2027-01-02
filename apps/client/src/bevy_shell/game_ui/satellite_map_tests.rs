@@ -75,13 +75,18 @@ fn satellite_chord_reaches_only_unblocked_play_and_f10_stays_audio()
         !owner.take_satellite_request(),
         "blocked input must not open it"
     );
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&chord), false);
     assert!(
         !owner.take_satellite_request(),
         "a modal fences the shortcut"
     );
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    owner.open_graphics();
     owner.route_input(&[key(67, Modifiers::NONE)?], false);
     assert!(
         !owner.take_satellite_request(),
@@ -387,7 +392,7 @@ pub(in crate::bevy_shell::game_ui) fn assert_local_marker_shapes(app: &mut App) 
                 world.get::<BackgroundColor>(*child),
             ) && let (Val::Px(x), Val::Px(y)) = (node.left, node.top)
             {
-                assert_eq!(color.0, super::super::minimap::palette_color(palette));
+                assert_eq!(color.0, super::super::shared::palette_color(palette));
                 rows[(y / 2.) as usize] |= 8 >> (x / 2.) as usize;
             }
         }

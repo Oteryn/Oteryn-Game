@@ -35,21 +35,22 @@ pub(super) fn control(
         .find_map(|(entity, control)| predicate(control.command).then_some(entity))
         .ok_or_else(|| "control".into())
 }
+/// Opens the menu of the list the way a player does.
+pub(super) fn open_list_menu(app: &mut App) -> TestResult {
+    let list = app
+        .world_mut()
+        .query_filtered::<Entity, With<List>>()
+        .single(app.world())?;
+    app.world_mut().trigger(secondary_click(list));
+    app.update();
+    Ok(())
+}
 pub(super) fn click(app: &mut App, predicate: impl Fn(Action) -> bool) -> TestResult {
-    let entity = control(app, predicate)?;
-    // List actions sit in the list's right-click menu: open it the way a player does.
-    let in_menu = app
-        .world()
-        .get::<ChildOf>(entity)
-        .is_some_and(|parent| app.world().get::<view::ListMenu>(parent.parent()).is_some());
-    if in_menu {
-        let list = app
-            .world_mut()
-            .query_filtered::<Entity, With<List>>()
-            .single(app.world())?;
-        app.world_mut().trigger(secondary_click(list));
-        app.update();
+    // List actions sit in the list's right-click menu.
+    if control(app, &predicate).is_err() {
+        open_list_menu(app)?;
     }
+    let entity = control(app, predicate)?;
     app.world_mut().trigger(Activate { entity });
     app.update();
     Ok(())
@@ -128,7 +129,7 @@ fn vip_add_and_edit_use_actual_canonical_action_queue_without_local_echo() -> Te
     click(&mut app, |action| matches!(action, Action::Edit(73)))?;
     set_text(&mut app, "Hunting partner")?;
     click(&mut app, |action| matches!(action, Action::Notify(_)))?;
-    click(&mut app, |action| matches!(action, Action::Icon(_, 1)))?;
+    click(&mut app, |action| matches!(action, Action::Icon(_, 3)))?;
     click(&mut app, |action| matches!(action, Action::Group(_, 1)))?;
     click(&mut app, |action| matches!(action, Action::Save(_)))?;
     let edit = request(&mut commands)?;
@@ -197,6 +198,7 @@ fn vip_stale_generation_changed_revision_pending_and_foreground_modal_fence_acti
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
     app.update();
+    open_list_menu(&mut app)?;
     let add = control(&mut app, |action| matches!(action, Action::Add))?;
     app.world_mut()
         .get_mut::<Control>(add)
@@ -399,6 +401,10 @@ fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
         let result = (|| -> TestResult {
             let (link, mut commands, outbox) = crate::play::play_channel();
             let mut owner = HostOwner::new(None)?;
+            let panels = &mut owner.settings.preferences.visible_panels;
+            if !panels.iter().any(|panel| panel == "vip") {
+                panels.push("vip".into());
+            }
             owner.phase = Phase::Playing;
             owner.play = Some(ActivePlay {
                 link,
@@ -425,6 +431,7 @@ fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
             let handle = 99.try_into()?;
             publish(&outbox, CONTACTS, 1, VipPresenceStatus::Online);
             app.update();
+            open_list_menu(&mut app)?;
             assert!(control(&mut app, |action| matches!(action, Action::Add)).is_ok());
             for (frame, (action, coordinate, flag)) in frames.into_iter().enumerate() {
                 match action % 6 {
@@ -484,5 +491,28 @@ fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
         prop_assert!(result.is_ok(), "{result:?}");
         Ok(())
     }).map_err(|error| format!("{error}"))?;
+    Ok(())
+}
+
+#[test]
+fn a_refresh_adds_no_line_below_the_vip_list() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    let message = |app: &mut App| {
+        app.world_mut()
+            .query_filtered::<&Text, With<Message>>()
+            .iter(app.world())
+            .map(|text| text.0.clone())
+            .collect::<Vec<_>>()
+    };
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
+    app.update();
+    let before = message(&mut app);
+    assert!(before.iter().all(String::is_empty), "{before:?}");
+    click(&mut app, |action| matches!(action, Action::Refresh))?;
+    assert!(request(&mut commands).is_ok());
+    app.update();
+    let play = app.world().non_send::<HostOwner>().play.as_ref();
+    assert!(play.ok_or("play")?.link.vip_panel().pending);
+    assert_eq!(message(&mut app), before);
     Ok(())
 }

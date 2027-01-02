@@ -381,3 +381,26 @@ fn an_overdue_reconnect_does_not_start_after_its_limit() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_countdown_keeps_telling_what_may_have_happened_before_the_loss() -> TestResult {
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let mut owner = signed_in(&stack)?;
+        owner.settings.preferences.miscellaneous.stay_logged_in = true;
+        let play = ended_play(false)?;
+        play.link.fixture_uncertain_sale();
+        let advice = play.link.outcome_advice();
+        assert!(!advice.is_empty());
+        owner.play = Some(play);
+        owner.finish_play(LOST);
+        assert!(owner.status.starts_with("Connection lost."));
+        assert!(owner.status.contains(&advice), "{}", owner.status);
+        assert!(owner.login.form.message().contains(&advice));
+        owner.poll_reconnect(Instant::now() + seconds(3));
+        assert!(owner.status.contains(&advice), "{}", owner.status);
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}

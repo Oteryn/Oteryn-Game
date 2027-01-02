@@ -336,9 +336,15 @@ async fn run_command_stall_case() -> Result<(), BoxError> {
         }) if last_frame == "server_sequence=40"
             && matches!(*source, DevClientError::Session(SessionError::Timeout("CommandResult")))
     ));
+    // The lost connection is named again instead of a session that is merely unusable.
     assert!(matches!(
         session.step(StepDirection::East).await,
-        Err(DevClientError::Session(SessionError::SessionUnusable))
+        Err(DevClientError::Context { source, .. })
+            if matches!(
+                &*source,
+                DevClientError::Session(SessionError::Io(error))
+                    if error.kind() == std::io::ErrorKind::TimedOut
+            )
     ));
     drop(session);
     server.await??;

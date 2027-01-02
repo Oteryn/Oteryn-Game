@@ -31,6 +31,7 @@ fn main() -> std::process::ExitCode {
         return result;
     }
     oteryn_client::crash_report::install_hook();
+    oteryn_client::updater::install_login_update();
     #[cfg(windows)]
     let _instance = match oteryn_client::win_mutex::acquire_client_instance() {
         Ok(instance) => instance,
@@ -50,7 +51,7 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(3);
         }
     };
-    if std::env::args().any(|arg| arg == "--watch") {
+    if std::env::args_os().any(|arg| arg == "--watch") {
         return match oteryn_client::cast_watch::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
@@ -76,11 +77,12 @@ fn main() -> std::process::ExitCode {
 #[cfg(not(any(windows, all(target_os = "linux", feature = "bevy-shell"))))]
 fn main() -> std::process::ExitCode {
     oteryn_client::crash_report::install_hook();
+    oteryn_client::updater::install_login_update();
     if let Some(result) = installation_check() {
         return result;
     }
     #[cfg(bevy_shell)]
-    if std::env::args().any(|arg| arg == "--watch") {
+    if std::env::args_os().any(|arg| arg == "--watch") {
         return match oteryn_client::cast_watch::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
@@ -90,7 +92,7 @@ fn main() -> std::process::ExitCode {
         };
     }
     #[cfg(not(bevy_shell))]
-    if std::env::args().any(|arg| arg == "--watch") {
+    if std::env::args_os().any(|arg| arg == "--watch") {
         leprintln!("Oteryn Watch uses the native Windows desktop shell");
         return std::process::ExitCode::SUCCESS;
     }

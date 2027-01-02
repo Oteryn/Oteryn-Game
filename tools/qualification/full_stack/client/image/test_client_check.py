@@ -75,6 +75,22 @@ class ClientCheck(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("step=exit reason=client_exit_3", line)
 
+    def test_repeated_swapped_and_foreign_steps_fail(self):
+        steps = check.scenario_steps("walk", 1)
+        good = [
+            {"event": "step_ok", "index": index, "step": step}
+            for index, (step, _) in enumerate(steps, 1)
+        ]
+        swapped = [good[1], good[0], *good[2:]]
+        foreign = [*good[:-1], {**good[-1], "step": "wait"}]
+        longer = [*good, good[-1]]
+        cases = [(good, True), ([good[0]] * len(good), False), (swapped, False)]
+        for events, expected in [*cases, (foreign, False), (longer, False)]:
+            progress = check.Progress(steps, 0)
+            for event in events:
+                progress.feed(event, 1)
+            self.assertEqual(progress.summary("walk", 0)[0], expected, events)
+
     def test_account_file_is_strict(self):
         path = self.root / "account.json"
         for value in ([], {"email": "a"}, {**ACCOUNT, "extra": "x"}, {**ACCOUNT, "world": 1}):

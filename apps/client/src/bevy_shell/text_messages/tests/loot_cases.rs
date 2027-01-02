@@ -291,6 +291,31 @@ fn personal_loot_report_replaces_unresolved_item_above_player() -> TestResult {
         );
         assert!(app.world().get::<Children>(loot).is_none());
     }
+    // Once its value is known, the same report shows the item in the colour of that value.
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 3,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: oteryn_session::analyser_catalogue::encode_reply(&[
+            oteryn_session::analyser_catalogue::ItemInfo {
+                item_type: 31829,
+                name: "silver token".into(),
+                coin_worth: 10_000,
+            },
+        ])?,
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<Text>(loot).ok_or("loot")?.0,
+        "Loot of a cave troll: "
+    );
+    assert!(
+        app.world_mut()
+            .query::<(&TextSpan, &TextColor)>()
+            .iter(app.world())
+            .any(|(span, color)| span.0 == "7 silver tokens."
+                && color.0 == Color::srgb_u8(159, 157, 253))
+    );
     app.world_mut()
         .resource_mut::<Time<Real>>()
         .advance_by(Duration::from_secs(5));
@@ -342,6 +367,10 @@ fn polish_loot_preserves_unknown_names_and_inflects_counts() {
         assert_eq!(
             localized_loot("Loot of a rat: nothing.").as_deref(),
             Some("Łup (rat): brak.")
+        );
+        assert_eq!(
+            localized_loot("Loot of an orc: 2 bones, 2 daggers,").as_deref(),
+            Some("Łup (orc): 2 kości, 2 sztylety,")
         );
         assert!(localized_loot("Loot of Cave Rat").is_none());
         assert!(localized_loot("You received 14 gold coins.").is_none());

@@ -1,8 +1,7 @@
 //! Trading in the Market with the pointer and the keyboard, on a real session.
+use super::{amount_field, hovers, list_row};
 use crate::bevy_shell::{
-    click_harness::{
-        SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
-    },
+    click_harness::{SIZES, TestResult, options_page::named, scenario},
     game_ui::live_client_tests::Live,
     owner::HostOwner,
 };
@@ -17,17 +16,17 @@ use oteryn_client_runtime::{
 use oteryn_protocol_oteryn::depot::CAPABILITY_DEPOT_V1;
 
 const CAPABILITIES: [u32; 2] = [CAPABILITY_DEPOT_V1, market::CAPABILITY_MARKET_V1];
-const BLADE: u32 = 42;
+pub(super) const BLADE: u32 = 42;
 /// The Market has no key of its own; the player gave it this one.
 const MARKET_KEY: &str = "CTRL+SHIFT+F9";
 const BUY: u8 = 1;
-const SELL: u8 = 2;
+pub(super) const SELL: u8 = 2;
 /// The two offers a player can take: each is the second one of its list.
-const FROM_SELLER: [u8; 16] = offer_id(2);
+pub(super) const FROM_SELLER: [u8; 16] = offer_id(2);
 const TO_BUYER: [u8; 16] = offer_id(4);
 const PLACED: [u8; 16] = offer_id(5);
 
-const fn offer_id(first: u8) -> [u8; 16] {
+pub(super) const fn offer_id(first: u8) -> [u8; 16] {
     let mut id = [7; 16];
     id[0] = first;
     id[6] = 0x70;
@@ -35,7 +34,7 @@ const fn offer_id(first: u8) -> [u8; 16] {
     id
 }
 
-fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
+pub(super) fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
     MarketRow {
         offer,
         definition: BLADE,
@@ -51,7 +50,7 @@ fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
 }
 
 /// The book: sell offers from the cheapest, buy offers from the dearest.
-fn book(from_seller: u32, to_buyer: u32) -> Vec<MarketRow> {
+pub(super) fn book(from_seller: u32, to_buyer: u32) -> Vec<MarketRow> {
     vec![
         row(offer_id(1), SELL, 5, 750),
         row(FROM_SELLER, SELL, from_seller, 777),
@@ -60,31 +59,20 @@ fn book(from_seller: u32, to_buyer: u32) -> Vec<MarketRow> {
     ]
 }
 
-fn window(app: &mut App) -> Option<Entity> {
+pub(super) fn window(app: &mut App) -> Option<Entity> {
     named(app, "market.window")
 }
 
-/// The "Buy…" button beside the selection button of this offer.
-fn buy_button(app: &mut App, index: usize) -> Option<Entity> {
-    let select = named(app, &format!("market.offer.select.{index}"))?;
-    let world = app.world();
-    let actions = world.get::<ChildOf>(select)?.parent();
-    world.get::<Children>(actions)?.iter().find(|entity| {
-        world
-            .get::<Name>(*entity)
-            .is_some_and(|name| name.as_str() == "market.purchase.row")
-    })
-}
-
-fn press(live: &mut Live, name: &str) -> TestResult {
+pub(super) fn press(live: &mut Live, name: &str) -> TestResult {
     live.client.option_press(name, |app| named(app, name))
 }
 
-fn write(live: &mut Live, name: &str, text: &str) -> TestResult {
-    live.client.option_type(name, |app| named(app, name), text)
+pub(super) fn write(live: &mut Live, name: &str, text: &str) -> TestResult {
+    live.client
+        .option_type(name, |app| amount_field(app, name), text)
 }
 
-fn intent(action: u8) -> MarketRequest {
+pub(super) fn intent(action: u8) -> MarketRequest {
     MarketRequest {
         action,
         definition: 0,
@@ -97,7 +85,7 @@ fn intent(action: u8) -> MarketRequest {
 }
 
 /// The next command must be exactly this trade request.
-fn trade(live: &mut Live, expected: MarketRequest) -> TestResult<u64> {
+pub(super) fn trade(live: &mut Live, expected: MarketRequest) -> TestResult<u64> {
     let (id, payload) = live.request(market::COMMAND_TYPE_MARKET)?;
     let request = market::decode_request(&payload).map_err(|error| format!("{error:?}"))?;
     assert_eq!(request, expected);
@@ -106,7 +94,13 @@ fn trade(live: &mut Live, expected: MarketRequest) -> TestResult<u64> {
 
 /// Answers a trade request as `execute` of `dispatch-market` (`gameplay_transport/market.rs`);
 /// a refusal carries the action 0.
-fn settle(live: &mut Live, id: u64, action: u8, code: u8, offer: [u8; 16]) -> TestResult {
+pub(super) fn settle(
+    live: &mut Live,
+    id: u64,
+    action: u8,
+    code: u8,
+    offer: [u8; 16],
+) -> TestResult {
     let reply = market::encode_reply(&MarketReply {
         action,
         code,
@@ -119,7 +113,7 @@ fn settle(live: &mut Live, id: u64, action: u8, code: u8, offer: [u8; 16]) -> Te
 
 /// The next command must be this read; answers it as `project` of `dispatch-market`
 /// (`gameplay_transport/market/details.rs`).
-fn read(live: &mut Live, expected: &Query, reply: &Reply) -> TestResult {
+pub(super) fn read(live: &mut Live, expected: &Query, reply: &Reply) -> TestResult {
     let (id, payload) = live.request(details::COMMAND_TYPE_MARKET_DETAILS)?;
     let query = details::decode_query(&payload).map_err(|error| format!("{error:?}"))?;
     assert_eq!(&query, expected);
@@ -127,7 +121,7 @@ fn read(live: &mut Live, expected: &Query, reply: &Reply) -> TestResult {
     live.reply(id, CommandStatus::Accepted, &reply)
 }
 
-fn read_book(live: &mut Live, rows: Vec<MarketRow>) -> TestResult {
+pub(super) fn read_book(live: &mut Live, rows: Vec<MarketRow>) -> TestResult {
     let query = Query::Book {
         definition: BLADE,
         page: 0,
@@ -159,7 +153,7 @@ fn give_market_key(live: &mut Live) -> TestResult {
 }
 
 /// The Market, opened with the player's key, on the offers of the item. The depot holds five.
-fn offers(size: [u32; 2]) -> TestResult<Live> {
+pub(super) fn offers(size: [u32; 2]) -> TestResult<Live> {
     let mut live = Live::new(size, &CAPABILITIES, &[])?;
     live.client.wait("the Market of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.market_panel().selected)
@@ -188,24 +182,28 @@ fn offers(size: [u32; 2]) -> TestResult<Live> {
     };
     read(&mut live, &query, &reply)?;
     live.client
-        .click_scrolled("the item", |app| button_captioned(app, "Test blade"))?;
+        .click_scrolled("the item", |app| list_row(app, "market.items", 0))?;
     read_book(&mut live, book(5, 8))?;
     // Five pieces at 777 gold.
-    live.reads("3885", window)?;
+    live.reads("3,885", window)?;
     Ok(live)
+}
+
+/// The Market of Tibia writes no line about a trade that went through.
+fn says_nothing(live: &mut Live) {
+    for word in ["confirmed", "Waiting for the server"] {
+        assert!(!live.says(word), "{word}");
+    }
 }
 
 /// Buys three of the five pieces of the second sell offer and returns the request's number.
 fn buy_three(live: &mut Live) -> TestResult<u64> {
-    live.client
-        .click_scrolled("the second sell offer", |app| buy_button(app, 1))?;
-    write(live, "market.purchase.quantity", "3")?;
-    press(live, "market.purchase.review")?;
-    live.reads(
-        "Buy 3 × Test blade at 777 gold each (total 2331 gold)?",
-        |app| named(app, "market.purchase.confirmation"),
-    )?;
-    press(live, "market.purchase.confirm")?;
+    live.client.click_scrolled("the second sell offer", |app| {
+        list_row(app, "market.offers.sell", 1)
+    })?;
+    write(live, "market.offer.quantity.sell", "3")?;
+    live.reads("Total: 2,331", window)?;
+    press(live, "market.offer.accept.sell")?;
     let accept = MarketRequest {
         offer: FROM_SELLER,
         amount: 3,
@@ -225,9 +223,9 @@ fn three_pieces_are_bought_once_from_the_chosen_sell_offer() -> TestResult {
             settle(&mut live, id, 8, 1, FROM_SELLER)?;
             // The next command reads the book again: the purchase itself was sent once.
             read_book(&mut live, book(2, 8))?;
-            live.reads("The server confirmed the market request", window)?;
             // Two pieces at 777 gold are left.
-            live.reads("1554", window)?;
+            live.reads("1,554", window)?;
+            says_nothing(&mut live);
         }
         Ok(())
     })
@@ -255,16 +253,15 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = offers(size)?;
-            // The page shows the list of the buy offers before the list shows its second row.
-            let first = |app: &mut App| named(app, "market.offer.select.2");
-            live.client.option_reach("the buy offers", first)?;
             live.client.click_scrolled("the second buy offer", |app| {
-                named(app, "market.offer.select.3")
+                list_row(app, "market.offers.buy", 1)
             })?;
             // The buyer wants eight pieces, the depot holds five.
-            live.reads("Accept quantity: 1–5", window)?;
-            write(&mut live, "market.offer.quantity", "3")?;
-            press(&mut live, "market.offer.accept")?;
+            write(&mut live, "market.offer.quantity.buy", "5")?;
+            live.reads("Total: 2,500", window)?;
+            write(&mut live, "market.offer.quantity.buy", "3")?;
+            live.reads("Total: 1,500", window)?;
+            press(&mut live, "market.offer.accept.buy")?;
             let accept = MarketRequest {
                 offer: TO_BUYER,
                 amount: 3,
@@ -274,10 +271,11 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
             settle(&mut live, id, 8, 1, TO_BUYER)?;
             // The next command reads the book again: the sale itself was sent once.
             read_book(&mut live, book(5, 5))?;
-            live.reads("The server confirmed the market request", window)?;
-            live.reads("In depot: 2", window)?;
+            live.client
+                .wait("the lower stock", |app| hovers(app, "2x Test blade"))?;
+            says_nothing(&mut live);
             // Five pieces at 500 gold are still wanted.
-            live.reads("2500", window)?;
+            live.reads("2,500", window)?;
         }
         Ok(())
     })
@@ -286,7 +284,6 @@ fn three_pieces_are_sold_once_to_the_chosen_buy_offer() -> TestResult {
 /// Offers to buy three pieces at 550 gold without a name and returns the request's number.
 fn offer_to_buy(live: &mut Live) -> TestResult<u64> {
     press(live, "market.create.buy")?;
-    live.reads("Buy offer · Item value: 1 gold", window)?;
     write(live, "market.create.amount", "3")?;
     write(live, "market.create.price", "550")?;
     press(live, "market.create.anonymous")?;
@@ -295,10 +292,9 @@ fn offer_to_buy(live: &mut Live) -> TestResult<u64> {
             .is_some_and(|entity| app.world().get::<bevy::ui::Checked>(entity).is_some())
     })?;
     // `placement_fee` of `crates/gameplay/economy`: 2.5 % of 1650 gold, rounded down.
-    live.reads(
-        "Buy offer · Item value: 1650 gold · Fee: 41 gold · Debit now: 1691 gold",
-        window,
-    )?;
+    for sum in ["+1,650", "41", "+1,691"] {
+        live.reads(sum, window)?;
+    }
     press(live, "market.create.confirm")?;
     let create = MarketRequest {
         definition: BLADE,
@@ -322,9 +318,13 @@ fn an_anonymous_buy_offer_is_placed_once_for_the_shown_fee() -> TestResult {
             let mut rows = book(5, 8);
             rows.insert(3, row(PLACED, BUY, 3, 550));
             read_book(&mut live, rows)?;
-            live.reads("The server confirmed the market request", window)?;
-            live.client.wait("the placed offer in the book", |app| {
-                named(app, "market.offer.select.4").is_some()
+            // The form is blank again, so only the row of the new offer shows the sum.
+            live.reads("1,650", window)?;
+            says_nothing(&mut live);
+            live.client.wait("the blank form", |app| {
+                amount_field(app, "market.create.price")
+                    .and_then(|field| app.world().get::<bevy::text::EditableText>(field))
+                    .is_some_and(|field| field.value() == "")
             })?;
         }
         Ok(())

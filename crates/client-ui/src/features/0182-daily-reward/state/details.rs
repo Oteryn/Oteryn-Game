@@ -70,7 +70,7 @@ pub fn details_text(panel: &DailyRewardPanel) -> String {
     for receipt in details.history.iter().flatten() {
         text.push_str(&format!(
             "{}: day {}, streak {}, jokers spent {} — {}\n",
-            date(receipt.reset_day),
+            reset_date(receipt.reset_day),
             crate::daily_reward::cycle_day(receipt.lane_day),
             receipt.streak,
             receipt.jokers_spent,
@@ -135,7 +135,8 @@ fn tier_text(t: daily_reward::details::Tier) -> String {
     parts.join(", ")
 }
 
-fn date(day: i64) -> String {
+/// The date of a reset, given in days since 1970.
+pub fn reset_date(day: i64) -> String {
     if !(-719162..=2932896).contains(&day) {
         return "Unknown date".into();
     }

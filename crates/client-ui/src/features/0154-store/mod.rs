@@ -19,7 +19,7 @@ pub use view::{
 #[path = "state/browser.rs"]
 mod browser;
 pub use browser::{
-    Browser, browse_products, browse_recent, browse_shortcut, open_blessings, open_name_change,
+    Browser, browse_products, browse_recent, browse_shortcut, open_blessings, open_offer,
     reload_page, select_product,
 };
 pub use protocol::browse_request as browse;

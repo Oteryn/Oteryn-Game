@@ -5,14 +5,14 @@ pub(super) fn check_actions() -> TestResult {
         events::{Pointer, PointerClick},
         pointer::{Location, PointerButton, PointerId},
     };
+    use stash::StashRowAction::{LootAdd, LootRemove, Market};
     for (caption, action, cached_market) in [
-        ("Market", stash::StashRowAction::Market, false),
-        ("Market", stash::StashRowAction::Market, true),
-        ("Loot add", stash::StashRowAction::LootAdd, false),
-        ("Loot remove", stash::StashRowAction::LootRemove, false),
+        ("Show in Market", Market, false),
+        ("Show in Market", Market, true),
+        ("Add to Loot List", LootAdd, false),
+        ("Remove from Loot List", LootRemove, false),
     ] {
-        let (mut app, mut commands, outbox) =
-            fixture_with_market(action == stash::StashRowAction::Market)?;
+        let (mut app, mut commands, outbox) = fixture_with_market(action == Market)?;
         outbox.bevy_stash_actions_selected();
         outbox.bevy_market_initialize(true);
         outbox.bevy_quick_loot_selected(true);
@@ -126,7 +126,6 @@ pub(super) fn check_actions() -> TestResult {
             count: 1,
         });
         app.update();
-        assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
         click_label(&mut app, caption)?;
         let PlayCommand::Feature(command) = commands
             .try_recv()
@@ -155,7 +154,7 @@ pub(super) fn check_actions() -> TestResult {
             },
         );
         app.update();
-        if action == stash::StashRowAction::Market {
+        if action == Market {
             let PlayCommand::Feature(book) = commands
                 .try_recv()
                 .map_err(|error| format!("item Market query: {error}"))?
@@ -222,6 +221,23 @@ pub(super) fn check_actions() -> TestResult {
             }
             assert_eq!(market.rows[0].offer, offer);
             app.update();
+            // Draws the first row of the list, as `parts` does once the window has its layout.
+            let list = app
+                .world_mut()
+                .query::<(Entity, &Name)>()
+                .iter(app.world())
+                .find_map(|(entity, name)| {
+                    (name.as_str() == "market.offers.sell").then_some(entity)
+                })
+                .ok_or("sell offers")?;
+            let cell = app.world_mut().spawn(Node::default()).id();
+            app.world_mut()
+                .trigger(crate::bevy_shell::game_ui::parts::FillCell {
+                    list,
+                    index: 0,
+                    cell,
+                });
+            app.world_mut().flush();
             let labels: Vec<_> = app
                 .world_mut()
                 .query::<&Text>()
@@ -229,7 +245,7 @@ pub(super) fn check_actions() -> TestResult {
                 .map(|text| text.0.as_str())
                 .collect();
             assert!(
-                labels.contains(&"Sell Offers"),
+                labels.contains(&"Sell Offers:"),
                 "cached Market: {cached_market}"
             );
             assert!(labels.contains(&"500"), "cached Market: {cached_market}");

@@ -3,10 +3,7 @@ use oteryn_client::play::ReferencePreferences;
 #[test]
 fn frame_limits_select_focus_and_reject_zero() -> Result<(), Box<dyn std::error::Error>> {
     let mut preferences = ReferencePreferences::default();
-    assert_eq!(
-        preferences.frame_interval(true).as_nanos(),
-        1_000_000_000 / 60
-    );
+    assert!(preferences.frame_interval(true).is_zero(), "no limit");
     assert_eq!(
         preferences.frame_interval(false).as_nanos(),
         1_000_000_000 / 15

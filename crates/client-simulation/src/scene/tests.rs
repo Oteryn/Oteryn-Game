@@ -11,6 +11,7 @@ fn scene_projection_preserves_painter_order_offsets_and_wrapping_anchor() -> Res
         under: vec![draw(3), draw(4)],
         elevation: 8,
         over: vec![draw(5)],
+        ..MapTile::default()
     };
     let player = [draw(6), draw(7)];
     let mut draws = Vec::new();

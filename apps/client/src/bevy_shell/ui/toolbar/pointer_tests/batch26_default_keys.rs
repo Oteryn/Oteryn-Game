@@ -3,7 +3,10 @@
 //! `window_of` before this passes.
 use super::{batch26_every_button::windows, *};
 use crate::{
-    bevy_shell::{click_harness::options_page::named, input::ChatComposer},
+    bevy_shell::{
+        click_harness::{options_page::named, player_keys::PlayerKey},
+        input::ChatComposer,
+    },
     play::{FeatureForm, feature_0007_chat::protocol::bevy_chat_fixture, preference_bindings},
 };
 use bevy::{
@@ -26,6 +29,8 @@ const NO_WINDOW: &[&str] = &[
     // `controls/tests.rs` opens the selected container of the ground with this key.
     "0014-container-tree-ground-open",
     // `hud/tests/pvp_pointer.rs` follows the expert controls of a session that has them.
+    // Logs out at once, as OTClient's key does; `pointer_tests.rs` follows the command.
+    "0021-logout-logout-",
     "0087-pvp-expert-open",
     "0098-quick-loot-nearby",
     "0371-diagonal-movement-",
@@ -37,21 +42,20 @@ const NO_WINDOW: &[&str] = &[
 ];
 
 /// The window a key names: the title of a form, or the name `opened` gives it.
-fn window_of(id: &str) -> Option<&'static str> {
+pub(super) fn window_of(id: &str) -> Option<&'static str> {
     Some(match id {
         "0008-achievement-notices-open" => "Achievement Notices — Ctrl+Shift+M",
         "0010-analyser-open" => "analyser report",
         "0016-quest-log-open" => "shell.quests",
         "0016-quest-log-tracker-open" => "tibia.quest_tracker",
         "0017-battle-toggle" => "battle",
-        "0021-logout-logout-l" | "0021-logout-logout-q" => "logout",
         "0025-appearance-open" => "outfit",
         "0031-tutorial-notices-open" => "shell.notices",
         "0037-depot-open" => "shell.depot",
         "0039-timed-item-open" => "Timed items",
         "0040-guild-open" => "Guild",
         "0042-party-open" => "shell.party",
-        "0053-world-event-open" => "World events — Ctrl+N",
+        "0053-world-event-open" => "World events",
         "0054-training-open" => "Training",
         "0055-guild-bank-open" => "Guild bank",
         "0057-cyclopedia-map-open" => "shell.cyclopedia_map",
@@ -78,13 +82,13 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0148-wheel-allocation-open" => "wheel",
         "0149-raid-schedule-open" => "Raid schedule",
         "0150-house-podium-open" => "House podium",
-        "0151-daily-boost-open" => "Daily boost (Ctrl+B)",
+        "0151-daily-boost-open" => "Daily boost (Ctrl+Alt+Shift+D)",
         "0152-item-forge-open" => "forge",
         "0153-depot-search-open" => "Depot Search",
         // The purchases are a page of the Store.
         "0154-store-open" | "0285-store-purchase-history-open" => "Store",
         "0165-hireling-open" => "Banker Hireling",
-        "0168-animus-mastery-open" => "Animus Mastery — Ctrl+A",
+        "0168-animus-mastery-open" => "Animus Mastery — Ctrl+Alt+Shift+A",
         "0170-arena-open" => "Arenas — Ctrl+Shift+Z",
         "0179-hotkey-equip-open" => "Item hotkeys — Ctrl+Shift+E",
         "0182-daily-reward-open" => "rewards",
@@ -120,9 +124,14 @@ fn window_of(id: &str) -> Option<&'static str> {
 }
 
 /// Every window that is open: the toolbar's, the forms and those only a key opens.
-fn opened(app: &mut App) -> BTreeSet<&'static str> {
+pub(super) fn opened(app: &mut App) -> BTreeSet<&'static str> {
     let mut open: BTreeSet<_> = windows(app)
         .into_iter()
+        // A form counts once, under its title and not under the name of its button.
+        .filter(|(id, _)| {
+            FeatureForm::of_button(id).is_none()
+                || matches!(*id, "premium" | "private" | "tibia.friends")
+        })
         .filter_map(|(id, open)| open.then_some(id))
         .collect();
     for tool in ["Browse Field", "Container Sort", "Depot Search"] {
@@ -225,7 +234,7 @@ fn press(client: &mut Client, chord: &str) -> TestResult {
 }
 
 /// The registered keys and the chords they have on a fresh profile.
-fn defaults() -> TestResult<Vec<(&'static str, &'static str)>> {
+pub(super) fn defaults() -> TestResult<Vec<(&'static str, &'static str)>> {
     Ok(preference_bindings()
         .map_err(|error| format!("{error:?}"))?
         .into_iter()
@@ -246,7 +255,15 @@ fn game() -> TestResult<Client> {
 /// Presses one default key in a new client.
 fn opens_its_own(id: &str, chord: &str) -> TestResult {
     let mut client = game()?;
-    client.app.world_mut().resource_mut::<InputFocus>().clear();
+    if edits(chord) {
+        // The chat field keeps these keys while the chat is on; Escape turns it off.
+        client.player_key(PlayerKey::ESCAPE)?;
+        client.wait("the keyboard back with the game", |app| {
+            app.world().resource::<InputFocus>().get().is_none()
+        })?;
+    } else {
+        client.app.world_mut().resource_mut::<InputFocus>().clear();
+    }
     let wanted = window_of(id);
     if let Some(window) = wanted
         && opened(&mut client.app).contains(window)
@@ -337,20 +354,26 @@ fn every_default_key_opens_its_own_window_part_6_of_6() -> TestResult {
 fn chat_field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query_filtered::<(Entity, &ComputedNode, &InheritedVisibility), With<ChatComposer>>()
+        .query_filtered::<(
+            Entity,
+            &ComputedNode,
+            &InheritedVisibility,
+            &bevy::text::TextReadWriteMode,
+        ), With<ChatComposer>>()
         .iter(world)
-        .find_map(|(entity, node, visible)| {
-            (visible.get() && node.size().cmpgt(Vec2::ZERO).all()).then_some(entity)
+        .find_map(|(entity, node, visible, mode)| {
+            // The chat lines are read-only fields.
+            (*mode == bevy::text::TextReadWriteMode::Editable
+                && visible.get()
+                && node.size().cmpgt(Vec2::ZERO).all())
+            .then_some(entity)
         })
 }
 
-/// The chords a text field edits with: Ctrl, alone or with Shift, and A, C, V, X, Y or Z. The
-/// other Ctrl and Alt chords stay hotkeys while the player writes.
+/// The chords the chat field of OTClient edits with (`uitextedit.cpp`, `onKeyPress`): Ctrl alone
+/// and A, C, V or X. The other Ctrl and Alt chords stay hotkeys while the player writes.
 fn edits(chord: &str) -> bool {
-    chord
-        .strip_prefix("CTRL+")
-        .map(|rest| rest.strip_prefix("SHIFT+").unwrap_or(rest))
-        .is_some_and(|key| ["A", "C", "V", "X", "Y", "Z"].contains(&key))
+    ["CTRL+A", "CTRL+C", "CTRL+V", "CTRL+X"].contains(&chord)
 }
 
 #[test]

@@ -24,6 +24,14 @@ pub struct Panel {
     pub destinations_selected: bool,
     pub destinations_refresh: bool,
     pub saved_destinations: Option<QuickLootDestinations>,
+    /// The container that the player chose last, until the server lists it.
+    pub assigned: Option<(
+        DestinationKind,
+        Option<QuickLootCategory>,
+        oteryn_client_runtime::inventory::ItemHandle,
+    )>,
+    /// The containers that the player chose in this session, by the server's number for them.
+    pub bags: std::collections::BTreeMap<[u8; 16], oteryn_client_runtime::inventory::ItemHandle>,
     pub managed: bool,
     pub active_filter_mode: Option<QuickLootFilterMode>,
     pub skipped: std::collections::BTreeSet<u32>,

@@ -1,5 +1,5 @@
 //! The Character titles window: its key, the search, a title of a shown row and no title.
-use super::{fill, press, reads};
+use super::{fill, fits, pick, press, press_own, reads, shows};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -68,48 +68,67 @@ fn the_title_of_the_shown_row_is_selected_and_cleared() -> TestResult {
             )?;
             played.client.press_chord("Ctrl+Alt+Shift+Y")?;
             // Row one of the whole list is a title that the searches below do not show.
-            reads(&mut played.client, "\n1. Adept Armorer — Locked\n")?;
+            shows(&mut played.client, &["Adept Armorer | Locked | "])?;
+            fits(&mut played.client, 460.)?;
             fill(&mut played.client, 0, "HUNTER")?;
             press(&mut played.client, "Apply search")?;
-            reads(
+            shows(
                 &mut played.client,
-                "\n1. Blood Moon Hunter — Locked\n2. Boss Hunter — Earned\n\
-                 3. Feared Bountyhunter — Locked\n4. Ghosthunter — Locked\n\
-                 5. Manhunter — Locked\n6. Midnight Hunter — Earned",
+                &[
+                    "Blood Moon Hunter | Locked | ",
+                    "Boss Hunter | Earned | ",
+                    "Feared Bountyhunter | Locked | ",
+                    "Ghosthunter | Locked | ",
+                    "Manhunter | Locked | ",
+                    "Midnight Hunter | Earned | ",
+                ],
             )?;
-            fill(&mut played.client, 1, "2")?;
+            press_own(&mut played.client, "Earned")?;
             press(&mut played.client, "Apply search")?;
-            reads(
+            shows(
                 &mut played.client,
-                "\n1. Boss Hunter — Earned\n2. Midnight Hunter — Earned",
+                &[
+                    "Selected title: None",
+                    "Boss Hunter | Earned | ",
+                    "Midnight Hunter | Earned | ",
+                ],
             )?;
 
-            fill(&mut played.client, 2, "2")?;
+            pick(&mut played.client, "Midnight Hunter")?;
             press(&mut played.client, "Use selected")?;
             assert_eq!(selected(&mut played)?, CharacterTitle::MidnightHunter.id());
-            let shown = "Midnight Hunter\nCharacter information updated\n\
-                           1. Boss Hunter — Earned\n2. Midnight Hunter — Earned — Selected";
-            reads(&mut played.client, shown)?;
+            let shown = [
+                "Selected title: Midnight Hunter",
+                "Boss Hunter | Earned | ",
+                "Midnight Hunter | Earned | Selected",
+            ];
+            shows(&mut played.client, &shown)?;
+            reads(&mut played.client, "Character information updated")?;
 
-            fill(&mut played.client, 2, "1")?;
+            pick(&mut played.client, "Boss Hunter")?;
             press(&mut played.client, "Use selected")?;
             assert_eq!(selected(&mut played)?, CharacterTitle::BossHunter.id());
-            let refused = shown.replace("Character information updated", "Locked or ineligible");
-            reads(&mut played.client, &refused)?;
+            reads(&mut played.client, "Locked or ineligible")?;
+            shows(&mut played.client, &shown)?;
             // `feed` of `banner_queue.rs` reads the titles again every ten seconds.
             played.client.link()?.refresh_own_character_titles();
             played.client.wait("the titles read again", |app| {
                 Live::play(app).is_some_and(|play| !play.link.character_info_panel().pending)
             })?;
-            reads(&mut played.client, &refused)?;
+            reads(&mut played.client, "Locked or ineligible")?;
+            shows(&mut played.client, &shown)?;
 
             press(&mut played.client, "Clear selection")?;
             assert_eq!(selected(&mut played)?, 0);
-            reads(
+            shows(
                 &mut played.client,
-                "None\nCharacter information updated\n\
-                 1. Boss Hunter — Earned\n2. Midnight Hunter — Earned",
+                &[
+                    "Selected title: None",
+                    "Boss Hunter | Earned | ",
+                    "Midnight Hunter | Earned | ",
+                ],
             )?;
+            reads(&mut played.client, "Character information updated")?;
         }
         Ok(())
     })

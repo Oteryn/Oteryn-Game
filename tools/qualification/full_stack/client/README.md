@@ -30,7 +30,7 @@ The exit code reflects scenario success or failure. Save the JSON-lines event lo
 
 ## Without a window
 
-Scenarios and `--no-gui` are the client's diagnostic mode. Every desktop build has it for now. `DIAGNOSTIC_MODE` in `apps/client/src/automation/mod.rs` turns it off for the players' builds; a build with `e2e-automation` keeps it.
+Scenarios and `--no-gui` are the client's diagnostic mode. Every desktop build has it for now. `DIAGNOSTIC_MODE` in `crates/client-play/src/automation/mod.rs` turns it off for the players' builds; a build with `e2e-automation` keeps it.
 
 `--no-gui` starts the same client without a window, a renderer or a display server, so Xvfb and a Vulkan driver are not needed. It needs a scenario, because nobody can click in it, and it draws no pictures.
 

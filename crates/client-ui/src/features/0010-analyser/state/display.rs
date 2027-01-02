@@ -18,6 +18,7 @@ pub enum Section {
     XpGauge,
     XpGraph,
     RawXp,
+    HuntingRawXp,
 }
 impl Section {
     pub const CONTROLS: &[(Tool, Self, &str)] = &[
@@ -36,6 +37,7 @@ impl Section {
         (Tool::Xp, Self::XpGauge, "XP rate gauge"),
         (Tool::Xp, Self::XpGraph, "XP rate graph"),
         (Tool::Xp, Self::RawXp, "Raw XP"),
+        (Tool::Hunting, Self::HuntingRawXp, "Raw XP"),
     ];
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -59,6 +61,7 @@ impl Rate {
 pub struct Preferences {
     pub boss_search: String,
     pub boss_name_order: bool,
+    /// The sections that the player switched. All are shown at first but `HuntingRawXp`.
     pub hidden: BTreeSet<Section>,
     pub targets: BTreeMap<Rate, u64>,
     pub impact_session: bool,
@@ -66,7 +69,7 @@ pub struct Preferences {
 }
 impl Preferences {
     pub fn visible(&self, section: Section) -> bool {
-        !self.hidden.contains(&section)
+        self.hidden.contains(&section) == (section == Section::HuntingRawXp)
     }
     pub fn gauge(&self, rate: Rate, label: &str, current: u128) -> String {
         let target = self.targets.get(&rate).copied().unwrap_or(1);

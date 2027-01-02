@@ -77,7 +77,8 @@ fn replayed_purchase_and_bank_dialogue_update_inventory_and_show_refusal_text() 
                     reply(&mut peer, 4, 1, b"\x08\x01").await?;
                     delta(&mut peer, 5, 9, 1, PURCHASED).await?;
                     wait_for(|| carried(&link) == [(3, 85), (42, 3)]).await;
-                    assert_eq!(link.npc_shop_panel().live.feedback, "Completed");
+                    // A trade that went through says nothing, as in Tibia.
+                    assert_eq!(link.npc_shop_panel().live.feedback, "");
 
                     link.npc_trade_request(quote, 20);
                     expect_buy(&mut peer, 2, 20).await?;
@@ -85,7 +86,7 @@ fn replayed_purchase_and_bank_dialogue_update_inventory_and_show_refusal_text() 
                     wait_for(|| !link.npc_shop_panel().live.is_pending()).await;
                     assert_eq!(
                         link.npc_shop_panel().live.feedback,
-                        "NPC shop refused: no open conversation\nTrade refused: Start a conversation with the NPC first",
+                        "Start a conversation with the NPC first",
                     );
                     assert_eq!(carried(&link), [(3, 85), (42, 3)]);
 
@@ -118,8 +119,7 @@ fn replayed_purchase_and_bank_dialogue_update_inventory_and_show_refusal_text() 
                     expect_talk(&mut peer, 6, "withdraw 1").await?;
                     reply(&mut peer, 14, 6, b"\x08\x02").await?;
                     wait_for(|| {
-                        link.npc_dialogue_panel().feedback.as_deref()
-                            == Some("Talk refused: Move closer to the NPC")
+                        link.npc_dialogue_panel().feedback.as_deref() == Some("Too far away.")
                     })
                     .await;
                     assert_eq!(carried(&link), [(3, 65), (42, 3)]);

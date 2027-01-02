@@ -1,4 +1,4 @@
-use super::tests::{CONTACTS, click, control, field, publish, request, set_text};
+use super::tests::{CONTACTS, click, control, field, open_list_menu, publish, request, set_text};
 use super::*;
 use oteryn_client_runtime::vip::vip as wire;
 use oteryn_session::VipPresenceStatus;
@@ -83,6 +83,27 @@ fn vip_groups_add_rename_delete_use_the_existing_canonical_actions_without_optim
     Ok(())
 }
 #[test]
+fn vip_group_limit_is_told_before_the_name_is_asked() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    let groups: Vec<_> = (4..=8)
+        .map(|group| format!(r#"{{"group":{group},"name":"Group {group}"}}"#))
+        .collect();
+    let full = CONTACTS.replace(r#"{"group":1,"name":"Friends"}"#, &groups.join(","));
+    publish(&outbox, &full, 4, VipPresenceStatus::Online);
+    app.update();
+    click(&mut app, |action| matches!(action, Action::GroupAdd))?;
+    app.update();
+    assert!(field(&mut app).is_err(), "no dialog opens");
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "VIP group limit reached")
+    );
+    assert!(commands.try_recv().is_err(), "nothing was sent");
+    Ok(())
+}
+#[test]
 fn vip_group_refusal_preserves_contacts_memberships_catalog_and_preferences() -> TestResult {
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
@@ -125,6 +146,7 @@ fn vip_group_editor_rejects_changed_revision_stale_generation_pending_modal_and_
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
     app.update();
+    open_list_menu(&mut app)?;
     let add = control(&mut app, |action| matches!(action, Action::GroupAdd))?;
     app.world_mut()
         .get_mut::<Control>(add)
@@ -217,5 +239,58 @@ fn vip_group_editor_waits_for_real_clipboard_and_cancel_discards_a_late_value() 
     *late.lock().map_err(|_| "clipboard lock")? = Some(Ok("Late group".into()));
     app.update();
     assert!(commands.try_recv().is_err());
+    Ok(())
+}
+/// The server never lists the three groups that every account has.
+#[test]
+fn vip_contacts_use_the_groups_that_every_account_has() -> TestResult {
+    let (mut app, mut commands, outbox) = super::super::tests::app()?;
+    let raw = CONTACTS.replace(
+        r#""groups":[{"group":1,"name":"Friends"}]"#,
+        r#""groups":[{"group":4,"name":"Hunters"}]"#,
+    );
+    publish(&outbox, &raw, 4, VipPresenceStatus::Online);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .vip_list
+        .grouped = true;
+    app.update();
+    app.update();
+    let shown = |app: &mut App, name: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == name)
+    };
+    assert!(shown(&mut app, "Enemies"), "the contact has its heading");
+    assert!(
+        control(&mut app, |action| matches!(action, Action::GroupRename(1))).is_err(),
+        "a fixed group is not renamed"
+    );
+    click(&mut app, |action| matches!(action, Action::Edit(73)))?;
+    let group = control(&mut app, |action| matches!(action, Action::Group(_, 3)))?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: group,
+        value: true,
+        is_final: true,
+    });
+    // The server keeps only the icons up to the tenth, and every one of them is a button.
+    assert!(control(&mut app, |action| matches!(action, Action::Icon(_, 11))).is_err());
+    click(&mut app, |action| matches!(action, Action::Icon(_, 10)))?;
+    app.update();
+    app.update();
+    let framed: Vec<_> = app
+        .world_mut()
+        .query_filtered::<&Name, (With<Outline>, With<Control>)>()
+        .iter(app.world())
+        .map(|name| name.as_str().to_owned())
+        .collect();
+    assert_eq!(framed, ["vip.icon.choice.10"]);
+    click(&mut app, |action| matches!(action, Action::Save(_)))?;
+    let edit = request(&mut commands)?;
+    assert_eq!(edit.groups, [1, 3]);
+    assert_eq!(edit.icon, 10);
     Ok(())
 }

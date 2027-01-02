@@ -131,6 +131,31 @@
       "feature": "bevy-shell/rodio",
       "no_upstream_fork": true,
       "existing_lockfile_versions_only": true
+    },
+    {
+      "purpose": "Entity inspector for interface work on developer builds",
+      "feature": "dev-tools/bevy-inspector-egui",
+      "no_upstream_fork": true,
+      "absent_from_player_packages": true,
+      "license_review": {
+        "spdx": "(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0",
+        "ofl_text_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+        "ufl_text_sha256": "2f0015108d68627bd788d313f529c21ff4da2c2c42a5e1f3883acc83480f9002",
+        "exception_scope": [
+          "epaint_default_fonts =0.36.2"
+        ]
+      },
+      "package": {
+        "name": "epaint_default_fonts",
+        "version": "0.36.2",
+        "crate_sha256": "773fa9c96dd0dbef887e39d0ed6177f141cce4d68e6041df77570aa3702dfa13",
+        "vcs": {
+          "git": {
+            "sha1": "49682f8baa058bf49e011035cfbd6e825f88a5ef"
+          },
+          "path_in_vcs": "crates/epaint_default_fonts"
+        }
+      }
     }
   ]
 }

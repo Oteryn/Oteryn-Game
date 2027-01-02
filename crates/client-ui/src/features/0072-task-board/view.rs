@@ -228,6 +228,12 @@ pub(super) fn panel_text(reply: &task_board::full::Reply, feedback: Option<&str>
     text
 }
 
+/// The reward of an offer; one that the client does not know is named by its kind.
+#[must_use]
+pub fn shop_offer_name(offer: &task_board::full::ShopOffer) -> String {
+    super::shop_names::name(offer)
+}
+
 pub fn shop_offer_text(offer: &task_board::full::ShopOffer, points: u64) -> String {
     let status = if offer.bought {
         tr!("Already owned").into()

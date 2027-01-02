@@ -1,10 +1,15 @@
 #[path = "view/experience.rs"]
 mod experience;
+#[path = "view/sources.rs"]
+mod sources;
 use super::{
     Panel,
     display::{Rate, Section},
 };
 pub(super) use experience::xp_text;
+pub(super) use sources::race_name;
+use sources::source_name;
+pub use sources::{DamageSource, damage_sources};
 #[must_use]
 pub fn panel_text(panel: &Panel) -> String {
     if !panel.selected {
@@ -207,20 +212,27 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
                 }
             },
         );
-        let _ = lwriteln!(
+        let _ = writeln!(
             text,
-            "Item {item}: {} | {}/h | {price} | {}\r",
+            "{}: {} | {}/h | {price}\r",
+            item_name(panel, *item),
             count,
-            per_hour(row.loot_window.total(seconds), rate_elapsed),
-            panel
-                .item_info
-                .get(item)
-                .map_or("", |info| info.name.as_str()),
-            item = item,
-            price = price
+            per_hour(row.loot_window.total(seconds), rate_elapsed)
         );
     }
     text
+}
+
+/// The item's name; its number only while the name is not resolved.
+pub(super) fn item_name(panel: &Panel, item: u32) -> String {
+    panel
+        .item_info
+        .get(&item)
+        .filter(|info| !info.name.is_empty())
+        .map_or_else(
+            || lfmt!("Item #{item}", item = item),
+            |info| info.name.clone(),
+        )
 }
 
 pub(super) fn supply_text(panel: &Panel, seconds: u64) -> String {
@@ -274,17 +286,12 @@ fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool)
                 )
             },
         );
-        let _ = lwriteln!(
+        let _ = writeln!(
             text,
-            "Item {item}: {} | {}/h | {price} | {}\r",
+            "{}: {} | {}/h | {price}\r",
+            item_name(panel, *item),
             row.count,
-            per_hour(row.count, elapsed),
-            panel
-                .item_info
-                .get(item)
-                .map_or("", |info| info.name.as_str()),
-            item = item,
-            price = price
+            per_hour(row.count, elapsed)
         );
     }
     text
@@ -513,7 +520,7 @@ pub(super) fn input_text(panel: &Panel, seconds: u64) -> String {
     }
     if panel.display.visible(Section::InputTypes) {
         text.push_str(tr!("\r\nDamage types"));
-        for (element, value) in &panel.input_types {
+        for (element, value) in largest_first(&panel.input_types) {
             let _ = write!(
                 text,
                 "\r\n{}: {value} {}",
@@ -526,16 +533,17 @@ pub(super) fn input_text(panel: &Panel, seconds: u64) -> String {
         return text;
     }
     text.push_str(tr!("\r\nSources"));
-    for ((kind, race), value) in &panel.input_sources {
-        let name = match (kind, race) {
-            (1, 0) => tr!("Creature (race unavailable)").into(),
-            (1, race) => lfmt!("Creature race #{race}", race = race),
-            (2, _) => tr!("Player").into(),
-            _ => tr!("Unattributed").into(),
-        };
+    for (source, value) in largest_first(&panel.input_sources) {
+        let name = source_name(panel, *source);
         let _ = write!(text, "\r\n{name}: {value} {}", gauge(*value, total));
     }
     text
+}
+
+fn largest_first<K>(amounts: &std::collections::BTreeMap<K, u64>) -> Vec<(&K, &u64)> {
+    let mut rows: Vec<_> = amounts.iter().collect();
+    rows.sort_by_key(|(_, amount)| std::cmp::Reverse(**amount));
+    rows
 }
 
 /// A report independent of which analyser tab is currently selected.
@@ -574,6 +582,8 @@ pub fn session_text_at(panel: &Panel, seconds: u64) -> String {
     for (race, count) in &panel.kills_by_race {
         if *race == 0 {
             let _ = lwrite!(text, "\r\nRace unavailable: {count}", count = count);
+        } else if let Some(name) = panel.drop_race_names.get(race) {
+            let _ = write!(text, "\r\n{name}: {count}");
         } else {
             let _ = lwrite!(
                 text,

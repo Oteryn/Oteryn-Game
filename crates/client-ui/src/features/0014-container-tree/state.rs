@@ -3,10 +3,25 @@ use oteryn_client_runtime::container_tree::{
     ContainerView, ContainerViewIntent, ContainerViews, ItemEntry, ItemHandle, OpenContainer,
 };
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 #[path = "state/pages.rs"]
 mod pages;
+
+/// The view that shows something else, or nothing, after this request.
+fn changed_view(intent: ContainerViewIntent) -> Option<u8> {
+    match intent {
+        ContainerViewIntent::Open { replace_view, .. } => replace_view,
+        ContainerViewIntent::Up { view_id } | ContainerViewIntent::Close { view_id } => {
+            Some(view_id)
+        }
+        ContainerViewIntent::OpenDestination { .. } => None,
+    }
+}
+
+/// The new content of a view comes right after the answer. A view that keeps its content is free
+/// again after this time.
+const CONTENT_FOLLOWS: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContainerPanel {
@@ -25,6 +40,11 @@ pub struct ContainerPanel {
     corpse: CorpseWindow,
     pub active: Option<u8>,
     pub pending: bool,
+    /// The requests without an answer, oldest first; the server answers them in this order. With
+    /// each one the container its view showed at the click.
+    requests: VecDeque<(ContainerViewIntent, Option<ItemHandle>)>,
+    /// The views that the server changed, until their new content is here: the answer comes first.
+    changed: Vec<(u8, Option<ItemHandle>, std::time::Instant)>,
     pub feedback: Option<&'static str>,
     selected: Option<ItemHandle>,
     focus: Option<ItemHandle>,
@@ -95,6 +115,7 @@ impl ContainerPanel {
         self.update_inbox(views.as_ref());
         self.invalidate_changed_pages(views.as_ref());
         self.views = views;
+        self.changed.clear();
         self.retain_pages();
         self.focus_requested();
         if self.current().is_none() && (self.focus.is_none() || self.focus_accepted) {
@@ -183,6 +204,14 @@ impl ContainerPanel {
         handle: ItemHandle,
         replace_view: Option<u8>,
     ) -> Option<ContainerViewIntent> {
+        // The repeat of an opening that waits for its answer would open the container twice.
+        if self.requests.iter().any(|(sent, _)| {
+            matches!(sent, ContainerViewIntent::Open { handle: opening, .. } if *opening == handle)
+        }) {
+            self.clear_focus();
+            self.focus = Some(handle);
+            return None;
+        }
         let intent = self.request(ContainerViewIntent::Open {
             handle,
             replace_view,
@@ -201,23 +230,49 @@ impl ContainerPanel {
     pub fn open_selected(&mut self) -> Option<ContainerViewIntent> {
         self.open(self.selected_item()?.handle, self.active)
     }
+    /// Whether a request on its way puts another container into the view, or closes it. Up, Close
+    /// and Sort name only the view, so the server would apply them to that other container.
+    pub fn view_changes(&self, id: u8) -> bool {
+        self.requests
+            .iter()
+            .any(|(sent, shown)| changed_view(*sent) == Some(id) && *shown == self.shown_in(id))
+            || self.changed.iter().any(|(view, shown, at)| {
+                *view == id && *shown == self.shown_in(id) && at.elapsed() < CONTENT_FOLLOWS
+            })
+    }
+    fn shown_in(&self, id: u8) -> Option<ItemHandle> {
+        self.views
+            .as_ref()?
+            .views
+            .iter()
+            .find(|view| view.view_id == id)
+            .map(|view| view.container_handle)
+    }
     pub fn up(&mut self) -> Option<ContainerViewIntent> {
         self.current()?.parent_handle?;
+        if self.active.is_some_and(|id| self.view_changes(id)) {
+            return None;
+        }
         self.request(ContainerViewIntent::Up {
             view_id: self.active?,
         })
     }
     pub fn close(&mut self) -> Option<ContainerViewIntent> {
+        if self.active.is_some_and(|id| self.view_changes(id)) {
+            return None;
+        }
         self.request(ContainerViewIntent::Close {
             view_id: self.active?,
         })
     }
     fn request(&mut self, intent: ContainerViewIntent) -> Option<ContainerViewIntent> {
-        if self.ended || self.views.is_none() || self.pending || self.bulk.pending {
+        if self.ended || self.views.is_none() || self.bulk.pending {
             return None;
         }
         self.clear_focus();
         self.pending = true;
+        let shown = changed_view(intent).and_then(|id| self.shown_in(id));
+        self.requests.push_back((intent, shown));
         self.feedback = None;
         Some(intent)
     }
@@ -230,8 +285,46 @@ impl ContainerPanel {
         self.focus = None;
     }
     pub fn finish(&mut self, feedback: Option<&'static str>) {
-        self.pending = false;
+        self.pending = !self.requests.is_empty();
         self.feedback = feedback;
+    }
+    /// The server answered the oldest request. The container of a later one still opens.
+    pub fn answered(&mut self, opened: bool, feedback: Option<&'static str>) {
+        let request = self.requests.pop_front();
+        if opened
+            && let Some((request, shown)) = request
+            && let Some(id) = changed_view(request)
+        {
+            let now = std::time::Instant::now();
+            self.changed.push((id, shown, now));
+        }
+        let focused = request.is_none_or(|(request, _)| {
+            matches!(request, ContainerViewIntent::Open { handle, .. } if self.focus == Some(handle))
+        });
+        if focused && opened {
+            self.accept_focus();
+        } else if focused {
+            self.clear_focus();
+        }
+        self.finish(feedback);
+    }
+    /// The request was dropped, so no answer comes for it.
+    pub fn dropped(&mut self, intent: ContainerViewIntent, feedback: &'static str) {
+        let Some(index) = self.requests.iter().position(|(sent, _)| *sent == intent) else {
+            return;
+        };
+        self.requests.remove(index);
+        if let ContainerViewIntent::Open { handle, .. } = intent
+            && self.focus == Some(handle)
+        {
+            self.clear_focus();
+        }
+        self.finish(Some(feedback));
+    }
+    /// No answer comes any more.
+    pub fn forget_requests(&mut self) {
+        self.requests.clear();
+        self.pending = false;
     }
     pub fn end(&mut self) {
         *self = Self {

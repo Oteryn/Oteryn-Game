@@ -34,7 +34,7 @@ async fn client_settings() -> TestResult {
                 "test",
                 "--locked",
                 "-p",
-                "oteryn-client",
+                "oteryn-client-play",
                 "--lib",
                 SETTINGS_TEST,
                 "--",

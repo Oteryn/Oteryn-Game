@@ -16,10 +16,27 @@ pub fn request(panel: &mut ArenaPanel, intent: Intent) -> Option<FeatureCommand>
         panel.feedback = Some(tr!("Arena unavailable in this session"));
         return None;
     }
-    if panel.pending.is_some() {
-        if panel.polling {
-            panel.queued = Some(intent);
+    // A click behind an automatic poll waits for its turn and never replaces an earlier one.
+    if panel.polling || !panel.queued.is_empty() {
+        if !panel.queued.contains(&intent) {
+            panel.queued.push_back(intent);
         }
+        return None;
+    }
+    send(panel, intent)
+}
+
+/// The next click that waited for an automatic poll.
+pub fn request_queued(panel: &mut ArenaPanel) -> Option<FeatureCommand> {
+    if panel.pending.is_some() {
+        return None;
+    }
+    let intent = panel.queued.pop_front()?;
+    send(panel, intent)
+}
+
+fn send(panel: &mut ArenaPanel, intent: Intent) -> Option<FeatureCommand> {
+    if panel.pending.is_some() {
         return None;
     }
     let (kind, payload) = match intent {
@@ -34,7 +51,6 @@ pub fn request(panel: &mut ArenaPanel, intent: Intent) -> Option<FeatureCommand>
     };
     panel.pending = Some(intent);
     panel.polling = false;
-    panel.queued = None;
     panel.feedback = None;
     Some(FeatureCommand {
         capability: arena::CAPABILITY_ARENA_V1,

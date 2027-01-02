@@ -102,7 +102,7 @@ fn change_undo_and_save(size: [u32; 2], path: &Path) -> TestResult {
     let ink = source::TEXT_COLOR;
     f10(&mut client, true)?;
     follows(&mut client, 20., 2.)?;
-    written(&mut client, 11., ink, false)?;
+    written(&mut client, 11., ink, true)?;
 
     // The row has no room for a larger button beside this gap.
     press(&mut client, "Ikony  +")?;
@@ -113,21 +113,21 @@ fn change_undo_and_save(size: [u32; 2], path: &Path) -> TestResult {
     press(&mut client, "Odstęp  +")?;
     follows(&mut client, 19., 3.)?;
     press(&mut client, "Tekst +")?;
-    written(&mut client, 12., ink, false)?;
-    press(&mut client, "Wygładzanie")?;
     written(&mut client, 12., ink, true)?;
+    press(&mut client, "Wygładzanie")?;
+    written(&mut client, 12., ink, false)?;
     press(&mut client, "Kontrast")?;
-    written(&mut client, 12., BRIGHT, true)?;
-    client.option_reads("Ikony  19 px      Odstęp  3 px\nTekst +1   AA +   Kontrast +")?;
+    written(&mut client, 12., BRIGHT, false)?;
+    client.option_reads("Ikony  19 px      Odstęp  3 px\nTekst +1   AA -   Kontrast +")?;
     assert_eq!(fs::read_to_string(path)?, SOURCE, "saved without Save");
 
     // Each Undo takes back the newest change that is left.
     press(&mut client, "Cofnij")?;
-    written(&mut client, 12., ink, true)?;
-    press(&mut client, "Cofnij")?;
     written(&mut client, 12., ink, false)?;
     press(&mut client, "Cofnij")?;
-    written(&mut client, 11., ink, false)?;
+    written(&mut client, 12., ink, true)?;
+    press(&mut client, "Cofnij")?;
+    written(&mut client, 11., ink, true)?;
     follows(&mut client, 19., 3.)?;
     press(&mut client, "Cofnij")?;
     follows(&mut client, 19., 2.)?;
@@ -137,7 +137,7 @@ fn change_undo_and_save(size: [u32; 2], path: &Path) -> TestResult {
     // Save writes the shown values alone: no undone gap and no undone font size.
     press(&mut client, "Ikony  -")?;
     press(&mut client, "Kontrast")?;
-    written(&mut client, 11., BRIGHT, false)?;
+    written(&mut client, 11., BRIGHT, true)?;
     press(&mut client, "Zapisz OTUI")?;
     client.option_reads("Zapisano układ w OTUI")?;
     let saved = fs::read_to_string(path)?;

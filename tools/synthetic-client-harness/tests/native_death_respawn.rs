@@ -113,6 +113,8 @@ fn death_notice_blocks_world_input_until_server_respawn() -> Result<(), String> 
     }
     assert!(!view.hud_status().contains("You are dead"));
     assert!(received_steps.try_recv().is_err());
+    // As in OTClient, a jump to another place takes no key press for 50 ms.
+    std::thread::sleep(Duration::from_millis(60));
     view.arrow(StepDir::South);
     assert_eq!(view.tick(&link), Ok(()));
     while received_steps.try_recv().is_err() {

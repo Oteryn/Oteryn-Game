@@ -490,11 +490,35 @@ fn o005_every_client_text_has_all_six_languages_with_unchanged_arguments()
     let mut found = Vec::new();
     used_texts(&manifest.join("src"), &mut found)?;
     used_texts(&manifest.join("../../apps/client/src"), &mut found)?;
+    used_texts(&manifest.join("../client-play/src"), &mut found)?;
+    for window in [
+        "kit",
+        "character",
+        "cyclopedia",
+        "hud",
+        "items",
+        "options",
+        "trade",
+    ] {
+        used_texts(
+            &manifest.join(format!("../client-{window}/src")),
+            &mut found,
+        )?;
+    }
     assert!(found.len() > 1000, "scan found {} texts", found.len());
     // These call the translation function directly, outside the macro scan above.
     found.extend(
         [
             "Bounty task completed:",
+            "Axe Fighting",
+            "Club Fighting",
+            "Distance Fighting",
+            "Fishing",
+            "Fist Fighting",
+            "Magic Level",
+            "Shielding",
+            "Sword Fighting",
+            "You gained hit points, mana, and capacity.",
             "Checking status…",
             "Gift",
             "Gift of Life",
@@ -503,7 +527,6 @@ fn o005_every_client_text_has_all_six_languages_with_unchanged_arguments()
             "Press to refresh status.",
             "Stage {stage} · Cooldown {seconds} s",
             "Stage {stage} · Ready",
-            "Unlocked title:",
             "Weekly task completed:",
             "{seconds} s",
         ]

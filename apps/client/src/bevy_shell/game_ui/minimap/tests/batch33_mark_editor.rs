@@ -3,7 +3,10 @@ use super::*;
 use crate::bevy_shell::click_harness::{
     Client, SIZES, TestResult as ClientResult, options_page::named, scenario,
 };
-use bevy::text::EditableText;
+use bevy::{
+    input::{ButtonState, keyboard::Key},
+    text::EditableText,
+};
 use std::path::Path;
 
 /// The harness puts the player here.
@@ -68,7 +71,7 @@ fn a_mark_made_and_changed_by_its_key_is_the_same_after_each_restart() -> Client
     scenario(|| {
         let root = tempfile::tempdir()?;
         let mut client = started(root.path())?;
-        open(&mut client, "Mark", "Tick")?;
+        open(&mut client, "", "Tick")?;
         save(&mut client, "cave", "Skull")?;
         drop(client);
 
@@ -81,5 +84,22 @@ fn a_mark_made_and_changed_by_its_key_is_the_same_after_each_restart() -> Client
         let mut client = started(root.path())?;
         assert_eq!(marks(&client)?, [(PLAYER, "den".to_owned(), 9)]);
         open(&mut client, "den", "Flag")
+    })
+}
+
+/// `uiminimap.lua:createFlagWindow` gives the window an Enter that does what its OK does.
+#[test]
+fn enter_in_the_text_saves_the_mark() -> ClientResult {
+    scenario(|| {
+        let root = tempfile::tempdir()?;
+        let mut client = started(root.path())?;
+        open(&mut client, "", "Tick")?;
+        client.option_type("the text of the mark", label, "cave")?;
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            client.key(KeyCode::Enter, Key::Enter, state)?;
+        }
+        client.wait("the closed window of the mark", |app| label(app).is_none())?;
+        assert_eq!(marks(&client)?, [(PLAYER, "cave".to_owned(), 0)]);
+        Ok(())
     })
 }

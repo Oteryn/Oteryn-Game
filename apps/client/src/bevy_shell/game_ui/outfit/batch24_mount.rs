@@ -1,4 +1,5 @@
-//! A mount chosen with the mouse goes out with OK and stays chosen after a refusal.
+//! A mount chosen with the mouse goes out with OK, stays chosen after a refusal and
+//! closes the window once the server has taken it.
 use super::*;
 use crate::{
     bevy_shell::click_harness::{Client, SIZES, TestResult, scenario},
@@ -79,7 +80,9 @@ fn a_clicked_mount_is_sent_by_ok_and_survives_a_refusal() -> TestResult {
             let (command, change) = confirm(&mut client)?;
             assert_eq!(change.selection.mount_key.as_deref(), Some("horse"));
             answer(&client, &command, 2, ChangeResult::Committed(2))?;
-            client.option_reads("Appearance committed at revision 2")?;
+            client.wait("the closed outfit window", |app| {
+                find(app, |kind| matches!(kind, Kind::Ok)).is_none()
+            })?;
         }
         Ok(())
     })

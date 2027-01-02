@@ -5,6 +5,7 @@ use super::{
     game_ui::modal::ModalGuard,
     gameplay_dialogs::Reply,
     login::LoginControl,
+    login_state::keeps_sign_in,
     owner::{HostOwner, Phase},
     selection::{PickerControl, PickerState},
     ui::{Control, toolbar::grid::ControlButton},
@@ -256,7 +257,7 @@ struct Runner {
     /// The latest step reply already checked for a refusal.
     step_replies: u64,
     survey: Option<survey::Survey>,
-    /// When the logout step last pressed Escape to uncover its button.
+    /// When a control was last pressed, or Escape to uncover the logout button.
     escaped: Option<Instant>,
     /// A survey found something that does not work.
     broken: bool,
@@ -358,6 +359,9 @@ impl Runner {
             Transition::Activate(input) => {
                 if let Some(entity) = targets[input as usize] {
                     commands.trigger(Activate { entity });
+                    // The question that the button opens is not on screen yet: an Escape now
+                    // would close it unanswered.
+                    self.escaped = Some(Instant::now());
                 }
                 Ok(None)
             }
@@ -369,7 +373,8 @@ impl Runner {
                     _ => StepDir::West,
                 };
                 if let Some(play) = owner.play.as_mut() {
-                    play.view.arrow(direction);
+                    let press = play.view.press_step(direction);
+                    self.driver.moved(press);
                 }
                 Ok(None)
             }
@@ -437,14 +442,9 @@ struct Controls<'w, 's> {
     directory: Option<Res<'w, PickerState>>,
     guard: ModalGuard<'w, 's>,
     screen: survey::Screen<'w, 's>,
+    sights: survey::Sights<'w, 's>,
     windows: Query<'w, 's, Entity, With<PrimaryWindow>>,
     keys: MessageWriter<'w, KeyboardInput>,
-}
-
-/// `OTERYN_SCENARIO_KEEP_SIGN_IN=1` lets a run use the profile's remembered sign-in, so repeated
-/// runs of the live tester need no browser. Off by default: qualification exercises OAuth.
-pub(super) fn keeps_sign_in() -> bool {
-    std::env::var_os("OTERYN_SCENARIO_KEEP_SIGN_IN").is_some_and(|value| value == "1")
 }
 
 /// Quick login restores the last Channel without the chooser, which may not be the requested one.
@@ -577,7 +577,7 @@ fn drive(
             .survey
             .take()
             .unwrap_or_else(|| survey::Survey::new(&controls));
-        survey.advance(Instant::now(), &owner, &mut controls, &mut commands);
+        survey.advance(Instant::now(), &mut owner, &mut controls, &mut commands);
         runner.survey = Some(survey);
     }
     let status = match runner.advance(&targets, failure, &mut owner, &mut commands) {

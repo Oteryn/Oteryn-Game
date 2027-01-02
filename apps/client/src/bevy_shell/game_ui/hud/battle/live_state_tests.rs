@@ -10,8 +10,8 @@ use tokio::io::DuplexStream;
 
 #[path = "live_state_tests/batch27_scope.rs"]
 mod batch27_scope;
-#[path = "live_state_tests/batch27_status.rs"]
-mod batch27_status;
+#[path = "live_state_tests/combat_column.rs"]
+mod combat_column;
 #[path = "live_state_tests/rows.rs"]
 mod rows;
 
@@ -243,20 +243,27 @@ fn gap_0600_player_status_query() -> TestResult {
                     admission(zones_nologout::CAPABILITY_PLAYER_STATUS_V1).await?;
                 let (mut app, commands, outbox) = super::super::tests::app()?;
                 let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
-                let status_button = |world: &mut World| {
+                let answer = |world: &mut World| {
                     world
-                        .query::<(Entity, &Name)>()
-                        .iter(world)
-                        .find_map(|(entity, name)| {
-                            (name.as_str() == "Player status").then_some(entity)
-                        })
+                        .get_non_send::<HostOwner>()
+                        .and_then(|owner| owner.play.as_ref())
+                        .and_then(|play| play.link.player_status_panel().1)
+                        .map(|(_, status)| oteryn_client_ui::player_status::view::caption(status))
                 };
-                until(&mut app, "player status action available", |world| {
-                    status_button(world).is_some()
+                until(&mut app, "the row of the player", |world| {
+                    world
+                        .query::<&TargetFrame>()
+                        .iter(world)
+                        .any(|row| row.0 == TARGET)
                 })
                 .await?;
-                let button = status_button(app.world_mut()).ok_or("player status button")?;
-                app.world_mut().trigger(Activate { entity: button });
+                app.world()
+                    .non_send::<HostOwner>()
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link
+                    .request_player_status(TARGET);
                 let mut payload = TARGET.identity.to_vec();
                 payload.extend_from_slice(&TARGET.generation.to_be_bytes());
                 command(
@@ -267,8 +274,8 @@ fn gap_0600_player_status_query() -> TestResult {
                 )
                 .await?;
                 result(&mut peer, 1, 1, &[2, 1]).await?;
-                until(&mut app, "away and no-logout label", |world| {
-                    has_text(world, "Away · No logout")
+                until(&mut app, "away and no-logout answer", |world| {
+                    answer(world) == Some("Away · No logout")
                 })
                 .await?;
 
@@ -293,9 +300,11 @@ fn gap_0600_player_status_query() -> TestResult {
                 )?;
                 oteryn_session::write_frame(&mut peer, &frame).await?;
                 until(&mut app, "player status removed on leave", |world| {
-                    status_button(world).is_none() && !has_text(world, "Away · No logout")
+                    answer(world).is_none()
                 })
                 .await?;
+                // As in Tibia, a row has no room for it.
+                assert!(!has_text(app.world_mut(), "Status"));
                 task.abort();
                 Ok(())
             })
@@ -340,11 +349,11 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 )
                 .await?;
                 until(&mut app, "confirmed follow and shield", |world| {
-                    has_text(world, "Following") && has_text(world, "312/400")
+                    followed(world) && has_text(world, "312/400") && shield_bar(world)
                 })
                 .await?;
 
-                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(12)));
                 app.update();
                 app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
                 command(&mut peer, 3, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
@@ -357,8 +366,12 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 )
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;
+                // The condition over the map takes its time to shrink away.
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    50,
+                )));
                 until(&mut app, "cleared follow and shield", |world| {
-                    !has_text(world, "Following") && !has_text(world, "312/400")
+                    !followed(world) && !has_text(world, "312/400") && !shield_bar(world)
                 })
                 .await?;
                 task.abort();
@@ -369,19 +382,37 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
 
 #[test]
 fn gap_6371_follow_query_refusal_is_visible() -> TestResult {
-    actor_live_refusal(true, "Follow state query was refused.", "No follow target.")
+    actor_live_refusal(true, "Follow state query was refused.")
 }
 
 #[test]
 fn gap_6372_mana_shield_query_refusal_is_visible() -> TestResult {
-    actor_live_refusal(
-        false,
-        "Mana shield query was refused.",
-        "No mana shield remaining.",
-    )
+    actor_live_refusal(false, "Mana shield query was refused.")
 }
 
-fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) -> TestResult {
+/// Whether the name of the followed creature is green, which is all that its row says of it.
+fn followed(world: &mut World) -> bool {
+    assert!(!has_text(world, "Following"));
+    world
+        .query::<(&super::RowCaption, &TextColor)>()
+        .iter(world)
+        .any(|(row, color)| row.0 == TARGET && color.0 == Color::srgb_u8(0, 255, 0))
+}
+
+/// Whether the mana bar shows the shield.
+fn shield_bar(world: &mut World) -> bool {
+    world
+        .query::<(&Name, &Node)>()
+        .iter(world)
+        .any(|(name, node)| {
+            name.as_str() == "Status bar mana shield" && node.display == Display::Flex
+        })
+}
+
+/// The lines that told the player of nothing at all.
+const EMPTY: [&str; 2] = ["No follow target.", "No mana shield remaining."];
+
+fn actor_live_refusal(follow: bool, refusal: &'static str) -> TestResult {
     run(move || {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -428,18 +459,21 @@ fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) 
                         result(&mut peer, id, id, payload).await?;
                     }
                 }
-                let other_empty = if follow {
-                    "No mana shield remaining."
-                } else {
-                    "No follow target."
-                };
-                until(&mut app, refusal, |world| {
-                    has_text(world, refusal) && has_text(world, other_empty)
+                until(&mut app, refusal, |world| has_text(world, refusal)).await?;
+                for empty in EMPTY {
+                    assert!(!has_text(app.world_mut(), empty), "{empty}");
+                }
+                // The next round asks only for what has its answer.
+                until(&mut app, "both answers", |world| {
+                    world
+                        .get_non_send::<HostOwner>()
+                        .and_then(|owner| owner.play.as_ref())
+                        .map(|play| play.link.actor_live_state())
+                        .is_some_and(|state| !state.follow_pending && !state.shield_pending)
                 })
                 .await?;
-                assert!(!has_text(app.world_mut(), empty));
 
-                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(12)));
                 app.update();
                 app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
                 command(&mut peer, 3, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
@@ -452,10 +486,13 @@ fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) 
                 )
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;
-                until(&mut app, empty, |world| {
-                    has_text(world, empty) && !has_text(world, refusal)
+                until(&mut app, "no line after the good answer", |world| {
+                    !has_text(world, refusal)
                 })
                 .await?;
+                for empty in EMPTY {
+                    assert!(!has_text(app.world_mut(), empty), "{empty}");
+                }
                 task.abort();
                 Ok(())
             })
@@ -595,7 +632,8 @@ fn hidden_creature_shows_no_name_or_health_until_the_server_reveals_it() -> Test
                 let target = hidden.entity;
                 monster_delta(&mut peer, 1, vec![hidden], Vec::new()).await?;
                 until(&mut app, "hidden creature row", |world| {
-                    caption(world, target).as_deref() == Some("[PurpleShield 3]")
+                    caption(world, target).as_deref() == Some("")
+                        && super::marks_tests::shown_icons(world, target) == 1
                 })
                 .await?;
                 let world = app.world_mut();

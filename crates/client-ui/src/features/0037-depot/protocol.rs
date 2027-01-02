@@ -174,6 +174,10 @@ pub fn request_container(
 pub fn apply_container(p: &mut DepotPanel, outcome: Option<super::ContainerViewOutcome>) {
     use super::ContainerViewOutcome::*;
     p.pending = false;
+    if outcome == Some(Opened) {
+        // The depot window gives way to the container, and so does an item held for one of its slots.
+        p.held = None;
+    }
     p.feedback = match outcome {
         Some(Opened) => tr!("Container loaded"),
         Some(Closed) => tr!("Container closed"),

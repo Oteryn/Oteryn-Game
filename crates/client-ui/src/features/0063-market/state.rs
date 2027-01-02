@@ -8,13 +8,27 @@ pub enum MarketView {
     History,
 }
 
+/// What the server tells about an item definition.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Described {
+    pub name: String,
+    pub attributes: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketPanel {
+    /// Counts the activities the open window went through; each starts without the pages, the
+    /// catalogue and the gold of the one before.
+    pub scope: u32,
     pub hand_filter: Option<u8>,
     pub hand_positions: std::collections::BTreeMap<u32, Option<u8>>,
     pub hand_pending: Option<u32>,
     /// Lookups without an answer; skipped until the hand filter is used again.
     pub hand_failed: std::collections::BTreeSet<u32>,
+    /// Names and attributes the server gave for items the window shows; an item it does not
+    /// describe has an empty entry, so it is asked for once.
+    pub described: std::collections::BTreeMap<u32, Described>,
+    pub describe_pending: Option<u32>,
     pub funds: Option<(u64, u64)>,
     pub funds_pending: bool,
     pub funds_feedback: Option<&'static str>,
@@ -39,10 +53,13 @@ pub struct MarketPanel {
 impl Default for MarketPanel {
     fn default() -> Self {
         Self {
+            scope: 0,
             hand_filter: None,
             hand_positions: Default::default(),
             hand_pending: None,
             hand_failed: Default::default(),
+            described: Default::default(),
+            describe_pending: None,
             funds: None,
             funds_pending: false,
             funds_feedback: None,
@@ -84,6 +101,11 @@ impl MarketPanel {
 
     pub fn request_automatic_refresh(&mut self) -> Option<MarketCommand> {
         super::protocol::request_market(self, super::Intent::Refresh, true)
+    }
+
+    /// The next page of the shown own offers or history, read without the player's request.
+    pub fn request_next_page(&mut self) -> Option<MarketCommand> {
+        super::protocol::request_market(self, super::Intent::NextPage, true)
     }
 
     pub fn request_legacy_book(&mut self, definition: u32) -> Option<MarketCommand> {
@@ -160,9 +182,12 @@ impl MarketPanel {
         self.hand_pending = None;
         self.hand_positions.clear();
         self.hand_failed.clear();
+        self.described.clear();
+        self.describe_pending = None;
         self.funds_pending = false;
         self.funds = None;
         self.funds_feedback = None;
+        self.scope = self.scope.wrapping_add(1);
     }
 
     pub fn close(&mut self) {

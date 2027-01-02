@@ -1,5 +1,7 @@
 //! Deterministic mutation of the non-authoritative client projection.
 
+/// The pace a long walk is drawn at.
+pub mod pace;
 /// Deterministic viewport and scene projection.
 pub mod scene;
 /// Walk smoothing offsets.

@@ -21,6 +21,7 @@ fn c0496_an_incoming_private_message_opens_its_tab_once() {
         lines: vec![private("Bo")],
         ..Default::default()
     };
+    panel.console.filters.auto_private_tabs = true;
     panel.apply_extras("Ari", None, sequences(&[7]));
     assert_eq!(
         panel.console.channels,
@@ -51,6 +52,7 @@ fn c0496_own_echoes_and_ignored_senders_open_no_tab() {
         lines: vec![private("Ari"), private("Spam")],
         ..Default::default()
     };
+    panel.console.filters.auto_private_tabs = true;
     panel
         .console
         .communication

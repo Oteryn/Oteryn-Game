@@ -1614,7 +1614,7 @@ jobs:
         env:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
           PART: ${{ matrix.part }}
-        run: cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast --partition "slice:$PART/2" < /dev/null
+        run: cargo +1.100.1 nextest run --locked -p oteryn-client -p oteryn-client-play -p oteryn-client-kit -p oteryn-client-character -p oteryn-client-cyclopedia -p oteryn-client-hud -p oteryn-client-items -p oteryn-client-options -p oteryn-client-trade --features bevy-shell --lib --no-tests=pass --no-fail-fast --partition "slice:$PART/2" < /dev/null
 
       # Draws the real game window and fails when the map or the player is not visible. The
       # library run above skips it, because it has no display and no asset path.

@@ -90,12 +90,12 @@ async fn scenario() -> Result {
     project_page(&mut app, 5).await?;
     click(&mut app, Kind::Select(1))?;
     app.update();
-    assert!(shown(&mut app, "> Ally"));
+    assert!(row(&mut app, "> Ally"));
     assert_decisions_disabled(&mut app, false)?;
 
     click(&mut app, Kind::Select(0))?;
     app.update();
-    assert!(shown(&mut app, "> Leader"));
+    assert!(row(&mut app, "> Leader"));
     assert_decisions_disabled(&mut app, true)?;
     for action in [2, 3, 4] {
         click(&mut app, Kind::Decide(action))?;

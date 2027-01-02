@@ -39,9 +39,10 @@ fn create_offer(
     side: &str,
     amount: &str,
 ) -> Result<(u8, u32, u32, u64), Box<dyn std::error::Error>> {
+    // Another side starts with a blank form.
+    click(app, side)?;
     edit(app, "market.create.amount", amount)?;
     edit(app, "market.create.price", "100")?;
-    click(app, side)?;
     click(app, "market.create.confirm")?;
     let sent = command(commands)?;
     Ok((sent.action, sent.definition, sent.amount, sent.price))
@@ -118,11 +119,8 @@ fn market_offer_for_an_item_outside_the_catalogue_loads_its_stock_to_sell() -> T
         outbox.bevy_market_reply(&book, &result(&empty_book(42))?);
         app.update();
         assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0 == "Create offer: Item 42"),
-            "the form must name the open item"
+            shows_text(&mut app, "Unknown item"),
+            "a number is no name for the open item"
         );
         assert!(commands.try_recv().is_err());
 
@@ -172,8 +170,8 @@ fn market_offer_sides_are_translated() -> TestResult {
     with_language(Language::Pl, || {
         let (mut app, _commands, _outbox, _) = setup()?;
         for (name, caption) in [
-            ("market.create.buy", "Kup"),
-            ("market.create.sell", "Sprzedaj"),
+            ("market.create.buy", "Kupno"),
+            ("market.create.sell", "Sprzedaż"),
         ] {
             let side = app
                 .world_mut()
@@ -191,4 +189,42 @@ fn market_offer_sides_are_translated() -> TestResult {
         }
         Ok(())
     })
+}
+
+/// The price was typed for the item the server refused, so the item that stays open starts blank.
+#[test]
+fn a_refused_item_leaves_its_price_to_no_other_item() -> TestResult {
+    for side in ["market.create.buy", "market.create.sell"] {
+        let (mut app, mut commands, outbox, root) = setup_with_catalogue(&wares(
+            vec![ware(42, "Test blade", 9), ware(43, "Second blade", 9)],
+            0,
+        ))?;
+        let item = button(&mut app, root, Kind::Item(0))?;
+        app.world_mut().trigger(Activate { entity: item });
+        let book = feature(&mut commands)?;
+        outbox.bevy_market_reply(&book, &result(&empty_book(42))?);
+        app.update();
+        click(&mut app, side)?;
+        app.update();
+        let item = button(&mut app, root, Kind::Item(1))?;
+        app.world_mut().trigger(Activate { entity: item });
+        let refused = feature(&mut commands)?;
+        app.update();
+        edit(&mut app, "market.create.amount", "7")?;
+        edit(&mut app, "market.create.price", "654")?;
+        outbox.bevy_market_reply(&refused, &result(&wire::Reply::Refused { code: 15 })?);
+        app.update();
+        assert_eq!(price(&mut app)?, "", "{side}");
+        let state = app.world().resource::<State>();
+        assert_eq!(
+            state.selected.as_ref().map(|ware| ware.definition),
+            Some(42)
+        );
+        assert_eq!(state.create_amount, 1, "{side}");
+        click(&mut app, "market.create.confirm")?;
+        while let Ok(sent) = commands.try_recv() {
+            assert!(!matches!(sent, PlayCommand::Market(_)), "{side}: an offer");
+        }
+    }
+    Ok(())
 }

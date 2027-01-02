@@ -1,0 +1,523 @@
+//! The states bar of the status widget: one 9x9 condition icon per active state (Tibia
+//! Global StatesBar), read from the admitted play link's confirmed view models.
+use super::{
+    super::condition_icon::{Icon, slot_key, state_sentence},
+    HostOwner, Skins, source,
+};
+use crate::bevy_shell::hints::Hint;
+use crate::bevy_shell::ui::sheet;
+use crate::play::PlayLink;
+use bevy::{picking::hover::Hovered, prelude::*};
+use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
+use std::time::Duration;
+
+#[path = "status_icons/shrink.rs"]
+pub mod shrink;
+use shrink::{Shrink, merged};
+
+// Only the rendered labels/counts are retained, never an independent gameplay state.
+#[derive(Component, Default)]
+pub struct StatusRow {
+    /// The active states.
+    shown: Vec<Icon>,
+    /// The icons of the last drawing, with those that shrink away.
+    drawn: Vec<Icon>,
+}
+
+type Rows<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut StatusRow,
+        &'static mut Node,
+        Option<&'static Children>,
+        Has<HudConditions>,
+    ),
+>;
+
+#[derive(Component)]
+pub struct HudConditions;
+
+/// The size of one condition icon.
+const ICON: f32 = 9.;
+/// The tooltip of a state.
+fn state_hint(icon: &Icon) -> String {
+    state_sentence(&icon.key).unwrap_or(&icon.label).to_owned()
+}
+
+/// The sunken box with the icons of the active states. The box stays while there is none.
+pub(super) fn states_box(commands: &mut Commands, skins: &Skins, row: &'static str) -> Entity {
+    commands
+        .spawn((
+            crate::bevy_shell::local_art::skin::slot_frame(&skins.inset),
+            sheet::named("States bar"),
+            children![(
+                Name::new(row),
+                crate::bevy_shell::hints::LensHudTarget::Conditions,
+                StatusRow::default(),
+                sheet::styled_as(
+                    "status_icons.row",
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    }
+                ),
+                Pickable::IGNORE,
+            )],
+        ))
+        .id()
+}
+
+pub fn setup(commands: &mut Commands, skins: &Skins, vitals: Entity, world: Entity) {
+    let bar = states_box(commands, skins, "Status icons");
+    commands.entity(vitals).add_child(bar);
+    let hud = commands
+        .spawn((
+            StatusRow::default(),
+            HudConditions,
+            sheet::styled(
+                "HUD condition icons",
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(world).add_child(hud);
+}
+
+#[derive(Component)]
+pub(super) enum LiveFeedback {
+    Follow,
+    Shield,
+}
+
+pub(super) fn setup_live_feedback(commands: &mut Commands, skins: &Skins, vitals: Entity) {
+    for kind in [LiveFeedback::Follow, LiveFeedback::Shield] {
+        let label = commands
+            .spawn((
+                kind,
+                source::text("", source::font(skins.font.clone(), true)),
+                sheet::styled(
+                    "hud.feedback",
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ),
+            ))
+            .try_insert(TextLayout::default())
+            .id();
+        commands.entity(vitals).add_child(label);
+    }
+}
+
+pub(super) fn project_live_feedback(
+    owner: NonSend<HostOwner>,
+    time: Res<Time<Real>>,
+    mut refreshed: Local<Option<(u64, Duration)>>,
+    mut labels: Query<(&LiveFeedback, &mut Text, &mut Node)>,
+) {
+    let actor = owner.play.as_ref().map(|play| {
+        let now = time.elapsed();
+        let live = play.link.actor_live_state();
+        let shown = live.follow_target().is_some() || live.shield_capacity().is_some();
+        let pause = Duration::from_secs(if shown { 3 } else { 12 });
+        if refreshed.is_none_or(|(generation, last)| {
+            generation != owner.generation() || now.saturating_sub(last) >= pause
+        }) && live.selected
+            && play.link.quiet_read()
+            && play.link.refresh_actor_live_state()
+        {
+            *refreshed = Some((owner.generation(), now));
+        }
+        play.link.actor_live_state()
+    });
+    if actor.is_none() {
+        *refreshed = None;
+    }
+    for (kind, mut text, mut node) in &mut labels {
+        let caption = actor.as_ref().and_then(|state| match kind {
+            LiveFeedback::Follow => view::follow_feedback(state),
+            LiveFeedback::Shield => view::shield_feedback(state),
+        });
+        if text.0 != caption.unwrap_or_default() {
+            text.0 = caption.unwrap_or_default().into();
+        }
+        let display = if caption.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Read {
+    Conditions,
+    Rest,
+    Battle,
+    Mechanics,
+}
+
+/// The server pushes none of these states, and each read takes the one line to the server for a
+/// round trip. A new session reads all of them; later they take turns.
+#[derive(Default)]
+pub struct Reads {
+    last: Option<(u64, Duration)>,
+    /// The last read of the conditions between two turns.
+    checked: Duration,
+    turn: usize,
+    vitals: Option<(u32, u32)>,
+    changed: bool,
+}
+
+impl Reads {
+    const ALL: [Read; 4] = [Read::Conditions, Read::Rest, Read::Battle, Read::Mechanics];
+    /// The states that take turns. The play tick itself reads Battle Instinct again.
+    const TURNS: [Read; 3] = [Read::Conditions, Read::Rest, Read::Mechanics];
+    /// Between two turns; each state is so read every ten seconds.
+    const TURN: Duration = Duration::from_millis(3_300);
+    /// Lost health or spent mana may come with a new condition, and one that ran out has to go:
+    /// the conditions are then read this soon.
+    const CHANGED: Duration = Duration::from_secs(1);
+
+    fn due(&mut self, generation: u64, now: Duration, link: &PlayLink, ran_out: bool) -> Vec<Read> {
+        let vitals = link.actor_vitals().map(|own| (own.health, own.mana));
+        if let (Some(old), Some(new)) = (self.vitals, vitals) {
+            self.changed |= new.0 < old.0 || new.1 < old.1;
+        }
+        self.vitals = vitals;
+        let Some((_, last)) = self.last.filter(|(session, _)| *session == generation) else {
+            self.last = Some((generation, now));
+            self.checked = now;
+            return Self::ALL.to_vec();
+        };
+        let turn = now.saturating_sub(last) >= Self::TURN;
+        let changed =
+            (self.changed || ran_out) && now.saturating_sub(self.checked) >= Self::CHANGED;
+        if !turn && !changed || !link.quiet_read() {
+            return Vec::new();
+        }
+        // A long fight changes the vitals all the time; the other states keep their turns.
+        let mut read = Read::Conditions;
+        if turn {
+            self.last = Some((generation, now));
+            self.turn = (self.turn + 1) % Self::TURNS.len();
+            read = Self::TURNS[self.turn];
+        }
+        if matches!(read, Read::Conditions) {
+            self.checked = now;
+            self.changed = false;
+        }
+        vec![read]
+    }
+}
+
+pub fn project(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    time: Res<Time<Real>>,
+    mut reads: Local<Reads>,
+    mut rows: Rows,
+    moving: Query<(&Name, &Shrink)>,
+) {
+    let mut next = Vec::new();
+    if let Some(play) = &owner.play {
+        let conditions = play.link.condition_status_panel();
+        let rest = play.link.rest_status_panel();
+        let battle = play.link.battle_instinct_status_panel();
+        let mechanics = play.link.mechanics_status_panel();
+        let now = time.elapsed();
+        if conditions.selected || rest.selected || battle.selected || mechanics.selected {
+            // Each existing request method owns capability selection and its pending guard.
+            let link = &play.link;
+            let ran_out = conditions.last_query.is_some_and(|asked| {
+                conditions.snapshot.iter().any(|status| {
+                    status.conditions.iter().any(|condition| {
+                        u64::try_from(condition.remaining_ms).is_ok_and(|left| {
+                            left > 0 && asked.elapsed() >= Duration::from_millis(left)
+                        })
+                    })
+                })
+            });
+            for read in reads.due(owner.generation(), now, link, ran_out) {
+                match read {
+                    Read::Conditions => link.condition_status_request(),
+                    Read::Rest => link.rest_status_request(),
+                    Read::Battle => link.battle_instinct_status_request(),
+                    Read::Mechanics => link.mechanics_status_request(),
+                }
+            }
+        }
+        if conditions.selected
+            && conditions.error.is_none()
+            && let Some(status) = &conditions.snapshot
+        {
+            // Sub-IDs identify simultaneous instances of skill/regeneration conditions.
+            for id in 1..=27 {
+                let count = status
+                    .conditions
+                    .iter()
+                    .filter(|condition| {
+                        condition.icon == id
+                            && (condition.remaining_ms == -1 || condition.remaining_ms > 0)
+                    })
+                    .count();
+                if count > 0 {
+                    let label = icon_key(id);
+                    let mut icon = Icon::new(label, label, count);
+                    icon.hidden_on_bar = conditions.hidden.contains(&id);
+                    next.push(icon);
+                }
+            }
+        }
+        if play
+            .link
+            .battle_panel()
+            .combat
+            .is_some_and(|state| state.in_fight)
+        {
+            next.push(Icon::new("In Fight", "⚔", 1));
+        }
+        // Keep the strip in player-state bit order, followed by the remaining conditions
+        // in wire catalogue order.
+        next.sort_by_key(|icon| icon.cell.unwrap_or(u8::MAX));
+        if let Some(capacity) =
+            view::shield_capacity(play.link.actor_live_state().shield_capacity())
+        {
+            if let Some(icon) = next.iter_mut().find(|icon| icon.key == "Mana Shield") {
+                icon.capacity = Some(capacity);
+            } else {
+                let mut icon = Icon::new("Mana Shield", "Mana Shield", 1);
+                icon.capacity = Some(capacity);
+                icon.hidden_on_bar = conditions.hidden.contains(&17);
+                next.push(icon);
+            }
+        }
+        if let Some(own) = play.view.scene().own_identity() {
+            let skulls = play.link.party_skull_panel().icons;
+            let own = skulls.iter().find(|icon| icon.entity.identity == own);
+            next.extend(own.and_then(|icon| Icon::skull(icon.skull)));
+        }
+        if rest.selected
+            && rest.error.is_none()
+            && let Some(status) = rest.snapshot
+        {
+            if status.inside_resting_area {
+                next.push(Icon::new("Resting Area", "Rest", 1));
+            }
+            if status.food_remaining_ms == 0 {
+                next.push(Icon::new("Hungry", "Hungry", 1));
+            }
+        }
+        if let Some(taints) = play.link.boss_taints() {
+            if taints.soul_war > 0 {
+                let mut icon = Icon::new("Soul War", &lfmt!("Soul War {}", taints.soul_war), 1);
+                icon.capacity = Some(taints.soul_war.to_string());
+                icon.cell = Some(20 + taints.soul_war.min(5));
+                next.push(icon);
+            }
+            if taints.rotten_blood > 0 || taints.rotten_blood_final {
+                let mut icon = Icon::new(
+                    "Rotten Blood",
+                    &lfmt!("Rotten Blood {}", taints.rotten_blood),
+                    1,
+                );
+                // Cells 32-35 draw one to four taints, 36-40 the final taint with none to four.
+                let level = taints.rotten_blood.min(4);
+                icon.cell = Some(if taints.rotten_blood_final {
+                    36 + level
+                } else {
+                    31 + level
+                });
+                icon.capacity = Some(if taints.rotten_blood_final {
+                    tr!("Final").into()
+                } else {
+                    taints.rotten_blood.to_string()
+                });
+                next.push(icon);
+            }
+        }
+        // Tibia's bars show only the states it has a picture of.
+        next.retain(Icon::has_picture);
+        let prefs = play.view.preferences();
+        if !prefs.special_condition_order.is_empty() || !prefs.condition_order.is_empty() {
+            let order = prefs.ordered_condition_keys();
+            next.sort_by_key(|icon| {
+                order
+                    .iter()
+                    .position(|key| key == &icon.key)
+                    .unwrap_or(usize::MAX)
+            });
+        }
+    } else {
+        *reads = Reads::default();
+    }
+    for (entity, mut row, mut node, children, hud) in &mut rows {
+        let mut visible: Vec<_> = next
+            .iter()
+            .filter(|icon| {
+                owner.play.as_ref().is_some_and(|play| {
+                    let prefs = play.view.preferences();
+                    if matches!(icon.key.as_str(), "Resting Area" | "Hungry")
+                        && !prefs.resource_hud.rest
+                    {
+                        false
+                    } else if hud {
+                        prefs.player_hud_enabled
+                            && prefs.conditions_hud_enabled
+                            && prefs.resource_hud.conditions
+                            && !prefs.condition_hud_hidden.contains(&icon.key)
+                    } else {
+                        !icon.hidden_on_bar
+                            && prefs.conditions_bar_enabled
+                            && !prefs.condition_status_hidden.contains(&icon.key)
+                    }
+                })
+            })
+            .cloned()
+            .collect();
+        one_strengthened(&mut visible);
+        if row.shown == visible {
+            continue;
+        }
+        // Only the icons over the map grow and shrink; a switched off strip goes at once.
+        let animated = hud
+            && owner.play.as_ref().is_some_and(|play| {
+                let prefs = play.view.preferences();
+                prefs.player_hud_enabled
+                    && prefs.conditions_hud_enabled
+                    && prefs.resource_hud.conditions
+            });
+        let moving: Vec<_> = children
+            .into_iter()
+            .flatten()
+            .filter_map(|icon| moving.get(*icon).ok())
+            .map(|(name, shrink)| (name.as_str(), *shrink))
+            .collect();
+        let next = merged(&row, &visible, &moving, animated);
+        render_icons(&mut commands, &skins, entity, &mut node, &next, hud);
+        let drawn = next.iter().map(|(icon, _)| (*icon).clone()).collect();
+        row.drawn = drawn;
+        row.shown = visible;
+    }
+}
+/// Raised attributes and raised skills are one state with one picture.
+fn one_strengthened(icons: &mut Vec<Icon>) {
+    const CELL: Option<u8> = Some(12);
+    let count: usize = icons
+        .iter()
+        .filter(|icon| icon.cell == CELL)
+        .map(|icon| icon.count)
+        .sum();
+    let mut first = true;
+    icons.retain_mut(|icon| {
+        if icon.cell != CELL {
+            return true;
+        }
+        icon.count = count;
+        std::mem::take(&mut first)
+    });
+}
+
+fn render_icons(
+    commands: &mut Commands,
+    skins: &Skins,
+    entity: Entity,
+    node: &mut Node,
+    next: &[(&Icon, Option<Shrink>)],
+    hud: bool,
+) {
+    commands.entity(entity).despawn_children();
+    node.display = if next.is_empty() {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for &(icon, shrink) in next {
+        let container = commands
+            .spawn((
+                Name::new(icon.key.clone()),
+                sheet::styled_as("status_icons.icon", Node::default()),
+            ))
+            .id();
+        if let Some(shrink) = shrink {
+            commands
+                .entity(container)
+                .try_insert((shrink, shrink.scale()));
+        }
+        commands
+            .entity(container)
+            .try_insert((Hovered::default(), Hint(state_hint(icon))));
+        if hud {
+            // These icons lie over the map, so its clicks go through them.
+            commands.entity(container).try_insert(Pickable {
+                should_block_lower: false,
+                is_hoverable: true,
+            });
+        }
+        let fallback: String = icon.label.chars().take(2).collect();
+        let slot = super::super::art::spawn(
+            commands,
+            &skins.font,
+            slot_key(icon),
+            &fallback,
+            Vec2::splat(ICON),
+        );
+        commands.entity(container).add_child(slot);
+        let badge_text = icon
+            .capacity
+            .clone()
+            .or_else(|| (icon.count > 1).then(|| icon.count.to_string()));
+        if let Some(badge_text) = badge_text {
+            let badge = commands
+                .spawn((
+                    Name::new(if hud {
+                        "HUD condition count"
+                    } else {
+                        "Status count"
+                    }),
+                    source::text(badge_text, source::font(skins.font.clone(), true)),
+                    sheet::styled_as("status_icons.count", Node::default()),
+                    sheet::background("status_icons.count"),
+                ))
+                .id();
+            commands.entity(container).add_child(badge);
+        }
+        commands.entity(entity).add_child(container);
+    }
+}
+
+/// The tooltips of `onHarmonyChange` and `onSereneChange` in
+/// game_interface/widgets/statsbar.lua of the reference client.
+pub(super) fn monk_hint(
+    owner: NonSend<HostOwner>,
+    mut rows: Query<&mut Hint, With<super::MonkRow>>,
+) {
+    let vitals = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.actor_vitals());
+    let text = vitals.map_or_else(String::new, |vitals| {
+        let serene = if vitals.serene {
+            "You are serene.\n\nYou remain serene if no more than 5 monsters or characters are directly beside you,\nand if no party members are within your sight."
+        } else {
+            "You are not serene.\n\nYou lose serenity if more than 5 monsters or characters are directly beside you,\nor if any party members are visible."
+        };
+        format!(
+            "{}/5 Harmony\n\nHarmony is generated by specific abilities of your characters.\nThe more Harmony you have, the more bonuses you may gain from certain effects.\n\n{serene}",
+            vitals.harmony
+        )
+    });
+    for mut hint in &mut rows {
+        Hint::show(&mut hint, &text);
+    }
+}

@@ -222,3 +222,53 @@ fn a_healing_rune_slot_with_the_crosshair_waits_for_the_clicked_creature() -> Te
     assert!(!armed(f.app.world().non_send::<HostOwner>())?);
     Ok(())
 }
+
+/// Slot 1 moved to Ctrl+F1 and its old key F1 went to slot 5.
+#[test]
+fn a_moved_slot_key_casts_its_own_slot_and_not_the_new_owner_of_the_old_key() -> TestResult {
+    let mut f = fixture_with(1., false, false, |_, link, _| {
+        let mut fields = vec![String::new(); 12];
+        fields[0] = "71".into();
+        fields[4] = "72".into();
+        if !link.spell_bar_bind(&fields) {
+            return Err("the slots were not set".into());
+        }
+        Ok(())
+    })?;
+    {
+        let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.rebind("local-spell-action-bar-spell-1", "CTRL+F1")?;
+        preferences.take_chord("local-spell-action-bar-spell-5", "F1")?;
+        owner.settings.apply(preferences);
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        owner.settings.sync_bar_actions(link);
+    }
+    let ctrl = Modifiers::one(Modifier::Control);
+    for (held, spell) in [(ctrl, 71_u32), (Modifiers::NONE, 72)] {
+        for pressed in [true, false] {
+            press_key(&mut f, chord(58, held, pressed, false))?;
+        }
+        assert_eq!(
+            sent(&mut f)?,
+            [PlayCommand::Combat(
+                crate::combat_input::CombatCommand::Cast(spell.try_into()?)
+            )]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cursor_spell_is_put_down_when_the_window_loses_the_focus() -> TestResult {
+    let mut f = fixture_with(1., false, false, arm_cursor_spell)?;
+    assert!(armed(f.app.world().non_send::<HostOwner>())?);
+    f.app.world_mut().write_message(RawWinitWindowEvent {
+        window_id: WindowId::dummy(),
+        event: WindowEvent::Focused(false),
+    });
+    f.app.update();
+    assert!(!armed(f.app.world().non_send::<HostOwner>())?);
+    Ok(())
+}

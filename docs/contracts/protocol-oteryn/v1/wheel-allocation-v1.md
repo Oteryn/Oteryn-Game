@@ -2,7 +2,7 @@
 
 Command 161 requires offered and selected capability 148 (`WHEEL_ALLOCATION_V1`). This is a
 native addition to protocol-oteryn; no Canary packet compatibility is implied. The client
-opens the playable Wheel and Atelier panel with Ctrl+W when capability 148 is selected.
+opens the playable Wheel and Atelier panel with Ctrl+Shift+W when capability 148 is selected.
 
 The canonical codec is `crates/protocol-oteryn/src/wheel.rs`. Requests and results are bounded
 to 256 bytes. Unknown fields, duplicate scalar fields and malformed shapes are rejected.

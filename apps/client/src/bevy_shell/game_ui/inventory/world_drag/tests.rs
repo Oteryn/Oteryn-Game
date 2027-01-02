@@ -241,6 +241,66 @@ fn actual_normalized_world_drag_queues_ground_move_once_and_reset_does_not_abort
     Ok(())
 }
 #[test]
+fn a_map_item_dragged_while_the_player_walks_still_drops() -> TestResult {
+    use oteryn_session::world_map::{
+        MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
+    };
+    let (mut owner, mut ui, mut gesture, viewport, point, mut rx) = fixture(false, false)?;
+    let position = ActorPosition {
+        x: 100,
+        y: 100,
+        floor: 0,
+    };
+    let mut map = WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [0; 32],
+            bundle_digest: [0; 32],
+            reset_epoch: 1,
+            origin: position,
+            first_visible_floor: 0,
+        },
+        tiles: vec![MapTile {
+            position,
+            items: vec![MapItem {
+                definition: MapDefinition::Item(42.try_into()?),
+                count: 1,
+                sub_type: 0,
+                origin: MapOrigin::Handle(7.try_into()?),
+                appearance_id: 0,
+            }],
+            more: false,
+            ground_speed: 0,
+        }],
+    };
+    {
+        let view = &mut owner.play.as_mut().ok_or("play")?.view;
+        *view = view.clone().with_entities(vec![])?;
+        view.set_live_map(&map)?;
+    }
+    start(&mut owner, &mut ui, &mut gesture, viewport, point)?;
+    // The window of the map follows the own step.
+    map.header.origin.x += 1;
+    owner.play.as_mut().ok_or("play")?.view.set_live_map(&map)?;
+    note_world(&mut gesture);
+    step(
+        &mut owner,
+        &mut ui,
+        &mut gesture,
+        viewport,
+        point + Vec2::new(48., 0.),
+        button(ButtonState::Released),
+    )?;
+    let request = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .fixture_item_move(&rx.try_recv()?)
+        .ok_or("the drop moved nothing")?;
+    assert_eq!(request.source, 7.try_into()?);
+    Ok(())
+}
+#[test]
 fn ordinary_click_actor_overlap_outside_focus_modal_and_stale_generation_never_move() -> TestResult
 {
     for scope in 0..7 {

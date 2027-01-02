@@ -37,6 +37,9 @@ impl Painted {
     }
 }
 
+/// The empty part of an arc has half of the opacity of the filled one, which is full here.
+const TRACK_ALPHA: u8 = 128;
+
 /// The left side is health, the right side is mana.
 fn painted(app: &App, right: bool) -> TestResult<Painted> {
     let world = app.world();
@@ -49,7 +52,7 @@ fn painted(app: &App, right: bool) -> TestResult<Painted> {
     let mut colour = [0; 3];
     let pixels = image.data.as_ref().ok_or("no pixels")?;
     for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
-        if pixel[3] == 0 || (index % width >= width / 2) != right {
+        if pixel[3] <= TRACK_ALPHA || (index % width >= width / 2) != right {
             continue;
         }
         let row = index / width;

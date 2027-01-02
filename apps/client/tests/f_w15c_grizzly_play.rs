@@ -133,7 +133,7 @@ async fn replay_delta(
 
 async fn startup(peer: &mut DuplexStream) -> Result<(u64, u64), Error> {
     let base: serde_json::Value = serde_json::from_str(include_str!(
-        "../src/features/0016-quest-log/tests/wire-recorded.json"
+        "../../../crates/client-play/src/features/0016-quest-log/tests/wire-recorded.json"
     ))?;
     let frames: Vec<Vec<u8>> = serde_json::from_value(base["startup"].clone())?;
     let accepted = decode_server_accepted(decode_wire_envelope(&frames[0])?.payload())?;

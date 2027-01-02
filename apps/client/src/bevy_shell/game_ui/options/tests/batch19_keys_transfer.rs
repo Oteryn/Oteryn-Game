@@ -7,12 +7,16 @@ use crate::{
     },
     play::SettingsState,
 };
-use bevy::{prelude::*, ui::Checked};
+use bevy::{
+    input::{ButtonState, keyboard::Key},
+    prelude::*,
+    ui::Checked,
+};
 
 /// The store window opens with this chord until the player gives it another one.
 const STORE_CHORD: &str = "CTRL+SHIFT+S";
 const STORE: &str = "hotkeys.binding.0154-store-open";
-const OWN_CHORD: &str = "F2";
+const OWN_CHORD: &str = "F7";
 
 /// Whether the chord opens the store window; it is closed again.
 fn opens_store(client: &mut Client, chord: &str) -> TestResult<bool> {
@@ -47,7 +51,9 @@ fn reset_gives_a_rebound_action_its_default_key_again() -> TestResult {
                 "store",
             )?;
             client.option_click(STORE)?;
-            client.option_type("the key", |app| named(app, "hotkeys.binding.chord"), "f2")?;
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                client.key(KeyCode::F7, Key::F7, state)?;
+            }
             client.option_click("hotkeys.binding.primary")?;
             client.option_reads("Key binding changed")?;
             client.close_options()?;
@@ -80,7 +86,7 @@ const FIVE: [(&str, &str); 5] = [
     (CONTROLS, "controls.move_whole_stack"),
     (INTERFACE, "interface.highlight_mouse_target"),
     (INTERFACE, "interface.expiry_containers"),
-    ("options.page.Graphics", AMBIENT),
+    ("options.page.Effects", AMBIENT),
 ];
 
 /// What the row shows: the number of a slider, the caption of a list or the tick of a check box.
@@ -98,10 +104,18 @@ fn reads(client: &mut Client, id: &str) -> TestResult<String> {
     Ok(caption.unwrap_or_else(|| world.get::<Checked>(control).is_some().to_string()))
 }
 
+/// The navigation shows the Effects page only while its category is open.
+fn open(client: &mut Client, page: &str) -> TestResult {
+    if page == "options.page.Effects" {
+        client.option_click("options.page.Graphics")?;
+    }
+    client.option_click(page)
+}
+
 fn all_five(client: &mut Client) -> TestResult<Vec<String>> {
     let mut seen = Vec::new();
     for (page, id) in FIVE {
-        client.option_click(page)?;
+        open(client, page)?;
         seen.push(reads(client, id)?);
     }
     Ok(seen)
@@ -110,7 +124,7 @@ fn all_five(client: &mut Client) -> TestResult<Vec<String>> {
 /// Picks the entry of the list, turns each check box over, moves the slider and applies it.
 fn change_all(client: &mut Client, entry: usize, slide: f32) -> TestResult {
     for (page, id) in FIVE {
-        client.option_click(page)?;
+        open(client, page)?;
         if id == AMBIENT {
             client.option_slide(id, slide)?;
             continue;

@@ -152,12 +152,35 @@ def import_styles(root, base):
     return json.dumps(generated).encode()
 
 
-def run(preset, sidebar, watch, root=None):
+def fit_preview(raw, logical_height):
+    """Use empty tracker space before pushing VIP below the offline viewport."""
+    if logical_height is None:
+        return raw
+    sheet = json.loads(raw)
+    panels = ("Skills", "quest.tracker.0", "prey.tracker", "imbuement_tracker.window", "VIP")
+    heights = [sheet.get(key, {}).get("height") for key in panels]
+    if not all(valid(h, 1, 4096) for h in heights):
+        return raw
+    overflow = sum(heights) - logical_height
+    if overflow <= 0:
+        return raw
+    for name, minimum in (("imbuement_tracker.window", 96), ("prey.tracker", 68),
+                          ("Skills", 150), ("VIP", 75), ("quest.tracker.0", 96)):
+        trim = min(overflow, max(0, sheet[name]["height"] - minimum))
+        sheet[name]["height"] -= trim
+        overflow -= trim
+        if not overflow:
+            break
+    return json.dumps(sheet, indent=2, ensure_ascii=False).encode()
+
+
+def run(preset, sidebar, watch, root=None, preview_height=None):
     sheet = sidebar.with_name("widget-styles.json")
     state = sidebar.with_name("." + sidebar.name + ".live-state.json")
     current = (sheet.read_bytes(), sidebar.read_bytes())
     original = baseline(state, current)
     last = None
+    budget = None
     source = None
     styles = original[0]
     while True:
@@ -191,7 +214,16 @@ def run(preset, sidebar, watch, root=None):
                     edited = grid(current[1], *updated["grid"])
                     original = (original[0], sync_typography(edited, observed, original[1]))
                     current = (current[0], observed)
-        if imported or raw != last:
+        previous = budget
+        if preview_height is not None:
+            try:
+                scale = int(sidebar.with_name("hud.scale").read_text(encoding="ascii"))
+            except (OSError, ValueError):
+                scale = 122
+            if not 90 <= scale <= 130:
+                scale = 122
+            budget = preview_height * 100 // scale - 2
+        if imported or raw != last or budget != previous:
             last = raw
             try:
                 new = compile_preset(json.loads(raw), styles, original[1])
@@ -207,6 +239,7 @@ def run(preset, sidebar, watch, root=None):
                     original = (original[0], sync_typography(current[1], observed, original[1]))
                     current = (current[0], observed)
                     new = compile_preset(json.loads(raw), styles, original[1])
+                new = (fit_preview(new[0], budget), new[1])
                 if new[0] != current[0]:
                     publish(sheet, current[0], new[0])
                 try:
@@ -230,8 +263,9 @@ if __name__ == "__main__":
     parser.add_argument("sidebar", type=Path)
     parser.add_argument("--watch", action="store_true")
     parser.add_argument("--otui-root", type=Path, help="Layer imported window geometry below manual rules")
+    parser.add_argument("--preview-height", type=int, help="Offline client height in pixels, used with hud.scale")
     args = parser.parse_args()
     try:
-        run(args.preset, args.sidebar, args.watch, args.otui_root)
+        run(args.preset, args.sidebar, args.watch, args.otui_root, args.preview_height)
     except KeyboardInterrupt:
         pass

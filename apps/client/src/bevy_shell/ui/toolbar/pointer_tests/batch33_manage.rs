@@ -31,20 +31,9 @@ fn row(client: &mut Client) -> TestResult<Vec<&'static str>> {
     Ok(shown.into_iter().map(|(_, id)| id).collect())
 }
 
-/// The button with this caption in the window's row of the entry.
-fn beside(app: &mut App, entry: &str, caption: &str) -> Option<Entity> {
-    let toggle = button_captioned(app, entry)?;
-    let world = app.world();
-    let row = world.get::<ChildOf>(toggle)?.parent();
-    world.get::<Children>(row)?.iter().find(|button| {
-        world.get::<Children>(*button).is_some_and(|texts| {
-            texts.iter().any(|text| {
-                world
-                    .get::<Text>(text)
-                    .is_some_and(|text| text.0 == caption)
-            })
-        })
-    })
+/// The line of a button in one of the two lists.
+fn line(app: &mut App, entry: &str) -> Option<Entity> {
+    button_captioned(app, entry)
 }
 
 fn saved(client: &mut Client) -> TestResult {
@@ -62,13 +51,11 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
         let mut client = started(&path)?;
         assert_eq!(row(&mut client)?, DEFAULT);
 
-        client.click("Manage", |app| find(app, "Manage"))?;
-        client.click_scrolled("the box of the VIP button", |app| {
-            beside(app, "[x] VIP", "[x] VIP")
-        })?;
-        client.click_scrolled("Down of the Battle button", |app| {
-            beside(app, "[x] Battle", "Down")
-        })?;
+        client.click("Manage", |app| find(app, MANAGE))?;
+        client.click_scrolled("the VIP line", |app| line(app, "VIP"))?;
+        client.click("<<", |app| button_captioned(app, "<<"))?;
+        client.click_scrolled("the Battle line", |app| line(app, "Battle"))?;
+        client.click("Down", |app| button_captioned(app, "Down"))?;
         client.click("Close", |app| button_captioned(app, "Close"))?;
         client.wait("the closed window", |app| {
             !app.world().resource::<Manager>().open
@@ -84,7 +71,7 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
 
         let mut client = started(&path)?;
         assert_eq!(row(&mut client)?, expected, "after the restart");
-        client.click("Manage", |app| find(app, "Manage"))?;
+        client.click("Manage", |app| find(app, MANAGE))?;
         client.click("Restore defaults", |app| {
             button_captioned(app, "Restore defaults")
         })?;
@@ -94,6 +81,21 @@ fn a_hidden_and_a_moved_button_and_the_defaults_stay_after_a_restart() -> TestRe
 
         let mut client = started(&path)?;
         assert_eq!(row(&mut client)?, DEFAULT, "the defaults after the restart");
+        Ok(())
+    })
+}
+
+#[test]
+fn the_window_stays_in_reach_without_its_button_in_the_grid() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            let rest = DEFAULT.iter().filter(|id| **id != MANAGE);
+            owner.settings.preferences.toolbar_order =
+                Some(rest.map(|id| (*id).to_owned()).collect());
+            Ok(())
+        })?;
+        client.click("Manage", |app| find(app, "Manage"))?;
+        assert!(client.app.world().resource::<Manager>().open);
         Ok(())
     })
 }
